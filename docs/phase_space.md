@@ -135,3 +135,6 @@ deprecation warning.
 
 Momentum values and record conversions are described in
 [four-momentum and records](four_momentum.md).
+
+Selected decay channels, inclusive parent widths and the optional upstream
+survival are described in [decay accounting](native_decay_accounting.md).
