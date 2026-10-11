@@ -5,6 +5,7 @@
 #include "SIREN/injection/Isotropic2BodyProposal.h"
 #include "SIREN/injection/FinalStateProposal.h"
 #include "SIREN/injection/MixtureProposal.h"
+#include "SIREN/injection/PhaseSpaceDecay.h"
 #include "SIREN/injection/PhysicalProposals.h"
 #include "SIREN/injection/Process.h"
 #include "SIREN/injection/Weighter.h"

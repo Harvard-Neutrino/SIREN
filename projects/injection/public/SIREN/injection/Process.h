@@ -78,7 +78,7 @@ public:
 
     // Used by the Weighter for physical processes only; the mode of an
     // injection process is ignored.
-    void SetWeightingMode(siren::injection::VertexWeightingMode mode) { weighting_mode_ = mode; }
+    void SetWeightingMode(siren::injection::VertexWeightingMode mode) { mode.Validate(); weighting_mode_ = mode; }
     siren::injection::VertexWeightingMode GetWeightingMode() const { return weighting_mode_; }
 
     template<class Archive>
@@ -89,6 +89,7 @@ public:
             // Version 0 has no weighting mode; it loads as Propagated.
             if(version >= 1) {
                 archive(::cereal::make_nvp("WeightingMode", weighting_mode_));
+                weighting_mode_.Validate();
             }
         } else {
             throw std::runtime_error("PhysicalProcess only supports version <= 1!");

@@ -44,6 +44,7 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record,
+    bool for_generation = false,
     bool * no_target_material = nullptr);
 
 } // namespace detail

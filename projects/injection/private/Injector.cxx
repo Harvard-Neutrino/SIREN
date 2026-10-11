@@ -206,7 +206,7 @@ std::shared_ptr<siren::interactions::Interaction> Injector::SelectCandidate(
     bool no_target_material = false;
     std::vector<detail::InteractionCandidate> candidates =
         detail::EnumerateInteractionCandidates(
-            detector_model, interactions, record, &no_target_material);
+            detector_model, interactions, record, true, &no_target_material);
     std::vector<double> cumulative_interaction_density;
     cumulative_interaction_density.reserve(candidates.size());
     for (detail::InteractionCandidate const & candidate : candidates) {

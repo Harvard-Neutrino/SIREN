@@ -3,6 +3,7 @@
 #include "SIREN/injection/PhaseSpaceDensity.h"
 #include "SIREN/injection/Process.h"
 #include "InteractionCandidates.h"
+#include "SIREN/utilities/Constants.h"
 
 #include <vector>
 
@@ -38,21 +39,60 @@ PhaseSpaceConvention ModelConvention(
     return CommonConvention(declared);
 }
 
+double ModeledBranchFraction(
+    std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
+    siren::dataclasses::InteractionRecord const & record, double parent_width,
+    std::vector<detail::InteractionCandidate> const & candidates, double total)
+{
+    double modeled_width = 0;
+    auto candidate_record = record;
+    for (auto const & candidate : candidates) {
+        auto decay = std::dynamic_pointer_cast<siren::interactions::Decay>(candidate.interaction);
+        if (!decay) continue;
+        candidate_record.signature = candidate.signature;
+        double width = decay->TotalDecayWidth(candidate_record);
+        if (!std::isfinite(width) || width < 0)
+            throw siren::utilities::WeightCalculationError("Invalid modeled decay width");
+        modeled_width += width;
+    }
+    if (modeled_width > parent_width*(1+1e-12))
+        throw siren::utilities::WeightCalculationError("Modeled decay widths exceed parent width");
+    double missing_width = std::max(0.0, parent_width-modeled_width);
+    if (missing_width == 0) return 1.0;
+    // With no material competition the common boost cancels exactly, including
+    // the stationary limit. This also avoids subtracting tiny rare branches.
+    if (!interactions->HasCrossSections()) return modeled_width / parent_width;
+    auto const & p = record.primary_momentum;
+    double momentum = std::hypot(p[1],p[2],p[3]);
+    if (momentum == 0) return modeled_width / parent_width;
+    double missing_rate = missing_width * record.primary_mass / momentum
+        * siren::utilities::Constants::cm / siren::utilities::Constants::hbarc;
+    double probability = total / (total+missing_rate);
+    if (!std::isfinite(probability))
+        throw siren::utilities::WeightCalculationError("Nonfinite modeled interaction probability");
+    return probability;
+}
+
 // Returns P(signature) * p(final state | signature) in `convention`. p is the
 // density of `proposal` if it is not null, otherwise the mean of the models'
 // densities weighted by their interaction densities.
+// With for_generation, only the decay signatures selected for generation are
+// candidates. Without it, a declared parent width multiplies the factor by
+// the modeled branch fraction.
 double FinalStateFactor(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record,
     FinalStateProposal const * proposal,
-    PhaseSpaceConvention const & convention)
+    PhaseSpaceConvention const & convention,
+    bool for_generation)
 {
     double total = 0.0;       // interaction density of all candidates [1/cm; no unit at rest]
     double matching = 0.0;    // of the candidates with the record's signature
     double weighted = 0.0;    // sum of interaction density * model density
-    for (auto const & candidate : detail::EnumerateInteractionCandidates(
-             detector_model, interactions, record)) {
+    std::vector<detail::InteractionCandidate> candidates =
+        detail::EnumerateInteractionCandidates(detector_model, interactions, record, for_generation);
+    for (auto const & candidate : candidates) {
         total += candidate.interaction_density;
         if (candidate.signature != record.signature) continue;
         matching += candidate.interaction_density;
@@ -75,10 +115,19 @@ double FinalStateFactor(
                 "[siren-docs: errors#configuration]");
         weighted += candidate.interaction_density * density;
     }
+    if (for_generation && interactions->HasDecayChannels() && !std::isfinite(total))
+        throw siren::utilities::WeightCalculationError("Nonfinite selected decay generation rate");
+    double branch_fraction = 1.0;
+    double parent_width = for_generation ? 0.0 : interactions->ParentDecayWidth(record);
+    if (parent_width > 0.0) {
+        if (!(total > 0.0) || !std::isfinite(total))
+            throw siren::utilities::WeightCalculationError("Invalid modeled interaction rate");
+        branch_fraction = ModeledBranchFraction(interactions, record, parent_width, candidates, total);
+    }
     if (total == 0) return 0.0;
-    if (!proposal) return weighted / total;
+    if (!proposal) return branch_fraction * weighted / total;
     if (matching == 0) return 0.0;
-    return (matching * proposal->DensityIn(detector_model, record, convention)) / total;
+    return branch_fraction * (matching * proposal->DensityIn(detector_model, record, convention)) / total;
 }
 
 } // anonymous namespace
@@ -106,7 +155,7 @@ double SignatureAndFinalStateProbability(
     siren::dataclasses::InteractionRecord const & record)
 {
     return FinalStateFactor(detector_model, interactions, record, nullptr,
-                            ModelConvention(*interactions, record));
+                            ModelConvention(*interactions, record), false);
 }
 
 PhaseSpaceConvention PhysicalFinalStateConvention(
@@ -124,7 +173,7 @@ double PhysicalSignatureAndFinalStateProbability(
     PhaseSpaceConvention const & convention)
 {
     return FinalStateFactor(detector_model, process.GetInteractions(), record,
-                            nullptr, convention);
+                            nullptr, convention, false);
 }
 
 PhaseSpaceConvention GenerationFinalStateConvention(
@@ -145,7 +194,7 @@ double GenerationSignatureAndFinalStateProbability(
 {
     auto proposal = process.GetFinalStateProposal(record.signature);
     return FinalStateFactor(detector_model, process.GetInteractions(), record,
-                            proposal.get(), convention);
+                            proposal.get(), convention, true);
 }
 
 } // namespace injection

@@ -19,6 +19,7 @@
 #include "../../public/SIREN/injection/FinalStateProposal.h"
 #include "../../public/SIREN/injection/MixtureProposal.h"
 #include "../../public/SIREN/injection/PhaseSpaceDensity.h"
+#include "../../public/SIREN/injection/PhaseSpaceDecay.h"
 #include "../../public/SIREN/injection/Isotropic2BodyProposal.h"
 #include "../../public/SIREN/injection/PhysicalProposals.h"
 
@@ -69,6 +70,9 @@ PYBIND11_MODULE(injection,m) {
     .def_readwrite("compute_position_probability", &VWM::compute_position_probability)
     .def("__eq__", &VWM::operator==)
     .def("__ne__", &VWM::operator!=)
+    .def_readwrite("survival_from_creation", &VWM::survival_from_creation)
+    .def("Validate", &VWM::Validate)
+    .def_static("PropagatedFromCreation", &VWM::PropagatedFromCreation)
     .def_static("Propagated", &VWM::Propagated)
     .def_static("Fixed", &VWM::Fixed)
     ;
@@ -175,6 +179,17 @@ PYBIND11_MODULE(injection,m) {
         &(siren::serialization::pickle_load<PhysicalCrossSectionProposal>)
     ))
     ;
+
+  class_<PhaseSpaceDecay, std::shared_ptr<PhaseSpaceDecay>, siren::interactions::Decay>(m, "PhaseSpaceDecay",
+      "Native decay with an explicitly declared normalized physical channel. "
+      "Injection bias belongs on the process, separately from this physical law.")
+    .def(init<siren::dataclasses::InteractionSignature, std::vector<double>, double, double,
+              std::shared_ptr<FinalStateProposal>>(),
+         arg("signature"), arg("masses"), arg("partial_width"), arg("total_width"), arg("physical_channel"))
+    .def("GetPhysicalChannel", &PhaseSpaceDecay::GetPhysicalChannel)
+    .def(pybind11::pickle(
+        &(siren::serialization::pickle_save<PhaseSpaceDecay>),
+        &(siren::serialization::pickle_load<PhaseSpaceDecay>)));
 
   // Process
 
@@ -303,6 +318,7 @@ PYBIND11_MODULE(injection,m) {
     .def_readonly("physical", &VertexWeightFactors::physical)
     .def_readonly("interaction_prob", &VertexWeightFactors::interaction_prob)
     .def_readonly("position_prob", &VertexWeightFactors::position_prob)
+    .def_readonly("survival", &VertexWeightFactors::survival)
     .def_readonly("weighting_convention", &VertexWeightFactors::weighting_convention)
     .def_readonly("generation_terms", &VertexWeightFactors::generation_terms)
     .def_readonly("physical_terms", &VertexWeightFactors::physical_terms)
