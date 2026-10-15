@@ -47,7 +47,8 @@ PYBIND11_MODULE(injection,m) {
   using namespace siren::injection;
 
   m.def("SignatureAndFinalStateProbability", &SignatureAndFinalStateProbability,
-        arg("detector_model"), arg("interactions"), arg("record"));
+        arg("detector_model"), arg("interactions"), arg("record"),
+        "Physical probability; generation-only decay selection is not applied.");
   m.def("CrossSectionProbability",
         [](std::shared_ptr<siren::detector::DetectorModel const> detector_model,
            std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
@@ -60,7 +61,8 @@ PYBIND11_MODULE(injection,m) {
         },
         arg("detector_model"), arg("interactions"), arg("record"));
   m.def("SignatureProbability", &SignatureProbability,
-        arg("detector_model"), arg("interactions"), arg("record"));
+        arg("detector_model"), arg("interactions"), arg("record"),
+        "Physical signature probability; generation-only decay selection is not applied.");
 
   using VWM = siren::injection::VertexWeightingMode;
 
