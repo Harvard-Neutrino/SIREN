@@ -55,7 +55,8 @@ PYBIND11_MODULE(injection,m) {
 
   // Probabilities of a record's signature and final state for a collection.
   m.def("SignatureAndFinalStateProbability", &SignatureAndFinalStateProbability,
-        arg("detector_model"), arg("interactions"), arg("record"));
+        arg("detector_model"), arg("interactions"), arg("record"),
+        "Physical probability; generation-only decay selection is not applied.");
   // Former name of SignatureAndFinalStateProbability, kept in Python for one release.
   m.def("CrossSectionProbability",
         [](std::shared_ptr<siren::detector::DetectorModel const> detector_model,
@@ -69,7 +70,8 @@ PYBIND11_MODULE(injection,m) {
         },
         arg("detector_model"), arg("interactions"), arg("record"));
   m.def("SignatureProbability", &SignatureProbability,
-        arg("detector_model"), arg("interactions"), arg("record"));
+        arg("detector_model"), arg("interactions"), arg("record"),
+        "Physical signature probability; generation-only decay selection is not applied.");
 
   // Vertex weighting mode
   using VWM = siren::injection::VertexWeightingMode;
