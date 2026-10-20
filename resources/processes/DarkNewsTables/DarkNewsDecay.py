@@ -338,8 +338,7 @@ class PyDarkNewsDecay(DarkNewsDecay):
         elif isinstance(arg1, dataclasses.Particle.ParticleType):
             primary = arg1
         else:
-            print("Incorrect function call to TotalDecayWidthAllFinalStates!")
-            exit(0)
+            raise TypeError("TotalDecayWidthAllFinalStates expects an InteractionRecord or ParticleType")
         if primary != self._neutrino_type(self.dec_case.nu_parent):
             return 0
         return self.HelicityFraction(record) * self.HelicityStateWidth()
@@ -465,21 +464,19 @@ class PyDarkNewsDecay(DarkNewsDecay):
     # - N -> l- l+ nu off shell: DarkNews's t, u, c3, phi34 (_three_body_shape).
     def DensityVariables(self):
         if isinstance(self.dec_case, FermionSinglePhotonDecay):
-            return "cost"
+            return ["cost"]
         elif isinstance(self.dec_case, FermionDileptonDecay):
             if self.dec_case.vector_on_shell and self.dec_case.scalar_on_shell:
-                print("Can't have both the scalar and vector on shell")
-                exit(0)
+                raise ValueError("cannot have both the scalar and vector on shell")
             elif self.dec_case.vector_on_shell and self.dec_case.scalar_off_shell:
-                return "cost,cost_lepton,phi_lepton"
+                return ["cost", "cost_lepton", "phi_lepton"]
             elif self.dec_case.vector_off_shell and self.dec_case.scalar_on_shell:
-                return "cost"
+                return ["cost"]
             elif self.dec_case.vector_off_shell and self.dec_case.scalar_off_shell:
-                return "t,u,c3,phi34"
+                return ["t", "u", "c3", "phi34"]
         else:
-            print("%s is not a valid decay class type!" % type(self.dec_case))
-            exit(0)
-        return ""
+            raise ValueError("%s is not a valid decay class type" % type(self.dec_case))
+        return []
 
     # Density of the final state of `record` in DensityVariables: DarkNews's rate
     # shape at the record's variables, normalized to one, times
@@ -494,8 +491,7 @@ class PyDarkNewsDecay(DarkNewsDecay):
                     break
                 gamma_idx += 1
             if gamma_idx >= len(record.signature.secondary_types):
-                print("No gamma found in the list of secondaries!")
-                exit(0)
+                raise ValueError("no gamma found in the list of secondaries")
 
             boson = np.array(record.secondary_momenta[gamma_idx], dtype=float)
             nu_idx = 1 - gamma_idx  # the daughter is the other of the two secondaries
@@ -513,15 +509,13 @@ class PyDarkNewsDecay(DarkNewsDecay):
                 else:
                     nu_idx = idx
             if -1 in [lepminus_idx, lepplus_idx, nu_idx]:
-                print("Couldn't find two leptons and a neutrino in the final state!")
-                exit(0)
+                raise ValueError("could not find two leptons and a neutrino in the final state")
             Pnu = np.array(record.secondary_momenta[nu_idx], dtype=float)
             Plepminus = np.array(record.secondary_momenta[lepminus_idx], dtype=float)
             Plepplus = np.array(record.secondary_momenta[lepplus_idx], dtype=float)
             boson = Plepminus + Plepplus
         else:
-            print("%s is not a valid decay class type!" % type(self.dec_case))
-            exit(0)
+            raise ValueError("%s is not a valid decay class type" % type(self.dec_case))
         width = self.TotalDecayWidth(record)
         if width == 0:
             return 0

@@ -206,5 +206,9 @@ bool PrimaryBoundedVertexDistribution::less(WeightableDistribution const & other
     return siren::geometry::GeometryLess(fiducial_volume, x->fiducial_volume);
 }
 
+std::set<DistributionVariable> PrimaryBoundedVertexDistribution::RequiredVariables() const {
+    return {DistributionVariable::InitialPosition, DistributionVariable::PrimaryDirection};
+}
+
 } // namespace distributions
 } // namespace siren
