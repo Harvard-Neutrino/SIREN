@@ -68,6 +68,7 @@ public:
             std::shared_ptr<siren::detector::DetectorModel const> second_detector_model,
             std::shared_ptr<siren::interactions::InteractionCollection const> second_interactions) const override;
     virtual std::set<DistributionVariable> ProvidedVariables() const override;
+    virtual std::set<DistributionVariable> RequiredVariables() const override;
     virtual std::vector<std::string> DensityVariables() const override;
     virtual std::string Name() const override;
     virtual std::shared_ptr<PrimaryInjectionDistribution> clone() const override;
