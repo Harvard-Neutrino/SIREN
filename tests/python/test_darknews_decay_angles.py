@@ -281,7 +281,7 @@ def test_three_body_decay_samples_on_installed_darknews(reuse_integrator, monkey
     decay = module.PyDarkNewsDecay(_vector_case(-1, m4=0.15, mzprime=1.25))
     module.assign_helicity_cases([decay], ParticleType.NuMu)
     assert decay.dec_case.vector_off_shell and decay.dec_case.scalar_off_shell
-    assert decay.DensityVariables() == "t,u,c3,phi34"
+    assert decay.DensityVariables() == ["t", "u", "c3", "phi34"]
     if reuse_integrator:
         import vegas
         trained = vegas.Integrator(4 * [[0., 1.]], uses_jac=True)
@@ -329,7 +329,7 @@ def test_three_body_momenta_are_those_of_the_point_drawn(beam, helicity, at_rest
     e+ takes DarkNews's l-. A parent at rest decays about z, with finite momenta."""
     module = _load()
     decay = _selected_decay(module, lambda h: _vector_case(h, m4=0.15, mzprime=1.25), beam, helicity)
-    assert decay.DensityVariables() == "t,u,c3,phi34"
+    assert decay.DensityVariables() == ["t", "u", "c3", "phi34"]
     drawn = []
     draw_point = decay.GetPSSample
     monkeypatch.setattr(decay, "GetPSSample", lambda random: drawn.append(draw_point(random)) or drawn[-1])

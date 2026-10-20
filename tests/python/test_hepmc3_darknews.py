@@ -35,10 +35,9 @@ def _load_darknews_resources(model_kwargs, primary_type, experiment="CCM"):
 
 
 def _build_darknews_ccm(primary_type, events_to_inject=2):
-    """(events, gen_times, weighter) of a tiny CCM dipole run with the beam primary_type; only
+    """(events, weighter) of a tiny CCM dipole run with the beam primary_type; only
     loading the DarkNews resources may skip."""
     import numpy as np
-    from siren._util import GenerateEvents
 
     # nu_flavors is the beam's, so that an antineutrino beam makes the N4Bar
     model_kwargs = {
@@ -89,7 +88,9 @@ def _build_darknews_ccm(primary_type, events_to_inject=2):
     injector.stopping_condition = (
         lambda tree, datum, i: datum.record.signature.secondary_types[i] not in secondary_processes)
 
-    events, gen_times = GenerateEvents(injector)
+    # An HNL whose ray misses the fiducial volume fails the attempt (about 99.5%
+    # of attempts here), so generate() retries until the events are made.
+    events = injector.generate(events_to_inject, on_shortfall="raise")
 
     weighter = siren.injection.Weighter()
     weighter.injectors = [injector]
@@ -99,7 +100,7 @@ def _build_darknews_ccm(primary_type, events_to_inject=2):
     weighter.secondary_interactions = secondary_processes
     weighter.primary_physical_distributions = primary_physical_distributions
     weighter.secondary_physical_distributions = {}
-    return events, gen_times, weighter
+    return events, weighter
 
 
 # A Dirac HNL made by a neutrino is N4 (5914); one made by an antineutrino is the
@@ -109,7 +110,7 @@ def test_darknews_hepmc3_roundtrip_reweight(beam, hnl):
     from siren import hepmc3, _util
     ParticleType = siren.dataclasses.Particle.ParticleType
     hnl_type = getattr(ParticleType, hnl)
-    events, gen_times, weighter = _build_darknews_ccm(getattr(ParticleType, beam), events_to_inject=2)
+    events, weighter = _build_darknews_ccm(getattr(ParticleType, beam), events_to_inject=2)
 
     if len(events) == 0:
         pytest.skip("no DarkNews events generated")
