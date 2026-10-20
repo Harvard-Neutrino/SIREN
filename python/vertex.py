@@ -310,6 +310,8 @@ class Vertex:
             expand=self.expand,
             continue_if=self.continue_if,
             secondary_types=seen,
+            secondary_signatures=tuple(tuple(sig.secondary_types)
+                                       for _, sig in self._all_signatures()),
         )
 
     # ------------------------------------------------------------------ #
