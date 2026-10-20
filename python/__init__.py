@@ -90,3 +90,16 @@ def darknews_version():
         return None
     return _util.normalize_version(DarkNews.__version__)
 utilities.darknews_version = darknews_version
+
+
+from . import errors, particles, dist, channels, expand
+from .vertex import Vertex
+from .models import (
+    DecayModel, CrossSectionModel, decay_model_base, cross_section_model_base,
+    Measure, Topology,
+)
+from .closure import check_closure, ClosureReport
+
+Propagated = injection.VertexWeightingMode.Propagated
+PropagatedFromCreation = injection.VertexWeightingMode.PropagatedFromCreation
+Fixed = injection.VertexWeightingMode.Fixed
