@@ -156,6 +156,7 @@ public:
     virtual std::shared_ptr<PrimaryInjectionDistribution> clone() const = 0;
     // Returns the record fields that Sample sets.
     virtual std::set<DistributionVariable> ProvidedVariables() const { return {}; }
+    virtual std::set<DistributionVariable> RequiredVariables() const;
     template<class Archive>
     void save(Archive & archive, std::uint32_t const version) const {
         if(version == 0) {
