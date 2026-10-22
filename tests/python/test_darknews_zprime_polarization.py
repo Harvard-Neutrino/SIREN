@@ -647,7 +647,7 @@ def test_complex_transition_through_resource_and_controller(tmp_path):
     args = dict(m4=0.1, m5=0.3, mzprime=0.12, d_mu5=1e-4, d_45=0.6+0.8j,
                 deV=1e-3, deA=4e-4, duV=1e-3, ddV=1e-3, HNLtype="majorana",
                 decay_product="e+e-", nuclear_targets=["Ar40"])
-    _, loaded, _, _ = siren.resources.load_processes(
+    _, loaded = siren.resources.load_processes(
         "DarkNewsTables", primary_type=ParticleType.NuMu, table_name=str(tmp_path/"resource"), **args)
     directory = str(tmp_path/"controller")
     built = PyDarkNewsInteractionCollection(table_dir=directory, projectile_type=ParticleType.NuMu, **args)
@@ -863,7 +863,7 @@ def test_cascade_second_decay_follows_the_daughter_helicity(tmp_path):
     about its flight direction, a = (1 - 2 r^2) / (1 + 2 r^2), r = m_Z' / m_N4, so the mean cosine
     is h a / 3 (zero for an N4 of unknown helicity)."""
     N4, N5 = ParticleType.N4, ParticleType.N5
-    _, decays, _, _ = siren.resources.load_processes(
+    _, decays = siren.resources.load_processes(
         "DarkNewsTables", primary_type=ParticleType.NuMu, table_name=str(tmp_path / "tables"),
         HNLtype="dirac", m6=0.800, m5=0.300, m4=0.100, mzprime=0.030, d_45=1.0, d_mu4=1e-4, d_mu5=1e-4,
         deV=1e-3, duV=1e-3, ddV=1e-3, deA=4e-4, decay_product="e+e-", nuclear_targets=["Ar40"])
