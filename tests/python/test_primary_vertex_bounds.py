@@ -85,9 +85,11 @@ def test_external_csv_vertex_supplies_point_bounds_after_archive(tmp_path):
         lo, hi = engine.PrimaryInjectionBounds(row)
         assert (lo.GetX(), hi.GetX()) == (97., 97.)
 
-    assert table.AreEquivalent(generator.GetDetectorModel(), process.interactions,
-                               distributions.PrimaryExternalDistribution(str(path)),
-                               detector.DetectorModel(), interactions.InteractionCollection())
+    copy = distributions.PrimaryExternalDistribution(str(path))
+    model = generator.GetDetectorModel()
+    assert table.AreEquivalent(model, process.interactions, copy, model, process.interactions)
+    assert not table.AreEquivalent(model, process.interactions, copy, model,
+                                   interactions.InteractionCollection())
 
     sampler = PositionProvider(distributions.DistributionVariable.InteractionVertex, 18.)
     lo, hi = injector([table, sampler]).PrimaryInjectionBounds(dataclasses.InteractionRecord())
