@@ -35,7 +35,6 @@
 
 #include "SIREN/injection/Injector.h"
 
-#include "SIREN/distributions/primary/PrimaryExternalDistribution.h"
 #include "SIREN/distributions/primary/vertex/VertexPositionDistribution.h"
 
 #include "SIREN/interactions/CrossSection.h"
@@ -112,13 +111,6 @@ void Weighter::Initialize() {
                 << " [siren-docs: errors#configuration]";
             throw siren::utilities::ConfigurationError(oss.str());
         }
-        auto const mode = injector->GetPrimaryProcess()->GetWeightingMode();
-        if(mode.compute_interaction_probability || mode.compute_position_probability) {
-            auto vertex = injector->FindPrimaryVertexDistribution(injector->GetPrimaryProcess());
-            if(std::dynamic_pointer_cast<distributions::PrimaryExternalDistribution>(vertex))
-                throw siren::utilities::ConfigurationError(
-                    "External point-table vertices require Fixed weighting; use a separate vertex sampler for propagation");
-        }
         primary_process_weighters.push_back(std::make_shared<PrimaryProcessWeighter>(PrimaryProcessWeighter(primary_physical_process, injector->GetPrimaryProcess(), detector_model)));
         std::map<siren::dataclasses::ParticleType, std::shared_ptr<SecondaryProcessWeighter>>
             injector_sec_process_weighter_map;
@@ -170,6 +162,13 @@ void Weighter::CheckExternalTableLayouts() const {
     using siren::distributions::PrimaryExternalDistribution;
     std::vector<std::pair<std::string, std::shared_ptr<PrimaryExternalDistribution const>>> tables;
     for(size_t idx = 0; idx < injectors.size(); ++idx) {
+        auto vertex = injectors[idx]->FindPrimaryVertexDistribution(injectors[idx]->GetPrimaryProcess());
+        auto mode = injectors[idx]->GetPrimaryProcess()->GetWeightingMode();
+        if(std::dynamic_pointer_cast<PrimaryExternalDistribution const>(vertex)
+                && (mode.compute_interaction_probability || mode.compute_position_probability || mode.survival_from_creation))
+            throw siren::utilities::ConfigurationError(
+                "External point-table vertices require Fixed weighting; use a separate "
+                "vertex sampler for propagation [siren-docs: errors#configuration]");
         for(auto const & dist : injectors[idx]->GetPrimaryProcess()->GetPrimaryInjectionDistributions()) {
             auto table = std::dynamic_pointer_cast<PrimaryExternalDistribution const>(dist);
             if(table) tables.emplace_back("injector " + std::to_string(idx), table);
