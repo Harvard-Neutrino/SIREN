@@ -86,6 +86,7 @@ Propagated = injection.VertexWeightingMode.Propagated
 PropagatedFromCreation = injection.VertexWeightingMode.PropagatedFromCreation
 Fixed = injection.VertexWeightingMode.Fixed
 
+from ._directed import Directed
 from .Simulation import Simulation
 from .Results import Results
 from .generate import generate
