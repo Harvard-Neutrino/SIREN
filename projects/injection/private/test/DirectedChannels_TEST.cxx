@@ -690,4 +690,3 @@ TwoCompatibleChannels() {
 }
 
 } // namespace
-
