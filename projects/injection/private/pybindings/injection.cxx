@@ -156,6 +156,14 @@ PYBIND11_MODULE(injection,m) {
          arg("detector_model"), arg("record"),
          "The terms weights[i] * g_i(x) of the density at record, one per "
          "proposal.")
+    .def("Accumulate", &MixtureProposal::Accumulate,
+         arg("detector"), arg("record"), arg("weight"), arg("recurse") = true)
+    .def("UpdateWeights", &MixtureProposal::UpdateWeights,
+         arg("rule") = "alpha_sqrt_W", arg("damping") = 0.5,
+         arg("min_weight") = 0.001, arg("recurse") = true)
+    .def("ResetAccumulators", &MixtureProposal::ResetAccumulators,
+         arg("recurse") = true)
+    .def_property_readonly("tuning_count", &MixtureProposal::TuningCount)
     .def("MeasureDiagnostics", &MixtureProposal::MeasureDiagnostics)
     .def(pybind11::pickle(
         &(siren::serialization::pickle_save<MixtureProposal>),
