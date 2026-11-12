@@ -313,7 +313,13 @@ EventWeightBreakdown Weighter::PoolEventWeight(
             VertexWeightFactors factors;
             factors.injector_index = static_cast<int>(idx);
             factors.vertex_pdg = static_cast<int>(datum->record.signature.primary_type);
-            factors.generation = ComputeGenerationProbability(idx, datum);
+            try {
+                factors.generation = ComputeGenerationProbability(idx, datum);
+            } catch(siren::utilities::WeightCalculationError const & e) {
+                factors.generation = std::numeric_limits<double>::quiet_NaN();
+                factors.flags.push_back(e.what());
+                reject(e.what());
+            }
             if(!datum->is_root())
                 factors.depth = static_cast<int>(datum->depth(tree));
             if(!std::isfinite(factors.generation) || factors.generation < 0.0) {
@@ -360,7 +366,13 @@ EventWeightBreakdown Weighter::PoolEventWeight(
             auto & factors = breakdown.vertices[vertex++];
             double const density = factors.generation;
             int const depth = factors.depth;
-            factors = ComputeVertexFactors(idx, datum, with_diagnostics);
+            try {
+                factors = ComputeVertexFactors(idx, datum, with_diagnostics);
+            } catch(siren::utilities::WeightCalculationError const & e) {
+                factors.physical = std::numeric_limits<double>::quiet_NaN();
+                factors.flags.push_back(e.what());
+                reject(e.what());
+            }
             factors.generation = density;
             factors.depth = depth;
             double const vertex_physical = *factors.physical;
@@ -372,7 +384,12 @@ EventWeightBreakdown Weighter::PoolEventWeight(
             } else if(vertex_physical == 0.0) {
                 factors.flags.push_back("outside physical support (weight 0)");
             }
-            physical *= vertex_physical;
+            double product = physical * vertex_physical;
+            if(physical > 0 && vertex_physical > 0 && product == 0) {
+                factors.flags.push_back("physical probability product underflow");
+                reject("physical probability product underflow (not physical zero)");
+            }
+            physical = product;
         }
         auto values = [&]() {
             std::ostringstream text;
@@ -389,7 +406,12 @@ EventWeightBreakdown Weighter::PoolEventWeight(
             zero_weight = true;
             continue;
         }
-        inv_weight += attempts * generation / physical;
+        double term = attempts * generation / physical;
+        if(term == 0) {
+            breakdown.vertices.back().flags.push_back("inverse weight term underflow");
+            reject("inverse weight term underflow");
+        }
+        inv_weight += term;
         if(!std::isfinite(inv_weight)) {
             breakdown.vertices.back().flags.push_back("inverse weight overflow");
             reject("inverse weight overflow at " + injector_name() + values());
