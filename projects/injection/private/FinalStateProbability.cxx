@@ -36,6 +36,15 @@
 namespace siren {
 namespace injection {
 
+double CheckedProbabilityProduct(double a, double b) {
+    if(!std::isfinite(a) || a < 0) return a;
+    if(!std::isfinite(b) || b < 0) return b;
+    double product = a * b;
+    if(a > 0 && b > 0 && product == 0)
+        throw siren::utilities::WeightCalculationError("Probability product underflow (not physical zero)");
+    return product;
+}
+
 // The convention in which densities given in `conventions` can be compared:
 // their common topology and the measure chosen by CommonMeasure. Raises if
 // the list is empty, the topologies differ or no common measure exists.
@@ -158,15 +167,15 @@ CandidateInteractionDensities SumCandidateInteractionDensities(
     return densities;
 }
 
-// Sum of (interaction density) * (final-state density) over the candidates
-// with the record's signature, with each model's final-state density expressed
-// in `convention`. Not normalized: divide by densities.total for
-// P(signature) * p(final state | signature), or by densities.matching_signature for
-// p(final state | signature).
+// Sum of (interaction density / normalization) * (final-state density) over
+// the candidates with the record's signature, with each model's final-state
+// density expressed in `convention`. Pass densities.total as the normalization
+// for P(signature) * p(final state | signature), or
+// densities.matching_signature for p(final state | signature).
 double SumWeightedFinalStateDensity(
     std::vector<detail::InteractionCandidate> const & candidates,
     siren::dataclasses::InteractionRecord const & record,
-    PhaseSpaceConvention const & convention)
+    PhaseSpaceConvention const & convention, double normalization)
 {
     double weighted_density = 0.0;
     for (detail::InteractionCandidate const & candidate : candidates) {
@@ -186,7 +195,8 @@ double SumWeightedFinalStateDensity(
                 "Interaction candidate is neither a CrossSection nor a Decay "
                 "[siren-docs: errors#configuration]");
         }
-        weighted_density += candidate.interaction_density * density;
+        weighted_density += CheckedProbabilityProduct(
+            candidate.interaction_density / normalization, density);
     }
 
     return weighted_density;
@@ -206,10 +216,11 @@ double SignatureAndFinalStateProbabilityInConvention(
     if (proposal) {
         if (densities.matching_signature == 0) return 0.0;
         double density = proposal->DensityIn(detector_model, record, convention);
-        return (densities.matching_signature * density) / densities.total;
+        return CheckedProbabilityProduct(
+            densities.matching_signature / densities.total, density);
     }
-    return SumWeightedFinalStateDensity(densities.candidates, record, convention)
-        / densities.total;
+    return SumWeightedFinalStateDensity(
+        densities.candidates, record, convention, densities.total);
 }
 
 double ModeledBranchFraction(
@@ -333,7 +344,8 @@ double PhysicalFinalStateProbability(
     if(parent_width > 0.0) {
         if(!(densities.total > 0.0) || !std::isfinite(densities.total))
             throw siren::utilities::WeightCalculationError("Invalid modeled interaction rate");
-        probability *= ModeledBranchFraction(interactions, record, parent_width, densities);
+        probability = CheckedProbabilityProduct(probability,
+            ModeledBranchFraction(interactions, record, parent_width, densities));
     }
     return probability;
 }
