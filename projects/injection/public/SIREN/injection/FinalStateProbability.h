@@ -28,6 +28,10 @@ using PhaseSpaceConvention = siren::dataclasses::PhaseSpaceConvention;
 // width, the denominator also includes the interaction density of the decays
 // that no model describes.
 
+// Returns a * b. Throws WeightCalculationError if two positive factors
+// underflow to zero; a negative or nonfinite factor is returned unchanged.
+double CheckedProbabilityProduct(double a, double b);
+
 // Returns the convention common to the interaction models that produce the
 // record's signature, or a default (Unspecified) convention if none does.
 // Throws MeasureCompatibilityError if the models share no measure.
