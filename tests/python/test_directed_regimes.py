@@ -65,9 +65,7 @@ def _run(target, m_chi, E_V1, N=15000, seed=21):
     """Isotropic baseline + 50/50 (isotropic, directed) mixture metrics."""
     iso = siren.injection.Isotropic2BodyProposal(0)
     directed = siren.injection.DetectorDirected2BodyChannel(target, 0)
-    mc = siren.injection.MixtureProposal()
-    mc.channels = [iso, directed]
-    mc.weights = [0.5, 0.5]
+    mc = siren.injection.MixtureProposal([iso, directed])
 
     rng_a = siren.utilities.SIREN_random(seed)
     hit_iso = 0
@@ -270,13 +268,9 @@ def test_nested_mixture_channel_closure_and_composition():
     iso = siren.injection.Isotropic2BodyProposal(0)
     dirA = siren.injection.DetectorDirected2BodyChannel(A, 0)
     dirB = siren.injection.DetectorDirected2BodyChannel(B, 0)
-    inner = siren.injection.MixtureProposal()
-    inner.channels = [dirA, dirB]
-    inner.weights = [0.5, 0.5]
+    inner = siren.injection.MixtureProposal([dirA, dirB])
     nested = inner
-    outer = siren.injection.MixtureProposal()
-    outer.channels = [iso, nested]
-    outer.weights = [0.5, 0.5]
+    outer = siren.injection.MixtureProposal([iso, nested])
 
     # The nested channel presents the inner common topology/measure, so the
     # outer mixture treats it like any other channel.
@@ -324,9 +318,7 @@ G = siren.geometry
 def _run_channel(directed, hit_geo, m_chi, E_V1, N=15000, seed=21):
     """Like _run, but for a pre-built directed channel (e.g. a tiling)."""
     iso = siren.injection.Isotropic2BodyProposal(0)
-    mc = siren.injection.MixtureProposal()
-    mc.channels = [iso, directed]
-    mc.weights = [0.5, 0.5]
+    mc = siren.injection.MixtureProposal([iso, directed])
 
     rng_a = siren.utilities.SIREN_random(seed)
     hit_iso = 0
