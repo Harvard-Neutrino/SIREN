@@ -179,6 +179,17 @@ def test_tuning_floor_and_production_transfer_preserve_exact_coefficients():
     assert production.weights == pilot.weights
 
 
+def test_tuning_levels_reject_a_shared_mixture():
+    from siren.tune import _levels
+
+    leaf = iso_mixture((0.2, 0.8))
+    root = siren.injection.MixtureProposal([leaf])
+    assert _levels([root]) == [root, leaf]
+    shared = siren.injection.MixtureProposal([leaf, leaf])
+    with pytest.raises(siren.errors.ConfigurationError, match="acyclic"):
+        _levels([shared])
+
+
 def test_native_nested_tuning_and_transactional_validation():
     inner=iso_mixture((.2,.8))
     outer=siren.injection.MixtureProposal(
