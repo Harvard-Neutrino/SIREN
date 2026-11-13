@@ -22,7 +22,6 @@
 #include "SIREN/injection/PhysicalProposals.h"
 #include "SIREN/injection/Process.h"
 #include "SIREN/math/TwoBodyKinematics.h"
-#include "SIREN/injection/WeightingUtils.h"
 #include "SIREN/interactions/CrossSection.h"
 #include "SIREN/interactions/Decay.h"
 #include "SIREN/interactions/InteractionCollection.h"
