@@ -105,6 +105,8 @@ private:
     std::vector<std::shared_ptr<FinalStateProposal>> tuning_proposals_;
     std::uint64_t tuning_count_ = 0;
     void CheckTuningState() const;
+    friend void CopyTunedWeights(MixtureProposal & destination,
+                                 MixtureProposal const & source);
 
     struct ConventionEvaluation {
         PhaseSpaceConvention common;
@@ -168,6 +170,10 @@ private:
         weights_ = std::move(loaded.weights_);
     }
 };
+
+// Transfer finalized coefficients between a pilot mixture and its production clone.
+void CopyTunedWeights(MixtureProposal & destination,
+                      MixtureProposal const & source);
 
 // Probe peer densities at points sampled by each proposal.
 std::vector<std::string> ValidateMixtureDensities(

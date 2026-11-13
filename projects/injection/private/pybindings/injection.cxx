@@ -171,6 +171,8 @@ PYBIND11_MODULE(injection,m) {
     ))
     ;
 
+  m.def("_copy_tuned_weights", &CopyTunedWeights, arg("destination"), arg("source"));
+
   m.def("ValidateMixtureDensities", &ValidateMixtureDensities,
         arg("mixture"), arg("random"), arg("detector_model"), arg("template_record"),
         arg("samples_per_proposal") = 100,
