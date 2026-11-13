@@ -93,6 +93,8 @@ private:
     std::vector<std::shared_ptr<FinalStateProposal>> tuning_proposals_;
     std::uint64_t tuning_count_ = 0;
     void CheckTuningState() const;
+    friend void CopyTunedWeights(MixtureProposal & destination,
+                                 MixtureProposal const & source);
 
     void FindConvention();
     void ValidateArchivedWeights() const;
@@ -141,6 +143,10 @@ private:
         convention_ = loaded.convention_;
     }
 };
+
+// Transfer finalized coefficients between a pilot mixture and its production clone.
+void CopyTunedWeights(MixtureProposal & destination,
+                      MixtureProposal const & source);
 
 // Draws points from each proposal of the mixture and evaluates the other
 // proposals' densities there. Returns one message per problem found (densities

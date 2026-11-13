@@ -277,9 +277,26 @@ void MixtureProposal::UpdateWeights(std::string const & rule,
         proposals.push_back(std::move(candidate));
     }
     for(std::size_t i = 0; i < mixtures.size(); ++i) {
-        mixtures[i]->SetWeights(std::move(proposals[i]));
+        mixtures[i]->weights_ = std::move(proposals[i]);
         mixtures[i]->ResetAccumulators(false);
     }
+}
+
+void CopyTunedWeights(MixtureProposal & destination,
+                      MixtureProposal const & source) {
+    if (source.tuning_count_ || destination.tuning_count_) {
+        throw std::invalid_argument("Finish or reset mixture tuning before copying weights");
+    }
+
+    bool same_channels = source.proposals_.size() == destination.proposals_.size();
+    for (std::size_t i = 0; same_channels && i < source.proposals_.size(); ++i)
+        same_channels = source.proposals_[i]->Measure() == destination.proposals_[i]->Measure();
+    if (source.convention_ != destination.convention_ || !same_channels) {
+        throw std::invalid_argument("Tuned weights require matching mixture conventions and channel counts");
+    }
+    source.ValidateArchivedWeights();
+    auto weights = source.weights_;
+    destination.weights_ = std::move(weights);
 }
 
 void MixtureProposal::ResetAccumulators(bool recurse) {
