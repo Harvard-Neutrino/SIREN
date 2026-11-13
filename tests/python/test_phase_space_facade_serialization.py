@@ -49,15 +49,13 @@ def _signature_for(xs, primary_type=_NuMu):
 
 
 def _stateful_mixture(xs, signature):
-    mixture = injection.MixtureProposal(
+    return injection.MixtureProposal(
         [
             injection.PhysicalCrossSectionProposal(xs, signature),
             injection.PhysicalCrossSectionProposal(xs, signature),
         ],
         _WEIGHTS,
-        True,
     )
-    return mixture
 
 
 def _assert_mixture_state(mixture):
