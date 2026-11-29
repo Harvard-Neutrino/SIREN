@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from ._visualization_presets import ACCENT, INK, PANEL, RULE, SOFT
+from ._presets import ACCENT, INK, PANEL, RULE, SOFT
 
 WIDTH = 270     # panel width in points; scaled by the display's pixel density
 _PAD, _GAP = 14, 5

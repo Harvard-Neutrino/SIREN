@@ -6,13 +6,13 @@ import re
 import tempfile
 import time
 
-from ._visualization_display import volume_key
-from ._visualization_job import MeshJob
-from ._visualization_panel import Panel
-from ._visualization_presets import BACKGROUND, OTHER, clean_name, load_presets, normalize_section
-from ._visualization_render import SceneRenderer
-from ._visualization_scene import normalize_regions, prepare_scene, read_mesh
-from .visualization import _GDML_MM_PER_M, _LOW_DENSITY
+from ._display import volume_key
+from ._job import MeshJob
+from ._panel import Panel
+from ._presets import BACKGROUND, OTHER, clean_name, load_presets, normalize_section
+from ._render import SceneRenderer
+from ._scene import normalize_regions, prepare_scene, read_mesh
+from . import _GDML_MM_PER_M, _LOW_DENSITY
 
 
 class ModelSectors:
@@ -23,7 +23,7 @@ class ModelSectors:
     """
 
     def __init__(self, model, boxed=()):
-        from . import visualization
+        from .. import visualization
         self.model, self.boxed = model, frozenset(boxed)
         self.sectors = visualization._sectors(model)
         self._shapes = {}
@@ -49,7 +49,7 @@ class ModelSectors:
 
     def exact_shape(self, index):
         if index not in self._shapes:
-            from . import visualization
+            from .. import visualization
             sector = self.sectors[index]
             self._shapes[index] = visualization._exact_shape(sector.geo)
             if self._shapes[index] is None:
@@ -146,7 +146,7 @@ class ViewSession:
         self.metrics["cutaway_full_detail"] = bool(cutaway and display != "full")
         import vtk
         from pyg4ometry.visualisation import VtkViewerNew
-        from . import visualization as vis
+        from .. import visualization as vis
         self.vtk = vtk
         self.vis = vis
         self.metrics["imports_seconds"] = time.perf_counter() - self.started
@@ -527,7 +527,7 @@ class ViewSession:
     def save_settings(self):
         """Write the presets with the window's choices; the old file is kept beside it."""
         import json
-        from ._visualization_presets import to_json
+        from ._presets import to_json
         data = to_json(self.current_presets())
         load_presets(data)  # what is written must load
         path = self.save_to

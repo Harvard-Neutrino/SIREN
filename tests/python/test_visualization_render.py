@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from siren._visualization_render import SceneRenderer, glyph_components
-from siren._visualization_scene import mesh_arrays, normalize_regions
+from siren.visualization._render import SceneRenderer, glyph_components
+from siren.visualization._scene import mesh_arrays, normalize_regions
 from test_visualization_scene import fixture_gdml, REGIONS
 
 pg = pytest.importorskip('pyg4ometry')
@@ -130,7 +130,7 @@ def test_solid_aliases_instance_without_losing_material_or_pick_identity():
 
 def test_worker_burst_yields_and_keeps_mesh_files_until_consumed(monkeypatch):
     from collections import deque
-    from siren import _visualization_view as view
+    from siren.visualization import _view as view
     session = view.ViewSession.__new__(view.ViewSession)
     now, consumed, frames, closed = [0.], [], [], []
     events = [dict(kind='mesh', index=i) for i in range(100)] + [dict(kind='done')]
@@ -163,7 +163,7 @@ def test_worker_burst_yields_and_keeps_mesh_files_until_consumed(monkeypatch):
 
 
 def test_direct_mesh_actor_is_pickable_without_expanding_prototypes():
-    from siren._visualization_render import polydata
+    from siren.visualization._render import polydata
     renderer, _ = renderer_fixture()
     vertices = np.array([[49., -1., 5.], [51., -1., 5.], [50., 1., 5.]])
     mapper = vtk.vtkPolyDataMapper()
@@ -195,10 +195,10 @@ native_window = pytest.mark.skipif(os.environ.get('SIREN_TEST_VTK_RENDER') != '1
 @native_window
 @pytest.mark.parametrize('grayscale', [False, True])
 def test_native_glyph_pick_and_controls(tmp_path, grayscale):
-    from siren._visualization_view import ViewSession
+    from siren.visualization._view import ViewSession
     session = ViewSession(fixture_gdml(tmp_path / 'a.gdml'), axes=False, legend=False,
                           interactive=False, grayscale=grayscale, cache_dir=tmp_path / 'cache')
-    from siren._visualization_scene import prepare_scene
+    from siren.visualization._scene import prepare_scene
     try:
         prepare_scene(session.path, tmp_path / 'out', emit=session.receive, **session.options)
         v = session.viewer
@@ -239,8 +239,8 @@ def test_native_glyph_pick_and_controls(tmp_path, grayscale):
 @native_window
 @pytest.mark.parametrize('cutter,clipper', [(True, False), (False, True), (True, True)])
 def test_native_sections_and_clipping_keep_instances(tmp_path, cutter, clipper):
-    from siren._visualization_view import ViewSession
-    from siren._visualization_scene import prepare_scene
+    from siren.visualization._view import ViewSession
+    from siren.visualization._scene import prepare_scene
     session = ViewSession(fixture_gdml(tmp_path / 'a.gdml'), axes=False, legend=False,
                           interactive=False, cutter=cutter, clipper=clipper, clip_origin=(-10, 0, 0),
                           display='exterior', regions=REGIONS, cache_dir=tmp_path / 'cache')
@@ -266,7 +266,7 @@ def test_native_sections_and_clipping_keep_instances(tmp_path, cutter, clipper):
 
 @native_window
 def test_native_progress_refinement_deferred_loading_and_camera(tmp_path):
-    from siren._visualization_view import ViewSession
+    from siren.visualization._view import ViewSession
     session = ViewSession(fixture_gdml(tmp_path / 'a.gdml'), axes=False, legend=False,
                           cache_dir=tmp_path / 'cache')
     receive = session.receive
@@ -306,7 +306,7 @@ def test_native_progress_refinement_deferred_loading_and_camera(tmp_path):
 
 @native_window
 def test_native_early_close_cancels_worker(tmp_path):
-    from siren._visualization_view import ViewSession
+    from siren.visualization._view import ViewSession
     session = ViewSession(fixture_gdml(tmp_path / 'a.gdml'), axes=False, legend=False,
                           cache_dir=tmp_path / 'cache')
     jobs = []
@@ -369,8 +369,8 @@ def test_native_direct_mesh_failure_keeps_viewer(tmp_path, detectors_dir, monkey
 
 @native_window
 def test_native_plain_viewer_has_no_legend_and_point_only_picking(tmp_path):
-    from siren._visualization_view import ViewSession
-    from siren._visualization_scene import prepare_scene
+    from siren.visualization._view import ViewSession
+    from siren.visualization._scene import prepare_scene
     session = ViewSession(fixture_gdml(tmp_path / 'a.gdml'), axes=False, legend=True,
                           interactive=False, grayscale=True, picker=False,
                           cache_dir=tmp_path / 'cache')
@@ -410,7 +410,7 @@ def test_pick_orders_hits_by_world_distance_across_scaled_placements():
 
 
 def test_session_surfaces_worker_warnings(monkeypatch):
-    from siren import _visualization_view as view
+    from siren.visualization import _view as view
     session = view.ViewSession.__new__(view.ViewSession)
     session.metrics, session._closing = {}, lambda: False
     with pytest.warns(RuntimeWarning, match='cache disabled'):

@@ -331,7 +331,7 @@ def scene_structure(reg, pg, region_auxtype=None):
 
 def selected_prototypes(scene, show_gas=False, hidden_volumes=(), display="full", only=None,
                         hidden_roles=()):
-    from .visualization import _LOW_DENSITY
+    from . import _LOW_DENSITY
     if display not in ("full", "exterior"):
         raise ValueError("display must be 'full' or 'exterior'")
     selected = []
@@ -353,7 +353,7 @@ def section_holes(scene, selected, overlapping=False):
 
     In an *overlapping* scene (an exported SIREN model) any volume may be one.
     """
-    from .visualization import _LOW_DENSITY
+    from . import _LOW_DENSITY
     if overlapping:
         return sorted({row["prototype"] for row in scene["instances"] if row["parent"] >= 0} -
                       set(selected))
@@ -413,7 +413,7 @@ def prepare_scene(path, output_dir, *, mesh_slices=48, cache=True, cache_dir=Non
     regions = normalize_regions(regions)
     if display == "exterior" and regions is None:
         raise ValueError("display='exterior' requires a regions mapping")
-    from .visualization import _cached_solid_meshes, _read_pyg4ometry_registry
+    from . import _cached_solid_meshes, _read_pyg4ometry_registry
     if emit is None:
         emit = lambda event: None  # noqa: E731
         # Direct callers get Python warnings; a worker's stderr is not shown

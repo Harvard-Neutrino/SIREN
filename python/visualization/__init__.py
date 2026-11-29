@@ -480,7 +480,7 @@ def _material_vis_options(registry, VisOpt, rows=(), opacity=0.9):
     you can see through air to the volumes inside.
     """
     import colorsys
-    from ._visualization_presets import material_row
+    from ._presets import material_row
     dens = {}
     for nm, mt in registry.materialDict.items():
         try:
@@ -792,7 +792,7 @@ def _legend_actor(vtk, reg, mvo, max_entries=18):
 
     Materials of one color share an entry under the name of the densest.
     """
-    from ._visualization_presets import INK, PANEL, RULE, clean_name
+    from ._presets import INK, PANEL, RULE, clean_name
     items, seen = [], set()
     for name, vo in mvo.items():
         if name == "WORLD_VAC":
@@ -903,7 +903,7 @@ def _install_controls(vtk, session, model, bounds, legend=True, bounding_box=Fal
     see the mouse first. Returns a dict of the overlays and ``refresh``, which
     brings them and the renderer up to date.
     """
-    from ._visualization_presets import INK as _INK
+    from ._presets import INK as _INK
     viewer, renderer = session.viewer, session.renderer
     display = renderer.display
     ren, iren = viewer.ren, viewer.iren
@@ -1274,7 +1274,7 @@ def view(model, gdml_path=None, screenshot=None, grayscale=False, axes=True,
         return view_pv(model, screenshot=screenshot, axes=axes, legend=legend, picker=picker)
     if backend != "pyg4ometry":
         raise ValueError("unknown viewer backend: %s" % backend)
-    from ._visualization_view import ViewSession
+    from ._view import ViewSession
     return ViewSession(model, gdml_path, screenshot=screenshot, grayscale=grayscale,
         axes=axes, cutter=cutter, clipper=clipper, clip_origin=clip_origin,
         clip_normal=clip_normal, legend=legend, bounding_box=bounding_box,
