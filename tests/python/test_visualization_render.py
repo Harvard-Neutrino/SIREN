@@ -448,13 +448,3 @@ def test_finish_stage_does_not_accumulate_actors():
     assert len(renderer.material_actors['Steel']) == 1
     assert {'section_xy', 'section_xz', 'section_yz'} <= viewer.actors.keys()
     viewer.renWin.Finalize()
-
-
-@pytest.mark.parametrize('grayscale', [False, True])
-def test_build_viewer_uses_pyg4ometry_names(tmp_path, grayscale):
-    """The viewer behind to_web; pyg4ometry spells its own classes and arguments the British way."""
-    from siren.visualization import _build_viewer
-    _, viewer, _, _, options = _build_viewer(str(fixture_gdml(tmp_path / 'a.gdml')), grayscale=grayscale)
-    assert (options is None) == grayscale
-    assert type(viewer).__name__ == ('VtkViewerNew' if grayscale else 'VtkViewerColouredNew')
-    viewer.renWin.Finalize()

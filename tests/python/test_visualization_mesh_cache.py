@@ -96,6 +96,12 @@ def test_reader_failure_restores_mesh_methods_without_global_patch():
     assert 'mesh' not in vars(solid)
 
 
+def read_registry(path):
+    """The cached GDML read that the viewer's mesh preparation uses."""
+    pg = pytest.importorskip('pyg4ometry')
+    return visualization._read_pyg4ometry_registry(str(path), pg)
+
+
 def gdml(structure):
     return '''<?xml version="1.0"?>
 <gdml>
@@ -142,7 +148,7 @@ def test_shared_multiunion_operands_match_analytic_geometry(tmp_path, monkeypatc
     ordinary = pg.gdml.Reader(str(path)).getRegistry()
     assert calls['shared'] == 5
     calls.clear()
-    _, cached, _, _ = visualization._load_registry(str(path), None)
+    cached = read_registry(path)
     assert calls['shared'] == 1
     expected = {'x': ([-11, -2, -3], [11, 2, 3], 96),
                 'y': ([-2, -21, -3], [2, 21, 3], 96),
@@ -157,7 +163,7 @@ def test_shared_multiunion_operands_match_analytic_geometry(tmp_path, monkeypatc
             assert mesh.isClosed() and mesh.isOutwardOriented()
     assert all('mesh' not in vars(s) for s in cached.solidDict.values())
     # A new load and an explicit edit both construct current geometry.
-    _, fresh, _, _ = visualization._load_registry(str(path), None)
+    fresh = read_registry(path)
     assert calls['shared'] == 2
     fresh.solidDict['shared'].pX = 8
     assert fresh.solidDict['shared'].mesh().volume() == pytest.approx(8 * 4 * 6)
@@ -173,7 +179,8 @@ def test_replicas_keep_eager_logical_volume_meshes(tmp_path):
         <direction x="1"/><width value="2" unit="mm"/><offset value="0" unit="mm"/>
        </replicate_along_axis></replicavol>
       </volume>'''))
-    _, reg, world, _ = visualization._load_registry(str(path), None)
+    reg = read_registry(path)
+    world = reg.getWorldVolume()
     replica = world.daughterVolumes[0]
     assert len(replica.meshes) == 3
     assert [t[1][0] for t in replica.transforms] == [-2, 0, 2]
@@ -194,7 +201,7 @@ def test_divisions_preserve_reader_behavior_when_dimensions_mutate(tmp_path):
        <physvol name="placed_divided"><volumeref ref="divided"/></physvol>
       </volume>'''))
     ordinary = pg.gdml.Reader(str(path)).getRegistry()
-    _, cached, _, _ = visualization._load_registry(str(path), None)
+    cached = read_registry(path)
     # Some pyg4ometry versions alter the mother's expressions during division.
     # A reused solid must reflect the same changes as the ordinary reader.
     for name in ('cube', 'divided', 'world'):

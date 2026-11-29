@@ -18,8 +18,6 @@ Entry points (all with deferred heavy imports so ``import siren`` stays light):
   no pyg4ometry dependency. Every SIREN solid type -- including hollow/phi-cut
   solids and (nested) BooleanGeometry -- is tessellated parametrically; see
   the builder section around :func:`_pv_parametric`.
-* :func:`to_web` -- export the geometry to glTF / a three.js HTML page for the
-  browser (needs ``pip install pygltflib``); headless-friendly.
 * :func:`describe` -- print a material summary (name, density, sector count) for
   headless inspection.
 
@@ -31,7 +29,7 @@ SIREN's own hand-written sub-GDMLs, whose parser treats ``<tube>`` z as a half.
 import math
 from contextlib import contextmanager
 
-__all__ = ["plot_cross_sections", "to_gdml", "view", "view_pv", "to_web",
+__all__ = ["plot_cross_sections", "to_gdml", "view", "view_pv",
            "describe", "at", "list_volumes"]
 
 _PLANES = {
@@ -618,40 +616,6 @@ def _read_pyg4ometry_registry(path, pyg4ometry):
     return CachedReader(path).getRegistry()
 
 
-def _load_registry(model, gdml_path, skip_geo_types=("TriangularMesh",)):
-    """(vis module, registry, world LV, gdml path) for *model* (or a GDML str).
-
-    *skip_geo_types* names geometry classes left out of the GDML (default the
-    TriangularMesh, which the viewer renders directly in VTK via _add_mesh_actors
-    rather than through pyg4ometry's CSG).
-    """
-    import pyg4ometry
-    import tempfile
-    vis = pyg4ometry.visualisation
-    if isinstance(model, str):
-        path = model
-    else:
-        path = gdml_path or tempfile.NamedTemporaryFile(
-            suffix=".gdml", delete=False).name
-        to_gdml(model, path, skip_geo_types=skip_geo_types)
-    reg = _read_pyg4ometry_registry(path, pyg4ometry)
-    return vis, reg, reg.getWorldVolume(), path
-
-
-def _build_viewer(model, gdml_path=None, grayscale=False):
-    """Export+load *model* and return (vis, viewer, registry, path, mvo) with the
-    world logical volume added. The append pipeline is *not* built yet."""
-    vis, reg, world, path = _load_registry(model, gdml_path)
-    mvo = None if grayscale else _material_vis_options(reg, vis.VisualisationOptions)
-    if not grayscale:
-        v = vis.VtkViewerColouredNew(materialVisOptions=mvo,  # pyg4ometry's names
-                                      defaultColour=[0.6, 0.6, 0.6])
-    else:
-        v = vis.VtkViewerNew()
-    v.addLogicalVolume(world)
-    return vis, v, reg, path, mvo
-
-
 def _apply_placement(tris, geo):
     """Transform LOCAL-frame triangle vertices to WORLD frame via the geo's placement."""
     import numpy as np
@@ -735,7 +699,8 @@ def _exact_shape(geo, matrix=None):
 def _add_mesh_actors(vtk, renderer, actors, model, mvo, reg):
     """Render TriangularMesh sectors straight to *renderer*, bypassing pyg4ometry.
 
-    Mesh sectors are skipped in the GDML (see _load_registry); here their triangles
+    The viewer leaves mesh sectors out of its GDML export (``skip_geo_types`` of
+    :func:`to_gdml`); here their triangles
     (TriangularMesh.GetTriangles(), via pyvista PolyData) become VTK actors colored
     on the same log-density scale as _material_vis_options.
     """
@@ -2250,38 +2215,3 @@ def view_pv(model, screenshot=None, region=None, region_center=None, max_extent=
         return screenshot
     pl.show()
     return drawn
-
-
-def to_web(model, path, gdml_path=None, single_instance=False):
-    """Export *model* for the browser via pyg4ometry's own exporters.
-
-    The *path* extension selects the format:
-
-    * ``.gltf`` / ``.glb`` -- a glTF scene (``exportGLTFScene``). Geometry and
-      structure are exact; note pyg4ometry assigns *random* PBR colors here.
-    * ``.html`` -- a self-contained three.js page (``exportThreeJSScene``,
-      which also emits the ``.gltf`` and ``.css`` beside it).
-
-    Both paths need ``pip install pygltflib`` (the HTML path also needs jinja2);
-    a clear error is raised if a dependency is missing. Unlike the interactive
-    :func:`view`, this needs no display, so it works headless.
-    :returns: *path*.
-    """
-    vis, v, reg, gpath, mvo = _build_viewer(model, gdml_path)
-    low = str(path).lower()
-    if low.endswith((".gltf", ".glb")):
-        try:
-            import pygltflib  # noqa: F401
-        except Exception:
-            raise RuntimeError("glTF export needs: pip install pygltflib")
-        v.exportGLTFScene(path, singleInstance=single_instance)
-    elif low.endswith((".html", ".htm")):
-        try:
-            import pygltflib  # noqa: F401
-            import jinja2  # noqa: F401
-        except Exception:
-            raise RuntimeError("HTML export needs: pip install pygltflib jinja2")
-        v.exportThreeJSScene(str(path).rsplit(".", 1)[0])
-    else:
-        raise ValueError("unknown web-export extension (use .gltf/.glb/.html): %r" % path)
-    return path
