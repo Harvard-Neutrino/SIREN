@@ -39,7 +39,8 @@ the pyg4ometry import, so on-demand loads take a few seconds to start.
 | `save_to` | presets file | Where **Save settings** writes; `./siren-view.json` without a presets file. |
 | `clipper` | `False` | Start with a section through `clip_origin` (mm) with normal `clip_normal`, and a plane to drag. |
 | `cutter` | `False` | Colored outlines in the x, y and z planes. Sections and outlines force `display="full"`. |
-| `colored`, `axes`, `legend`, `bounding_box`, `picker`, `near_frac` | | Usual display controls. |
+| `grayscale` | `False` | One half-transparent gray for every volume, without the panel, legend or edge lines. |
+| `axes`, `legend`, `bounding_box`, `picker`, `near_frac` | | Usual display controls. |
 
 Cache files are disposable numeric NPZ files (no pickles), keyed by input and
 included-file contents, resolution, backend and library versions. Corrupt

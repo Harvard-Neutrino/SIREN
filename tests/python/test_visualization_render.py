@@ -193,11 +193,11 @@ native_window = pytest.mark.skipif(os.environ.get('SIREN_TEST_VTK_RENDER') != '1
 
 
 @native_window
-@pytest.mark.parametrize('colored', [True, False])
-def test_native_glyph_pick_and_controls(tmp_path, colored):
+@pytest.mark.parametrize('grayscale', [False, True])
+def test_native_glyph_pick_and_controls(tmp_path, grayscale):
     from siren._visualization_view import ViewSession
     session = ViewSession(fixture_gdml(tmp_path / 'a.gdml'), axes=False, legend=False,
-                          interactive=False, colored=colored, cache_dir=tmp_path / 'cache')
+                          interactive=False, grayscale=grayscale, cache_dir=tmp_path / 'cache')
     from siren._visualization_scene import prepare_scene
     try:
         prepare_scene(session.path, tmp_path / 'out', emit=session.receive, **session.options)
@@ -220,8 +220,16 @@ def test_native_glyph_pick_and_controls(tmp_path, colored):
                    for a in session.renderer.material_actors['Steel'])
         v.iren.SetKeyEventInformation(0, 0, 'v', 0, 'v')
         v.interactorStyle.InvokeEvent('KeyPressEvent')
-        assert all(a.GetProperty().GetOpacity() == pytest.approx(.9 if colored else .5)
+        assert all(a.GetProperty().GetOpacity() == pytest.approx(.5 if grayscale else .9)
                    for a in session.renderer.material_actors['Steel'])
+        # Without a panel, shift+right-click points to the v key to show the volume again.
+        v.iren.SetEventInformation(round(x), round(y), 0, 1)
+        v.interactorStyle.InvokeEvent('RightButtonPressEvent')
+        assert session.renderer.volume_style('cube')[2] is False
+        assert session.controls['pick'].GetInput().endswith('press v to show it again')
+        v.iren.SetKeyEventInformation(0, 0, 'v', 0, 'v')
+        v.interactorStyle.InvokeEvent('KeyPressEvent')
+        assert session.renderer.volume_style('cube')[2] is True
     finally:
         if session.job is not None:
             session.job.close()
@@ -364,7 +372,7 @@ def test_native_plain_viewer_has_no_legend_and_point_only_picking(tmp_path):
     from siren._visualization_view import ViewSession
     from siren._visualization_scene import prepare_scene
     session = ViewSession(fixture_gdml(tmp_path / 'a.gdml'), axes=False, legend=True,
-                          interactive=False, colored=False, picker=False,
+                          interactive=False, grayscale=True, picker=False,
                           cache_dir=tmp_path / 'cache')
     try:
         prepare_scene(session.path, tmp_path / 'out', emit=session.receive, **session.options)

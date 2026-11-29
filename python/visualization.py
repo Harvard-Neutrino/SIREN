@@ -638,12 +638,12 @@ def _load_registry(model, gdml_path, skip_geo_types=("TriangularMesh",)):
     return vis, reg, reg.getWorldVolume(), path
 
 
-def _build_viewer(model, gdml_path=None, colored=True):
+def _build_viewer(model, gdml_path=None, grayscale=False):
     """Export+load *model* and return (vis, viewer, registry, path, mvo) with the
     world logical volume added. The append pipeline is *not* built yet."""
     vis, reg, world, path = _load_registry(model, gdml_path)
-    mvo = _material_vis_options(reg, vis.VisualisationOptions) if colored else None
-    if colored:
+    mvo = None if grayscale else _material_vis_options(reg, vis.VisualisationOptions)
+    if not grayscale:
         v = vis.VtkViewerColoredNew(materialVisOptions=mvo,
                                      defaultColor=[0.6, 0.6, 0.6])
     else:
@@ -1155,10 +1155,12 @@ def _install_controls(vtk, viewer, reg, mvo, model, bounds,
         return True
 
     def hide(picked, material):
-        """Shift+right-click: hide the clicked volume, or its material without a panel."""
+        """Shift+right-click: hide the clicked volume, or its material if the volume is unknown."""
         if session is not None and picked and "prototype" in picked:
             session.hide_volume(picked["prototype"])
-            return "\nhidden: tick it under Volumes in the panel to show it again"
+            if session.panel is not None and session.panel.visible:
+                return "\nhidden: tick it under Volumes in the panel to show it again"
+            return "\nhidden: press v to show it again"
         if material in mat_actors:
             state["hidden"].add(material)
             refresh_materials()
@@ -1319,7 +1321,7 @@ def _install_controls(vtk, viewer, reg, mvo, model, bounds,
     return state
 
 
-def view(model, gdml_path=None, screenshot=None, colored=True, axes=True,
+def view(model, gdml_path=None, screenshot=None, grayscale=False, axes=True,
          cutter=False, clipper=False, clip_origin=(0.0, 0.0, 0.0),
          clip_normal=(1.0, 0.0, 0.0), legend=True, bounding_box=False,
          picker=True, interactive=True, mesh_slices=_MESH_SLICES,
@@ -1371,7 +1373,8 @@ def view(model, gdml_path=None, screenshot=None, colored=True, axes=True,
     Supply a dictionary as ``timings`` to receive phase times, actual first-frame
     times, cache counts and prototype/placement statistics; True prints them.
     ``progress`` controls the loading overlay. ``preview_slices`` sets preview
-    resolution (None disables the preview). ``colored``, ``axes``, ``legend``,
+    resolution (None disables the preview). ``grayscale`` draws every volume in
+    one half-transparent gray, without the panel, legend or edge lines. ``axes``, ``legend``,
     ``bounding_box``, ``picker`` and ``near_frac`` control the usual display.
     Right-click identifies placed GDML volumes or queries a supplied SIREN
     model; shift-right-click hides that material. 'h' shows keyboard controls.
@@ -1384,7 +1387,7 @@ def view(model, gdml_path=None, screenshot=None, colored=True, axes=True,
     if backend != "pyg4ometry":
         raise ValueError("unknown viewer backend: %s" % backend)
     from ._visualization_view import ViewSession
-    return ViewSession(model, gdml_path, screenshot=screenshot, colored=colored,
+    return ViewSession(model, gdml_path, screenshot=screenshot, grayscale=grayscale,
         axes=axes, cutter=cutter, clipper=clipper, clip_origin=clip_origin,
         clip_normal=clip_normal, legend=legend, bounding_box=bounding_box,
         picker=picker, interactive=interactive, mesh_slices=mesh_slices,
@@ -2341,7 +2344,7 @@ def to_web(model, path, gdml_path=None, single_instance=False):
     :func:`view`, this needs no display, so it works headless.
     :returns: *path*.
     """
-    vis, v, reg, gpath, mvo = _build_viewer(model, gdml_path, colored=True)
+    vis, v, reg, gpath, mvo = _build_viewer(model, gdml_path)
     low = str(path).lower()
     if low.endswith((".gltf", ".glb")):
         try:
