@@ -361,7 +361,7 @@ def to_gdml(model, path, world_margin=2.0, region=None, region_center=None,
 
     if hi[0] < lo[0]:
         lo, hi = [-1, -1, -1], [1, 1, 1]
-    # World box is centerd at the origin, so its half-extent on each axis must
+    # World box is centered at the origin, so its half-extent on each axis must
     # reach the farthest sector (plus a margin). GDML <box> x/y/z are FULL
     # lengths, so double it -- else the world is half the size it needs to be and
     # the outer sectors poke out of it.
@@ -644,8 +644,8 @@ def _build_viewer(model, gdml_path=None, grayscale=False):
     vis, reg, world, path = _load_registry(model, gdml_path)
     mvo = None if grayscale else _material_vis_options(reg, vis.VisualisationOptions)
     if not grayscale:
-        v = vis.VtkViewerColoredNew(materialVisOptions=mvo,
-                                     defaultColor=[0.6, 0.6, 0.6])
+        v = vis.VtkViewerColouredNew(materialVisOptions=mvo,  # pyg4ometry's names
+                                      defaultColour=[0.6, 0.6, 0.6])
     else:
         v = vis.VtkViewerNew()
     v.addLogicalVolume(world)

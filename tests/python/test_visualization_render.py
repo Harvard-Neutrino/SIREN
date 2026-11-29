@@ -386,8 +386,8 @@ def test_pick_orders_hits_by_world_distance_across_scaled_placements():
     viewer = SimpleNamespace(ren=vtk.vtkRenderer(), actors={}, cutterOrigins={}, bClipper=False)
     renderer = SceneRenderer(viewer)
     near, far = np.eye(4), np.eye(4)
-    near[2, 3] = 20                      # unit box centerd at z=20
-    far[:3, :3] = np.diag([1, 1, 10])    # stretched box centerd at z=0, top at z=+30
+    near[2, 3] = 20                      # unit box centered at z=20
+    far[:3, :3] = np.diag([1, 1, 10])    # stretched box centered at z=0, top at z=+30
     proto = {'box': dict(name='box', material='Steel', density=7.8, role='')}
     renderer.set_structure(dict(prototypes=proto, instances=[
         dict(prototype='box', name='far', matrix=far.tolist()),
@@ -438,4 +438,14 @@ def test_finish_stage_does_not_accumulate_actors():
     assert counts[0] == counts[1] == counts[2]
     assert len(renderer.material_actors['Steel']) == 1
     assert {'section_xy', 'section_xz', 'section_yz'} <= viewer.actors.keys()
+    viewer.renWin.Finalize()
+
+
+@pytest.mark.parametrize('grayscale', [False, True])
+def test_build_viewer_uses_pyg4ometry_names(tmp_path, grayscale):
+    """The viewer behind to_web; pyg4ometry spells its own classes and arguments the British way."""
+    from siren.visualization import _build_viewer
+    _, viewer, _, _, options = _build_viewer(str(fixture_gdml(tmp_path / 'a.gdml')), grayscale=grayscale)
+    assert (options is None) == grayscale
+    assert type(viewer).__name__ == ('VtkViewerNew' if grayscale else 'VtkViewerColouredNew')
     viewer.renWin.Finalize()
