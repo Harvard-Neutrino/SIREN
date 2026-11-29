@@ -156,6 +156,7 @@ def test_cuts_through_models_agree_with_siren(detectors_dir, tmp_path, detector,
     """Earth shells, sectors the GDML holds as boxes, and overlapping levels."""
     from siren import visualization
     from siren.visualization import _scene as scenes
+    from siren.visualization._common import _sector_density
     from siren.visualization._view import ModelSectors
     from siren.detector import DetectorModel, GeometryPosition
     from siren.math import Vector3D
@@ -184,7 +185,7 @@ def test_cuts_through_models_agree_with_siren(detectors_dir, tmp_path, detector,
         for p in points:
             place = model.GeoPositionToDetPosition(GeometryPosition(Vector3D(*(p / 1000))))
             sector = model.GetContainingSector(place)
-            want = sector.name if visualization._sector_density(sector) > .05 else None
+            want = sector.name if _sector_density(sector) > .05 else None
             index = cut.find(p)
             differ += want != (None if index is None else names[scene['instances'][index]['level']])
         assert differ <= 6, normal  # facets of round surfaces
@@ -340,7 +341,7 @@ def test_feature_lines_skip_facets_of_round_surfaces():
 
 
 def test_materials_keep_density_colors_unless_a_preset_names_them():
-    from siren.visualization import _material_vis_options
+    from siren.visualization._common import _material_vis_options
     registry = SimpleNamespace(materialDict={n: SimpleNamespace(density=d) for n, d in
                                              [('AIR', .001), ('MANTLE', 4.), ('ROCK', 2.65), ('CORE', 12.)]})
     plain = _material_vis_options(registry, pg.visualisation.VisualisationOptions)

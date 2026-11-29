@@ -342,7 +342,7 @@ def test_native_siren_model_and_temporary_export_cache(tmp_path, detectors_dir):
 
 def test_direct_mesh_actors_do_not_need_pyvista_without_mesh_sectors(monkeypatch):
     import sys
-    from siren.visualization import _add_mesh_actors
+    from siren.visualization._pyvista import _add_mesh_actors
     monkeypatch.setitem(sys.modules, 'pyvista', None)  # import raises ImportError
     model = SimpleNamespace(Sectors=[SimpleNamespace(geo=SimpleNamespace(), material_id=0)])
     assert _add_mesh_actors(vtk, vtk.vtkRenderer(), {}, model, None, SimpleNamespace(materialDict={})) == 0
@@ -352,13 +352,14 @@ def test_direct_mesh_actors_do_not_need_pyvista_without_mesh_sectors(monkeypatch
 def test_native_direct_mesh_failure_keeps_viewer(tmp_path, detectors_dir, monkeypatch):
     from siren.detector import DetectorModel
     from siren import visualization
+    from siren.visualization import _pyvista
     model = DetectorModel()
     base = detectors_dir / 'CCM' / 'CCM-v1'
     model.LoadMaterialModel(str(base / 'materials.dat'))
     model.LoadDetectorModel(str(base / 'densities.dat'))
     def broken(*args, **kwargs):
         raise ImportError("No module named 'pyvista'")
-    monkeypatch.setattr(visualization, '_add_mesh_actors', broken)
+    monkeypatch.setattr(_pyvista, '_add_mesh_actors', broken)
     stats = {}
     with pytest.warns(RuntimeWarning, match='pyvista'):
         result = visualization.view(model, screenshot=tmp_path / 'model.png', axes=False,

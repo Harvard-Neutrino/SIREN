@@ -12,7 +12,10 @@ from ._panel import Panel
 from ._presets import BACKGROUND, OTHER, clean_name, load_presets, normalize_section
 from ._render import SceneRenderer
 from ._scene import normalize_regions, prepare_scene, read_mesh
-from . import _GDML_MM_PER_M, _LOW_DENSITY
+from . import _pyvista
+from ._common import _GDML_MM_PER_M, _LOW_DENSITY, _scene_bounds, _sectors
+from ._controls import _install_controls, _text_actor
+from ._gdml import to_gdml
 
 
 class ModelSectors:
@@ -23,9 +26,8 @@ class ModelSectors:
     """
 
     def __init__(self, model, boxed=()):
-        from .. import visualization
         self.model, self.boxed = model, frozenset(boxed)
-        self.sectors = visualization._sectors(model)
+        self.sectors = _sectors(model)
         self._shapes = {}
 
     @staticmethod
@@ -49,9 +51,8 @@ class ModelSectors:
 
     def exact_shape(self, index):
         if index not in self._shapes:
-            from .. import visualization
             sector = self.sectors[index]
-            self._shapes[index] = visualization._exact_shape(sector.geo)
+            self._shapes[index] = _pyvista._exact_shape(sector.geo)
             if self._shapes[index] is None:
                 import warnings
                 warnings.warn("sector %s has no exact shape to cut and is left out of sections "
@@ -146,9 +147,7 @@ class ViewSession:
         self.metrics["cutaway_full_detail"] = bool(cutaway and display != "full")
         import vtk
         from pyg4ometry.visualisation import VtkViewerNew
-        from .. import visualization as vis
         self.vtk = vtk
-        self.vis = vis
         self.metrics["imports_seconds"] = time.perf_counter() - self.started
         self.viewer = VtkViewerNew(defaultCutters=bool(cutter), axisCubeWidget=bool(axes))
         self.viewer.ren.SetBackground(*BACKGROUND)
@@ -183,7 +182,7 @@ class ViewSession:
             self.panel.place(self.viewer.ren)
             self.viewer.renWin.AddObserver("ModifiedEvent", self._resized)
             self._size = None
-        self.status = vis._text_actor(vtk, "Loading geometry...", .02, .96, size=18, anchor="tl")
+        self.status = _text_actor(vtk, "Loading geometry...", .02, .96, size=18, anchor="tl")
         self.status.SetVisibility(bool(progress))
         self.viewer.ren.AddViewProp(self.status)
         self.viewer.iren.AddObserver("ExitEvent", self._exited)
@@ -200,7 +199,7 @@ class ViewSession:
                     with tempfile.NamedTemporaryFile(suffix=".gdml", delete=False) as out:
                         gdml_path = out.name
                 self.path = str(Path(gdml_path).resolve())
-                stats = vis.to_gdml(model, self.path, skip_geo_types=("TriangularMesh",))
+                stats = to_gdml(model, self.path, skip_geo_types=("TriangularMesh",))
                 self.sectors = ModelSectors(model, stats["bbox_sectors"])
         except BaseException:
             # run() never starts, so its window teardown must happen here.
@@ -318,7 +317,7 @@ class ViewSession:
     def slider_range(self):
         """Reach of the slider: the part of the model in view, so zooming refines it."""
         import math
-        bounds = self.vis._scene_bounds(self.viewer)
+        bounds = _scene_bounds(self.viewer)
         if bounds is None:
             return -1., 1.
         i = "xyz".index(self.slider_axis)
@@ -548,7 +547,7 @@ class ViewSession:
         if self.plane_widget is not None:
             self._drop_plane_widget()
             return
-        bounds = self.vis._scene_bounds(self.viewer)
+        bounds = _scene_bounds(self.viewer)
         if bounds is None:
             return
         if self.renderer.plane is None:
@@ -673,7 +672,7 @@ class ViewSession:
         if not self.direct_meshes_added and self.model is not None:
             self.direct_meshes_added = True
             try:
-                self.vis._add_mesh_actors(self.vtk, v.ren, v.actors, self.model,
+                _pyvista._add_mesh_actors(self.vtk, v.ren, v.actors, self.model,
                                           None if self.grayscale else self.renderer.options,
                                           self.renderer.registry)
             except Exception as exc:
@@ -692,7 +691,7 @@ class ViewSession:
                     colour=list(actor.GetProperty().GetColor()), alpha=actor.GetProperty().GetOpacity())
                 if actor not in self.renderer.material_actors[material]:
                     self.renderer.material_actors[material].append(actor)
-        bounds = self.vis._scene_bounds(v)
+        bounds = _scene_bounds(v)
         if self.axes and self.panel is None and not self.axes_added and bounds is not None:
             span = max(bounds[1] - bounds[0], bounds[3] - bounds[2], bounds[5] - bounds[4])
             v.addAxes(length=.12 * span, origin=[(bounds[i] + bounds[i+1]) / 2 for i in (0, 2, 4)])
@@ -706,7 +705,7 @@ class ViewSession:
             self.axes_added = True
         if self.controls is None:
             # The panel lists the materials; without it a legend may.
-            self.controls = self.vis._install_controls(
+            self.controls = _install_controls(
                 self.vtk, self, self.model if self.picker else None, bounds,
                 legend=self.legend and self.panel is None,
                 bounding_box=self.bounding_box, near_frac=self.near_frac)
