@@ -160,8 +160,7 @@ def resource_package_dir():
     This is a convenience method used by ``resource_dirs`` and siren
     entry point scripts.
     """
-    from importlib.resources import files
-    return str(files("siren") / "resources")
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "resources")
 
 
 # from imageio
