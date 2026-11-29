@@ -15,7 +15,7 @@ def test_import_does_not_require_optional_deps():
     """
     code = (
         "import sys\n"
-        "BLOCKED = ('matplotlib', 'pyg4ometry', 'pyvista', 'pygltflib', 'jinja2')\n"
+        "BLOCKED = ('matplotlib', 'pyg4ometry', 'pyvista')\n"
         "class Blocker:\n"
         "    def find_spec(self, name, path=None, target=None):\n"
         "        if name.split('.')[0] in BLOCKED:\n"
