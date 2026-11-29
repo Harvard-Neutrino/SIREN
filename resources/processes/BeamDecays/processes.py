@@ -150,8 +150,7 @@ class _MuonDecayPhysics:
         self.E_phi_max = (M_MU ** 2 - M_E ** 2) / (2.0 * M_MU)
 
     def _matel_sq(self, E_nu, E_phi):
-        return (32.0 * G_F ** 2 * self.m_M * E_phi
-                * (self.m_M ** 2 - self.m_l ** 2 - 2.0 * self.m_M * E_phi))
+        return 64 * G_F**2 * self.m_M**2 * E_phi * max(self.E_phi_max - E_phi, 0.)
 
     def _E_phi_limits(self, E_nu):
         """Kinematically allowed E_phi range at fixed E_nu (rest frame)."""
@@ -187,11 +186,8 @@ class MuonThreeBodyDecay(siren.DecayModel):
     The axis arrives per event through the pol_x/pol_y/pol_z interaction
     parameters (detector-frame components, filled by the dk2nu reader);
     its magnitude is the polarization degree, and a missing or zero axis
-    gives the unpolarized average. total_width() integrates the
-    spin-averaged matrix element numerically -- polarization does not
-    change the width -- which keeps FinalStateProbability normalized
-    against exactly what sample() draws; it lands within QED radiative
-    corrections (about half a percent) of hbar/tau_mu.
+    gives the unpolarized average. The tree-level integral normalizes the
+    shape. The measured muon lifetime sets the inclusive propagation width.
     """
 
     measure = siren.Measure.Recursive2Body(
@@ -215,7 +211,7 @@ class MuonThreeBodyDecay(siren.DecayModel):
                           Particle.ParticleType(self.pdgid_nu_e))
 
         self._physics = _MuonDecayPhysics()
-        self._total = self._physics.total_width()
+        self._tree_width = self._physics.total_width()
         self._max_matel = three_body.find_max_weight(self._physics)
 
     @staticmethod
@@ -228,7 +224,7 @@ class MuonThreeBodyDecay(siren.DecayModel):
             raise ValueError("muon polarization requires all three components")
         axis = np.array([parameters[k] for k in keys], dtype=float)
         length = np.linalg.norm(axis)
-        if not np.isfinite(length) or length > 1 + 32 * np.finfo(float).eps:
+        if not np.isfinite(length) or length > 1 + float(np.finfo(np.float32).eps):
             raise ValueError("muon polarization must have finite norm at most one")
         if length == 0:
             return None
@@ -245,13 +241,13 @@ class MuonThreeBodyDecay(siren.DecayModel):
         return max(1.0 - float(np.dot(pol, P_phi_rest[1:])) / E, 0.0)
 
     def total_width(self):
-        return self._total
+        return HBAR / TAU_MU
 
     def differential_width(self, record):
         if record.signature != self._signature():
             return 0.0
         density = three_body.final_state_probability(
-            self._physics, self._total,
+            self._physics, self._tree_width,
             self.pdgid_nu_mu, self.pdgid_nu_e, record)
         if density <= 0.0:
             return 0.0
@@ -267,7 +263,7 @@ class MuonThreeBodyDecay(siren.DecayModel):
             P_phi_rest = three_body.boost_to_rest(
                 record.primary_momentum, record.secondary_momenta[idx], M_MU, daughter_mass=0.)
             density *= self._polarization_factor(pol, P_phi_rest)
-        return density * self._total
+        return density * self.total_width()
 
     def density_variables(self):
         return ["s_pair", "cos_theta_sub"]
