@@ -16,9 +16,10 @@ BeamDecays models, so the chain is
 
 The parent vertex is weighted in Fixed mode (the dk2nu row already records the
 decay) and aims the neutrino at the active volume with a physical fallback.
-The neutrino can upscatter along its path from the source, on argon by default or, with --all-targets, on every nucleus of the
-site so that long-lived N4s produced upstream count too. The weighter removes
-every bias. Event weights are per POT, so the outputs of the species add.
+The neutrino can upscatter along its path from the source, on argon by default
+or, with --all-targets, on every nucleus of the site. The weighted rates per POT
+sum the selected pion, kaon and muon modes. Other beam channels, including
+semileptonic kaon decays, would need separate contributions.
 This example uses the SBND or ICARUS active-volume approximation.
 
 Requires the external-source, Simulation and directed-proposal interfaces,
@@ -131,7 +132,7 @@ hnl = siren.Vertex(
 
 def parent_vertex(pdg, decay, parents):
     """A recorded parent decaying at its dk2nu vertex, aiming nu_mu at the TPC."""
-    if abs(pdg) == 13:  # three-body: the electron is the spectator
+    if pdg == 13:  # mu- -> e- nu_mu anti-nu_e
         aim = channels.toward_3body("NuMu", fiducial, spectator="EMinus")
     else:
         aim = channels.toward("NuMu", fiducial)
