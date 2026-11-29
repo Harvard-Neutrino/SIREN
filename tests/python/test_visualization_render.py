@@ -373,20 +373,20 @@ def test_native_plain_viewer_has_no_legend_and_point_only_picking(tmp_path):
     from siren._visualization_scene import prepare_scene
     session = ViewSession(fixture_gdml(tmp_path / 'a.gdml'), axes=False, legend=True,
                           interactive=False, grayscale=True, picker=False,
-                          instancing=False,  # VTK's cell picker cannot hit glyph instances
                           cache_dir=tmp_path / 'cache')
     try:
         prepare_scene(session.path, tmp_path / 'out', emit=session.receive, **session.options)
         assert session.controls['legend'] is None
         # A right-click on the cube reports the point, not the volume.
         v = session.viewer
-        v.renWin.Render()  # VTK's cell picker needs a drawn frame
         v.ren.SetWorldPoint(-10, 0, 3, 1)
         v.ren.WorldToDisplay()
         x, y, _ = v.ren.GetDisplayPoint()
         v.iren.SetEventInformation(round(x), round(y), 0, 0)
         v.interactorStyle.InvokeEvent('RightButtonPressEvent')
-        assert session.picked is None and 'point' in session.controls['pick'].GetInput()
+        text = session.controls['pick'].GetInput()
+        # The cube sits at x = -10 mm.
+        assert session.picked is None and text.startswith('point  (-0.01, ') and 'cube' not in text
     finally:
         session.viewer.renWin.Finalize()
 

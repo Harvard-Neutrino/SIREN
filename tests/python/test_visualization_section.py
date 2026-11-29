@@ -458,6 +458,11 @@ def test_native_panel_clicks_cut_hide_and_restore(tmp_path):
         assert not any(a.GetVisibility() for a in session.renderer.actor_instances
                        if session.renderer.actor_prototype[a] == 'cube')
         assert 'Volumes' in session.controls['pick'].GetInput()
+        # A right-click on the panel leaves the message and the picked volume alone.
+        message = session.controls['pick'].GetInput()
+        iren.SetEventInformation(int(panel.pixel_width() / 2), round(y), 0, 0)
+        session.viewer.interactorStyle.InvokeEvent('RightButtonPressEvent')
+        assert session.controls['pick'].GetInput() == message and session.picked == 'cube'
         click('Recolor')
         press(panel.find('box', ('volume', 'cube')))
         assert session.renderer.volume_style('cube')[2] and session.palette is None

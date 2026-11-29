@@ -1010,13 +1010,8 @@ def _install_controls(vtk, session, model, bounds, legend=True, bounding_box=Fal
         bbox_actor.SetVisibility(bool(bounding_box))
         ren.AddViewProp(bbox_actor)
 
-    # picker=False keeps the point-only right-click of the plain viewer.
-    pick_scene = renderer.pick if session.picker else None
-    picker = vtk.vtkCellPicker()
-    picker.SetTolerance(0.0005)
-
     state.update(pick=pick_txt, help=help_txt, hint=hint_txt, legend=legend_actor,
-                 bbox=bbox_actor, cutters=cutter_actors, cutters_visible=True, picker=picker)
+                 bbox=bbox_actor, cutters=cutter_actors, cutters_visible=True)
 
     def refresh():
         """Bring the renderer, the overlays and the clipping up to date."""
@@ -1102,21 +1097,26 @@ def _install_controls(vtk, session, model, bounds, legend=True, bounding_box=Fal
 
     def on_right(obj, event):
         x, y = iren.GetEventPosition()
-        picked = pick_scene(x, y) if pick_scene else None
-        if pick_scene:
-            valid = picked is not None
-        else:
-            valid = state["picker"].Pick(x, y, 0, ren) and state["picker"].GetActor() is not None
-        if not valid:
+        if session.panel is not None and session.panel.contains(x):
+            return  # the panel has nothing to identify
+        # The renderer's own pick sees instanced copies, cut faces and through
+        # see-through surfaces, which VTK's pickers do not.
+        picked = renderer.pick(x, y)
+        if picked is None:
             pick_txt.SetInput("(nothing under cursor)")
             render()
             return
-        if picked and "prototype" in picked:
+        wx, wy, wz = picked["position"]
+        point = "point  (%.2f, %.2f, %.2f) m" % (wx / _GDML_MM_PER_M, wy / _GDML_MM_PER_M, wz / _GDML_MM_PER_M)
+        if not session.picker:
+            pick_txt.SetInput(point)  # picker=False: the point only
+            render()
+            return
+        if "prototype" in picked:
             session.note_pick(picked)
-        wx, wy, wz = picked["position"] if picked else state["picker"].GetPickPosition()
         if model is None:
-            label = "point  (%.2f, %.2f, %.2f) m" % (wx / _GDML_MM_PER_M, wy / _GDML_MM_PER_M, wz / _GDML_MM_PER_M)
-            if picked and "name" in picked:
+            label = point
+            if "name" in picked:
                 label += "\n%s\n%s" % (picked["name"], picked["material"])
                 if iren.GetShiftKey():
                     label += hide(picked, picked["material"])
