@@ -97,8 +97,8 @@ selected by mode, use `MesonTwoBodyLeptonicDecay(321, recorded_channel=True)`
 and `Fixed()`. In this conditional distribution the branch probability is one.
 The measured muon lifetime sets the propagation width. The integrated tree-level
 width normalizes the polarized decay shape. The rest-frame polarization vector
-uses the dk2nu convention. A norm exceeding one by at most a float32 rounding
-unit is projected to one, and larger or nonfinite norms raise an error.
+uses the dk2nu convention. A norm exceeding one by at most float32 machine
+epsilon (2⁻²³) is projected to one, and larger or nonfinite norms raise an error.
 
 The [charm example](../resources/examples/example1/DIS_IceCube_charm.py)
 uses the Vertex injector with external charm splines. The

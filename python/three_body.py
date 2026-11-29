@@ -29,7 +29,7 @@ __all__ = [
 def _validate_masses(m_M, m_l, m_phi):
     """Return double-precision masses and the neutrino energy limit."""
     # NumPy's weak scalar promotion otherwise retains float32 arithmetic,
-    # even though math.ulp and the native random generator use doubles.
+    # even though the tolerance and native random generator use doubles.
     m_M, m_l, m_phi = float(m_M), float(m_l), float(m_phi)
     if (not all(math.isfinite(m) for m in (m_M, m_l, m_phi))
             or m_l < 0 or m_phi < 0 or not m_M > m_l + m_phi > 0):
@@ -373,7 +373,7 @@ def final_state_probability(physics, total_width, pdgid_nu, pdgid_phi,
     E_nu_rf = boost_to_rest(parent, nu, m_M, daughter_mass=0.)[0]
     E_phi_rf = boost_to_rest(parent, phi, m_M, daughter_mass=m_phi)[0]
 
-    tolerance = 64 * math.ulp(m_M)
+    tolerance = 64 * float(np.spacing(m_M))
     if E_nu_rf < -tolerance or E_nu_rf > limit + tolerance:
         return 0.0
     E_nu_rf = min(max(E_nu_rf, 0.0), limit)
