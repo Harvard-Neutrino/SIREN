@@ -155,24 +155,22 @@ def test_boolean_cuts_combine_in_the_plane():
 def test_cuts_through_models_agree_with_siren(detectors_dir, tmp_path, detector, half):
     """Earth shells, sectors the GDML holds as boxes, and overlapping levels."""
     from siren import _visualization_scene as scenes, visualization
-    from siren._visualization_view import ViewSession
+    from siren._visualization_view import ModelSectors
     from siren.detector import DetectorModel, GeometryPosition
     from siren.math import Vector3D
     pytest.importorskip('pyvista')
     model = DetectorModel()
     model.LoadMaterialModel(str(detectors_dir / detector / 'materials.dat'))
     model.LoadDetectorModel(str(detectors_dir / detector / 'densities.dat'))
-    session = ViewSession.__new__(ViewSession)
-    session.model, session.vis = model, visualization
     stats = visualization.to_gdml(model, str(tmp_path / 'm.gdml'))
-    session.boxed = set(stats['bbox_sectors'])
+    sectors = ModelSectors(model, stats['bbox_sectors'])
     events = []
     scenes.prepare_scene(tmp_path / 'm.gdml', tmp_path / 'out', overlapping=True, cache=False,
                          emit=events.append)
     scene = events[0]['scene']
-    session._set_levels(scene)
+    sectors.set_levels(scene)
     meshes = {e['prototype']: scenes.read_mesh(e['path']) for e in events if e['kind'] == 'mesh'}
-    cutter = section.SceneSections(scene['instances'], meshes, session._exact_shapes(scene['instances']))
+    cutter = section.SceneSections(scene['instances'], meshes, sectors.exact_shapes(scene['instances']))
     origin = model.DetectorOrigin.get()
     center = np.array([origin.GetX(), origin.GetY(), origin.GetZ()])
     names = {s.level: s.name for s in model.Sectors}
@@ -218,10 +216,9 @@ def test_caps_clipping_layers_and_picking():
     renderer.add_mesh('outer', *solid('Box', 10, 10, 10))
     renderer.finish_stage()
     assert all(a.GetMapper().GetNumberOfClippingPlanes() == 1 for a in renderer.actor_instances)
-    renderer.layers['Core'] = False
-    renderer.refresh_overlays()
+    renderer.choose('layer', 'Core', shown=False)
     assert [a.GetVisibility() for a in renderer.cap_actors if renderer.actor_layer[a] == 'Core'] == [0]
-    renderer.refresh_overlays(frozenset(['Concrete']))
+    renderer.choose('material', 'Concrete', shown=False)
     assert not any(a.GetVisibility() for a in renderer.cap_actors)
     renderer.clear_section()
     assert not renderer.cap_actors
@@ -280,24 +277,24 @@ def test_a_volumes_choice_beats_its_layers_and_its_materials():
     density = tuple(renderer.options['Steel'].colour)
     assert color_of(renderer, 'bolt') == ((1, 0, 0), .9)          # material
     assert color_of(renderer, 'inner') == ((0, 1, 0), .25)        # layer
-    renderer.set_volume('inner', color=(0, 0, 1), opacity='solid')
+    renderer.choose_volume('inner', color=(0, 0, 1), opacity='solid')
     assert color_of(renderer, 'inner') == ((0, 0, 1), .9)         # volume
     assert color_of(renderer, 'bolt') == ((1, 0, 0), .9)          # same solid, not changed
-    renderer.color_mode = 'density'
+    renderer.display.color_mode = 'density'
     assert color_of(renderer, 'inner')[0] == density and color_of(renderer, 'bolt')[0] == density
-    renderer.color_mode, renderer.surface = 'custom', 'see-through'
+    renderer.display.color_mode, renderer.display.surface = 'custom', 'see-through'
     assert color_of(renderer, 'outer')[1] == .25 and color_of(renderer, 'inner')[1] == .9
-    renderer.opacity_override = .4  # the n and m keys
+    renderer.display.alpha_override = .4  # the n and m keys
     assert color_of(renderer, 'inner')[1] == .4
 
 
 def test_hiding_one_volume_keeps_the_others_with_the_same_solid():
     renderer = styled_renderer()
     renderer.set_section((0, 0, 0), (0, 0, 1))
-    renderer.set_volume('inner', shown=False)
+    renderer.choose_volume('inner', shown=False)
     hidden = [a for a in renderer.actor_instances if renderer.actor_prototype[a] == 'inner']
-    assert hidden and not any(renderer.shown(a) for a in hidden)
-    assert all(renderer.shown(a) for a in renderer.actor_instances if a not in hidden)
+    assert hidden and not any(renderer.visible(a) for a in hidden)
+    assert all(renderer.visible(a) for a in renderer.actor_instances if a not in hidden)
     assert [renderer.visible(a) for a in renderer.cap_actors if renderer.actor_prototype[a] == 'inner'] == [False]
     assert renderer.pick_ray([1, 1, 50], [1, 1, -50]) is None or renderer.pick_ray(
         [1, 1, 50], [1, 1, -50])['name'] != 'world/inner'
@@ -396,26 +393,28 @@ def test_native_panel_clicks_cut_hide_and_restore(tmp_path):
         prepare_scene(session.path, tmp_path / 'out', emit=session.receive, **session.options)
         iren, panel = session.viewer.iren, session.panel
 
-        def click(label):
-            actor = next(a for a in panel._props if a.IsA('vtkTextActor') and a.GetInput() == label)
-            x, y = actor.GetPosition()
-            iren.SetEventInformation(int(x) + 2, int(y), 0, 0)
+        def press(target, dx=None):
+            x, y = target.center()
+            iren.SetEventInformation(int(x if dx is None else target.x0 + dx), int(y), 0, 0)
             iren.LeftButtonPressEvent()
             iren.LeftButtonReleaseEvent()
 
+        def click(label):
+            press(panel.find('button', label))
+
+        def row(kind, key):
+            press(panel.find('row', (kind, key)), dx=60)
+
         click('Middle')
         assert session.current_section == 'Middle' and len(session.renderer.section.pieces) == 2
-        click('Turned')
-        assert [a.GetVisibility() for a in session.renderer.actor_instances] .count(0) == 1
-        click('Steel')
+        row('layer', 'Turned')
+        assert [a.GetVisibility() for a in session.renderer.actor_instances].count(0) == 1
+        row('material', 'Steel')
         assert not any(a.GetVisibility() for a in session.renderer.cap_actors)
-        click('Steel')
-        click('Turned')
+        row('material', 'Steel')
+        row('layer', 'Turned')
         click('x')
-        slider = next(t for t in panel.targets if getattr(t[4], 'draggable', False))
-        iren.SetEventInformation(int(slider[2]) - 8, int((slider[1] + slider[3]) / 2), 0, 0)
-        iren.LeftButtonPressEvent()
-        iren.LeftButtonReleaseEvent()
+        press(panel.find('slider', None), dx=panel.find('slider', None).x1 - panel.find('slider', None).x0 - 8)
         low, high = session.slider_range()
         assert session.slider_value > .5 * (low + high) and session.current_section == ''
         before = list(session.renderer.section_normal)
@@ -431,24 +430,21 @@ def test_native_panel_clicks_cut_hide_and_restore(tmp_path):
         click('Whole model')
         assert session.renderer.plane is None and not session.renderer.cap_actors
         click('See-through')
-        click('Turned')
-        assert session.layer_row('Turned')[1] and session.renderer.actor_style(
-            next(a for a in session.renderer.actor_instances
-                 if session.renderer.actor_layer[a] == 'Turned'))[1] == .25
+        row('layer', 'Turned')
+        assert next(r for r in session.layer_rows() if r.key == 'Turned').see_through
+        assert session.renderer.actor_style(next(a for a in session.renderer.actor_instances
+                                                 if session.renderer.actor_layer[a] == 'Turned'))[1] == .25
         click('Recolor')
-        click('Steel')
-        chip = next(t for t in panel.targets if getattr(t[4], '__defaults__', None)
-                    and isinstance(t[4].__defaults__[0], tuple))
-        iren.SetEventInformation(int(chip[0]) + 3, int(chip[1]) + 3, 0, 0)
-        iren.LeftButtonPressEvent()
-        iren.LeftButtonReleaseEvent()
-        assert session.renderer.material_color('Steel') == chip[4].__defaults__[0]
+        row('material', 'Steel')
+        chip = next(t for t in panel.targets if t.kind == 'chip')
+        press(chip)
+        assert session.renderer.material_color('Steel') == chip.name
         click('Density colors')
         assert session.renderer.material_color('Steel') == tuple(session.renderer.options['Steel'].colour)
         click('Save settings')
         saved = json.loads((tmp_path / 'saved.json').read_text())
         assert saved['color_mode'] == 'density' and saved['materials'][0]['label'] == 'Steel'
-        assert [row.get('opacity') for row in saved['layers']] == ['see-through']
+        assert [row_.get('opacity') for row_ in saved['layers']] == ['see-through']
         # Shift+right-click hides the clicked volume; its box brings it back under any tool.
         click('Whole model')
         ren = session.viewer.ren
@@ -463,10 +459,7 @@ def test_native_panel_clicks_cut_hide_and_restore(tmp_path):
                        if session.renderer.actor_prototype[a] == 'cube')
         assert 'Volumes' in session.controls['pick'].GetInput()
         click('Recolor')
-        box = next(a for a in panel._props if a.IsA('vtkTextActor') and a.GetInput() == 'cube')
-        iren.SetEventInformation(int(panel.scale * 20), int(box.GetPosition()[1]), 0, 0)
-        iren.LeftButtonPressEvent()
-        iren.LeftButtonReleaseEvent()
+        press(panel.find('box', ('volume', 'cube')))
         assert session.renderer.volume_style('cube')[2] and session.palette is None
         assert all(a.GetVisibility() for a in session.renderer.actor_instances
                    if session.renderer.actor_prototype[a] == 'cube')
@@ -474,6 +467,6 @@ def test_native_panel_clicks_cut_hide_and_restore(tmp_path):
         session.row_clicked('material', 'Steel', 'show')
         click('Show everything hidden')
         assert not session.anything_hidden()
-        assert 'Show everything hidden' not in [a.GetInput() for a in panel._props if a.IsA('vtkTextActor')]
+        assert panel.find('button', 'Show everything hidden') is None
     finally:
         session.viewer.renWin.Finalize()

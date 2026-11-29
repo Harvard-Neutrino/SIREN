@@ -1,11 +1,12 @@
 """Progressive VTK window controller. All VTK calls run on the caller's thread."""
-from collections import deque
+from collections import deque, namedtuple
 import os
 from pathlib import Path
 import re
 import tempfile
 import time
 
+from ._visualization_display import volume_key
 from ._visualization_job import MeshJob
 from ._visualization_panel import Panel
 from ._visualization_presets import BACKGROUND, OTHER, clean_name, load_presets, normalize_section
@@ -14,7 +15,61 @@ from ._visualization_scene import normalize_regions, prepare_scene, read_mesh
 from .visualization import _GDML_MM_PER_M, _LOW_DENSITY
 
 
+class ModelSectors:
+    """Links the volumes of a SIREN model's GDML export back to its sectors.
+
+    to_gdml names each logical volume NAME__INDEX after its sector's index;
+    *boxed* are the indices it could only write as bounding boxes.
+    """
+
+    def __init__(self, model, boxed=()):
+        from . import visualization
+        self.model, self.boxed = model, frozenset(boxed)
+        self.sectors = visualization._sectors(model)
+        self._shapes = {}
+
+    @staticmethod
+    def index(row):
+        """Index of the sector behind an instance, or None."""
+        found = re.search(r"__(\d+)$", row["prototype"])
+        return int(found.group(1)) if found else None
+
+    def set_levels(self, scene):
+        """Sector levels decide which of a model's overlapping sectors is cut."""
+        for row in scene["instances"]:
+            index = self.index(row)
+            if index is not None and index < len(self.sectors):
+                row["level"] = self.sectors[index].level
+
+    def exact_shapes(self, instances):
+        """Shapes for cutting the sectors that the GDML holds only as boxes."""
+        from functools import partial
+        return {k: partial(self.exact_shape, i) for k, row in enumerate(instances)
+                for i in [self.index(row)] if i in self.boxed}
+
+    def exact_shape(self, index):
+        if index not in self._shapes:
+            from . import visualization
+            sector = self.sectors[index]
+            self._shapes[index] = visualization._exact_shape(sector.geo)
+            if self._shapes[index] is None:
+                import warnings
+                warnings.warn("sector %s has no exact shape to cut and is left out of sections "
+                              "(is pyvista installed?)" % sector.name, RuntimeWarning)
+        return self._shapes[index]
+
+
+# One row of the panel's Volumes, Layers or Materials list.
+Row = namedtuple("Row", "kind key label color see_through shown")
+
+
 class ViewSession:
+    """One viewer window: loading, camera, cuts, the panel's actions and saving.
+
+    What is shown and how is the renderer's ``display``; this class turns
+    clicks and keys into changes of it and of the cut.
+    """
+
     def __init__(self, model, gdml_path=None, *, screenshot=None, grayscale=False,
                  axes=True, cutter=False, clipper=False, clip_origin=(0., 0., 0.),
                  clip_normal=(1., 0., 0.), legend=True, bounding_box=False,
@@ -75,8 +130,11 @@ class ViewSession:
             raise ValueError("give either section or clipper, not both")
         self.first_section = section
         self.first_plane = (list(clip_origin), list(clip_normal)) if clipper else None
+        # None: whole model; "": a free cut (slider or dragged plane); else a preset label.
         self.current_section, self.slider_axis, self.slider_value = None, "x", 0.
+        self.slider_sign = 1.  # +1 removes the side toward +axis
         self.plane_widget = None
+        self.sectors = None  # a SIREN model's sectors, once exported
         cutaway = bool(cutter or clipper or section)
         self.options = dict(mesh_slices=mesh_slices, cache=bool(cache),
                             cache_dir=None if cache_dir is None else str(cache_dir),
@@ -112,10 +170,10 @@ class ViewSession:
         self.grayscale = bool(grayscale)
         self.renderer = SceneRenderer(self.viewer, grayscale=grayscale, instancing=instancing,
                                       display=self.options["display"], regions=regions,
-                                      presets=self.presets, edges=edges)
+                                      presets=self.presets, edges=edges, gas_visible=show_gas,
+                                      exact_shapes=self._exact_shapes)
         self.presets = self.renderer.presets
-        self.viewer.layer_visible = self.renderer.shown
-        self.viewer.exact_shapes = self._exact_shapes
+        self.display = self.renderer.display
         self.panel = None
         if panel and self.interactive and not grayscale and self.options["display"] == "full":
             self.viewer.renWin.SetSize(1400, 900)
@@ -125,14 +183,9 @@ class ViewSession:
             self.panel.place(self.viewer.ren)
             self.viewer.renWin.AddObserver("ModifiedEvent", self._resized)
             self._size = None
-        if not picker:
-            # picker=False keeps the point-only right-click of the plain viewer.
-            self.viewer.pick_scene = None
         self.status = vis._text_actor(vtk, "Loading geometry...", .02, .96, size=18, anchor="tl")
         self.status.SetVisibility(bool(progress))
         self.viewer.ren.AddViewProp(self.status)
-        self.viewer.request_geometry = self.request_geometry
-        self.viewer.camera_moved = self._camera_changed
         self.viewer.iren.AddObserver("ExitEvent", self._exited)
         self.viewer.iren.Initialize()
         if self.progressive:
@@ -148,7 +201,7 @@ class ViewSession:
                         gdml_path = out.name
                 self.path = str(Path(gdml_path).resolve())
                 stats = vis.to_gdml(model, self.path, skip_geo_types=("TriangularMesh",))
-                self.boxed = set(stats["bbox_sectors"])
+                self.sectors = ModelSectors(model, stats["bbox_sectors"])
         except BaseException:
             # run() never starts, so its window teardown must happen here.
             self.closed = True
@@ -156,39 +209,8 @@ class ViewSession:
             raise
         self.metrics["export_seconds"] = time.perf_counter() - before
 
-    boxed = frozenset()
-
-    def _sector_index(self, row):
-        """Index of the sector behind an instance, from the name to_gdml gave it."""
-        found = re.search(r"__(\d+)$", row["prototype"])
-        return int(found.group(1)) if found else None
-
     def _exact_shapes(self, instances):
-        """Shapes for cutting the sectors that the GDML holds only as boxes."""
-        from functools import partial
-        return {k: partial(self._exact_shape, i) for k, row in enumerate(instances)
-                for i in [self._sector_index(row)] if i in self.boxed}
-
-    def _exact_shape(self, index):
-        shapes = self.__dict__.setdefault("_shapes", {})
-        if index not in shapes:
-            sector = self.vis._sectors(self.model)[index]
-            shapes[index] = self.vis._exact_shape(sector.geo)
-            if shapes[index] is None:
-                import warnings
-                warnings.warn("sector %s has no exact shape to cut and is left out of sections "
-                              "(is pyvista installed?)" % sector.name, RuntimeWarning)
-        return shapes[index]
-
-    def _set_levels(self, scene):
-        """Sector levels decide which of a model's overlapping sectors is cut."""
-        if self.model is None:
-            return
-        levels = [s.level for s in self.vis._sectors(self.model)]
-        for row in scene["instances"]:
-            index = self._sector_index(row)
-            if index is not None and index < len(levels):
-                row["level"] = levels[index]
+        return self.sectors.exact_shapes(instances) if self.sectors is not None else None
 
     # ---- views, sections and the panel ----------------------------------
     def _set_lights(self):
@@ -284,8 +306,11 @@ class ViewSession:
         self._aim(center or origin, section.normal.tolist(), section.w.tolist(), width, height, 9.)
 
     def _after_cut(self):
+        """Redraw after any change of the cut or of the display choices."""
         if self.controls is not None:
             self.controls["refresh"]()
+        else:
+            self.renderer.refresh()
         self.panel_changed()
         if not self._closing():
             self.viewer.renWin.Render()
@@ -306,7 +331,11 @@ class ViewSession:
         return low / _GDML_MM_PER_M, high / _GDML_MM_PER_M
 
     def view_moved(self):
-        self.panel_changed()
+        self.panel_changed()  # the slider's reach follows the view
+
+    def camera_moved(self):
+        self._camera_changed()
+        self.view_moved()
 
     def cut_axis(self, axis):
         """Cut across one axis, removing the side the camera is on."""
@@ -329,11 +358,9 @@ class ViewSession:
             camera.SetPosition(*(f + distance * v / length for f, v in zip(focus, view)))
             camera.SetViewUp(*up)
             self.viewer.ren.ResetCameraClippingRange()
-        self.slide(self.slider_value, True)
+        self.slide(self.slider_value)
 
-    slider_sign = 1.
-
-    def slide(self, value, done=False):
+    def slide(self, value):
         self.current_section, self.slider_value = "", value
         self._drop_plane_widget()
         i = "xyz".index(self.slider_axis)
@@ -348,76 +375,66 @@ class ViewSession:
             return
         self.slider_sign = -self.slider_sign
         self.renderer.set_section(self.renderer.section_origin,
-                                  [-c for c in self.renderer.section_normal], self.renderer._section_up)
+                                  [-c for c in self.renderer.section_normal], self.renderer.section_up)
         self._after_cut()
 
     def used_layers(self):
+        drawn = self.renderer.drawn
         return {row.get("layer", OTHER) for row in self.renderer.scene["instances"]
-                if row["prototype"] in self.renderer._drawn} if self.renderer.scene else set()
+                if row["prototype"] in drawn} if self.renderer.scene else set()
 
-    def toggle_layer(self, label):
-        self.renderer.layers[label] = not self.renderer.layers.get(label, True)
-        self._after_cut()
-
-    def show_all_layers(self):
-        for label in self.renderer.layers:
-            self.renderer.layers[label] = True
-        for style in self.renderer.styles.values():
-            if style.get("shown") is False:
-                style["shown"] = True
-        self.renderer.apply_styles()
-        self.panel_changed()
+    # ---- the panel's rows -------------------------------------------------
+    def _see_through(self, kind, key):
+        return (self.display.choice(kind, key).opacity or self.display.surface) == "see-through"
 
     def material_rows(self):
-        """(label, color, shown, see-through) of the drawn materials, densest first."""
+        """Rows of the drawn materials (by label), densest first."""
         renderer, rows = self.renderer, {}
-        if not renderer.scene or self.controls is None:
+        if not renderer.scene:
             return []
-        hidden = self.controls["hidden"]
         for material, actors in renderer.material_actors.items():
             if not actors or material not in renderer.options:
                 continue
             density = float(renderer.registry.materialDict[material].density)
             if density <= _LOW_DENSITY:
                 continue
-            label = renderer.labels.get(material, material)
-            row = rows.setdefault(label, [density, renderer.material_color(material), False])
-            if density > row[0]:
-                row[:2] = density, renderer.material_color(material)
-            row[2] = row[2] or material not in hidden
-        return [(label, tuple(color), on, self.row_surface("material", label) == "see-through")
-                for label, (_, color, on) in sorted(rows.items(), key=lambda item: -item[1][0])]
+            label = renderer.label(material)
+            if label not in rows or density > rows[label][0]:
+                rows[label] = density, renderer.material_color(material)
+        return [Row("material", label, clean_name(label), color, self._see_through("material", label),
+                    self.display.shown("material", label))
+                for label, (_, color) in sorted(rows.items(), key=lambda item: -item[1][0])]
 
-    # ---- colors, surfaces and the rows' tool ----------------------------
-    def row_surface(self, kind, key):
-        own = self.renderer.styles.get((kind, key), {})
-        return own.get("opacity") or self.renderer.surface
-
-    def layer_row(self, label):
-        """(color or None, see-through) of a layer row."""
-        own = self.renderer.styles.get(("layer", label), {})
-        color = own.get("color") if self.renderer.color_mode == "custom" else None
-        return color, self.row_surface("layer", label) == "see-through"
+    def layer_rows(self):
+        names = [layer["label"] for layer in self.presets["layers"]]
+        if OTHER in self.used_layers():
+            names.append(OTHER)
+        rows = []
+        for name in names:
+            choice = self.display.choice("layer", name)
+            color = choice.color if self.display.color_mode == "custom" else None
+            rows.append(Row("layer", name, name, color, self._see_through("layer", name), choice.shown))
+        return rows
 
     def volume_rows(self):
-        """(logical name, label, color, see-through, shown): picked first, then changed ones."""
-        names = ([self.picked] if self.picked else []) + sorted(self.renderer._separate - {self.picked})
-        prototypes = self.renderer.scene["prototypes"] if self.renderer.scene else {}
-        return [(name, clean_name(prototypes[name]["name"])) + self.renderer.volume_style(name)
+        """The picked logical volume first, then those chosen in the window."""
+        renderer = self.renderer
+        names = ([self.picked] if self.picked else []) + [n for n in renderer.chosen_volumes if n != self.picked]
+        prototypes = renderer.scene["prototypes"] if renderer.scene else {}
+        return [Row("volume", name, clean_name(prototypes[name]["name"]), *renderer.volume_style(name))
                 for name in names if name in prototypes]
 
     def note_pick(self, picked):
         self.picked = picked["prototype"]
         self.panel_changed()
 
+    # ---- colors, surfaces and the rows' tool ----------------------------
     def set_color_mode(self, mode):
-        self.renderer.color_mode = mode
-        self.renderer.apply_styles()
+        self.display.color_mode = mode
         self._after_cut()
 
     def set_surfaces(self, mode):
-        self.renderer.surface = mode
-        self.renderer.apply_styles()
+        self.display.surface = mode
         self._after_cut()
 
     def set_tool(self, tool):
@@ -430,52 +447,47 @@ class ViewSession:
         if tool == "color":
             self.palette = None if self.palette == (kind, key) else (kind, key)
         elif tool == "show":
-            if kind == "layer":
-                self.renderer.layers[key] = not self.renderer.layers.get(key, True)
-            elif kind == "material":
-                return self.toggle_material(key)
-            else:
-                self.renderer.set_volume(key, shown=not self.renderer.volume_style(key)[2])
+            shown = (self.renderer.volume_style(key)[2] if kind == "volume" else
+                     self.display.shown(kind, key))
+            self.renderer.choose(kind, key, shown=not shown)
         else:
             clear = (self.renderer.volume_style(key)[1] if kind == "volume" else
-                     self.row_surface(kind, key) == "see-through")
-            self.renderer.set_style(kind, key, opacity="solid" if clear else "see-through")
+                     self._see_through(kind, key))
+            self.renderer.choose(kind, key, opacity="solid" if clear else "see-through")
         self._after_cut()
 
     def hide_volume(self, prototype):
         """Hide one logical volume, all its copies; its row under Volumes brings it back."""
         self.picked = prototype
-        self.renderer.set_volume(prototype, shown=False)
+        self.renderer.choose_volume(prototype, shown=False)
+        self._after_cut()
+
+    def hide_material(self, material):
+        self.renderer.choose("material", self.renderer.label(material), shown=False)
         self._after_cut()
 
     def anything_hidden(self):
-        renderer = self.renderer
-        return bool(not all(renderer.layers.values()) or
-                    any(s.get("shown") is False for s in renderer.styles.values()) or
-                    (self.controls is not None and self.controls["hidden"]))
+        return self.display.anything_hidden()
 
     def show_everything(self):
         """Show every hidden layer, material and volume; deferred volumes stay unloaded."""
-        if self.controls is not None:
-            self.controls["hidden"].clear()
-        self.show_all_layers()
+        self.display.show_all()
         self._after_cut()
 
     def pick_color(self, color):
         """Color the row whose palette is open; None returns it to the default."""
         (kind, key), self.palette = self.palette, None
-        self.renderer.set_style(kind, key, color=color)
         if color is not None:
-            self.renderer.color_mode = "custom"
-            self.renderer.apply_styles()
+            self.display.color_mode = "custom"
+        self.renderer.choose(kind, key, color=color)
         self._after_cut()
 
     def current_presets(self):
         """The presets with the choices made in the window, as load_presets returns them."""
         import copy
         import math
-        renderer, out = self.renderer, copy.deepcopy(self.presets)
-        out.update(color_mode=renderer.color_mode, surfaces=renderer.surface)
+        renderer, display, out = self.renderer, self.display, copy.deepcopy(self.presets)
+        out.update(color_mode=display.color_mode, surfaces=display.surface)
         camera = self.viewer.ren.GetActiveCamera()
         size, port = self.viewer.renWin.GetSize(), self.viewer.ren.GetViewport()
         aspect = size[0] * (port[2] - port[0]) / max(size[1] * (port[3] - port[1]), 1)
@@ -484,33 +496,28 @@ class ViewSession:
                            direction=[(p - f) / camera.GetDistance() for p, f in
                                       zip(camera.GetPosition(), camera.GetFocalPoint())],
                            width=aspect * height / _GDML_MM_PER_M, height=height / _GDML_MM_PER_M)
-        hidden = self.controls["hidden"] if self.controls is not None else set()
-        materials = {}
-        for name, label in renderer.labels.items():
-            materials.setdefault(label, set()).add(name)
+
+        def looks(kind, key):
+            choice = display.choice(kind, key)
+            return dict(color=choice.color, opacity=choice.opacity, shown=choice.shown)
+        # A material chosen in the window gets a row naming its materials.
         rows = {row["label"]: row for row in out["materials"]}
-        for label, names in materials.items():
-            style = renderer.styles.get(("material", label), {})
-            shown = not names <= hidden
-            if label not in rows and (style.get("color") is not None or style.get("opacity") or not shown):
-                rows[label] = dict(label=label, match=sorted(clean_name(n) for n in names))
+        for label, choice in display.choices("material"):
+            if label not in rows:
+                names = sorted(clean_name(m) for m in renderer.labels if renderer.label(m) == label)
+                rows[label] = dict(label=label, match=names or [label])
                 out["materials"].insert(0, rows[label])
-            if label in rows:
-                rows[label].update(color=style.get("color"), opacity=style.get("opacity"), shown=shown)
+        for row in out["materials"]:
+            row.update(looks("material", row["label"]))
         for row in out["layers"]:
-            style = renderer.styles.get(("layer", row["label"]), {})
-            row.update(shown=renderer.layers.get(row["label"], True), color=style.get("color"),
-                       opacity=style.get("opacity"))
+            row.update(looks("layer", row["label"]))
         for row in out["volumes"]:
-            row.update(renderer.styles.get(("volume", row["label"]), {}))
+            row.update(looks("volume", row["label"]))
+        # A volume chosen in the window comes before the rules it was taken from.
         prototypes = renderer.scene["prototypes"] if renderer.scene else {}
-        own = []
-        for name in sorted(renderer._separate):
-            plain = clean_name(prototypes[name]["name"])
-            style = renderer.styles["volume", "lv:" + name]
-            own.append(dict(label=plain, match=[plain], color=style.get("color"),
-                            opacity=style.get("opacity"), shown=style.get("shown", True) is not False))
-        # A volume changed in the window comes before the rules it was taken from.
+        own = [dict(label=plain, match=[plain], **looks("volume", volume_key(name)))
+               for name in renderer.chosen_volumes
+               for plain in [clean_name(prototypes[name]["name"])]]
         taken = {row["label"] for row in own}
         out["volumes"] = own + [row for row in out["volumes"] if row["label"] not in taken]
         if self.current_section:
@@ -535,16 +542,6 @@ class ViewSession:
             self.save_message = "Could not save: %s" % exc
         self.panel_changed()
         self.viewer.renWin.Render()
-
-    def toggle_material(self, label):
-        hidden = self.controls["hidden"]
-        names = {m for m in self.renderer.material_actors
-                 if self.renderer.labels.get(m, m) == label}
-        if names <= hidden:
-            hidden -= names
-        else:
-            hidden |= names
-        self._after_cut()
 
     def toggle_plane_widget(self):
         """Show a plane to drag and turn; its cut follows it."""
@@ -581,8 +578,6 @@ class ViewSession:
         widget.AddObserver("EndInteractionEvent", settled)
         widget.On()
         self.plane_widget = widget
-        if self.controls is not None:
-            self.controls["clipper_widget"] = widget
 
     def _widget_cut(self, origin, normal, caps):
         self.current_section = ""
@@ -596,8 +591,6 @@ class ViewSession:
             widget.Off()
             widget.RemoveAllObservers()
             widget.SetInteractor(None)
-        if self.controls is not None:
-            self.controls["clipper_widget"] = None
 
     def _open_view(self):
         """The first view, once there is geometry to look at."""
@@ -646,7 +639,6 @@ class ViewSession:
             style.RemoveAllObservers()
         v.iren.RemoveAllObservers()
         v.iren.SetInteractorStyle(None)
-        v.request_geometry = v.camera_moved = None
         v.renWin.Finalize()
         v.iren.SetRenderWindow(None)
         v.renWin.SetInteractor(None)
@@ -713,18 +705,12 @@ class ViewSession:
                 caption.GetCaptionTextProperty().SetColor(.15, .15, .15)
             self.axes_added = True
         if self.controls is None:
-            # grayscale=True is the plain one-color viewer: no material legend.
+            # The panel lists the materials; without it a legend may.
             self.controls = self.vis._install_controls(
-                self.vtk, v, self.renderer.registry,
-                None if self.grayscale else self.renderer.options,
-                self.model if self.picker else None, bounds,
+                self.vtk, self, self.model if self.picker else None, bounds,
                 legend=self.legend and self.panel is None,
-                bounding_box=self.bounding_box, near_frac=self.near_frac,
-                gas_visible=self.show_gas, session=self)
+                bounding_box=self.bounding_box, near_frac=self.near_frac)
             v.interactorStyle.AddObserver('StartInteractionEvent', self._camera_changed)
-            hidden = {label for (kind, label), style in self.renderer.styles.items()
-                      if kind == "material" and style.get("shown") is False}
-            self.controls["hidden"] |= {m for m, label in self.renderer.labels.items() if label in hidden}
 
     def receive(self, event):
         if self._closing():
@@ -732,7 +718,8 @@ class ViewSession:
         kind = event["kind"]
         if kind == "structure":
             self._mesh_files.clear()
-            self._set_levels(event["scene"])
+            if self.sectors is not None:
+                self.sectors.set_levels(event["scene"])
             self.renderer.set_structure(event["scene"])
             self.status.SetInput("Loading %s geometry..." % event["scene"]["stage"])
         elif kind == "mesh":
@@ -742,7 +729,7 @@ class ViewSession:
                 self._mesh_files[path] = read_mesh(path)
             self.renderer.add_mesh(event["prototype"], *self._mesh_files[path])
             self.metrics["scene_build_seconds"] = self.metrics.get("scene_build_seconds", 0.) + time.perf_counter() - before
-            if event["stage"] == "detail" and event["prototype"] in self.renderer._drawn:
+            if event["stage"] == "detail" and self.renderer.is_drawn(event["prototype"]):
                 self.loaded.add(event["prototype"])
             self.status.SetInput("%s: %d / %d shapes" % (event["stage"].capitalize(), event["completed"], event["total"]))
             if not self.camera_fitted and self.viewer.actors:

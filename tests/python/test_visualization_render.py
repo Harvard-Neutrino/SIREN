@@ -183,9 +183,9 @@ def test_exterior_legend_matches_region_colors():
         'front': dict(name='front', material='Glass', density=2.2, role='photocathode_inner_surface'),
         'rear': dict(name='rear', material='Glass', density=2.2, role='reflector_inner_surface'),
     }, instances=[]))
-    assert 'Glass' not in viewer.legend_options
-    assert viewer.legend_options['PMT photocathode'].colour == renderer.vis_option('front').colour
-    assert viewer.legend_options['PMT reflector'].colour == renderer.vis_option('rear').colour
+    assert 'Glass' not in renderer.legend_options
+    assert renderer.legend_options['PMT photocathode'].colour == renderer.vis_option('front').colour
+    assert renderer.legend_options['PMT reflector'].colour == renderer.vis_option('rear').colour
 
 
 native_window = pytest.mark.skipif(os.environ.get('SIREN_TEST_VTK_RENDER') != '1',
@@ -212,7 +212,7 @@ def test_native_glyph_pick_and_controls(tmp_path, grayscale):
         # Change opacity, refine, then restore: replacement actors retain state.
         v.iren.SetKeyEventInformation(0, 0, 'n', 0, 'n')
         v.interactorStyle.InvokeEvent('KeyPressEvent')
-        opacity = session.controls['opacity']
+        opacity = session.display.alpha_override
         for name, arrays in list(session.renderer.meshes.items()):
             session.renderer.add_mesh(name, *arrays)
         session.controls['refresh']()
@@ -257,9 +257,9 @@ def test_native_sections_and_clipping_keep_instances(tmp_path, cutter, clipper):
             assert all(a.GetMapper().GetNumberOfClippingPlanes() == 1
                        for a in session.renderer.actor_instances)
             session.toggle_plane_widget()
-            assert session.controls['clipper_widget'] is not None
+            assert session.plane_widget is not None
             session.toggle_plane_widget()
-            assert session.controls['clipper_widget'] is None
+            assert session.plane_widget is None
     finally:
         session.viewer.renWin.Finalize()
 
@@ -288,7 +288,7 @@ def test_native_progress_refinement_deferred_loading_and_camera(tmp_path):
             session.viewer.iren.TerminateApp()
         elif session.detail_ready and 'gas' not in witness:
             witness['detail_camera'] = session.viewer.ren.GetActiveCamera().GetPosition()
-            session.controls['gas_visible'] = True
+            session.display.gas_visible = True
             session.request_geometry('gas')
             witness['gas'] = True
             deadline[0] = time.monotonic() + 20
@@ -373,11 +373,20 @@ def test_native_plain_viewer_has_no_legend_and_point_only_picking(tmp_path):
     from siren._visualization_scene import prepare_scene
     session = ViewSession(fixture_gdml(tmp_path / 'a.gdml'), axes=False, legend=True,
                           interactive=False, grayscale=True, picker=False,
+                          instancing=False,  # VTK's cell picker cannot hit glyph instances
                           cache_dir=tmp_path / 'cache')
     try:
         prepare_scene(session.path, tmp_path / 'out', emit=session.receive, **session.options)
         assert session.controls['legend'] is None
-        assert session.viewer.pick_scene is None
+        # A right-click on the cube reports the point, not the volume.
+        v = session.viewer
+        v.renWin.Render()  # VTK's cell picker needs a drawn frame
+        v.ren.SetWorldPoint(-10, 0, 3, 1)
+        v.ren.WorldToDisplay()
+        x, y, _ = v.ren.GetDisplayPoint()
+        v.iren.SetEventInformation(round(x), round(y), 0, 0)
+        v.interactorStyle.InvokeEvent('RightButtonPressEvent')
+        assert session.picked is None and 'point' in session.controls['pick'].GetInput()
     finally:
         session.viewer.renWin.Finalize()
 

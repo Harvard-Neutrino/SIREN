@@ -1,6 +1,7 @@
 """VTK prototype rendering and placement-aware picking (UI thread only)."""
 from collections import defaultdict
 
+from ._visualization_display import Display, volume_key
 from ._visualization_presets import (BACKGROUND, INK, assign_layers, assign_volumes, clean_name,
                                      load_presets, material_row)
 
@@ -87,32 +88,34 @@ _MIN_EDGE_SIZE = .01
 
 
 class SceneRenderer:
+    """Draws the scene in a pyg4ometry viewer and decides what is visible and how.
+
+    Every show/hide, color and surface choice lives in ``self.display``; call
+    ``refresh()`` after changing it. A "prototype" is a logical volume (its
+    mesh is shared by every placement); an "instance" is one placement of it.
+    """
+
     def __init__(self, viewer, *, grayscale=False, instancing=True, display="full", regions=None,
-                 presets=None, edges=True):
+                 presets=None, edges=True, gas_visible=False, exact_shapes=None):
         self.viewer = viewer
         self.grayscale = grayscale
         self.instancing = instancing
-        self.display = display
+        self.display_mode = display  # "full" or "exterior"
         # Normalized surface-region mapping (see _visualization_scene.normalize_regions).
         self.regions = regions
         self.presets = load_presets(presets)
         self.edges = edges
         self.scene = None
-        self.layers = {row["label"]: row["shown"] for row in self.presets["layers"]}
-        # Color, opacity ("solid" or "see-through") and shown, by kind and key:
-        # ("material", label), ("layer", label), ("volume", rule label or "lv:" + logical name).
-        self.styles = {}
-        for kind in ("materials", "layers", "volumes"):
-            for row in self.presets[kind]:
-                self.styles[kind[:-1], row["label"]] = {k: row[k] for k in ("color", "opacity", "shown")}
-        self.color_mode, self.surface = self.presets["color_mode"], self.presets["surfaces"]
-        self.opacity_override = None
-        self._separate = set()  # logical volumes styled on their own
+        self.display = Display(self.presets, gas_visible)
+        # Called with the scene's instances; gives exact shapes for cutting, see
+        # _visualization_section.SceneSections.
+        self.exact_shapes = exact_shapes
+        self._separate = set()  # logical volumes chosen on their own in the window
         self.actor_layer, self.actor_material, self.actor_volume, self.actor_prototype = {}, {}, {}, {}
         self.line_actors, self.cap_actors = [], []
         self._edge_pairs = {}
         self.plane, self.section, self._sections = None, None, None
-        self._section_up = None
+        self.section_up = None
         self.meshes = {}
         self.placements = defaultdict(list)
         self.prototype_actors = {}
@@ -128,8 +131,7 @@ class SceneRenderer:
         self._source_data = {}
         self._source_users = defaultdict(int)  # groups drawing each polydata
         self.material_actors = defaultdict(list)
-        self.viewer.material_actors = self.material_actors
-        self.viewer.pick_scene = self.pick
+        self.legend_options, self.legend_registry = {}, None
         self._stats = dict(prototype_faces=0, placed_faces=0, glyph_instances=0, matrix_instances=0)
         self._stats_dirty = False
 
@@ -163,14 +165,14 @@ class SceneRenderer:
         for instance, layer, volume in zip(scene["instances"], assign_layers(scene, self.presets["layers"]),
                                            assign_volumes(scene, self.presets["volumes"])):
             instance["layer"] = layer
-            instance["volume"] = ("lv:" + instance["prototype"]
+            instance["volume"] = (volume_key(instance["prototype"])
                                   if instance["prototype"] in self._separate else volume)
             self.placements[instance["prototype"]].append(instance)
             self.inverses[instance["name"]] = np.linalg.inv(instance["matrix"])
         for p in scene["prototypes"].values():
             materials[p["material"]] = SimpleNamespace(density=p["density"])
         self.registry = SimpleNamespace(materialDict=materials)
-        # Density colors; the caller's colors come through self.styles.
+        # Density colors; the caller's colors are choices in self.display.
         self.options = _material_vis_options(self.registry, VisualisationOptions,
                                              (), self.presets["opacity"])
         rows = {name: material_row(name, self.presets["materials"]) for name in materials}
@@ -182,7 +184,7 @@ class SceneRenderer:
                 legend_options[label] = VisualisationOptions(colour=list(self.material_color(name)),
                                                              alpha=self.options[name].alpha)
                 legend_materials[label] = materials[name]
-        styles = self.regions['styles'] if self.display == 'exterior' and self.regions else {}
+        styles = self.regions['styles'] if self.display_mode == 'exterior' and self.regions else {}
         if styles:
             for material in materials:
                 roles = {p['role'] for p in scene['prototypes'].values() if p['material'] == material}
@@ -193,15 +195,15 @@ class SceneRenderer:
                     label = styles[p['role']]['label']
                     legend_options[label] = self.vis_option(name)
                     legend_materials[label] = SimpleNamespace(density=p['density'])
-        self.viewer.legend_options = legend_options
-        self.viewer.legend_registry = SimpleNamespace(materialDict=legend_materials)
+        self.legend_options = legend_options
+        self.legend_registry = SimpleNamespace(materialDict=legend_materials)
 
     def vis_option(self, name):
         import copy
         from pyg4ometry.visualisation import VisualisationOptions
         p = self.scene["prototypes"][name]
         vo = VisualisationOptions(colour=[.6, .6, .6]) if self.grayscale else copy.copy(self.options[p["material"]])
-        if self.display == "exterior" and self.regions and p["role"] in self.regions["styles"]:
+        if self.display_mode == "exterior" and self.regions and p["role"] in self.regions["styles"]:
             # Caller-supplied display colors, not measured optical coefficients.
             style = self.regions["styles"][p["role"]]
             if not self.grayscale:
@@ -209,44 +211,68 @@ class SceneRenderer:
             vo.alpha = style["alpha"]
         return vo
 
-    # ---- colors and surfaces -------------------------------------------
+    # ---- colors, surfaces and visibility --------------------------------
+    @property
+    def drawn(self):
+        """Logical volumes drawn (not only cut as openings)."""
+        return frozenset(self._drawn)
+
+    def is_drawn(self, prototype):
+        return prototype in self._drawn
+
+    @property
+    def chosen_volumes(self):
+        """Logical volumes chosen on their own in the window, by name."""
+        return sorted(self._separate)
+
+    def label(self, material):
+        return self.labels.get(material) or clean_name(material)
+
     def material_color(self, material):
-        """A material's color under the current color choice."""
-        own = self.styles.get(("material", self.labels.get(material, material)))
-        if self.color_mode == "custom" and own and own.get("color") is not None:
-            return tuple(own["color"])
+        """A material's color: its own choice, or its density color."""
+        choice = self.display.choice("material", self.label(material))
+        if self.display.color_mode == "custom" and choice.color is not None:
+            return tuple(choice.color)
         return tuple(self.options[material].colour)
 
     def style(self, material, layer=None, volume=None, prototype=None):
-        """(color, opacity): a volume's own choice, else its layer's, else its material's."""
+        """(color, alpha) of a placed volume."""
         from .visualization import _LOW_DENSITY
-        if self.grayscale or (prototype is not None and self.display == "exterior" and self.regions
-                                 and self.scene["prototypes"][prototype]["role"] in self.regions["styles"]):
+        if self.grayscale or (prototype is not None and self.display_mode == "exterior" and self.regions
+                              and self.scene["prototypes"][prototype]["role"] in self.regions["styles"]):
             if prototype is None:
                 from pyg4ometry.visualisation import VisualisationOptions
                 vo = VisualisationOptions(colour=[.6, .6, .6])
             else:
                 vo = self.vis_option(prototype)
-            return tuple(vo.colour), (vo.alpha if self.opacity_override is None else self.opacity_override)
-        chain = [s for s in (self.styles.get(("volume", volume)) if volume else None,
-                             self.styles.get(("layer", layer)),
-                             self.styles.get(("material", self.labels.get(material, material)))) if s]
-        color = self.material_color(material)
-        if self.color_mode == "custom":
-            color = next((tuple(s["color"]) for s in chain if s.get("color") is not None), color)
-        if self.opacity_override is not None:
-            return color, self.opacity_override
-        if self.registry.materialDict[material].density <= _LOW_DENSITY:
+            override = self.display.alpha_override
+            return tuple(vo.colour), (vo.alpha if override is None else override)
+        color, surface = self.display.resolve(self.label(material), layer, volume)
+        color = tuple(color) if color is not None else self.material_color(material)
+        if (self.registry.materialDict[material].density <= _LOW_DENSITY and
+                self.display.alpha_override is None):
             return color, self.options[material].alpha
-        surface = next((s["opacity"] for s in chain if s.get("opacity")), self.surface)
-        return color, self.presets["opacity"] if surface == "solid" else self.presets["see_through"]
+        return color, self.display.alpha(surface)
 
     def actor_style(self, actor):
         return self.style(self.actor_material[actor], self.actor_layer.get(actor),
                           self.actor_volume.get(actor), self.actor_prototype.get(actor))
 
-    def apply_styles(self):
-        """Color and opacity of every surface, cut face and edge line."""
+    def visible(self, actor):
+        """Shown by its layer, volume and material, and gases only when gases are."""
+        from .visualization import _LOW_DENSITY
+        material = self.actor_material.get(actor)
+        if material is None:
+            return True
+        layer, volume = self.actor_layer.get(actor), self.actor_volume.get(actor)
+        gas = self.registry.materialDict[material].density <= _LOW_DENSITY
+        return bool((layer is None or self.display.shown("layer", layer)) and
+                    (volume is None or self.display.shown("volume", volume)) and
+                    self.display.shown("material", self.label(material)) and
+                    (not gas or self.display.gas_visible))
+
+    def refresh(self):
+        """Apply the display choices to every surface, cut face and edge line."""
         keep = 1. if self.plane is None else .5  # surfaces behind a cut are paler
         for actor in self.actor_instances:
             color, alpha = self.actor_style(actor)
@@ -257,27 +283,40 @@ class SceneRenderer:
                 if self._actor_is_glyph[actor]:
                     actor.GetMapper().Modified()  # glyph colors are cached per instance
             prop.SetOpacity(alpha)
+            actor.SetVisibility(self.visible(actor))
         for actor in self.cap_actors:
             color, alpha = self.actor_style(actor)
             actor.GetProperty().SetColor(*color)
             actor.GetProperty().SetOpacity(alpha)
+            actor.SetVisibility(self.visible(actor))
         for actor in self.line_actors:
             actor.GetProperty().SetOpacity(.38 if self.actor_style(actor)[1] >= .5 else .12)
+            actor.SetVisibility(self.visible(actor))
+        for actor in self.external_actors.values():
+            # Meshes drawn straight from the model carry their material themselves.
+            from .visualization import _LOW_DENSITY
+            material = actor._siren_material
+            override = self.display.alpha_override
+            actor.GetProperty().SetOpacity(self.options[material].alpha if override is None else override)
+            gas = self.registry.materialDict[material].density <= _LOW_DENSITY
+            actor.SetVisibility(self.display.shown("material", self.label(material)) and
+                                (not gas or self.display.gas_visible))
 
-    def set_style(self, kind, key, **change):
-        """Change the color, opacity or shown of a material, layer or logical volume."""
+    def choose(self, kind, key, **change):
+        """Change the color, surface or shown of a material, layer or logical volume."""
         if kind == "volume":
-            return self.set_volume(key, **change)
-        self.styles.setdefault((kind, key), {}).update(change)
-        self.apply_styles()
+            return self.choose_volume(key, **change)
+        self.display.choose(kind, key, **change)
+        self.refresh()
 
-    def set_volume(self, prototype, **change):
-        """Style one logical volume (all its copies) apart from its neighbors."""
-        key = "lv:" + prototype
+    def choose_volume(self, prototype, **change):
+        """Choose for one logical volume (all its copies) apart from its neighbors."""
+        key = volume_key(prototype)
         if prototype not in self._separate:
             rows = self.placements[prototype]
             first = rows[0].get("volume") if rows else None
-            self.styles["volume", key] = dict(self.styles.get(("volume", first), {}))
+            # It starts from what its volume rule chose, if one matched it.
+            self.display.choose("volume", key, **vars(self.display.choice("volume", first)))
             self._separate.add(prototype)
             for row in rows:
                 row["volume"] = key
@@ -289,9 +328,8 @@ class SceneRenderer:
             self._build_edges()
             if self.plane is not None:
                 self.build_caps()
-        self.styles["volume", key].update(change)
-        self.apply_styles()
-        self.refresh_overlays()
+        self.display.choose("volume", key, **change)
+        self.refresh()
 
     def volume_style(self, prototype):
         """(color, see-through, shown) of a logical volume as drawn."""
@@ -301,8 +339,7 @@ class SceneRenderer:
         row = rows[0]
         p = self.scene["prototypes"][prototype]
         color, alpha = self.style(p["material"], row["layer"], row.get("volume"))
-        own = self.styles.get(("volume", row.get("volume")), {})
-        return color, alpha < self.presets["opacity"] - 1e-6, own.get("shown") is not False
+        return color, alpha < self.display.solid_alpha - 1e-6, self.display.shown("volume", row.get("volume"))
 
     def _remember(self, actor, name, instances, glyph=False):
         prop = actor.GetProperty()
@@ -317,10 +354,10 @@ class SceneRenderer:
         self.actor_prototype[actor] = name
         self.actor_material[actor] = self.scene["prototypes"][name]["material"]
         color, alpha = self.actor_style(actor)
-        keep = 1. if self.plane is None else .5
+        keep = 1. if self.plane is None else .5  # surfaces behind a cut are paler
         prop.SetColor(*(keep * c + (1 - keep) * b for c, b in zip(color, BACKGROUND)))
         prop.SetOpacity(alpha)
-        actor.SetVisibility(self.shown(actor))
+        actor.SetVisibility(self.visible(actor))
         key = name + "#" + str(len(self.prototype_actors[name]))
         self.prototype_actors[name].append((key, actor))
         self.viewer.actors[key] = actor
@@ -347,7 +384,7 @@ class SceneRenderer:
             self.meshes[alias] = arrays
         self._group_loaded[group] = (vertices, faces, aliases)
         self._stats_dirty = True
-        locator_key = (p.get('mesh_key', name), p['role'] if self.display == 'exterior' else '')
+        locator_key = (p.get('mesh_key', name), p['role'] if self.display_mode == 'exterior' else '')
         self.locators.pop(locator_key, None)
         if not any(alias in self._drawn for alias in aliases):
             return  # a section opening: its shape is needed, not its surface
@@ -500,7 +537,7 @@ class SceneRenderer:
         for (layer, material, volume), rows in batches.items():
             self.line_actors.append(self._add_lines(np.concatenate(rows), INK, 1., .38, layer, material,
                                                     volume=volume))
-        self.apply_styles()
+        self.refresh()
 
     def _build_outlines(self):
         """Colored outlines in the viewer's fixed x, y and z planes (``cutter=True``)."""
@@ -518,9 +555,8 @@ class SceneRenderer:
     def sections(self):
         if self._sections is None:
             from ._visualization_section import SceneSections
-            exact = getattr(self.viewer, "exact_shapes", None)
-            self._sections = SceneSections(self.scene["instances"], self.meshes,
-                                           exact(self.scene["instances"]) if exact else None)
+            exact = self.exact_shapes(self.scene["instances"]) if self.exact_shapes else None
+            self._sections = SceneSections(self.scene["instances"], self.meshes, exact)
         return self._sections
 
     def _clipped_actors(self):
@@ -539,11 +575,11 @@ class SceneRenderer:
         self.plane.SetOrigin(*origin)
         self.plane.SetNormal(*(-normal))
         self.section_origin, self.section_normal = list(origin), list(normal)
-        self._section_up = up
+        self.section_up = up
         if fresh:
             for actor in self._clipped_actors():
                 actor.GetMapper().AddClippingPlane(self.plane)
-            self.apply_styles()
+            self.refresh()
         if caps:
             self.build_caps()
         else:
@@ -557,7 +593,7 @@ class SceneRenderer:
             actor.GetMapper().RemoveClippingPlane(self.plane)
         self.plane = self.section = None
         self._forget(self.cap_actors)
-        self.apply_styles()
+        self.refresh()
 
     def build_caps(self):
         import numpy as np
@@ -568,7 +604,7 @@ class SceneRenderer:
             return
         solid = {name for name in self._drawn if self.scene["prototypes"][name]["density"] > _LOW_DENSITY}
         self.section = self.sections().cut(self.section_origin, self.section_normal,
-                                           self._section_up, drawn=solid)
+                                           self.section_up, drawn=solid)
         instances = self.scene["instances"]
         groups = defaultdict(list)
         for index in self.section.pieces:
@@ -591,27 +627,7 @@ class SceneRenderer:
             self.actor_prototype[actor] = instances[rows[0]]["prototype"]
             self.viewer.ren.AddActor(actor)
             self.cap_actors.append(actor)
-        self.apply_styles()
-        self.refresh_overlays()
-
-    # ---- visibility -----------------------------------------------------
-    hidden_materials = frozenset()
-
-    def shown(self, actor):
-        """Shown by the layer and volume choices (materials and gases are the controls')."""
-        own = self.styles.get(("volume", self.actor_volume.get(actor)))
-        return bool(self.layers.get(self.actor_layer.get(actor), True) and
-                    (own is None or own.get("shown") is not False))
-
-    def visible(self, actor):
-        return self.shown(actor) and self.actor_material.get(actor) not in self.hidden_materials
-
-    def refresh_overlays(self, hidden=None):
-        """Edge lines and caps follow the layer and material choices."""
-        if hidden is not None:
-            self.hidden_materials = hidden
-        for actor in self.line_actors + self.cap_actors:
-            actor.SetVisibility(self.visible(actor))
+        self.refresh()
 
     def update_stats(self):
         drawn = {n: len(f) for n, (_, f) in self.meshes.items() if n in self._drawn}
@@ -652,9 +668,9 @@ class SceneRenderer:
                     if index is not None:
                         row = self.scene["instances"][index]
                         p = self.scene["prototypes"][row["prototype"]]
-                        own = self.styles.get(("volume", row.get("volume")), {})
-                        if (self.layers.get(row["layer"], True) and own.get("shown") is not False and
-                                p["material"] not in self.hidden_materials):
+                        if (self.display.shown("layer", row["layer"]) and
+                                self.display.shown("volume", row.get("volume")) and
+                                self.display.shown("material", self.label(p["material"]))):
                             return dict(position=crossing.tolist(), name=row["name"],
                                         prototype=row["prototype"], material=p["material"],
                                         density=p["density"], section=True)
@@ -670,7 +686,7 @@ class SceneRenderer:
         for row, faint in candidates:
             name = row['prototype']
             p = self.scene['prototypes'][name]
-            key = (p.get('mesh_key', name), p['role'] if self.display == 'exterior' else '')
+            key = (p.get('mesh_key', name), p['role'] if self.display_mode == 'exterior' else '')
             if key not in self.locators:
                 locator = vtk.vtkStaticCellLocator()
                 locator.SetDataSet(polydata(*self.meshes[name]))

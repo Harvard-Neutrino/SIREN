@@ -1,5 +1,8 @@
 """Side panel of the interactive viewer: sections, layers and materials."""
-from ._visualization_presets import ACCENT, INK, OTHER, PANEL, RULE, SOFT, clean_name
+from dataclasses import dataclass
+from typing import Any, Callable
+
+from ._visualization_presets import ACCENT, INK, PANEL, RULE, SOFT
 
 WIDTH = 270     # panel width in points; scaled by the display's pixel density
 _PAD, _GAP = 14, 5
@@ -8,6 +11,29 @@ PALETTE = [(.753, .278, .227), (.878, .569, .227), (.890, .765, .294), (.561, .7
            (.184, .612, .471), (.247, .608, .820), (.294, .384, .788), (.482, .408, .722),
            (.659, .345, .604), (.851, .478, .608), (.541, .353, .235), (.796, .741, .549),
            (.655, .678, .698), (.349, .376, .420), (.910, .875, .816), (.110, .165, .200)]
+
+
+@dataclass
+class Target:
+    """A clickable part of the panel, in window pixels.
+
+    *kind* is "button" (name: its label), "row" or "box" (name: the row's
+    (kind, key); the box always shows or hides), "chip" (name: a palette color)
+    or "slider" (its action takes the pointer's x and follows a drag).
+    """
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    kind: str
+    name: Any
+    action: Callable
+
+    def contains(self, x, y):
+        return self.x0 <= x <= self.x1 and self.y0 <= y <= self.y1
+
+    def center(self):
+        return (self.x0 + self.x1) / 2, (self.y0 + self.y1) / 2
 
 
 class Panel:
@@ -25,7 +51,7 @@ class Panel:
         window.AddRenderer(self.ren)
         self.scroll, self.height = 0., 0.
         self.visible = True
-        self.targets = []  # (x0, y0, x1, y1, action), window pixels
+        self.targets = []  # Target, earliest drawn first
         self.drag = None
         self._props = []
         self._fonts = {}
@@ -115,7 +141,11 @@ class Panel:
             self._rect(x0, y0, x1, y1, RULE, filled=False)
         self._text(self._fit(label, x1 - x0 - 6, 11), (x0 + x1) / 2, (y0 + y1) / 2, 11,
                    (1., 1., 1.) if pressed else INK, center=True)
-        self.targets.append((x0, y0, x1, y1, action))
+        self.targets.append(Target(x0, y0, x1, y1, "button", label, action))
+
+    def find(self, kind, name):
+        """The target of that kind and name, or None."""
+        return next((t for t in self.targets if t.kind == kind and t.name == name), None)
 
     def rebuild(self):
         session, s = self.session, self.scale
@@ -152,33 +182,35 @@ class Panel:
                 x, used = x + w + gap, used + span
             y[0] -= height
 
-        def check(label, on, action, swatch=None, clear=False, kind=None, toggle=None):
-            """A row: shown box, color swatch (hollow if none), name, see-through mark.
+        def draw_row(item):
+            """A Row: shown box, color swatch (hollow if none), name, see-through mark.
 
-            The box always shows or hides (*toggle*); the rest of the row runs *action*.
+            The box always shows or hides; the rest of the row does what the tool says.
             """
+            name = (item.kind, item.key)
             middle, box = down(10), 6 * s
-            self._rect(left, middle - box, left + 2 * box, middle + box, ACCENT if on else PANEL)
-            if on:
+            self._rect(left, middle - box, left + 2 * box, middle + box, ACCENT if item.shown else PANEL)
+            if item.shown:
                 self._tick(left, middle, box)
             else:
                 self._rect(left, middle - box, left + 2 * box, middle + box, SOFT, filled=False)
             start = left + 20 * s
-            if kind is not None:
-                if swatch is not None:
-                    self._rect(start, middle - box, start + 2 * box, middle + box, swatch)
-                self._rect(start, middle - box, start + 2 * box, middle + box, SOFT, filled=False)
-                start += 18 * s
+            if item.color is not None:
+                self._rect(start, middle - box, start + 2 * box, middle + box, item.color)
+            self._rect(start, middle - box, start + 2 * box, middle + box, SOFT, filled=False)
+            start += 18 * s
             end = right
-            if clear:
+            if item.see_through:
                 self._text("see-through", right, middle, 10, SOFT, right=True)
                 end -= 56 * s
-            self._text(self._fit(label, end - start, 12), start, middle, 12, INK if on else SOFT)
-            if toggle is not None:
-                self.targets.append((left - 4 * s, middle - 10 * s, left + 17 * s, middle + 10 * s, toggle))
-            self.targets.append((left, middle - 10 * s, right, middle + 10 * s, action))
+            self._text(self._fit(item.label, end - start, 12), start, middle, 12, INK if item.shown else SOFT)
+            # The box comes first, so a click on it is not taken by the row.
+            self.targets.append(Target(left - 4 * s, middle - 10 * s, left + 17 * s, middle + 10 * s, "box",
+                                       name, lambda: session.row_clicked(item.kind, item.key, "show")))
+            self.targets.append(Target(left, middle - 10 * s, right, middle + 10 * s, "row",
+                                       name, lambda: session.row_clicked(item.kind, item.key)))
             down(10)
-            if kind is not None and session.palette == kind:
+            if session.palette == name:
                 palette()
 
         def palette():
@@ -188,15 +220,11 @@ class Panel:
                 x0 = left + (i % 8) * (size + gap)
                 top = y[0] - (i // 8) * (size + gap)
                 self._rect(x0, top - size, x0 + size, top, color)
-                self.targets.append((x0, top - size, x0 + size, top,
-                                     lambda color=color: session.pick_color(color)))
+                self.targets.append(Target(x0, top - size, x0 + size, top, "chip", color,
+                                           lambda color=color: session.pick_color(color)))
             y[0] -= 2 * size + 2 * gap
             buttons([("Default color", False, lambda: session.pick_color(None), 2)], 4)
             down(6)
-
-        def item(kind, key, label, on, color, clear):
-            check(label, on, lambda: session.row_clicked(kind, key), color, clear, (kind, key),
-                  lambda: session.row_clicked(kind, key, "show"))
 
         if session.presets["title"]:
             self._text(self._fit(session.presets["title"], right - left, 17), left, down(10), 17, bold=True)
@@ -217,14 +245,14 @@ class Panel:
                  for axis in "xyz"] + [("Other side", False, session.flip_section, 2)], 5)
         self._slider(left, right, down(22))
         down(8)
-        renderer = session.renderer
+        display = session.display
         heading("Colors and surfaces")
-        buttons([("Custom colors", renderer.color_mode == "custom",
+        buttons([("Custom colors", display.color_mode == "custom",
                   lambda: session.set_color_mode("custom"), 2),
-                 ("Density colors", renderer.color_mode == "density",
+                 ("Density colors", display.color_mode == "density",
                   lambda: session.set_color_mode("density"), 2),
-                 ("All solid", renderer.surface == "solid", lambda: session.set_surfaces("solid"), 2),
-                 ("All see-through", renderer.surface == "see-through",
+                 ("All solid", display.surface == "solid", lambda: session.set_surfaces("solid"), 2),
+                 ("All see-through", display.surface == "see-through",
                   lambda: session.set_surfaces("see-through"), 2)], 4)
         self._text("A click on a row below:", left, down(16), 11, SOFT)
         down(8)
@@ -238,24 +266,20 @@ class Panel:
         volumes = session.volume_rows()
         if not volumes:
             for line in self._wrap("Right-click a volume to list it here and change it on its own; "
-                                   "shift+right-click hides it.",
-                                   right - left, 11):
+                                   "shift+right-click hides it.", right - left, 11):
                 self._text(line, left, down(7), 11, SOFT)
                 down(8)
-        for name, label, color, clear, on in volumes:
-            item("volume", name, label, on, color, clear)
+        for item in volumes:
+            draw_row(item)
         if session.presets["layers"]:
             heading("Layers")
-            names = [layer["label"] for layer in session.presets["layers"]]
-            if OTHER in session.used_layers():
-                names.append(OTHER)
-            for name in names:
-                item("layer", name, name, renderer.layers.get(name, True), *session.layer_row(name))
+            for item in session.layer_rows():
+                draw_row(item)
         materials = session.material_rows()
         if materials and session.legend:
             heading("Materials")
-            for label, color, on, clear in materials:
-                item("material", label, clean_name(label), on, color, clear)
+            for item in materials:
+                draw_row(item)
         down(10)
         buttons([("Save settings", False, session.save_settings, 4)], 4)
         for line in self._wrap(session.save_message, right - left, 10) if session.save_message else ():
@@ -292,25 +316,23 @@ class Panel:
         self._rect(x - 4 * s, middle - 8 * s, x + 4 * s, middle + 8 * s, ACCENT)
         self._text(("%.2f m" if abs(value) < 1e4 else "%.4g m") % value, right, middle, 11, SOFT, right=True)
 
-        def slide(px, done=False):
+        def slide(px):
             t = min(max((px - left) / (end - left), 0.), 1.)
-            session.slide(low + t * (high - low), done)
-        slide.draggable = True
-        self.targets.append((left - 6 * s, middle - 11 * s, end + 6 * s, middle + 11 * s, slide))
+            session.slide(low + t * (high - low))
+        self.targets.append(Target(left - 6 * s, middle - 11 * s, end + 6 * s, middle + 11 * s,
+                                   "slider", None, slide))
 
     # ---- events ---------------------------------------------------------
     def press(self, x, y):
         """True when the panel handled a left press."""
         if not self.contains(x):
             return False
-        for x0, y0, x1, y1, action in self.targets:
-            if x0 <= x <= x1 and y0 <= y <= y1:
-                if getattr(action, "draggable", False):
-                    self.drag = action
-                    action(x)
-                else:
-                    action()
-                break
+        target = next((t for t in self.targets if t.contains(x, y)), None)
+        if target is not None and target.kind == "slider":
+            self.drag = target.action
+            target.action(x)
+        elif target is not None:
+            target.action()
         return True
 
     def move(self, x):
@@ -323,7 +345,7 @@ class Panel:
         if self.drag is None:
             return False
         action, self.drag = self.drag, None
-        action(x, True)
+        action(x)
         return True
 
     def wheel(self, x, direction):

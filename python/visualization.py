@@ -847,10 +847,8 @@ def _legend_actor(vtk, reg, mvo, max_entries=18):
     leg = vtk.vtkLegendBoxActor()
     leg.SetNumberOfEntries(len(items))
     for i, (name, d, col) in enumerate(items):
-        leg.SetEntrySymbol(i, sym)
         leg.SetEntryString(i, "%-.20s %.3g" % (name, d))
         leg.SetEntryColor(i, *INK)
-    for i, (name, d, col) in enumerate(items):
         # Colored symbols with dark text, readable on the light panel.
         swatch = vtk.vtkPolyData()
         swatch.DeepCopy(sym)
@@ -929,19 +927,20 @@ def _world_to_sector(model, wx_mm, wy_mm, wz_mm, inward=None):
     return g, sec.name, _material_name(model, sec.material_id), model.GetMassDensity(dp)
 
 
-def _install_controls(vtk, viewer, reg, mvo, model, bounds,
-                      legend=True, bounding_box=False, clipper_widget=None,
-                      near_frac=_NEAR_DIST_FRAC, gas_visible=True, session=None):
-    """Attach overlays + a robust interactor style to an already-built *viewer*.
+def _install_controls(vtk, session, model, bounds, legend=True, bounding_box=False,
+                      near_frac=_NEAR_DIST_FRAC):
+    """Attach overlays and the mouse and keyboard handling to *session*'s window.
 
-    Installs a custom ``vtkInteractorStyleTrackballCamera`` that (a) replaces
-    pyg4ometry's segfault-prone right-click picker with a SIREN geometry query
-    (see :func:`_world_to_sector`) and (b) adds keyboard toggles (see
-    ``_HELP_TEXT``). *model* is the ``DetectorModel`` captured for the picker, or
-    None to disable identification (right-click then just reports the 3-D point).
-    Returns the state dict (mostly for testing).
+    Installs a ``vtkInteractorStyleTrackballCamera`` that (a) replaces
+    pyg4ometry's segfault-prone right-click picker with the renderer's pick and,
+    for a SIREN *model*, a SIREN geometry query (see :func:`_world_to_sector`),
+    (b) adds keyboard toggles (see ``_HELP_TEXT``) and (c) lets the side panel
+    see the mouse first. Returns a dict of the overlays and ``refresh``, which
+    brings them and the renderer up to date.
     """
     from ._visualization_presets import INK as _INK
+    viewer, renderer = session.viewer, session.renderer
+    display = renderer.display
     ren, iren = viewer.ren, viewer.iren
 
     # ---- distance-based near/far clipping -------------------------------
@@ -995,42 +994,13 @@ def _install_controls(vtk, viewer, reg, mvo, model, bounds,
     for a in (pick_txt, help_txt, hint_txt):
         ren.AddViewProp(a)
 
-    # ---- material -> body-actor map (colored viewer only) --------------
-    # buildPipelinesAppend keys each merged body actor by str(visOptions); since
-    # we built mvo, mvo[name] is that exact options object, so str() matches.
-    mat_actors, body_actors, gas_actors, orig_opacity = {}, [], [], {}
-    if mvo is not None:
-        seen = set()
-        for name, vo in mvo.items():
-            if name == "WORLD_VAC":
-                continue
-            actors = getattr(viewer, "material_actors", {}).get(name)
-            if actors is None:
-                act = viewer.actors.get(str(vo))
-                actors = [] if act is None else [act]
-            if not actors:
-                continue
-            mat_actors[name] = actors
-            for act in actors:
-                if id(act) in seen:
-                    continue
-                seen.add(id(act))
-                body_actors.append(act)
-                orig_opacity[act] = act.GetProperty().GetOpacity()
-                try:
-                    if float(reg.materialDict[name].density) <= _LOW_DENSITY:
-                        gas_actors.append(act)
-                except Exception:
-                    pass
-
-    # x/y/z section outlines pyg4ometry draws by default (keys end in _yz/_xz/_xy)
+    # x/y/z section outlines (cutter=True); their keys end in _yz/_xz/_xy
     cutter_actors = [a for k, a in viewer.actors.items()
                      if k.endswith(("_yz", "_xz", "_xy"))]
 
     legend_actor = None
-    if legend and mvo is not None:
-        legend_actor = _legend_actor(vtk, getattr(viewer, 'legend_registry', reg),
-                                     getattr(viewer, 'legend_options', mvo))
+    if legend and not session.grayscale:
+        legend_actor = _legend_actor(vtk, renderer.legend_registry, renderer.legend_options)
         if legend_actor is not None:
             ren.AddViewProp(legend_actor)
 
@@ -1040,21 +1010,16 @@ def _install_controls(vtk, viewer, reg, mvo, model, bounds,
         bbox_actor.SetVisibility(bool(bounding_box))
         ren.AddViewProp(bbox_actor)
 
+    # picker=False keeps the point-only right-click of the plain viewer.
+    pick_scene = renderer.pick if session.picker else None
     picker = vtk.vtkCellPicker()
     picker.SetTolerance(0.0005)
 
     state.update(pick=pick_txt, help=help_txt, hint=hint_txt, legend=legend_actor,
-                 bbox=bbox_actor, bbox_bounds=bounds, cutters=cutter_actors, mat_actors=mat_actors,
-                 body_actors=body_actors, gas_actors=gas_actors,
-                 orig_opacity=orig_opacity, hidden=set(), opacity=1.0,
-                 gas_visible=gas_visible, cutters_visible=True, picker=picker,
-                 clipper_widget=clipper_widget)
+                 bbox=bbox_actor, cutters=cutter_actors, cutters_visible=True, picker=picker)
 
-    def refresh_materials():
-        """Newly refined/deferred actors inherit current user display state."""
-        groups = getattr(viewer, "material_actors", None)
-        if groups is None:
-            return
+    def refresh():
+        """Bring the renderer, the overlays and the clipping up to date."""
         nonlocal _scene_R
         current = _scene_bounds(viewer)
         if current is not None:
@@ -1070,42 +1035,14 @@ def _install_controls(vtk, viewer, reg, mvo, model, bounds,
                 state["bbox"].SetVisibility(visible)
                 ren.AddViewProp(state["bbox"])
                 state["bbox_bounds"] = current
-        mat_actors.clear()
-        body_actors.clear()
-        gas_actors.clear()
-        previous_opacity = dict(orig_opacity)
-        orig_opacity.clear()
-        seen = set()
-        for material, actors in groups.items():
-            mat_actors[material] = actors
-            gas = float(reg.materialDict[material].density) <= _LOW_DENSITY
-            for actor in actors:
-                if id(actor) in seen:
-                    continue
-                seen.add(id(actor))
-                body_actors.append(actor)
-                orig_opacity[actor] = (previous_opacity[actor] if actor in previous_opacity
-                                       else actor.GetProperty().GetOpacity())
-                if gas:
-                    gas_actors.append(actor)
-                layer = getattr(viewer, "layer_visible", None)
-                actor.SetVisibility(bool(material not in state["hidden"] and
-                                         (not gas or state["gas_visible"]) and
-                                         (layer is None or layer(actor))))
-                if state["opacity"] != 1.0 and session is None:
-                    actor.GetProperty().SetOpacity(state["opacity"])
-        if session is not None:
-            session.renderer.opacity_override = None if state["opacity"] == 1.0 else state["opacity"]
-            session.renderer.apply_styles()
+        renderer.refresh()
         cutter_actors[:] = [a for k, a in viewer.actors.items()
-                           if k.endswith(("_yz", "_xz", "_xy"))]
+                            if k.endswith(("_yz", "_xz", "_xy"))]
         for actor in cutter_actors:
             actor.SetVisibility(state["cutters_visible"])
-        if session is not None:
-            session.renderer.refresh_overlays(frozenset(state["hidden"]))
         _update_clip()
 
-    state["refresh"] = refresh_materials
+    state["refresh"] = refresh
 
     def render():
         ren.GetRenderWindow().Render()
@@ -1147,29 +1084,24 @@ def _install_controls(vtk, viewer, reg, mvo, model, bounds,
             return False
         cam.SetPosition(*(pos[i] + d[i] * step for i in range(3)))
         cam.SetFocalPoint(*(fp[i] + d[i] * step for i in range(3)))
-        if hasattr(viewer, "camera_moved"):
-            viewer.camera_moved()
-        if session is not None:
-            session.view_moved()
+        session.camera_moved()
         _update_clip()
         return True
 
     def hide(picked, material):
         """Shift+right-click: hide the clicked volume, or its material if the volume is unknown."""
-        if session is not None and picked and "prototype" in picked:
+        if picked and "prototype" in picked:
             session.hide_volume(picked["prototype"])
             if session.panel is not None and session.panel.visible:
                 return "\nhidden: tick it under Volumes in the panel to show it again"
-            return "\nhidden: press v to show it again"
-        if material in mat_actors:
-            state["hidden"].add(material)
-            refresh_materials()
-            return "\nmaterial hidden: press v to show it again"
-        return ""
+        elif material in renderer.material_actors:
+            session.hide_material(material)
+        else:
+            return ""
+        return "\nhidden: press v to show it again"
 
     def on_right(obj, event):
         x, y = iren.GetEventPosition()
-        pick_scene = getattr(viewer, "pick_scene", None)
         picked = pick_scene(x, y) if pick_scene else None
         if pick_scene:
             valid = picked is not None
@@ -1179,7 +1111,7 @@ def _install_controls(vtk, viewer, reg, mvo, model, bounds,
             pick_txt.SetInput("(nothing under cursor)")
             render()
             return
-        if session is not None and picked and "prototype" in picked:
+        if picked and "prototype" in picked:
             session.note_pick(picked)
         wx, wy, wz = picked["position"] if picked else state["picker"].GetPickPosition()
         if model is None:
@@ -1229,33 +1161,24 @@ def _install_controls(vtk, viewer, reg, mvo, model, bounds,
             for a in cutter_actors:
                 a.SetVisibility(state["cutters_visible"])
         elif key == "g":
-            state["gas_visible"] = not state["gas_visible"]
-            if state["gas_visible"] and hasattr(viewer, "request_geometry"):
-                viewer.request_geometry("gas")
-            refresh_materials()
+            display.gas_visible = not display.gas_visible
+            if display.gas_visible:
+                session.request_geometry("gas")
+            refresh()
         elif key in ("n", "m"):
-            state["opacity"] = min(1.0, max(0.05, state["opacity"] + (0.15 if key == "m" else -0.15)))
-            if session is not None:
-                refresh_materials()
-            for a in body_actors if session is None else ():
-                a.GetProperty().SetOpacity(state["opacity"])
+            display.step_alpha(0.15 if key == "m" else -0.15)
+            refresh()
         elif key == "v":
-            if hasattr(viewer, "request_geometry"):
-                viewer.request_geometry("all")
-            for a in body_actors if session is None else ():
-                a.GetProperty().SetOpacity(orig_opacity.get(a, 1.0))
-            state.update(opacity=1.0, gas_visible=True)
-            state["hidden"].clear()
-            if session is not None:
-                session.show_all_layers()
-            refresh_materials()
+            session.request_geometry("all")
+            display.alpha_override, display.gas_visible = None, True
+            session.show_everything()
         elif key == "o":
             w = getattr(viewer, "axesWidget", None)
             if w is not None:
                 w.EnabledOff() if w.GetEnabled() else w.EnabledOn()
-        elif key == "k" and session is not None:
+        elif key == "k":
             session.toggle_plane_widget()
-        elif key == "p" and session is not None:
+        elif key == "p":
             session.toggle_panel()
         elif key in ("up", "down", "left", "right"):
             changed = navigate(key, bool(iren.GetShiftKey()))
@@ -1271,7 +1194,7 @@ def _install_controls(vtk, viewer, reg, mvo, model, bounds,
         def __init__(self):
             self.AddObserver("RightButtonPressEvent", on_right)
             self.AddObserver("KeyPressEvent", on_key)
-            if session is not None and session.panel is not None:
+            if session.panel is not None:
                 self.AddObserver("LeftButtonPressEvent", self.left_down)
                 self.AddObserver("LeftButtonReleaseEvent", self.left_up)
                 self.AddObserver("MouseMoveEvent", self.moved)
