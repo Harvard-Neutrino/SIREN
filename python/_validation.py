@@ -481,7 +481,19 @@ def probe_channel_densities(mcps, signature, detector_model, random,
     """
     from . import injection as _injection
 
+    from .dataclasses import ParticleType
+
     template = build_template_record(signature)
+    if signature.target_type == ParticleType.Decay:
+        try:
+            mass = _particles.mass(signature.primary_type)
+            daughters = [_particles.mass(pid) for pid in signature.secondary_types]
+        except ConfigurationError:
+            pass  # Custom models may have no particle-table masses.
+        else:
+            if mass > sum(daughters):
+                template = build_template_record(signature, primary_mass=mass, energy=2 * mass)
+                template.secondary_masses = daughters
     return _injection.ValidateMixtureDensities(
         mcps, random, detector_model, template, samples_per_channel)
 
