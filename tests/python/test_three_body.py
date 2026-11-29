@@ -487,3 +487,32 @@ def test_recursive_density_integrates_to_unity_in_its_declared_measure():
                     _record(physics, [nu, [M-E, 0, 0, -p], phi], parent))
         return 8 * math.pi**2 * quad(density, -1, 1)[0]
     assert quad(marginal, b*b, (M-a)**2)[0] == pytest.approx(1., rel=2e-8)
+
+
+def test_a_beam_vertex_can_sample_and_weight_a_physical_kaon_decay():
+    beam = siren.resources.processes.BeamDecays
+    model = beam.MesonTwoBodyLeptonicDecay(321)
+    distributions = [
+        siren.dist.PrimaryMass(beam.M_K), siren.dist.Monoenergetic(1.),
+        siren.dist.FixedDirection([0., 0., 1.]), siren.dist.PrimaryNeutrinoHelicityDistribution(),
+        siren.distributions.SphereVolumePositionDistribution(siren.geometry.Sphere(1., 0.)),
+    ]
+    primary = siren.Vertex(model.parent, model, distributions=distributions, physical=distributions,
+                           kinematics=siren.channels.physical(), weighting=siren.Fixed())
+    injector = siren.injection.Injector(events=8, seed=83, detector=siren.detector.DetectorModel(),
+                                        primary=primary)
+    weighter = siren.injection.Weighter(injector)
+    events = injector.generate(8, on_failure="raise", on_shortfall="raise")
+    assert sum(weighter.event_weight(ev) for ev in events) == pytest.approx(beam.BR_K_MUNU)
+
+
+def test_exhausted_spin_sampler_does_not_emit_the_last_proposal(monkeypatch):
+    from test_authoring_bases import _template_record
+    beam = siren.resources.processes.BeamDecays
+    model = beam.MuonThreeBodyDecay(13)
+    record = _template_record(model.GetPossibleSignatures()[0], beam.M_MU, beam.M_MU)
+    record.interaction_parameters = dict(pol_x=0, pol_y=0, pol_z=1)
+    sample = siren.dataclasses.CrossSectionDistributionRecord(record)
+    monkeypatch.setattr(model, "_polarization_factor", lambda *_: 0.)
+    with pytest.raises(RuntimeError, match="exhausted 1000 orientation"):
+        model.SampleFinalState(sample, siren.utilities.SIREN_random(11))
