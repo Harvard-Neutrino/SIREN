@@ -370,10 +370,10 @@ def test_adjacent_interior_energies_keep_resolved_band_width(masses):
         low, high = _decimal_band_at_energy(masses, energy)
         actual = tb.dalitz_band(*masses, energy)
         np.testing.assert_allclose(actual, [low, high], rtol=0,
-                                   atol=4*math.ulp(masses[0]))
-        if high-low > 4*math.ulp(masses[0]):
+                                   atol=4*np.spacing(float(masses[0])))
+        if high-low > 4*np.spacing(float(masses[0])):
             assert actual[1] > actual[0]
-        energy = math.nextafter(energy, 0.)
+        energy = np.nextafter(energy, 0.)
 
 
 @pytest.mark.parametrize('dtype', [np.float32, np.float64, np.asarray])
