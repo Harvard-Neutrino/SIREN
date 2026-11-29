@@ -142,7 +142,32 @@ def test_muon_width_matches_the_analytic_mass_correction():
     r = (beam.M_E / beam.M_MU)**2
     f = 1 - 8*r + 8*r**3 - r**4 - 12*r*r*math.log(r)
     expected = beam.G_F**2 * beam.M_MU**5 * f / (192 * math.pi**3)
-    assert beam.MuonThreeBodyDecay(13).total_width() == pytest.approx(expected, rel=1e-6, abs=0)
+    model = beam.MuonThreeBodyDecay(13)
+    assert model._tree_width == pytest.approx(expected, rel=1e-6, abs=0)
+    assert model.total_width() == pytest.approx(beam.HBAR / beam.TAU_MU, rel=1e-14, abs=0)
+
+
+def test_outside_dalitz_support_has_zero_density():
+    from test_authoring_bases import _template_record
+
+    physics = FlatDecay()
+    rec = _record(physics, [[.4, 0, 0, .4], [.45, 0, 0, -.4], [.15, 0, 0, 0]], [1., 0, 0, 0])
+    assert tb.final_state_probability(physics, _reference_width(physics), 14, 22, rec) == 0
+
+    beam = siren.resources.processes.BeamDecays
+    model = beam.MuonThreeBodyDecay(13)
+    rec = _template_record(model.GetPossibleSignatures()[0], beam.M_MU, beam.M_MU)
+    rec.secondary_momenta = [[beam.M_E, 0, 0, 0], [.01, 0, 0, .01], [.06, 0, 0, -.06]]
+    assert model.FinalStateProbability(rec) == 0
+
+
+def test_float32_unit_polarization_roundoff():
+    component = np.float32(1 / np.sqrt(3))
+    # Use a rounded-up component representative of a stored direction cosine.
+    component = np.nextafter(component, np.float32(1))
+    axis = siren.resources.processes.BeamDecays.MuonThreeBodyDecay._polarization(
+        dict.fromkeys(("pol_x", "pol_y", "pol_z"), component))
+    assert np.linalg.norm(axis) == pytest.approx(1., abs=1e-15)
 
 
 @pytest.mark.parametrize('charge', [-13, 13])
@@ -459,11 +484,24 @@ def test_polarized_muon_energy_and_angular_moments():
         model.SampleFinalState(sample, rng)
         sample.finalize(record)
         nue = record.secondary_momenta[2]
-        moments.append([nue[3] / nue[0], 2 * nue[0] / beam.M_MU])
+        numu = record.secondary_momenta[1]
+        moments.append([nue[3] / nue[0], 2 * nue[0] / beam.M_MU,
+                        numu[3] / numu[0], 2 * numu[0] / beam.M_MU])
     # Angular density (1 - P cos(theta))/2 and Michel energy law 12 x^2 (1-x).
-    angle, energy = np.mean(moments, axis=0)
+    angle, energy, mu_angle, mu_energy = np.mean(moments, axis=0)
     assert angle == pytest.approx(-0.75 / 3, abs=0.055)
     assert energy == pytest.approx(0.6, abs=0.025)
+    assert mu_angle == pytest.approx(0.75 / 9, abs=0.045)
+    assert mu_energy == pytest.approx(0.7, abs=0.025)
+
+    # Averaging over the spin direction removes the linear angular term exactly.
+    record.interaction_parameters = {}
+    unpolarized = model.FinalStateProbability(record)
+    densities = []
+    for axis in np.vstack([np.eye(3), -np.eye(3)]):
+        record.interaction_parameters = dict(zip(("pol_x", "pol_y", "pol_z"), axis))
+        densities.append(model.FinalStateProbability(record))
+    assert np.mean(densities) == pytest.approx(unpolarized, rel=1e-12, abs=0)
 
 
 def test_recursive_density_integrates_to_unity_in_its_declared_measure():

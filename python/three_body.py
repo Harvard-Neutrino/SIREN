@@ -359,7 +359,7 @@ def final_state_probability(physics, total_width, pdgid_nu, pdgid_phi,
     Recursive2Body-to-Dalitz Jacobian.
     """
     d = physics
-    m_M, m_l, m_phi, _ = _validate_masses(d.m_M, d.m_l, d.m_phi)
+    m_M, m_l, m_phi, limit = _validate_masses(d.m_M, d.m_l, d.m_phi)
     if not math.isfinite(total_width) or total_width < 0:
         raise ValueError("channel width must be finite and nonnegative")
     if total_width == 0:
@@ -373,8 +373,14 @@ def final_state_probability(physics, total_width, pdgid_nu, pdgid_phi,
     E_nu_rf = boost_to_rest(parent, nu, m_M, daughter_mass=0.)[0]
     E_phi_rf = boost_to_rest(parent, phi, m_M, daughter_mass=m_phi)[0]
 
-    if E_nu_rf < 0 or E_phi_rf < m_phi:
+    tolerance = 64 * math.ulp(m_M)
+    if E_nu_rf < -tolerance or E_nu_rf > limit + tolerance:
         return 0.0
+    E_nu_rf = min(max(E_nu_rf, 0.0), limit)
+    low, high = d._E_phi_limits(E_nu_rf)
+    if low is None or high is None or E_phi_rf < low - tolerance or E_phi_rf > high + tolerance:
+        return 0.0
+    E_phi_rf = min(max(E_phi_rf, low), high)
 
     matel_sq = _matrix_element(d, E_nu_rf, E_phi_rf)
     if matel_sq <= 0:
