@@ -42,6 +42,17 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
         # 3D table in E, z, dsigma/dQ2 where z = (Q2 - Q2min) / (Q2max - Q2min)
         self.differential_cross_section_table = np.empty((0, 3), dtype=float)
 
+    # Number of cross sections computed by DarkNews itself instead of read from
+    # the interpolation tables. With filled tables a run should make none; each
+    # direct differential evaluation costs milliseconds of Python.
+    def direct_evaluation_counts(self):
+        counts = self.__dict__.setdefault("_direct_evaluations", {"total": 0, "differential": 0})
+        return dict(counts)
+
+    def _count_direct_evaluation(self, mode):
+        counts = self.__dict__.setdefault("_direct_evaluations", {"total": 0, "differential": 0})
+        counts[mode] += 1
+
     def load_from_table(self, table_dir):
         # Make the table directory where will we store cross section tables
         if not os.path.exists(table_dir):
@@ -222,21 +233,15 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
                     "Requested interpolation at %2.2f GeV below table boundary. Requring calculation"
                     % inputs[0]
                 )
-                return 0
-            val = max(0, interpolator(inputs))
+                return -1
+            val = interpolator(inputs)
             if hasattr(val, "item"):
                 val = val.item()
-            if val < 0:
-                print(
-                    "WARNING: negative interpolated value for %s-%s %s cross section at,"
-                    % (
-                        self.ups_case.nuclear_target.name,
-                        self.ups_case.scattering_regime,
-                        mode,
-                    ),
-                    inputs,
-                )
-            return val
+            if not np.isfinite(val):
+                # Outside the table's convex hull (for example below its lowest
+                # z): compute the cross section instead of returning zero.
+                return -1
+            return max(0, val)
 
         UseSinglePoint, Interpolate, closest_idx = self._interpolation_flags(
             inputs, mode
@@ -253,7 +258,7 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
             val = interpolator(inputs)
             if hasattr(val, "item"):
                 val = val.item()
-            return val
+            return val if np.isfinite(val) else -1
         else:
             return -1
 
@@ -278,6 +283,16 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
             zmin, zmax = self.tolerance, 1
             Q2min = self.Q2Min(interaction)
             Q2max = self.Q2Max(interaction)
+            # z is linear in Q2, so a fixed lowest z leaves out the low-Q2
+            # region once Q2max/Q2min is large (several per cent of coherent
+            # upscattering at 4 GeV). Extend the z lattice downwards until the
+            # first point lies within 1% of Q2min. Points stay on the same
+            # lattice at every energy so the (E, z) triangulation pairs them.
+            step = 1 + factor * self.interp_tolerance
+            if Q2max > Q2min > 0:
+                z_floor = 0.01 * Q2min / (Q2max - Q2min)
+                if z_floor < zmin:
+                    zmin *= step ** (-np.ceil(np.log(zmin / z_floor) / np.log(step)))
             z = zmin
             while z < zmax:
                 Q2 = Q2min + z * (Q2max - Q2min)
@@ -432,6 +447,7 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
                 return val
 
         # If we have reached this block, we must compute the differential cross section using DarkNews
+        self._count_direct_evaluation("differential")
         dxsec = self.ups_case.diff_xsec_Q2(energy, Q2).item()
         return dxsec
 
@@ -483,6 +499,7 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
             return val
 
         # If we have reached this block, we must compute the cross section using DarkNews
+        self._count_direct_evaluation("total")
         xsec = self.ups_case.total_xsec(energy)
         if hasattr(xsec, "item"):
             xsec = xsec.item()
