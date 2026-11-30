@@ -419,6 +419,8 @@ def test_pooled_proposals_with_different_lengths_are_unbiased(ccm):
     for event in representatives:
         breakdown = weighter.engine.EventWeightWithBreakdown(event)
         assert breakdown.total == pytest.approx(weighter(event), rel=1e-12, abs=0.)
+        if hasattr(weighter, "explain"):
+            assert weighter.explain(event).total == pytest.approx(weighter(event), rel=1e-12, abs=0.)
 
 
 
@@ -667,7 +669,10 @@ def test_physical_zero_and_positive_attenuation_underflow(ccm):
     dz = event.tree[0].record.interaction_vertex[2] - 0.30
     for depth in (0., 1.e-8, 3., 800.):
         sigma = depth / (dz * 100. * n)
-        model = siren.interactions.TrivialCrossSection(sigma, [Gamma], [Nucleon])
+        if depth == 0.:
+            model = siren.interactions.TrivialCrossSection({Gamma: ([1., 2.], [SIGMA, SIGMA])}, [Nucleon])
+        else:
+            model = siren.interactions.TrivialCrossSection(sigma, [Gamma], [Nucleon])
         weighter = Weighter(injectors=[injector], detector_model=ccm, primary_type=Gamma,
                             primary_interactions=[model], primary_physical_distributions=[dist])
         breakdown = weighter.engine.EventWeightWithBreakdown(event)
@@ -680,3 +685,11 @@ def test_physical_zero_and_positive_attenuation_underflow(ccm):
             expected = (depth / dz) * math.exp(-depth) * 0.12 / len(trees)
             assert weighter(event) == pytest.approx(expected, rel=1e-10, abs=0.)
             assert breakdown.total == pytest.approx(expected, rel=1e-10, abs=0.)
+
+def test_large_transverse_offset_does_not_extend_segment_support():
+    keys, rows = _segment_table([((1e14, 0., 0.), (0., 0., 1.), 1., .12)])
+    table = distributions.PrimaryExternalDistribution(keys, rows, segment_column="length")
+    record = _sample(table, 1)[0]
+    for point in ([1e14, .01, .04], [1e14, 0., .13]):
+        record.interaction_vertex = point
+        assert table.GenerationProbability(None, None, record) == 0.
