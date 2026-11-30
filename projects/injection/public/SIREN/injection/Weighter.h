@@ -60,6 +60,11 @@ private:
     std::shared_ptr<siren::interactions::InteractionCollection> initial_gen_interactions;
     std::shared_ptr<siren::interactions::InteractionCollection> initial_phys_interactions;
     void RequireInitialInteractions() const;
+    // True when the vertex distribution of the injection process supplies the
+    // bounds itself, as a table of track segments does. The interaction and
+    // position probabilities are then evaluated between the ends of the
+    // segment.
+    bool bounds_from_distribution = false;
     std::shared_ptr<siren::detector::DetectorModel> detector_model;
     std::vector<std::shared_ptr<typename ProcessType::InjectionType>> const & GetInjectionDistributions();
     void Initialize();
