@@ -174,3 +174,32 @@ It uses synthetic parents and a generic two-body decay to demonstrate
 Its analytic total is 0.1 primaries per exposure. It is an API/normalization
 example, not a physical beam or detector-rate prediction. Standard beam decays
 and the beam/charm physics examples remain a separate U09 feature.
+## Track-segment tables
+
+Pass `segment_column="length"` to `PrimaryExternalDistribution` for a CSV
+or in-memory table. Each row supplies a start `x0,y0,z0` in detector metres,
+a direction from `px,py,pz`, and a positive length in metres. Use
+`weighting=siren.ExternalBounds()` on the primary vertex. A draw is uniform
+in distance along the row, with longitudinal proposal density `1/length`.
+The initial time `t0` is the time at the start. At distance `s` the vertex
+time is `t0 + s/(βc)` in ns. Experiment-specific clock offsets belong at export.
+
+The physical row weight remains the number of primaries per exposure.
+The expected contribution of row `i` is `weight_i * (1 - exp(-depth_i))`.
+The local interaction density and survival from the segment start enter once.
+Material and available targets come from the detector at the sampled point.
+Keep source IDs and the producer's material ID in separate row columns.
+A draw in material without a configured target still counts toward the attempts.
+
+Overlapping segment proposals may differ in length, length-column name and
+sampling weights. Their row identities and ordering must agree. Generate
+all batches before weighting with a common multi-injector weighter and keep
+proposal support over the full physical segment. Each injector contributes
+its attempt count times its own density at the event. Native scattering
+requires whole segments longer than the detector's 1 nm geometry tolerance.
+Thin layers inside longer segments still require a material-boundary check.
+
+A point table keeps its semantics even if it has a column named `length`.
+Archive version 4 records the segment column along with U06's normalization.
+Versions 0, 1 and 3 still read as point tables. Legacy version 2 retains
+its explicit unsupported-format error.

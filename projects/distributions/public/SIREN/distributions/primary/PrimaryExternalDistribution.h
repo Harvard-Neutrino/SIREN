@@ -56,6 +56,10 @@ private:
     std::vector<double> physical_weights_;
     double physical_weights_sum_ = 0;
     bool physical_weight_column_ = true;
+    std::string segment_column_;
+    size_t length_index_ = 0;
+    double RowSamplingDensity(siren::dataclasses::InteractionRecord const & record) const;
+    bool OnOwnSegment(siren::dataclasses::InteractionRecord const & record, double & length) const;
     bool init_pos_set = false;
     bool vertex_set = false;
     bool mom_set = false;
@@ -73,6 +77,10 @@ public:
     PrimaryExternalDistribution(std::vector<std::string> _keys, std::vector<std::vector<double>> _data, std::vector<double> _sampling_weights);
     PrimaryExternalDistribution(std::vector<std::string> _keys, std::vector<std::vector<double>> _data, std::vector<double> _sampling_weights, double emin);
     PrimaryExternalDistribution(PrimaryExternalDistribution const & other) = default;
+    void SetSegmentColumn(std::string const & column);
+    std::string const & GetSegmentColumn() const { return segment_column_; }
+    bool ProvidesExternalBounds() const override;
+    std::vector<std::string> PhysicalDensityVariables() const override;
     size_t GetPhysicalNumEvents() const;
     std::string RowLayoutMismatch(PrimaryExternalDistribution const & other) const;
     void Sample(std::shared_ptr<siren::utilities::SIREN_random> rand, std::shared_ptr<siren::detector::DetectorModel const> detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> interactions, siren::dataclasses::PrimaryDistributionRecord & record) const override;
@@ -95,7 +103,7 @@ public:
             archive(::cereal::make_nvp("InitPosSet", init_pos_set));
             archive(::cereal::make_nvp("VertexSet", vertex_set));
             archive(::cereal::make_nvp("MomSet", mom_set));
-        } else if(version == 1 || version == 3) {
+        } else if(version == 1 || version == 3 || version == 4) {
             archive(cereal::virtual_base_class<VertexPositionDistribution>(this));
             archive(::cereal::make_nvp("Emin", emin));
             archive(::cereal::make_nvp("Keys", keys));
@@ -104,17 +112,19 @@ public:
             archive(::cereal::make_nvp("VertexSet", vertex_set));
             archive(::cereal::make_nvp("MomSet", mom_set));
             archive(::cereal::make_nvp("SamplingWeights", sampling_weights_));
-            if(version == 3) {
+            if(version >= 3) {
                 archive(::cereal::make_nvp("PhysicalWeightColumn", physical_weight_column_));
                 archive(cereal::virtual_base_class<PhysicallyNormalizedDistribution>(this));
             }
+            if(version == 4) archive(::cereal::make_nvp("SegmentColumn", segment_column_));
         } else {
-            throw std::runtime_error("PrimaryExternalDistribution supports versions 0, 1 and 3; version 2 is the unsupported legacy segment layout!");
+            throw std::runtime_error("PrimaryExternalDistribution supports versions 0, 1, 3 and 4; version 2 is the unsupported legacy segment layout!");
         }
     }
     template<typename Archive>
     void load(Archive & archive, std::uint32_t const version) {
         if(version == 0) {
+            segment_column_.clear();
             physical_weight_column_ = false;
             sampling_weights_.clear();
             archive(cereal::virtual_base_class<PrimaryInjectionDistribution>(this));
@@ -128,7 +138,8 @@ public:
             ComputeProvidedVariables();
             DerivePhysicalRowWeights();
             BuildSamplingCDF();
-        } else if(version == 1 || version == 3) {
+        } else if(version == 1 || version == 3 || version == 4) {
+            segment_column_.clear();
             physical_weight_column_ = true;
             sampling_weights_.clear();
             archive(cereal::virtual_base_class<VertexPositionDistribution>(this));
@@ -139,14 +150,19 @@ public:
             archive(::cereal::make_nvp("VertexSet", vertex_set));
             archive(::cereal::make_nvp("MomSet", mom_set));
             archive(::cereal::make_nvp("SamplingWeights", sampling_weights_));
-            if(version == 3) archive(::cereal::make_nvp("PhysicalWeightColumn", physical_weight_column_));
+            if(version >= 3) archive(::cereal::make_nvp("PhysicalWeightColumn", physical_weight_column_));
             ValidateTable();
             ComputeProvidedVariables();
             DerivePhysicalRowWeights();
             BuildSamplingCDF();
-            if(version == 3) archive(cereal::virtual_base_class<PhysicallyNormalizedDistribution>(this));
+            if(version >= 3) archive(cereal::virtual_base_class<PhysicallyNormalizedDistribution>(this));
+            if(version == 4) {
+                std::string column;
+                archive(::cereal::make_nvp("SegmentColumn", column));
+                SetSegmentColumn(column);
+            }
         } else {
-            throw std::runtime_error("PrimaryExternalDistribution supports versions 0, 1 and 3; version 2 is the unsupported legacy segment layout!");
+            throw std::runtime_error("PrimaryExternalDistribution supports versions 0, 1, 3 and 4; version 2 is the unsupported legacy segment layout!");
         }
     }
 private:
@@ -159,7 +175,7 @@ protected:
 } // namespace distributions
 } // namespace siren
 
-CEREAL_CLASS_VERSION(siren::distributions::PrimaryExternalDistribution, 3);
+CEREAL_CLASS_VERSION(siren::distributions::PrimaryExternalDistribution, 4);
 CEREAL_REGISTER_TYPE(siren::distributions::PrimaryExternalDistribution);
 CEREAL_REGISTER_POLYMORPHIC_RELATION(siren::distributions::VertexPositionDistribution, siren::distributions::PrimaryExternalDistribution);
 
