@@ -217,19 +217,10 @@ bool PrimaryExternalDistribution::OnOwnSegment(siren::dataclasses::InteractionRe
     if (!(norm > 0) || !std::isfinite(norm)) return false;
     for (double & d : dir) d /= norm;
     length = row[length_index_];
-    double scale = 0.0;
     for (size_t k = 0; k < 3; ++k) {
-        if (!std::isfinite(record.interaction_vertex[k])
-            || !std::isfinite(record.primary_initial_position[k])) {
+        if (!std::isfinite(record.interaction_vertex[k]) || !std::isfinite(record.primary_initial_position[k]))
             throw siren::utilities::WeightCalculationError("PrimaryExternalDistribution: non-finite segment coordinates");
-        }
-        scale = std::max(scale, std::abs(start[k]));
-        scale = std::max(scale, std::abs(record.interaction_vertex[k]));
-        scale = std::max(scale, std::abs(record.primary_initial_position[k]));
-    }
-    double tol = 16.0 * std::numeric_limits<double>::epsilon() * std::max(scale, length);
-    for (size_t k = 0; k < 3; ++k) {
-        if (std::abs(record.primary_initial_position[k] - start[k]) > tol) return false;
+        if (record.primary_initial_position[k] != start[k]) return false;
     }
     double p_rec = std::hypot(record.primary_momentum[1], record.primary_momentum[2],
                               record.primary_momentum[3]);
@@ -238,18 +229,24 @@ bool PrimaryExternalDistribution::OnOwnSegment(siren::dataclasses::InteractionRe
         if (std::abs(record.primary_momentum[k+1] / p_rec - dir[k]) > 1e-9) return false;
     }
     if (std::abs(p_rec - norm) > 1e-9 * std::max(1.0, norm)) return false;
-    std::array<double, 3> rel;
-    double s = 0.0;
+    // Intersect the coordinate-wise constraints on the flight distance.
+    double lower = 0.0, upper = length;
     for (size_t k = 0; k < 3; ++k) {
-        rel[k] = record.interaction_vertex[k] - start[k];
-        s += rel[k] * dir[k];
+        double vertex = record.interaction_vertex[k];
+        double delta = vertex - start[k];
+        double tolerance = 4 * std::numeric_limits<double>::epsilon() *
+            std::max({std::abs(vertex), std::abs(start[k]), std::abs(length * dir[k])});
+        if (dir[k] == 0) {
+            if (delta != 0) return false;
+            continue;
+        }
+        double a = (delta - tolerance) / dir[k];
+        double b = (delta + tolerance) / dir[k];
+        lower = std::max(lower, std::min(a, b));
+        upper = std::min(upper, std::max(a, b));
+        if (lower > upper) return false;
     }
-    if (s < -tol || s > length + tol) return false;
-    std::array<double, 3> perp;
-    for (size_t k = 0; k < 3; ++k) {
-        perp[k] = rel[k] - s * dir[k];
-    }
-    return std::hypot(perp[0], perp[1], perp[2]) <= tol;
+    return true;
 }
 
 void PrimaryExternalDistribution::ComputeProvidedVariables() {
