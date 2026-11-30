@@ -359,7 +359,7 @@ void Injector::SampleProcessFinalState(
     } catch (siren::utilities::InjectionFailure const &) {
         auto interactions = process.GetInteractions();
         if (&process != primary_process.get() || !primary_position_distribution->ProvidesExternalBounds()
-                || !interactions || !interactions->HasCrossSections() || interactions->HasDecays()) throw;
+                || !interactions || !interactions->HasCrossSections()) throw;
         DetectorPosition vertex(record.interaction_vertex);
         siren::math::Vector3D direction(record.primary_momentum[1], record.primary_momentum[2], record.primary_momentum[3]);
         direction.normalize();

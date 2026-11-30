@@ -354,6 +354,15 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
     double physical_probability = 1.0;
     auto mode = phys_process->GetWeightingMode();
     bool const segment = bounds_from_distribution;
+    auto multiply = [&](double first, double second) {
+        double product = first * second;
+        if (segment && first > 0 && second > 0 && product == 0) {
+            if (!factors) throw siren::utilities::WeightCalculationError("Positive segment weight product underflowed");
+            factors->flags.emplace_back("Positive segment weight product underflowed");
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+        return product;
+    };
     if (segment) {
         for (auto const & dist : unique_phys_distributions) {
             auto table = dynamic_cast<siren::distributions::PrimaryExternalDistribution const *>(dist.get());
@@ -373,7 +382,7 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
             else
                 probability = interaction_probability_from_depth(total_interaction_depth);
             if (factors) factors->interaction_prob = probability;
-            physical_probability *= probability;
+            physical_probability = multiply(physical_probability, probability);
         }
         if (mode.compute_position_probability) {
             double probability;
@@ -387,16 +396,16 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
                 return factors->position_prob;
             }
             if (factors) factors->position_prob = probability;
-            physical_probability *= probability;
+            physical_probability = multiply(physical_probability, probability);
         }
     }
     if (mode.survival_from_creation) {
         double probability = CreationSurvival(bounds, record);
         if (factors) factors->survival = probability;
-        physical_probability *= probability;
+        physical_probability = multiply(physical_probability, probability);
     }
-    physical_probability *= PhysicalFinalStateProbability(
-        detector_model, *phys_process, record, convention);
+    physical_probability = multiply(physical_probability, PhysicalFinalStateProbability(
+        detector_model, *phys_process, record, convention));
     if(physical_probability < 0.0 || !std::isfinite(physical_probability))
         return physical_probability;
 
@@ -404,7 +413,7 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
         double density = physical_dist->PhysicalDensity(detector_model, phys_process->GetInteractions(), record);
         if(density < 0.0 || !std::isfinite(density))
             return density;
-        physical_probability *= density;
+        physical_probability = multiply(physical_probability, density);
     }
     if(!std::isfinite(physical_probability))
         return physical_probability;
@@ -415,12 +424,12 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
             double density = distribution->PhysicalDensity(detector_model, phys_process->GetInteractions(), record);
             if(density < 0.0 || !std::isfinite(density))
                 return density;
-            physical_probability *= density;
+            physical_probability = multiply(physical_probability, density);
         }
     }
     if(normalization < 0.0 || !std::isfinite(normalization))
         return normalization;
-    return normalization * physical_probability;
+    return multiply(normalization, physical_probability);
 }
 
 template<typename ProcessType>
