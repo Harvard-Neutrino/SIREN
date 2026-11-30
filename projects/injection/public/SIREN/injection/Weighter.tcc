@@ -200,6 +200,9 @@ template<typename ProcessType>
 double ProcessWeighter<ProcessType>::InteractionProbability(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionRecord const & record) const {
     double total_interaction_depth = InteractionDepth(bounds, record);
 
+    if (phys_process->GetWeightingMode().bound_source == siren::dataclasses::VertexWeightingMode::BoundSource::Distribution)
+        return -std::expm1(-total_interaction_depth);
+
     double interaction_probability;
     if(total_interaction_depth < 1e-6) {
         interaction_probability = total_interaction_depth;
@@ -243,6 +246,20 @@ double ProcessWeighter<ProcessType>::NormalizedPositionProbability(
         inputs.intersections, inputs.vertex, inputs.targets,
         inputs.total_cross_sections, inputs.total_decay_length); // m^-1
 
+    if (phys_process->GetWeightingMode().bound_source == siren::dataclasses::VertexWeightingMode::BoundSource::Distribution) {
+        if (interaction_density == 0) return 0;
+        if (!(interaction_density > 0) || !std::isfinite(interaction_density) ||
+            !(total_interaction_depth > 0) || !(traversed_interaction_depth >= 0))
+            throw siren::utilities::WeightCalculationError("Invalid interaction density or depth on segment");
+        double log_density = std::log(interaction_density) - traversed_interaction_depth
+            - std::log(-std::expm1(-total_interaction_depth));
+        double position_density = std::exp(log_density);
+        if (position_density == 0)
+            throw siren::utilities::WeightCalculationError("Positive segment position density underflowed");
+        if (!std::isfinite(position_density))
+            throw siren::utilities::WeightCalculationError("Unrepresentable segment position density");
+        return position_density;
+    }
     double prob_density;
     // This is equivalent to equation 11 of the SIREN paper
     // Reach out to the authors if you disagree and we can send the derivation :)
@@ -319,7 +336,15 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
         physical_probability *= probability;
     }
     if (mode.compute_position_probability) {
-        double probability = NormalizedPositionProbability(bounds, record);
+        double probability;
+        try {
+            probability = NormalizedPositionProbability(bounds, record);
+        } catch (siren::utilities::WeightCalculationError const & error) {
+            if (!factors) throw;
+            factors->flags.push_back(error.what());
+            factors->position_prob = std::numeric_limits<double>::quiet_NaN();
+            return factors->position_prob;
+        }
         if (factors) factors->position_prob = probability;
         physical_probability *= probability;
     }
