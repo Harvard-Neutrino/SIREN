@@ -77,6 +77,8 @@ public:
     PrimaryExternalDistribution(std::vector<std::string> _keys, std::vector<std::vector<double>> _data, std::vector<double> _sampling_weights);
     PrimaryExternalDistribution(std::vector<std::string> _keys, std::vector<std::vector<double>> _data, std::vector<double> _sampling_weights, double emin);
     PrimaryExternalDistribution(PrimaryExternalDistribution const & other) = default;
+    void ValidateScatteringLengths() const;
+    void ValidateSegmentCoverage(std::vector<std::shared_ptr<PrimaryExternalDistribution const>> const & proposals) const;
     void SetSegmentColumn(std::string const & column);
     std::string const & GetSegmentColumn() const { return segment_column_; }
     bool ProvidesExternalBounds() const override;

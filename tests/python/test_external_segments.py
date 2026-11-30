@@ -649,7 +649,7 @@ def test_physical_zero_and_positive_attenuation_underflow(ccm):
     n = _density(ccm, (TX, 0., 0.35), Nucleon)
     event = max(trees, key=lambda t: t.tree[0].record.interaction_vertex[2])
     dz = event.tree[0].record.interaction_vertex[2] - 0.30
-    for depth in (0., 1.e-8, 3., 800.):
+    for depth in (0., 1.e-8, 3., 300., 800.):
         sigma = depth / (dz * 100. * n)
         if depth == 0.:
             model = siren.interactions.TrivialCrossSection({Gamma: ([1., 2.], [SIGMA, SIGMA])}, [Nucleon])
@@ -658,6 +658,8 @@ def test_physical_zero_and_positive_attenuation_underflow(ccm):
         weighter = Weighter(injectors=[injector], detector_model=ccm, primary_type=Gamma,
                             primary_interactions=[model], primary_physical_distributions=[dist])
         breakdown = weighter.engine.EventWeightWithBreakdown(event)
+        if hasattr(weighter, "explain"):
+            breakdown = weighter.explain(event)
         if depth == 800.:
             with pytest.raises(siren.errors.WeightCalculationError):
                 weighter(event)
@@ -675,3 +677,79 @@ def test_large_transverse_offset_does_not_extend_segment_support():
     for point in ([1e14, .01, .04], [1e14, 0., .13]):
         record.interaction_vertex = point
         assert table.GenerationProbability(None, None, record) == 0.
+
+
+def test_pool_requires_proposal_reach_for_each_physical_row(ccm):
+    rows = [(*TWO_ROWS[0][:3], .06), TWO_ROWS[1]]
+    _, injector = _segment_injector(ccm, rows, 41)
+    physical, covering = _segment_injector(ccm, TWO_ROWS, 42)
+    with pytest.raises(siren.errors.ConfigurationError, match="row 0"):
+        _pool(ccm, [injector], physical)
+    _pool(ccm, [injector, covering], physical)
+
+
+def test_off_physical_segment_is_zero_even_beyond_attenuation_range(ccm):
+    _, injector = _segment_injector(ccm, TUNGSTEN_ROWS, 47)
+    physical, _ = _segment_injector(ccm, [(*TUNGSTEN_ROWS[0][:3], .06)], 48)
+    trees = injector.generate(events=20, on_shortfall="raise")
+    event = max(trees, key=lambda t: t.tree[0].record.interaction_vertex[2])
+    dz = event.tree[0].record.interaction_vertex[2] - .30
+    assert dz > .06
+    sigma = 800 / (dz * 100 * _density(ccm, (TX, 0, .35), Nucleon))
+    model = siren.interactions.TrivialCrossSection(sigma, [Gamma], [Nucleon])
+    w = Weighter(injectors=[injector], detector_model=ccm, primary_type=Gamma,
+                 primary_interactions=[model], primary_physical_distributions=[physical])
+    assert w(event) == 0.
+    assert w.engine.EventWeightWithBreakdown(event).total == 0.
+    if hasattr(w, "explain"):
+        assert w.explain(event).total == 0.
+
+
+def test_short_scattering_row_rejected_when_injector_is_built(ccm):
+    _, inj = _segment_injector(ccm, [TWO_ROWS[0], (*TWO_ROWS[1][:3], 1e-10)], 49)
+    with pytest.raises(siren.errors.ConfigurationError, match="geometry"):
+        _ = inj.engine
+
+
+def test_absent_target_in_fixed_point_table_retains_strict_failure(ccm):
+    keys = ["E","px","py","pz","m","x","y","z"]
+    table = distributions.PrimaryExternalDistribution(keys, [[.05,0,0,.05,0,TX,0,.35]])
+    model = _flat_xs(Gamma, siren.dataclasses.Particle.ParticleType.C12Nucleus)
+    v = siren.Vertex(Gamma, model, distributions=[table], physical=[table], weighting=siren.Fixed())
+    inj = Injector(detector=ccm, primary=v, events=2, seed=9, max_attempts=2)
+    with pytest.raises(Exception):
+        inj.generate(events=1, on_failure="raise", on_shortfall="raise")
+    assert inj.report().failures == 1
+    assert inj.report().by_vertex[0].reason_name == "Unspecified"
+
+@pytest.mark.parametrize("energy,mass", [(.05, 0.), (.05, .03)])
+def test_injector_preserves_segment_arrival_time(ccm, energy, mass, tmp_path):
+    momentum = math.sqrt(energy ** 2 - mass ** 2)
+    keys = ["E","px","py","pz","m","x0","y0","z0","t0","length","source_entry"]
+    row = [energy,0.,0.,momentum,mass,TX,0.,.30,23.,.12,345.]
+    dist = distributions.PrimaryExternalDistribution(keys, [row], segment_column="length")
+    v = siren.Vertex(Gamma, _flat_xs(Gamma, Nucleon), distributions=[dist], physical=[dist],
+                     weighting=siren.Propagated())
+    inj = Injector(detector=ccm, primary=v, events=10, seed=18)
+    events = inj.generate(events=10, on_failure="raise", on_shortfall="raise")
+    path = str(tmp_path / "generated.siren_events")
+    siren.dataclasses.SaveInteractionTrees(events, path)
+    for event in siren.dataclasses.LoadInteractionTrees(path):
+        record = event.tree[0].record
+        distance = record.interaction_vertex[2] - .30
+        assert distance > 0 and record.interaction_parameters["source_entry"] == 345
+        assert record.primary_initial_time == 23.
+        assert record.interaction_time == pytest.approx(23. + distance * energy / (momentum * .299792458), abs=1e-11)
+
+
+def test_coverage_uses_each_rows_sampling_and_physical_weights(ccm):
+    keys, rows = _segment_table(TWO_ROWS, weights=[0., 1.])
+    proposal = distributions.PrimaryExternalDistribution(keys, rows, [0., 1.], segment_column="length")
+    v = siren.Vertex(Gamma, _flat_xs(Gamma, Nucleon), distributions=[proposal], physical=[proposal],
+                     weighting=siren.Propagated())
+    inj = Injector(detector=ccm, primary=v, events=10, seed=7)
+    _pool(ccm, [inj], proposal)
+    physical, covering = _segment_injector(ccm, TWO_ROWS, 13)
+    with pytest.raises(siren.errors.ConfigurationError, match="row 0"):
+        _pool(ccm, [inj], physical)
+    _pool(ccm, [inj, covering], physical)
