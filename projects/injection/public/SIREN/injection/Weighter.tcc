@@ -25,6 +25,7 @@
 #include "SIREN/dataclasses/InteractionSignature.h"      // for Int...
 #include "SIREN/detector/DetectorModel.h"                   // for Ear...
 #include "SIREN/detector/Coordinates.h"
+#include "SIREN/distributions/primary/PrimaryExternalDistribution.h"
 #include "SIREN/distributions/Distributions.h"           // for Inj...
 #include "SIREN/geometry/Geometry.h"                     // for Geo...
 #include "SIREN/injection/Injector.h"                // for Inj...
@@ -330,6 +331,14 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
 
     double physical_probability = 1.0;
     auto mode = phys_process->GetWeightingMode();
+    bool const segment = mode.bound_source == siren::dataclasses::VertexWeightingMode::BoundSource::Distribution;
+    if (segment) {
+        for (auto const & dist : unique_phys_distributions) {
+            auto table = dynamic_cast<siren::distributions::PrimaryExternalDistribution const *>(dist.get());
+            if (table && table->PhysicalDensity(detector_model, phys_process->GetInteractions(), record) == 0)
+                return 0;
+        }
+    }
     if (mode.compute_interaction_probability) {
         double probability = InteractionProbability(bounds, record);
         if (factors) factors->interaction_prob = probability;

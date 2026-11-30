@@ -203,3 +203,7 @@ A point table keeps its semantics even if it has a column named `length`.
 Archive version 4 records the segment column along with U06's normalization.
 Versions 0, 1 and 3 still read as point tables. Legacy version 2 retains
 its explicit unsupported-format error.
+
+Older configurations that used ExternalBounds with geometry-derived bounds must
+select Propagated. A point-table vertex uses Fixed. Each physical segment row
+with positive weight requires a sampled proposal reaching its endpoint.
