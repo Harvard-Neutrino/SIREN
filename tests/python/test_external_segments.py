@@ -667,18 +667,20 @@ def test_physical_zero_and_positive_attenuation_underflow(ccm):
     n = _density(ccm, (TX, 0., 0.35), Nucleon)
     event = max(trees, key=lambda t: t.tree[0].record.interaction_vertex[2])
     dz = event.tree[0].record.interaction_vertex[2] - 0.30
-    for depth in (0., 1.e-8, 3., 300., 800.):
+    for depth, exposure in [(0., 1.), (1.e-8, 1.), (3., 1.), (300., 1.), (800., 1.), (300., 1e-300)]:
+        keys, data = _segment_table(TUNGSTEN_ROWS, weights=[exposure])
+        physical = distributions.PrimaryExternalDistribution(keys, data, segment_column="length")
         sigma = depth / (dz * 100. * n)
         if depth == 0.:
             model = siren.interactions.TrivialCrossSection({Gamma: ([1., 2.], [SIGMA, SIGMA])}, [Nucleon])
         else:
             model = siren.interactions.TrivialCrossSection(sigma, [Gamma], [Nucleon])
         weighter = Weighter(injectors=[injector], detector_model=ccm, primary_type=Gamma,
-                            primary_interactions=[model], primary_physical_distributions=[dist])
+                            primary_interactions=[model], primary_physical_distributions=[physical])
         breakdown = weighter.engine.EventWeightWithBreakdown(event)
         if hasattr(weighter, "explain"):
             breakdown = weighter.explain(event)
-        if depth == 800.:
+        if depth == 800. or exposure == 1e-300:
             with pytest.raises(siren.errors.WeightCalculationError):
                 weighter(event)
             assert math.isnan(breakdown.total)
@@ -735,7 +737,7 @@ def test_absent_target_in_fixed_point_table_retains_strict_failure(ccm):
     model = _flat_xs(Gamma, siren.dataclasses.Particle.ParticleType.C12Nucleus)
     v = siren.Vertex(Gamma, model, distributions=[table], physical=[table], weighting=siren.Fixed())
     inj = Injector(detector=ccm, primary=v, events=2, seed=9, max_attempts=2)
-    with pytest.raises(Exception):
+    with pytest.raises(siren.errors.GenerationFailure):
         inj.generate(events=1, on_failure="raise", on_shortfall="raise")
     assert inj.report().failures == 1
     assert inj.report().by_vertex[0].reason_name == "Unspecified"
@@ -771,3 +773,56 @@ def test_coverage_uses_each_rows_sampling_and_physical_weights(ccm):
     with pytest.raises(siren.errors.ConfigurationError, match="row 0"):
         _pool(ccm, [inj], physical)
     _pool(ccm, [inj, covering], physical)
+
+
+def test_unreachable_subnanometre_scattering_row_is_inert(ccm):
+    keys, rows = _segment_table([TWO_ROWS[0], (*TWO_ROWS[1][:3], 1e-10)], weights=[1., 0.])
+    table = distributions.PrimaryExternalDistribution(keys, rows, [1., 0.], segment_column="length")
+    v = siren.Vertex(Gamma, _flat_xs(Gamma, Nucleon), distributions=[table], physical=[table],
+                     weighting=siren.ExternalBounds())
+    inj = Injector(detector=ccm, primary=v, events=2, seed=10)
+    assert len(inj.generate(on_failure="raise", on_shortfall="raise")) == 2
+
+
+def test_mixed_segment_with_closed_decay_retries_missing_target(ccm):
+    pt = siren.dataclasses.Particle.ParticleType
+    keys, rows = _segment_table([((TX, 0., .41), (1., 0., 0.), .05, .10)])
+    rows[0][keys.index("m")] = .03
+    rows[0][keys.index("px")] = .04
+    source = distributions.PrimaryExternalDistribution(keys, rows, segment_column="length")
+    sig = siren.dataclasses.InteractionSignature()
+    sig.primary_type, sig.target_type, sig.secondary_types = pt.N4, pt.Decay, [pt.Gamma, pt.Gamma]
+    from test_decay_channels import WidthOverride
+    reference = siren.injection.PhaseSpaceDecay(sig, [0., 0.], 1e-18, 1e-18, siren.injection.Isotropic2BodyChannel())
+    decay = WidthOverride(reference, partial=0., owned=0.)
+    v = siren.Vertex(pt.N4, [_flat_xs(pt.N4, pt.W183Nucleus), decay],
+                     distributions=[source], physical=[source], weighting=siren.ExternalBounds())
+    inj = Injector(detector=ccm, primary=v, events=20, seed=3)
+    assert len(inj.generate(on_failure="raise", on_shortfall="raise")) == 20
+    assert inj.report().failures > 0
+    assert all(b.reason_name == "NoTargetsOnPath" for b in inj.report().by_vertex)
+
+
+def test_pool_uses_attempts_including_material_misses(ccm):
+    target = siren.dataclasses.Particle.ParticleType.W183Nucleus
+    model = _flat_xs(Gamma, target)
+    inputs, events, attempts = [], [], []
+    for length, count, seed in ((.08, 40, 13), (.10, 70, 19)):
+        keys, rows = _segment_table([((TX, 0., .41), (1., 0., 0.), .05, length)], weights=[1.])
+        table = distributions.PrimaryExternalDistribution(keys, rows, segment_column="length")
+        v = siren.Vertex(Gamma, model, distributions=[table], physical=[table], weighting=siren.ExternalBounds())
+        inj = Injector(detector=ccm, primary=v, events=count, seed=seed)
+        events.extend(inj.generate(on_failure="raise", on_shortfall="raise"))
+        inputs.append(inj)
+        attempts.append(inj.report().attempts)
+        assert attempts[-1] > count
+    w = Weighter(injectors=inputs, detector_model=ccm, primary_type=Gamma,
+                 primary_interactions=[model], primary_physical_distributions=[table])
+    rate = 100. * SIGMA * _density(ccm, (TX, 0., .41), target)
+    denominator = attempts[0] / .08 + attempts[1] / .10
+    for event in events:
+        flight = event.tree[0].record.interaction_vertex[0] - TX
+        expected = rate * math.exp(-rate * flight) / denominator
+        assert w(event) == pytest.approx(expected, rel=1e-10, abs=0.)
+        if hasattr(w, "explain"):
+            assert w.explain(event).total == pytest.approx(expected, rel=1e-10, abs=0.)
