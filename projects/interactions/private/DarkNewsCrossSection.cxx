@@ -186,15 +186,19 @@ void DarkNewsCrossSection::SampleFinalState(dataclasses::CrossSectionDistributio
     test_cross_section = DifferentialCrossSection(record.GetPrimaryType(), record.GetTargetType(), primary_energy, kin_vars[1]);
     cross_section = test_cross_section;
 
-    // this is the magic part. Metropolis Hastings Algorithm.
-    // MCMC method!
+    // Independence Metropolis-Hastings chain targeting dsigma/dQ2.
+    // Proposals are uniform in log10(Q2), so in that variable the target
+    // density is Q2 * dsigma/dQ2 and the acceptance ratio carries the
+    // proposal Jacobian Q2'/Q2. Without it the chain would converge to
+    // (dsigma/dQ2)/Q2, and the weighter could not correct that, because it
+    // uses the same FinalStateProbability for generation and physics.
     const size_t burnin = 40; // converges to the correct distribution over multiple samplings.
                               // big number means more accurate, but slower
     for(size_t j = 0; j <= burnin; j++) {
         // repeat the sampling from above to get a new valid point
         test_kin_vars[1] = std::pow(10,random->Uniform(log_minQ2,log_maxQ2));
         test_cross_section = DifferentialCrossSection(record.GetPrimaryType(), record.GetTargetType(), primary_energy, test_kin_vars[1]);
-        double odds = (test_cross_section / cross_section);
+        double odds = (test_cross_section * test_kin_vars[1]) / (cross_section * kin_vars[1]);
         accept = (cross_section == 0 || (odds > 1.) || random->Uniform(0, 1) < odds);
 
         if(accept) {
