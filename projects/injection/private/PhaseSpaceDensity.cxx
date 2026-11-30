@@ -54,6 +54,8 @@ double ConvertDensity(
     siren::dataclasses::InteractionRecord const & record)
 {
     if (from == to) return density;
+    if (from.type == MType::OnShellCascade || to.type == MType::OnShellCascade)
+        ThrowUnconvertible("distinct fixed-mass surfaces or angular measures", from, to, topology);
     // Zero is still a density with a convention. Do not let it silently pass
     // an unsupported conversion, but avoid demanding record kinematics for a
     // supported conversion whose result is necessarily zero.
