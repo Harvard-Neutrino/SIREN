@@ -355,14 +355,26 @@ PYBIND11_MODULE(dataclasses, m) {
       .value("MandelstamQ2YPhi", PhaseSpaceMeasure::Type::MandelstamQ2YPhi,
              "Momentum-transfer Q^2, y, and explicit beam-axis azimuth.")
       .value("Unspecified", PhaseSpaceMeasure::Type::Unspecified,
-             "No measure declared.");
+             "No measure declared.")
+      .value("OnShellCascade", PhaseSpaceMeasure::Type::OnShellCascade);
 
     py::class_<PhaseSpaceMeasure>(m, "PhaseSpaceMeasure")
       .def(py::init<>())
-      .def_readwrite("type", &PhaseSpaceMeasure::type)
-      .def_readwrite("spectator", &PhaseSpaceMeasure::spectator)
-      .def_readwrite("pair_first", &PhaseSpaceMeasure::pair_first)
-      .def_readwrite("pair_second", &PhaseSpaceMeasure::pair_second)
+      // Read-only: the fields define equality and the hash, and only the
+      // factories validate them. Build a different measure with a factory.
+      .def_readonly("type", &PhaseSpaceMeasure::type)
+      .def_readonly("spectator", &PhaseSpaceMeasure::spectator)
+      .def_readonly("pair_first", &PhaseSpaceMeasure::pair_first)
+      .def_readonly("pair_second", &PhaseSpaceMeasure::pair_second)
+      .def_readonly("pair_mass", &PhaseSpaceMeasure::pair_mass)
+      .def(pybind11::pickle(
+          [](PhaseSpaceMeasure const & measure) {
+              return siren::serialization::pickle_save<PhaseSpaceMeasure>(
+                  std::make_shared<PhaseSpaceMeasure>(measure));
+          },
+          [](pybind11::tuple state) {
+              return *siren::serialization::pickle_load<PhaseSpaceMeasure>(state);
+          }))
       .def("__eq__", &PhaseSpaceMeasure::operator==)
       .def("__ne__", &PhaseSpaceMeasure::operator!=)
       .def("__hash__", [](PhaseSpaceMeasure const & m) {
@@ -372,12 +384,15 @@ PYBIND11_MODULE(dataclasses, m) {
           bool indices_relevant =
               m.type == PhaseSpaceMeasure::Type::Recursive2Body ||
               m.type == PhaseSpaceMeasure::Type::DalitzPair ||
-              m.type == PhaseSpaceMeasure::Type::HelicityAngles;
+              m.type == PhaseSpaceMeasure::Type::HelicityAngles ||
+              m.type == PhaseSpaceMeasure::Type::OnShellCascade;
           if (indices_relevant) {
               h ^= std::hash<int>()(m.spectator) + 0x9e3779b9 + (h << 6) + (h >> 2);
               h ^= std::hash<int>()(m.pair_first) + 0x9e3779b9 + (h << 6) + (h >> 2);
               h ^= std::hash<int>()(m.pair_second) + 0x9e3779b9 + (h << 6) + (h >> 2);
           }
+          if (m.type == PhaseSpaceMeasure::Type::OnShellCascade)
+              h ^= std::hash<double>()(m.pair_mass) + 0x9e3779b9 + (h << 6) + (h >> 2);
           return h;
       })
       .def_static("CosThetaRest", &PhaseSpaceMeasure::CosThetaRest,
@@ -414,6 +429,8 @@ PYBIND11_MODULE(dataclasses, m) {
            "Momentum-transfer Q^2, y, and explicit beam-axis azimuth measure.")
       .def_static("Unspecified", &PhaseSpaceMeasure::Unspecified,
            "No measure declared.")
+      .def_static("OnShellCascade", &PhaseSpaceMeasure::OnShellCascade,
+           py::arg("pair_mass"), py::arg("spectator")=0, py::arg("pair_first")=1, py::arg("pair_second")=2)
       ;
 
     py::class_<PhaseSpaceConvention>(m, "PhaseSpaceConvention")

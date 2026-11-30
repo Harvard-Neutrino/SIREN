@@ -478,8 +478,9 @@ def _channel_config(channel):
         # serialize the model: it may be a Python authoring class.
         return (cls, _model_config(model), channel.Topology(), channel.Measure())
     if cls in (inj.Isotropic2BodyProposal, inj.DetectorDirected2BodyChannel,
-               inj.DetectorDirected3BodyChannel, inj.DetectorDirectedAngularSectorChannel,
-               inj.DetectorDirectedScatteringChannel):
+               inj.DetectorDirectedAngularSectorChannel, inj.DetectorDirected3BodyChannel,
+               inj.DetectorDirectedScatteringChannel, inj.OnShellCascadeChannel,
+               inj.RestFrameEnvelope2BodyChannel):
         try:
             # Native leaf-channel archives contain all proposal parameters
             # (geometry, indices, mappings, etc.), without runtime caches.

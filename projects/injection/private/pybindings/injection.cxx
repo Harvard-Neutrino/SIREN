@@ -24,6 +24,8 @@
 #include "../../public/SIREN/injection/InvariantMassMapping.h"
 
 #include "../../public/SIREN/injection/DetectorDirected2BodyChannel.h"
+#include "../../public/SIREN/injection/RestFrameEnvelope2BodyChannel.h"
+#include "../../public/SIREN/injection/OnShellCascadeChannel.h"
 #include "../../public/SIREN/injection/DetectorDirected3BodyChannel.h"
 #include "../../public/SIREN/injection/DetectorDirectedAngularSectorChannel.h"
 #include "../../public/SIREN/injection/DetectorDirectedScatteringChannel.h"
@@ -176,6 +178,22 @@ PYBIND11_MODULE(injection,m) {
         arg("mixture"), arg("random"), arg("detector_model"), arg("template_record"),
         arg("samples_per_proposal") = 100,
         "Probe peer densities at points sampled by each proposal.");
+
+  class_<RestFrameEnvelope2BodyChannel, std::shared_ptr<RestFrameEnvelope2BodyChannel>, FinalStateProposal>(m, "RestFrameEnvelope2BodyChannel")
+    .def(init<std::shared_ptr<siren::geometry::Geometry const>,int>(), arg("target"), arg("daughter_index")=0)
+    .def("DirectingActive", &RestFrameEnvelope2BodyChannel::DirectingActive)
+    .def(pybind11::pickle(
+        &(siren::serialization::pickle_save<RestFrameEnvelope2BodyChannel>),
+        &(siren::serialization::pickle_load<RestFrameEnvelope2BodyChannel>)));
+
+  class_<OnShellCascadeChannel, std::shared_ptr<OnShellCascadeChannel>, FinalStateProposal>(m, "OnShellCascadeChannel")
+    .def(init<std::shared_ptr<siren::geometry::Geometry const>,double,double,std::array<double,3>,double,double>(),
+         arg("target"), arg("pair_mass"), arg("kappa")=0.,
+         arg("orientation_weights")=std::array<double,3>{0.1,0.45,0.45}, arg("first_daughter_probability")=0.5, arg("volume")=-1.0)
+    .def("InternalDensity", &OnShellCascadeChannel::InternalDensity)
+    .def(pybind11::pickle(
+        &(siren::serialization::pickle_save<OnShellCascadeChannel>),
+        &(siren::serialization::pickle_load<OnShellCascadeChannel>)));
 
   enum_<DetectorDirected2BodyChannel::Mode>(m, "DirectedMode")
     .value("Cone", DetectorDirected2BodyChannel::Mode::Cone,
