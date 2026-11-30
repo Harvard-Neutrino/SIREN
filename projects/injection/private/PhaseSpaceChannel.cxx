@@ -20,6 +20,7 @@ namespace {
 int MeasurePriority(PhaseSpaceMeasure const & m) {
     switch (m.type) {
         case MType::SolidAngleRest:  return 0;
+        case MType::OnShellCascade:
         case MType::Recursive2Body:  return 0;
         case MType::MandelstamQ2Phi:  return 1;
         case MType::FixedMassYPhi:    return 2;
