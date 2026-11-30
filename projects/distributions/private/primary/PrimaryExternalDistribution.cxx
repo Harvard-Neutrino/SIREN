@@ -193,8 +193,9 @@ void PrimaryExternalDistribution::SetSegmentColumn(std::string const & column) {
 
 void PrimaryExternalDistribution::ValidateScatteringLengths() const {
     if (!ProvidesExternalBounds()) return;
-    for (auto const & row : input_data) {
-        if (row[length_index_] <= siren::geometry::Geometry::GEOMETRY_PRECISION)
+    for (size_t i = 0; i < input_data.size(); ++i) {
+        if (!sampling_weights_.empty() && sampling_weights_[i] == 0) continue;
+        if (input_data[i][length_index_] <= siren::geometry::Geometry::GEOMETRY_PRECISION)
             throw siren::utilities::ConfigurationError("Scattering segment is shorter than or equal to the geometry tolerance");
     }
 }
