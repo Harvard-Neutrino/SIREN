@@ -1,4 +1,5 @@
 import os
+import warnings
 import numpy as np
 import pickle
 
@@ -19,6 +20,7 @@ from DarkNews.processes import FermionDileptonDecay, FermionSinglePhotonDecay
 from DarkNews import processes as proc
 from DarkNews import Cfourvec as Cfv
 from DarkNews import phase_space
+from DarkNews import decay_rates
 
 def get_decay_momenta_from_vegas_samples(vsamples, MC_case, decay_case, PN_LAB):
     """
@@ -192,7 +194,13 @@ class PyDarkNewsDecay(DarkNewsDecay):
         decay_file = os.path.join(table_dir, "decay.pkl")
         if os.path.isfile(decay_file):
             with open(decay_file, "rb") as f:
-                self.decay_norm, self.decay_integrator = pickle.load(f)
+                stored = pickle.load(f)
+            if isinstance(stored, dict):
+                # the format save_to_table writes
+                self.decay_norm = stored["decay_norm"]
+                self.decay_integrator = stored["decay_integrator"]
+            else:
+                self.decay_norm, self.decay_integrator = stored
 
     def save_to_table(self, table_dir):
         with open(os.path.join(table_dir, "decay.pkl"),'wb') as f:
@@ -300,8 +308,91 @@ class PyDarkNewsDecay(DarkNewsDecay):
             ret = ret.item()
         return ret
 
+    # Width of the parent's decay in the helicity state h_parent of this decay
+    # case. A parent has one helicity, so this is its full width for this final
+    # state; it does not depend on h_parent. Computed once and reused. (The
+    # cache has a new name so that objects pickled before the on-shell width
+    # correction recompute it instead of reusing total_width.)
+    def HelicityStateWidth(self):
+        width = getattr(self, "_helicity_state_width", None)
+        if width is None:
+            width = self._compute_helicity_state_width()
+            self._helicity_state_width = width
+            self.total_width = width
+        return width
+
+    def _compute_helicity_state_width(self):
+        dec = self.dec_case
+        if isinstance(dec, FermionDileptonDecay) and dec.vector_on_shell and dec.scalar_off_shell:
+            # DarkNews's analytic total_width() for an on-shell vector
+            # (decay_rates.gamma_Ni_to_Nj_V) is smaller than the integral of its
+            # own differential width diff_gamma_Ni_to_Nj_V by (m_parent/m_V)^2;
+            # the integral agrees with Gamma(N -> nu V) for a chiral vector
+            # coupling, g^2 m_N^3 / (32 pi m_V^2) (1 - r^2)^2 (1 + 2 r^2), and with
+            # the proper decay length DarkNews's own generator uses (the
+            # integrated differential rate). The integrand is at most linear in
+            # cos(theta), so Gauss-Legendre quadrature is exact.
+            cost, weights = np.polynomial.legendre.leggauss(8)
+            diff = decay_rates.diff_gamma_Ni_to_Nj_V(
+                cost=cost,
+                vertex_ij=dec.Dih,
+                mi=dec.m_parent,
+                mj=dec.m_daughter,
+                mV=dec.mzprime,
+                HNLtype=dec.HNLtype,
+                h=dec.h_parent,
+            )
+            return float(np.real(np.sum(weights * diff)))
+        if isinstance(dec, FermionDileptonDecay) and dec.vector_off_shell and dec.scalar_off_shell:
+            # total width calculation requires evaluating an integral
+            if self.decay_integrator is not None and self.decay_norm is not None:
+                width = (
+                    self.decay_integrator["diff_decay_rate_0"].mean
+                    * self.decay_norm["diff_decay_rate_0"]
+                )
+            else:
+                try:
+                    width, dec_norm, dec_integrator = dec.total_width(
+                        return_norm=True, return_dec=True
+                    )
+                    self.SetIntegratorAndNorm(dec_norm, dec_integrator)
+                except TypeError:
+                    # DarkNews versions whose total_width takes no return flags
+                    width = dec.total_width()
+            return float(np.real(width))
+        return float(np.real(dec.total_width()))
+
+    # Fraction of decays of the parent in `record` that this decay case
+    # describes. DarkNews makes one decay case per parent helicity (h_parent =
+    # h_upscattered: -1 helicity conserving, +1 flipping), and each carries the
+    # parent's full width, so only the case matching the parent's helicity
+    # applies. load_processes sets projectile_helicity and helicity_siblings.
+    def HelicityFraction(self, record=None):
+        siblings = getattr(self, "helicity_siblings", None)
+        projectile_helicity = getattr(self, "projectile_helicity", None)
+        helicity = 0.0 if record is None else record.primary_helicity
+        if siblings is None or projectile_helicity is None:
+            if not getattr(self, "_warned_unknown_helicity", False):
+                self._warned_unknown_helicity = True
+                warnings.warn(
+                    "PyDarkNewsDecay was not set up by load_processes: it applies "
+                    "to every parent helicity, so the widths of decay cases that "
+                    "differ only in h_parent add up",
+                    RuntimeWarning,
+                )
+            return 1.0
+        if helicity == 0:
+            # Parent helicity not tracked (no helicity distribution on the
+            # primary): treat the parent as unpolarized.
+            return 1.0 / siblings
+        # DarkNewsCrossSection.SecondaryHelicities stores
+        # h_upscattered * (projectile helicity) for the upscattered fermion.
+        return 1.0 if np.isclose(helicity / projectile_helicity, self.dec_case.h_parent) else 0.0
+
     def TotalDecayWidthAllFinalStates(self, arg1):
+        record = None
         if isinstance(arg1, dataclasses.InteractionRecord):
+            record = arg1
             primary = arg1.signature.primary_type
         elif isinstance(arg1, dataclasses.Particle.ParticleType):
             primary = arg1
@@ -310,29 +401,7 @@ class PyDarkNewsDecay(DarkNewsDecay):
             exit(0)
         if int(primary) != self.dec_case.nu_parent:
             return 0
-        if self.total_width is None:
-            # Need to set the total width
-            if isinstance(self.dec_case, FermionDileptonDecay) and (
-                self.dec_case.vector_off_shell and self.dec_case.scalar_off_shell
-            ):
-                # total width calculation requires evaluating an integral
-                if self.decay_integrator is None or self.decay_norm is None:
-                    # We need to initialize a new VEGAS integrator in DarkNews
-                    self.total_width, dec_norm, dec_integrator = self.dec_case.total_width(
-                        return_norm=True, return_dec=True
-                    )
-                    self.SetIntegratorAndNorm(dec_norm, dec_integrator)
-                else:
-                    self.total_width = (
-                        self.decay_integrator["diff_decay_rate_0"].mean
-                        * self.decay_norm["diff_decay_rate_0"]
-                    )
-            else:
-                self.total_width = self.dec_case.total_width()
-        ret = self.total_width
-        if hasattr(ret, "item"):
-            ret = ret.item()
-        return ret
+        return self.HelicityFraction(record) * self.HelicityStateWidth()
 
     def TotalDecayWidth(self, record):
         sig = self.GetPossibleSignatures()[0]
@@ -350,10 +419,7 @@ class PyDarkNewsDecay(DarkNewsDecay):
             )
         ):
             return 0
-        ret = self.dec_case.total_width()
-        if hasattr(ret, "item"):
-            ret = ret.item()
-        return ret
+        return self.HelicityFraction(record) * self.HelicityStateWidth()
 
     def DensityVariables(self):
         if isinstance(self.dec_case, FermionSinglePhotonDecay):

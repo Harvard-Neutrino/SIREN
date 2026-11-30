@@ -385,6 +385,11 @@ class Holder:
     def __init__(self):
         Holder.holders.append(self)
 
+def _decay_final_state(decay):
+    signature = decay.GetPossibleSignatures()[0]
+    return (int(signature.primary_type), tuple(int(t) for t in signature.secondary_types))
+
+
 def load_processes(
     primary_type: Optional[Any] = None,
     target_types: Optional[List[Any]] = None,
@@ -480,6 +485,21 @@ def load_processes(
         ):
             primary_processes[primary_type].append(cross_section)
             primary_ups_keys[primary_type].append(ups_key)
+
+    # DarkNews makes one decay case per parent helicity, each with the parent's
+    # full width. Tell each case how many helicity cases share its final state
+    # and the projectile's helicity (PrimaryNeutrinoHelicityDistribution's
+    # convention), so that a parent decays through the case of its own
+    # helicity and the widths do not add.
+    final_states = collections.Counter(
+        _decay_final_state(decay) for decay in decays.values()
+    )
+    projectile_helicity = None
+    if primary_type is not None:
+        projectile_helicity = -0.5 if int(primary_type) > 0 else 0.5
+    for decay in decays.values():
+        decay.helicity_siblings = final_states[_decay_final_state(decay)]
+        decay.projectile_helicity = projectile_helicity
 
     secondary_processes = collections.defaultdict(list)
     secondary_dec_keys = collections.defaultdict(list)
