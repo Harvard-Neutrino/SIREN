@@ -6,10 +6,10 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from siren import _visualization_presets as presets
-from siren import _visualization_section as section
-from siren._visualization_render import SceneRenderer, feature_lines
-from siren._visualization_scene import mesh_arrays, section_holes
+from siren.visualization import _presets as presets
+from siren.visualization import _section as section
+from siren.visualization._render import SceneRenderer, feature_lines
+from siren.visualization._scene import mesh_arrays, section_holes
 
 pg = pytest.importorskip('pyg4ometry')
 vtk = pytest.importorskip('vtk')
@@ -154,8 +154,10 @@ def test_boolean_cuts_combine_in_the_plane():
                                            ('ND280/ND280-v1', 6.), ('CCM/CCM-v1', 15.)])
 def test_cuts_through_models_agree_with_siren(detectors_dir, tmp_path, detector, half):
     """Earth shells, sectors the GDML holds as boxes, and overlapping levels."""
-    from siren import _visualization_scene as scenes, visualization
-    from siren._visualization_view import ModelSectors
+    from siren import visualization
+    from siren.visualization import _scene as scenes
+    from siren.visualization._common import _sector_density
+    from siren.visualization._view import ModelSectors
     from siren.detector import DetectorModel, GeometryPosition
     from siren.math import Vector3D
     pytest.importorskip('pyvista')
@@ -183,7 +185,7 @@ def test_cuts_through_models_agree_with_siren(detectors_dir, tmp_path, detector,
         for p in points:
             place = model.GeoPositionToDetPosition(GeometryPosition(Vector3D(*(p / 1000))))
             sector = model.GetContainingSector(place)
-            want = sector.name if visualization._sector_density(sector) > .05 else None
+            want = sector.name if _sector_density(sector) > .05 else None
             index = cut.find(p)
             differ += want != (None if index is None else names[scene['instances'][index]['level']])
         assert differ <= 6, normal  # facets of round surfaces
@@ -339,7 +341,7 @@ def test_feature_lines_skip_facets_of_round_surfaces():
 
 
 def test_materials_keep_density_colors_unless_a_preset_names_them():
-    from siren.visualization import _material_vis_options
+    from siren.visualization._common import _material_vis_options
     registry = SimpleNamespace(materialDict={n: SimpleNamespace(density=d) for n, d in
                                              [('AIR', .001), ('MANTLE', 4.), ('ROCK', 2.65), ('CORE', 12.)]})
     plain = _material_vis_options(registry, pg.visualisation.VisualisationOptions)
@@ -382,8 +384,8 @@ native_window = pytest.mark.skipif(os.environ.get('SIREN_TEST_VTK_RENDER') != '1
 
 @native_window
 def test_native_panel_clicks_cut_hide_and_restore(tmp_path):
-    from siren._visualization_scene import prepare_scene
-    from siren._visualization_view import ViewSession
+    from siren.visualization._scene import prepare_scene
+    from siren.visualization._view import ViewSession
     from test_visualization_scene import fixture_gdml
     rows = dict(title='Fixture', layers=[dict(label='Turned', match='rotated')],
                 sections=[dict(label='Middle', origin=[0, 0, 0], normal=[0, 0, 1])])

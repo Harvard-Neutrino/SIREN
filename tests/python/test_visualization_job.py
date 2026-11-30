@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from siren._visualization_job import MeshJob
+from siren.visualization._job import MeshJob
 from test_visualization_scene import fixture_gdml
 
 
@@ -28,11 +28,16 @@ def test_worker_from_installed_package_without_source_overlay(tmp_path):
     libraries = package_root.parent / 'siren.libs'
     if libraries.exists():
         (installed / 'siren.libs').symlink_to(libraries, target_is_directory=True)
-    for name in ('visualization', '_visualization_job', '_visualization_worker',
-                 '_visualization_scene', '_visualization_render', '_visualization_view'):
-        destination = package / (name + '.py')
-        destination.unlink(missing_ok=True)
-        shutil.copyfile(importlib.util.find_spec('siren.' + name).origin, destination)
+    # The viewer under test replaces whatever viewer the installed package has.
+    viewer = package / 'visualization'
+    if viewer.is_symlink() or viewer.is_file():
+        viewer.unlink()
+    elif viewer.exists():
+        shutil.rmtree(viewer)
+    for stale in package.glob('_visualization_*.py'):
+        stale.unlink()
+    source = Path(importlib.util.find_spec('siren.visualization').origin).parent
+    shutil.copytree(source, viewer, ignore=shutil.ignore_patterns('__pycache__'))
     environment = os.environ.copy()
     environment['PYTHONPATH'] = str(installed)
     environment.pop('SIREN_VIEWER_SOURCE', None)
@@ -40,7 +45,7 @@ def test_worker_from_installed_package_without_source_overlay(tmp_path):
         [sys.executable, '-c', textwrap.dedent('''
             import sys
             import time
-            from siren._visualization_job import MeshJob
+            from siren.visualization._job import MeshJob
             with MeshJob(sys.argv[1], dict(cache=False), preview_slices=12) as job:
                 events = []
                 deadline = time.monotonic() + 30
@@ -98,7 +103,7 @@ def test_worker_cancel_removes_child_and_temporary_files(tmp_path):
 
 def test_worker_terminate_raises_so_partial_writes_are_cleaned():
     import os, signal
-    from siren._visualization_worker import exit_on_terminate
+    from siren.visualization._worker import exit_on_terminate
     previous = signal.getsignal(signal.SIGTERM)
     try:
         exit_on_terminate()

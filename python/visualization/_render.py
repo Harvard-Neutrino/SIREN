@@ -1,8 +1,8 @@
 """VTK prototype rendering and placement-aware picking (UI thread only)."""
 from collections import defaultdict
 
-from ._visualization_display import Display, volume_key
-from ._visualization_presets import (BACKGROUND, INK, assign_layers, assign_volumes, clean_name,
+from ._display import Display, volume_key
+from ._presets import (BACKGROUND, INK, assign_layers, assign_volumes, clean_name,
                                      load_presets, material_row)
 
 
@@ -101,14 +101,14 @@ class SceneRenderer:
         self.grayscale = grayscale
         self.instancing = instancing
         self.display_mode = display  # "full" or "exterior"
-        # Normalized surface-region mapping (see _visualization_scene.normalize_regions).
+        # Normalized surface-region mapping (see _scene.normalize_regions).
         self.regions = regions
         self.presets = load_presets(presets)
         self.edges = edges
         self.scene = None
         self.display = Display(self.presets, gas_visible)
         # Called with the scene's instances; gives exact shapes for cutting, see
-        # _visualization_section.SceneSections.
+        # _section.SceneSections.
         self.exact_shapes = exact_shapes
         self._separate = set()  # logical volumes chosen on their own in the window
         self.actor_layer, self.actor_material, self.actor_volume, self.actor_prototype = {}, {}, {}, {}
@@ -147,7 +147,7 @@ class SceneRenderer:
         import numpy as np
         from types import SimpleNamespace
         from pyg4ometry.visualisation import VisualisationOptions
-        from .visualization import _material_vis_options
+        from ._common import _material_vis_options
         self.scene = scene
         self._stats_dirty = True
         self._groups.clear()
@@ -237,7 +237,7 @@ class SceneRenderer:
 
     def style(self, material, layer=None, volume=None, prototype=None):
         """(color, alpha) of a placed volume."""
-        from .visualization import _LOW_DENSITY
+        from ._common import _LOW_DENSITY
         if self.grayscale or (prototype is not None and self.display_mode == "exterior" and self.regions
                               and self.scene["prototypes"][prototype]["role"] in self.regions["styles"]):
             if prototype is None:
@@ -260,7 +260,7 @@ class SceneRenderer:
 
     def visible(self, actor):
         """Shown by its layer, volume and material, and gases only when gases are."""
-        from .visualization import _LOW_DENSITY
+        from ._common import _LOW_DENSITY
         material = self.actor_material.get(actor)
         if material is None:
             return True
@@ -294,7 +294,7 @@ class SceneRenderer:
             actor.SetVisibility(self.visible(actor))
         for actor in self.external_actors.values():
             # Meshes drawn straight from the model carry their material themselves.
-            from .visualization import _LOW_DENSITY
+            from ._common import _LOW_DENSITY
             material = actor._siren_material
             override = self.display.alpha_override
             actor.GetProperty().SetOpacity(self.options[material].alpha if override is None else override)
@@ -508,8 +508,8 @@ class SceneRenderer:
         self._forget(self.line_actors)
         if not self.edges or self.grayscale:
             return
-        from .visualization import _LOW_DENSITY
-        from .visualization import _scene_bounds
+        from ._common import _LOW_DENSITY
+        from ._common import _scene_bounds
         bounds = _scene_bounds(self.viewer)
         smallest = (_MIN_EDGE_SIZE * np.linalg.norm(np.subtract(bounds[1::2], bounds[::2]))
                     if bounds is not None else 0.)
@@ -554,7 +554,7 @@ class SceneRenderer:
     # ---- plane section --------------------------------------------------
     def sections(self):
         if self._sections is None:
-            from ._visualization_section import SceneSections
+            from ._section import SceneSections
             exact = self.exact_shapes(self.scene["instances"]) if self.exact_shapes else None
             self._sections = SceneSections(self.scene["instances"], self.meshes, exact)
         return self._sections
@@ -598,7 +598,7 @@ class SceneRenderer:
     def build_caps(self):
         import numpy as np
         import vtk
-        from .visualization import _LOW_DENSITY
+        from ._common import _LOW_DENSITY
         self._forget(self.cap_actors)
         if not self.scene or not self.meshes:
             return

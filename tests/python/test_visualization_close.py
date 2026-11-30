@@ -28,7 +28,7 @@ def test_native_window_close_and_reopen(tmp_path, phase):
 
 
 def exercise_close(root, phase):
-    from siren._visualization_view import ViewSession
+    from siren.visualization._view import ViewSession
     from test_visualization_scene import fixture_gdml
 
     objc = ctypes.CDLL('/usr/lib/libobjc.A.dylib')

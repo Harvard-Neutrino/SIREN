@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from siren import visualization
+from siren.visualization import _scene
 
 
 class Mesh:
@@ -28,7 +28,7 @@ class Solid:
 def test_cache_protects_both_first_result_and_later_clones():
     solid = Solid(2)
     registry = SimpleNamespace(solidDict={'solid': solid, 'alias': solid})
-    with visualization._cached_solid_meshes(registry):
+    with _scene._cached_solid_meshes(registry):
         first = solid.mesh()
         first.position += 100  # MultiUnion transforms even its first operand.
         second = solid.mesh()
@@ -44,7 +44,7 @@ def test_cache_protects_both_first_result_and_later_clones():
 
 def test_distinct_solids_do_not_share_cached_results():
     a, b = Solid(2), Solid(7)
-    with visualization._cached_solid_meshes(SimpleNamespace(solidDict={'a': a, 'b': b})):
+    with _scene._cached_solid_meshes(SimpleNamespace(solidDict={'a': a, 'b': b})):
         assert a.mesh().position == 2
         assert b.mesh().position == 7
         assert a.mesh().position == 2
@@ -63,7 +63,7 @@ def test_failure_is_not_cached_and_overrides_are_restored():
 
     solid.mesh = existing_override
     with pytest.raises(RuntimeError, match='reader failed'):
-        with visualization._cached_solid_meshes(SimpleNamespace(solidDict={'s': solid})):
+        with _scene._cached_solid_meshes(SimpleNamespace(solidDict={'s': solid})):
             with pytest.raises(ValueError, match='meshing failed'):
                 solid.mesh()
             assert solid.mesh().position == 5
@@ -91,7 +91,7 @@ def test_reader_failure_restores_mesh_methods_without_global_patch():
     original = Reader.parseStructure
     pg = SimpleNamespace(gdml=SimpleNamespace(Reader=Reader))
     with pytest.raises(ValueError, match='invalid structure'):
-        visualization._read_pyg4ometry_registry('broken.gdml', pg)
+        _scene._read_pyg4ometry_registry('broken.gdml', pg)
     assert Reader.parseStructure is original
     assert 'mesh' not in vars(solid)
 
@@ -99,7 +99,7 @@ def test_reader_failure_restores_mesh_methods_without_global_patch():
 def read_registry(path):
     """The cached GDML read that the viewer's mesh preparation uses."""
     pg = pytest.importorskip('pyg4ometry')
-    return visualization._read_pyg4ometry_registry(str(path), pg)
+    return _scene._read_pyg4ometry_registry(str(path), pg)
 
 
 def gdml(structure):

@@ -20,7 +20,7 @@ class MeshJob:
             # siren.math extension shadows stdlib math and registers types twice.
             # Module execution preserves normal package-qualified imports.
             self.process = subprocess.Popen(
-                [sys.executable, "-m", "siren._visualization_worker", str(request)],
+                [sys.executable, "-m", "siren.visualization._worker", str(request)],
                 stdin=subprocess.DEVNULL, stdout=self.log, stderr=self.log)
         except BaseException:
             self.log.close()

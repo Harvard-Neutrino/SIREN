@@ -7,7 +7,7 @@ import time
 import numpy as np
 import pytest
 
-from siren import _visualization_scene as scene
+from siren.visualization import _scene as scene
 
 pg = pytest.importorskip("pyg4ometry")
 

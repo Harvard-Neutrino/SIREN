@@ -17,6 +17,76 @@ import warnings
 import xml.etree.ElementTree as ET
 import zipfile
 
+
+@contextmanager
+def _cached_solid_meshes(registry):
+    """Reuse shared CSG meshes for one immutable GDML structure read.
+
+    pyg4ometry recursively calls ``solid.mesh()`` for Boolean operands, even
+    when several logical volumes share those solids. Its MultiUnion transforms
+    the returned meshes in place, so each caller must own a separate mesh.
+    Restore the instance methods afterwards: later geometry/define edits and
+    explicit re-meshing must never see a stale cached result.
+    """
+    originals = []
+    cached = {}
+    seen = set()
+    missing = object()
+
+    def wrap(solid, original):
+        def mesh(*args, **kwargs):
+            # Only the normal, argument-free mesh contract is memoized.
+            if args or kwargs:
+                return original(*args, **kwargs)
+            key = id(solid)
+            if key in cached:
+                return cached[key].clone()
+            result = original()
+            # Keep a private snapshot before a parent can transform the result.
+            # Failed meshing is never cached; retain the backend's error path.
+            if result is not None and callable(getattr(result, "clone", None)):
+                cached[key] = result.clone()
+            return result
+        return mesh
+
+    try:
+        for solid in registry.solidDict.values():
+            if id(solid) in seen:
+                continue
+            seen.add(id(solid))
+            original = getattr(solid, "mesh", None)
+            if not callable(original):
+                continue
+            originals.append((solid, vars(solid).get("mesh", missing)))
+            solid.mesh = wrap(solid, original)
+        yield
+    finally:
+        for solid, original in reversed(originals):
+            if original is missing:
+                del solid.mesh
+            else:
+                solid.mesh = original
+        cached.clear()
+
+
+def _read_pyg4ometry_registry(path, pyg4ometry):
+    # Preserve the reader's normal eager meshing order. In particular, replica
+    # and division constructors can need an already-meshed logical volume.
+    # Only this reader's solid instances are wrapped; no global classes or
+    # pyg4ometry.config.doMeshing state are changed.
+    class CachedReader(pyg4ometry.gdml.Reader):
+        def parseStructure(self, xmldoc, *args, **kwargs):
+            # DivisionVolume can mutate shared dimension expressions while
+            # constructing slices. Those reads are not immutable; preserve the
+            # ordinary reader's behavior instead of caching stale dimensions.
+            if xmldoc.getElementsByTagName("divisionvol"):
+                return super().parseStructure(xmldoc, *args, **kwargs)
+            with _cached_solid_meshes(self.getRegistry()):
+                return super().parseStructure(xmldoc, *args, **kwargs)
+
+    return CachedReader(path).getRegistry()
+
+
 _FORMAT = 2
 _CONFIG_LOCK = threading.RLock()
 
@@ -331,7 +401,7 @@ def scene_structure(reg, pg, region_auxtype=None):
 
 def selected_prototypes(scene, show_gas=False, hidden_volumes=(), display="full", only=None,
                         hidden_roles=()):
-    from .visualization import _LOW_DENSITY
+    from ._common import _LOW_DENSITY
     if display not in ("full", "exterior"):
         raise ValueError("display must be 'full' or 'exterior'")
     selected = []
@@ -353,7 +423,7 @@ def section_holes(scene, selected, overlapping=False):
 
     In an *overlapping* scene (an exported SIREN model) any volume may be one.
     """
-    from .visualization import _LOW_DENSITY
+    from ._common import _LOW_DENSITY
     if overlapping:
         return sorted({row["prototype"] for row in scene["instances"] if row["parent"] >= 0} -
                       set(selected))
@@ -413,7 +483,6 @@ def prepare_scene(path, output_dir, *, mesh_slices=48, cache=True, cache_dir=Non
     regions = normalize_regions(regions)
     if display == "exterior" and regions is None:
         raise ValueError("display='exterior' requires a regions mapping")
-    from .visualization import _cached_solid_meshes, _read_pyg4ometry_registry
     if emit is None:
         emit = lambda event: None  # noqa: E731
         # Direct callers get Python warnings; a worker's stderr is not shown
