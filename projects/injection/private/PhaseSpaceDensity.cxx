@@ -43,6 +43,8 @@ int MeasureConvertibilityGroup(PhaseSpaceTopology topology,
 
     case PhaseSpaceTopology::Decay3Body:
         switch (measure.type) {
+            case T::OnShellCascade:
+                return 2;
             case T::Recursive2Body:
             case T::DalitzPair:
                 return 0;
@@ -108,6 +110,10 @@ bool PhaseSpaceDensityConvertible(PhaseSpaceTopology topology,
                                   PhaseSpaceMeasure const & to)
 {
     if (from == to) return true;
+    // Different on-shell surfaces or coordinate orderings have no pointwise
+    // conversion. In particular they cannot mix with a ds_pair density.
+    if (from.type == PhaseSpaceMeasure::Type::OnShellCascade
+        || to.type == PhaseSpaceMeasure::Type::OnShellCascade) return false;
 
     int from_family = MeasureConvertibilityGroup(topology, from);
     int to_family = MeasureConvertibilityGroup(topology, to);
@@ -135,6 +141,7 @@ std::optional<PhaseSpaceMeasure> CommonMeasure(
     // converts to. It fixes the result independently of the list order.
     static const MType preference[] = {
         MType::SolidAngleRest,
+        MType::OnShellCascade,
         MType::Recursive2Body,
         MType::Q2Phi,
         MType::FixedMassYPhi,

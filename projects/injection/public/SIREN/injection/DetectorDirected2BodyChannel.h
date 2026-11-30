@@ -101,6 +101,11 @@ public:
 
 private:
     friend class cereal::access;
+    friend class OnShellCascadeChannel;
+    struct CheckedVolume { double value; };
+    DetectorDirected2BodyChannel(std::shared_ptr<siren::geometry::Geometry const> target,
+                                 int index, CheckedVolume volume)
+        : target_(std::move(target)), daughter_index_(index), mode_(Mode::Volume), target_volume_(volume.value) {}
     DetectorDirected2BodyChannel() = default;
 
 
