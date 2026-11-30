@@ -191,6 +191,30 @@ void PrimaryExternalDistribution::SetSegmentColumn(std::string const & column) {
     ComputeProvidedVariables();
 }
 
+void PrimaryExternalDistribution::ValidateScatteringLengths() const {
+    if (!ProvidesExternalBounds()) return;
+    for (auto const & row : input_data) {
+        if (row[length_index_] <= siren::geometry::Geometry::GEOMETRY_PRECISION)
+            throw siren::utilities::ConfigurationError("Scattering segment is shorter than or equal to the geometry tolerance");
+    }
+}
+
+void PrimaryExternalDistribution::ValidateSegmentCoverage(
+        std::vector<std::shared_ptr<PrimaryExternalDistribution const>> const & proposals) const {
+    if (!ProvidesExternalBounds() || GetNormalization() == 0) return;
+    for (size_t i = 0; i < input_data.size(); ++i) {
+        if (!physical_weights_.empty() && physical_weights_[i] == 0) continue;
+        double physical_length = input_data[i][length_index_];
+        bool covered = std::any_of(proposals.begin(), proposals.end(), [&](auto const & proposal) {
+            return proposal && proposal->ProvidesExternalBounds() && i < proposal->input_data.size()
+                && (proposal->sampling_weights_.empty() || proposal->sampling_weights_[i] > 0)
+                && proposal->input_data[i][proposal->length_index_] >= physical_length;
+        });
+        if (!covered) throw siren::utilities::ConfigurationError(
+            "Segment proposals do not cover physical row " + std::to_string(i));
+    }
+}
+
 bool PrimaryExternalDistribution::OnOwnSegment(siren::dataclasses::InteractionRecord const & record, double & length) const {
     auto row_it = record.interaction_parameters.find("PrimaryExternalDistribution_row");
     if (row_it == record.interaction_parameters.end()) {
