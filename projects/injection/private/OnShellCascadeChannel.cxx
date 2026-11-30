@@ -35,9 +35,7 @@ Record Effective(Record const & r,double energy,int daughter) {
     e.secondary_masses={m,std::sqrt(recoil2)};
     e.secondary_momenta.resize(2);
     e.secondary_helicities.resize(2);
-    auto v = SecondaryMomentum(r, daughter);
-    SetSecondaryMomentum(e, 0, v);
-    SetSecondaryMomentum(e, 1, detail::OnShellParent(r) - v);
+
     return e;
 }
 P4 OnShellSecondary(Record const & r, int index) {
@@ -117,8 +115,18 @@ double OnShellCascadeChannel::InternalDensity(Record const & r) const {
         for (int j = 0; j < 4; ++j) total[j] -= r.secondary_momenta[i][j];
     }
     for (double residual : total) if (std::abs(residual) > 1e-10*parent.Energy()) return 0;
-    double mass = P4::InvariantMass(OnShellSecondary(r, 1), OnShellSecondary(r, 2));
-    if (std::abs(mass-pair_mass_) > 1e-10 * r.primary_mass) return 0;
+    auto first = OnShellSecondary(r, 1), second = OnShellSecondary(r, 2);
+    double p1 = first.Momentum().magnitude(), p2 = second.Momentum().magnitude();
+    double m = r.secondary_masses[1];
+    // E1 E2 - p1.p2, separated into radial and angular differences.
+    double e1_minus_p1 = m > 0 ? m*m/(first.Energy()+p1) : 0;
+    double e2_minus_p2 = m > 0 ? m*m/(second.Energy()+p2) : 0;
+    double pair_squared = 2*(m*m + e1_minus_p1*second.Energy() + p1*e2_minus_p2);
+    if (p1 > 0 && p2 > 0) {
+        auto opening = first.Momentum()/p1 - second.Momentum()/p2;
+        pair_squared += p1*p2*siren::math::scalar_product(opening, opening);
+    }
+    if (std::abs(std::sqrt(pair_squared)-pair_mass_) > 1e-10 * r.primary_mass) return 0;
     double EA=TwoBodyRestEnergy(r.primary_mass,pair_mass_,r.secondary_masses[0]);
     double energy;
     if (!RestDaughterEnergy(r,parent,1,pair_mass_,energy)) return 0;
@@ -142,7 +150,11 @@ double OnShellCascadeChannel::Density(
         if (rho==0) continue;
         double energy;
         if (!RestDaughterEnergy(r,parent,d,pair_mass_,energy)) return 0;
-        sum+=rho*OrientationDensity(Effective(r,energy,d),weights_,envelope_.get(),directed_.get());
+        auto effective = Effective(r, energy, d);
+        auto daughter = SecondaryMomentum(r, d);
+        SetSecondaryMomentum(effective, 0, daughter);
+        SetSecondaryMomentum(effective, 1, parent - daughter);
+        sum+=rho*OrientationDensity(effective,weights_,envelope_.get(),directed_.get());
     }
     return p*4*M_PI*sum;
 }
