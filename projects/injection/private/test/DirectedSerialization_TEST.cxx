@@ -103,3 +103,20 @@ TEST(DirectedSerialization, FailedLoadPreservesExistingObject) {
     EXPECT_ANY_THROW({ cereal::JSONInputArchive archive(broken); archive(*channel); });
     EXPECT_EQ(Save<cereal::JSONOutputArchive>(channel),before);
 }
+
+TEST(DirectedSerialization, HistoricalMeasureTagDependsOnArchiveVersion) {
+    using Measure = siren::dataclasses::PhaseSpaceMeasure;
+    for (int version : {0, 1, 2}) {
+        int tag = version == 2 ? 15 : 14;
+        std::ostringstream json;
+        json << R"({"value0":{"cereal_class_version":)" << version
+             << R"(,"Type":)" << tag << R"(,"Spectator":0,"PairFirst":1,"PairSecond":2)";
+        if (version > 0) json << R"(,"PairMass":0.03)";
+        json << "}}";
+        std::istringstream input(json.str());
+        cereal::JSONInputArchive archive(input);
+        Measure loaded;
+        archive(loaded);
+        EXPECT_EQ(loaded, version == 0 ? Measure::CosThetaRest() : Measure::OnShellCascade(.03));
+    }
+}
