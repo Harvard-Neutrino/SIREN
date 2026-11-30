@@ -506,6 +506,8 @@ double ConvertPhaseSpaceDensity(
     siren::dataclasses::InteractionRecord const & record)
 {
     if (from == to) return density;
+    if (from.type == MType::OnShellCascade || to.type == MType::OnShellCascade)
+        ThrowUnconvertible("distinct fixed-mass surfaces or angular measures", from, to, topology);
     if (!PhaseSpaceDensityConvertible(topology, from, to))
         ThrowUnconvertible(
             "no conversion between these measures in this topology",

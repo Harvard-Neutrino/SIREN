@@ -412,4 +412,7 @@ def test_prompt_vertex_stops_at_the_three_final_particles_and_reweights():
         cosine = (internal @ axis) / (np.linalg.norm(internal) * np.linalg.norm(axis))
         expected.append((4/3) / (1 + cosine*cosine) / attempts)
     np.testing.assert_allclose(results.weights, expected, rtol=2e-12, atol=0)
-    np.testing.assert_allclose(results.reweight().weights, expected, rtol=2e-12, atol=0)
+    replayed = [pickle.loads(pickle.dumps(tree)) for tree in results.events]
+    np.testing.assert_allclose(sim.weighter.weight_all(replayed), expected, rtol=2e-12, atol=0)
+    with pytest.raises(siren.errors.ConfigurationError, match="Python subclass"):
+        results.reweight()
