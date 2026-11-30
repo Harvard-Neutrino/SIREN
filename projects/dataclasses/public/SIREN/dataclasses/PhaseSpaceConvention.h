@@ -58,7 +58,8 @@ struct PhaseSpaceMeasure {
         MandelstamQ2Y,    // dQ^2 dy, azimuth integrated with a uniform conditional
         MandelstamQ2YPhi, // dQ^2 dy dphi
         Unspecified,     // model-specific, no auto-conversion
-        CosThetaRest     // dcos(theta_rest), uniform azimuth integrated out
+        CosThetaRest,    // dcos(theta_rest), uniform azimuth integrated out
+        OnShellCascade    // dOmega_pair dOmega_sub at fixed pair mass
     };
 
     Type type = Type::Unspecified;
@@ -70,70 +71,41 @@ struct PhaseSpaceMeasure {
     int spectator = 0;
     int pair_first = 1;
     int pair_second = 2;
+    double pair_mass = 0.0;
 
     bool operator==(PhaseSpaceMeasure const & o) const;
     bool operator!=(PhaseSpaceMeasure const & o) const { return !(*this == o); }
 
     template<class Archive>
     void save(Archive & archive, std::uint32_t const version) const {
-        if (version == 0) {
-            archive(::cereal::make_nvp("Type", static_cast<int>(type)));
-            archive(::cereal::make_nvp("Spectator", spectator));
-            archive(::cereal::make_nvp("PairFirst", pair_first));
-            archive(::cereal::make_nvp("PairSecond", pair_second));
-        } else {
-            throw std::runtime_error(
-                "PhaseSpaceMeasure only supports version <= 0!");
-        }
+        if (version != 2) throw std::runtime_error("Unsupported PhaseSpaceMeasure archive version");
+        if (type == Type::OnShellCascade) OnShellCascade(pair_mass, spectator, pair_first, pair_second);
+        archive(cereal::make_nvp("Type", static_cast<int>(type)), cereal::make_nvp("Spectator", spectator),
+                cereal::make_nvp("PairFirst", pair_first), cereal::make_nvp("PairSecond", pair_second),
+                cereal::make_nvp("PairMass", pair_mass));
     }
 
     template<class Archive>
-    void load(Archive & archive, std::uint32_t const version) {
-        if (version == 0) {
-            int type_int;
-            int loaded_spectator;
-            int loaded_pair_first;
-            int loaded_pair_second;
-            archive(::cereal::make_nvp("Type", type_int));
-            archive(::cereal::make_nvp("Spectator", loaded_spectator));
-            archive(::cereal::make_nvp("PairFirst", loaded_pair_first));
-            archive(::cereal::make_nvp("PairSecond", loaded_pair_second));
-
-            switch (static_cast<Type>(type_int)) {
-                case Type::CosThetaRest:
-                case Type::SolidAngleRest:
-                case Type::SolidAngleLab:
-                case Type::Recursive2Body:
-                case Type::DalitzPair:
-                case Type::HelicityAngles:
-                case Type::MandelstamQ2:
-                case Type::MandelstamQ2Phi:
-                case Type::FixedMassY:
-                case Type::FixedMassYPhi:
-                case Type::BjorkenXY:
-                case Type::BjorkenXYPhi:
-                case Type::MandelstamQ2Y:
-                case Type::MandelstamQ2YPhi:
-                case Type::Unspecified:
-                    break;
-                default:
-                    throw std::runtime_error(
-                        "PhaseSpaceMeasure: invalid Type value "
-                        + std::to_string(type_int) + " in archive");
-            }
-
-            type = static_cast<Type>(type_int);
-            spectator = loaded_spectator;
-            pair_first = loaded_pair_first;
-            pair_second = loaded_pair_second;
-        } else {
-            throw std::runtime_error(
-                "PhaseSpaceMeasure only supports version <= 0!");
-        }
+    void load(Archive & archive, std::uint32_t version) {
+        if (version > 2) throw std::runtime_error("Unsupported PhaseSpaceMeasure archive version");
+        int tag;
+        PhaseSpaceMeasure loaded;
+        archive(cereal::make_nvp("Type", tag), cereal::make_nvp("Spectator", loaded.spectator),
+                cereal::make_nvp("PairFirst", loaded.pair_first), cereal::make_nvp("PairSecond", loaded.pair_second));
+        if (version >= 1) archive(cereal::make_nvp("PairMass", loaded.pair_mass));
+        int last = static_cast<int>(version == 2 ? Type::OnShellCascade : Type::CosThetaRest);
+        if (tag < 0 || tag > last) throw std::runtime_error("PhaseSpaceMeasure: invalid Type value in archive");
+        // Tag 14 identified the cosine in v0 and the constrained cascade in v1.
+        loaded.type = version == 1 && tag == static_cast<int>(Type::CosThetaRest)
+            ? Type::OnShellCascade : static_cast<Type>(tag);
+        if (loaded.type == Type::OnShellCascade)
+            loaded = OnShellCascade(loaded.pair_mass, loaded.spectator, loaded.pair_first, loaded.pair_second);
+        *this = loaded;
     }
 
     // Convenience factories
     static PhaseSpaceMeasure CosThetaRest();
+    static PhaseSpaceMeasure OnShellCascade(double pair_mass, int spectator=0, int pair_first=1, int pair_second=2);
     static PhaseSpaceMeasure SolidAngleRest();
     static PhaseSpaceMeasure SolidAngleLab(int daughter_index = 0);
     static PhaseSpaceMeasure Recursive2Body(int spectator = 0,
@@ -215,6 +187,6 @@ bool PhaseSpaceDensityConvertible(PhaseSpaceTopology topology,
 } // namespace dataclasses
 } // namespace siren
 
-CEREAL_CLASS_VERSION(siren::dataclasses::PhaseSpaceMeasure, 0);
+CEREAL_CLASS_VERSION(siren::dataclasses::PhaseSpaceMeasure, 2);
 
 #endif // SIREN_PhaseSpaceConvention_H
