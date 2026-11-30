@@ -87,6 +87,9 @@ PYBIND11_MODULE(distributions,m) {
     .def("PhysicalDensity",&WeightableDistribution::PhysicalDensity)
     .def("PhysicalDensityDiffers",&WeightableDistribution::PhysicalDensityDiffers)
     .def("DensityVariables",&WeightableDistribution::DensityVariables)
+    .def("PhysicalDensityVariables",&WeightableDistribution::PhysicalDensityVariables,
+        "Differential variables of PhysicalDensity; DensityVariables() unless\n"
+        "the physical density is a different function of the record.")
     .def("Name",&WeightableDistribution::Name)
     .def("AreEquivalent",&WeightableDistribution::AreEquivalent)
     TrampolinePickleMethods(pyWeightableDistribution);
@@ -246,6 +249,10 @@ PYBIND11_MODULE(distributions,m) {
     "GenerationProbability.")
     .def(init<>())
     .def("DensityVariables",&VertexPositionDistribution::DensityVariables)
+    .def("ProvidesExternalBounds",&VertexPositionDistribution::ProvidesExternalBounds,
+        "True when the distribution supplies its own injection bounds (e.g. a\n"
+        "track segment from a table). The weighter then evaluates the interaction\n"
+        "and position probabilities between these bounds.")
     .def("InjectionBounds",overload_cast<std::shared_ptr<siren::detector::DetectorModel const>, std::shared_ptr<siren::interactions::InteractionCollection const>, siren::dataclasses::InteractionRecord const &>(&VertexPositionDistribution::InjectionBounds, const_))
     .def("AreEquivalent",&VertexPositionDistribution::AreEquivalent)
     TrampolinePickleMethods(pyVertexPositionDistribution);
@@ -323,6 +330,28 @@ PYBIND11_MODULE(distributions,m) {
          arg("keys"), arg("data"), arg("sampling_weights"), arg("emin"))
     .def("Sample",&PrimaryExternalDistribution::Sample)
     .def("GetPhysicalNumEvents",&PrimaryExternalDistribution::GetPhysicalNumEvents)
+    .def(init([](std::string filename, double emin, std::string segment_column) {
+            auto dist = std::make_shared<PrimaryExternalDistribution>(filename, emin);
+            dist->SetSegmentColumn(segment_column);
+            return dist;
+        }), arg("filename"), arg("emin") = 0.0, arg("segment_column"))
+    .def(init([](std::vector<std::string> keys, std::vector<std::vector<double>> data,
+                 std::vector<double> sampling_weights, double emin, std::string segment_column) {
+            auto dist = std::make_shared<PrimaryExternalDistribution>(
+                std::move(keys), std::move(data), std::move(sampling_weights), emin);
+            dist->SetSegmentColumn(segment_column);
+            return dist;
+        }), arg("keys"), arg("data"), arg("sampling_weights") = std::vector<double>{},
+        arg("emin") = 0.0, arg("segment_column"))
+    .def("SetSegmentColumn",&PrimaryExternalDistribution::SetSegmentColumn,
+        "Opt into segment mode with the named length column (metres); an empty\n"
+        "name restores point semantics.")
+    .def("GetSegmentColumn",&PrimaryExternalDistribution::GetSegmentColumn)
+    .def("RowLayoutMismatch",&PrimaryExternalDistribution::RowLayoutMismatch, arg("other"),
+        "Empty string when this table and `other` list the same primaries at\n"
+        "the same row indices (ignoring the weight column and either table's\n"
+        "segment length column), which pooled or injection/physical-paired\n"
+        "tables must; otherwise the first difference found.")
     .def("DensityVariables",&PrimaryExternalDistribution::DensityVariables)
     .def("GenerationProbability",&PrimaryExternalDistribution::GenerationProbability)
     .def("Name",&PrimaryExternalDistribution::Name);

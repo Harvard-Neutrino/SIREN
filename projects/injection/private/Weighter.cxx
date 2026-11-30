@@ -125,7 +125,7 @@ void Weighter::CheckExternalTableLayouts() const {
     for(size_t idx = 0; idx < injectors.size(); ++idx) {
         auto vertex = injectors[idx]->FindPrimaryVertexDistribution(injectors[idx]->GetPrimaryProcess());
         auto mode = primary_physical_process->GetWeightingMode();
-        if(std::dynamic_pointer_cast<PrimaryExternalDistribution const>(vertex)
+        if(std::dynamic_pointer_cast<PrimaryExternalDistribution const>(vertex) && !vertex->ProvidesExternalBounds()
                 && (mode.compute_interaction_probability || mode.compute_position_probability || mode.survival_from_creation))
             throw siren::utilities::ConfigurationError(
                 "External point-table vertices require Fixed weighting; use a separate "

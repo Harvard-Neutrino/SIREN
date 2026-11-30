@@ -221,6 +221,14 @@ std::shared_ptr<siren::interactions::Interaction> Injector::SelectCandidate(
 
     if (!std::isfinite(total_interaction_density))
         throw siren::utilities::ConfigurationError("Total interaction density is not finite");
+    if(candidates.empty() && interactions->HasCrossSections()) {
+        // The sampled vertex lies in material containing none of the
+        // configured scattering targets (a track segment leaving the target
+        // block, for example): an ordinary miss that counts as an attempt.
+        throw(siren::utilities::InjectionFailure(
+            siren::utilities::FailureReason::NoTargetsOnPath,
+            "No configured scattering target in the material at the sampled vertex"));
+    }
     if(total_interaction_density == 0)
         throw(siren::utilities::InjectionFailure("No valid interactions for this event!"));
 
