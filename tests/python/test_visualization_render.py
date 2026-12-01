@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from siren._visualization_render import SceneRenderer, glyph_components
-from siren._visualization_scene import mesh_arrays, normalize_regions
+from siren.visualization._render import SceneRenderer, glyph_components
+from siren.visualization._scene import mesh_arrays, normalize_regions
 from test_visualization_scene import fixture_gdml, REGIONS
 
 pg = pytest.importorskip('pyg4ometry')
@@ -130,7 +130,7 @@ def test_solid_aliases_instance_without_losing_material_or_pick_identity():
 
 def test_worker_burst_yields_and_keeps_mesh_files_until_consumed(monkeypatch):
     from collections import deque
-    from siren import _visualization_view as view
+    from siren.visualization import _view as view
     session = view.ViewSession.__new__(view.ViewSession)
     now, consumed, frames, closed = [0.], [], [], []
     events = [dict(kind='mesh', index=i) for i in range(100)] + [dict(kind='done')]
@@ -163,7 +163,7 @@ def test_worker_burst_yields_and_keeps_mesh_files_until_consumed(monkeypatch):
 
 
 def test_direct_mesh_actor_is_pickable_without_expanding_prototypes():
-    from siren._visualization_render import polydata
+    from siren.visualization._render import polydata
     renderer, _ = renderer_fixture()
     vertices = np.array([[49., -1., 5.], [51., -1., 5.], [50., 1., 5.]])
     mapper = vtk.vtkPolyDataMapper()
@@ -176,16 +176,16 @@ def test_direct_mesh_actor_is_pickable_without_expanding_prototypes():
     assert renderer.pick_ray([50, 0, 10], [50, 0, -10]) is None
 
 
-def test_exterior_legend_matches_region_colours():
+def test_exterior_legend_matches_region_colors():
     viewer = SimpleNamespace(ren=vtk.vtkRenderer(), actors={}, cutterOrigins={}, bClipper=False)
     renderer = SceneRenderer(viewer, display='exterior', regions=normalize_regions(REGIONS))
     renderer.set_structure(dict(prototypes={
         'front': dict(name='front', material='Glass', density=2.2, role='photocathode_inner_surface'),
         'rear': dict(name='rear', material='Glass', density=2.2, role='reflector_inner_surface'),
     }, instances=[]))
-    assert 'Glass' not in viewer.legend_options
-    assert viewer.legend_options['PMT photocathode'].colour == renderer.vis_option('front').colour
-    assert viewer.legend_options['PMT reflector'].colour == renderer.vis_option('rear').colour
+    assert 'Glass' not in renderer.legend_options
+    assert renderer.legend_options['PMT photocathode'].colour == renderer.vis_option('front').colour
+    assert renderer.legend_options['PMT reflector'].colour == renderer.vis_option('rear').colour
 
 
 native_window = pytest.mark.skipif(os.environ.get('SIREN_TEST_VTK_RENDER') != '1',
@@ -193,12 +193,12 @@ native_window = pytest.mark.skipif(os.environ.get('SIREN_TEST_VTK_RENDER') != '1
 
 
 @native_window
-@pytest.mark.parametrize('coloured', [True, False])
-def test_native_glyph_pick_and_controls(tmp_path, coloured):
-    from siren._visualization_view import ViewSession
+@pytest.mark.parametrize('grayscale', [False, True])
+def test_native_glyph_pick_and_controls(tmp_path, grayscale):
+    from siren.visualization._view import ViewSession
     session = ViewSession(fixture_gdml(tmp_path / 'a.gdml'), axes=False, legend=False,
-                          interactive=False, coloured=coloured, cache_dir=tmp_path / 'cache')
-    from siren._visualization_scene import prepare_scene
+                          interactive=False, grayscale=grayscale, cache_dir=tmp_path / 'cache')
+    from siren.visualization._scene import prepare_scene
     try:
         prepare_scene(session.path, tmp_path / 'out', emit=session.receive, **session.options)
         v = session.viewer
@@ -212,7 +212,7 @@ def test_native_glyph_pick_and_controls(tmp_path, coloured):
         # Change opacity, refine, then restore: replacement actors retain state.
         v.iren.SetKeyEventInformation(0, 0, 'n', 0, 'n')
         v.interactorStyle.InvokeEvent('KeyPressEvent')
-        opacity = session.controls['opacity']
+        opacity = session.display.alpha_override
         for name, arrays in list(session.renderer.meshes.items()):
             session.renderer.add_mesh(name, *arrays)
         session.controls['refresh']()
@@ -220,8 +220,16 @@ def test_native_glyph_pick_and_controls(tmp_path, coloured):
                    for a in session.renderer.material_actors['Steel'])
         v.iren.SetKeyEventInformation(0, 0, 'v', 0, 'v')
         v.interactorStyle.InvokeEvent('KeyPressEvent')
-        assert all(a.GetProperty().GetOpacity() == pytest.approx(.9 if coloured else .5)
+        assert all(a.GetProperty().GetOpacity() == pytest.approx(.5 if grayscale else .9)
                    for a in session.renderer.material_actors['Steel'])
+        # Without a panel, shift+right-click points to the v key to show the volume again.
+        v.iren.SetEventInformation(round(x), round(y), 0, 1)
+        v.interactorStyle.InvokeEvent('RightButtonPressEvent')
+        assert session.renderer.volume_style('cube')[2] is False
+        assert session.controls['pick'].GetInput().endswith('press v to show it again')
+        v.iren.SetKeyEventInformation(0, 0, 'v', 0, 'v')
+        v.interactorStyle.InvokeEvent('KeyPressEvent')
+        assert session.renderer.volume_style('cube')[2] is True
     finally:
         if session.job is not None:
             session.job.close()
@@ -230,37 +238,35 @@ def test_native_glyph_pick_and_controls(tmp_path, coloured):
 
 @native_window
 @pytest.mark.parametrize('cutter,clipper', [(True, False), (False, True), (True, True)])
-def test_native_sections_and_clipping_use_full_meshes(tmp_path, cutter, clipper):
-    from siren._visualization_view import ViewSession
-    from siren._visualization_scene import prepare_scene
+def test_native_sections_and_clipping_keep_instances(tmp_path, cutter, clipper):
+    from siren.visualization._view import ViewSession
+    from siren.visualization._scene import prepare_scene
     session = ViewSession(fixture_gdml(tmp_path / 'a.gdml'), axes=False, legend=False,
-                          interactive=False, cutter=cutter, clipper=clipper,
+                          interactive=False, cutter=cutter, clipper=clipper, clip_origin=(-10, 0, 0),
                           display='exterior', regions=REGIONS, cache_dir=tmp_path / 'cache')
     try:
         prepare_scene(session.path, tmp_path / 'out', emit=session.receive, **session.options)
         assert session.options['display'] == 'full'
-        assert session.renderer.stats['glyph_instances'] == 0
-        if cutter:
-            assert {'xy', 'xz', 'yz'} <= session.viewer.cutters.keys()
-            assert session.viewer.getCutterPolydata('xy').GetNumberOfPoints() > 0
+        assert session.renderer.stats['glyph_instances'] == 2
+        outlines = {k for k in session.viewer.actors if k.startswith('section_')}
+        assert outlines == ({'section_xy', 'section_xz'} if cutter else set())  # nothing at x = 0
         if clipper:
-            assert session.viewer.clippers and session.controls['clipper_widget'] is not None
-            for clip in session.viewer.clippers:
-                clip.Update()
-                # ClippedOutput retains unused source points; inspect cells.
-                output = clip.GetClippedOutput()
-                assert output.GetNumberOfCells() > 0
-                assert all(output.GetCell(i).GetBounds()[1] <= 1e-8
-                           for i in range(output.GetNumberOfCells()))
-            session.viewer.setClipper([0, 0, 0], [0, 1, 0])
-            assert tuple(session.viewer.clippers[0].GetClipFunction().GetNormal()) == (0, 1, 0)
+            # The positive side of the default normal +x is removed.
+            assert session.renderer.plane.GetNormal() == (-1, 0, 0)
+            assert session.renderer.cap_actors
+            assert all(a.GetMapper().GetNumberOfClippingPlanes() == 1
+                       for a in session.renderer.actor_instances)
+            session.toggle_plane_widget()
+            assert session.plane_widget is not None
+            session.toggle_plane_widget()
+            assert session.plane_widget is None
     finally:
         session.viewer.renWin.Finalize()
 
 
 @native_window
 def test_native_progress_refinement_deferred_loading_and_camera(tmp_path):
-    from siren._visualization_view import ViewSession
+    from siren.visualization._view import ViewSession
     session = ViewSession(fixture_gdml(tmp_path / 'a.gdml'), axes=False, legend=False,
                           cache_dir=tmp_path / 'cache')
     receive = session.receive
@@ -282,7 +288,7 @@ def test_native_progress_refinement_deferred_loading_and_camera(tmp_path):
             session.viewer.iren.TerminateApp()
         elif session.detail_ready and 'gas' not in witness:
             witness['detail_camera'] = session.viewer.ren.GetActiveCamera().GetPosition()
-            session.controls['gas_visible'] = True
+            session.display.gas_visible = True
             session.request_geometry('gas')
             witness['gas'] = True
             deadline[0] = time.monotonic() + 20
@@ -300,7 +306,7 @@ def test_native_progress_refinement_deferred_loading_and_camera(tmp_path):
 
 @native_window
 def test_native_early_close_cancels_worker(tmp_path):
-    from siren._visualization_view import ViewSession
+    from siren.visualization._view import ViewSession
     session = ViewSession(fixture_gdml(tmp_path / 'a.gdml'), axes=False, legend=False,
                           cache_dir=tmp_path / 'cache')
     jobs = []
@@ -336,7 +342,7 @@ def test_native_siren_model_and_temporary_export_cache(tmp_path, detectors_dir):
 
 def test_direct_mesh_actors_do_not_need_pyvista_without_mesh_sectors(monkeypatch):
     import sys
-    from siren.visualization import _add_mesh_actors
+    from siren.visualization._pyvista import _add_mesh_actors
     monkeypatch.setitem(sys.modules, 'pyvista', None)  # import raises ImportError
     model = SimpleNamespace(Sectors=[SimpleNamespace(geo=SimpleNamespace(), material_id=0)])
     assert _add_mesh_actors(vtk, vtk.vtkRenderer(), {}, model, None, SimpleNamespace(materialDict={})) == 0
@@ -346,13 +352,14 @@ def test_direct_mesh_actors_do_not_need_pyvista_without_mesh_sectors(monkeypatch
 def test_native_direct_mesh_failure_keeps_viewer(tmp_path, detectors_dir, monkeypatch):
     from siren.detector import DetectorModel
     from siren import visualization
+    from siren.visualization import _pyvista
     model = DetectorModel()
     base = detectors_dir / 'CCM' / 'CCM-v1'
     model.LoadMaterialModel(str(base / 'materials.dat'))
     model.LoadDetectorModel(str(base / 'densities.dat'))
     def broken(*args, **kwargs):
         raise ImportError("No module named 'pyvista'")
-    monkeypatch.setattr(visualization, '_add_mesh_actors', broken)
+    monkeypatch.setattr(_pyvista, '_add_mesh_actors', broken)
     stats = {}
     with pytest.warns(RuntimeWarning, match='pyvista'):
         result = visualization.view(model, screenshot=tmp_path / 'model.png', axes=False,
@@ -363,15 +370,24 @@ def test_native_direct_mesh_failure_keeps_viewer(tmp_path, detectors_dir, monkey
 
 @native_window
 def test_native_plain_viewer_has_no_legend_and_point_only_picking(tmp_path):
-    from siren._visualization_view import ViewSession
-    from siren._visualization_scene import prepare_scene
+    from siren.visualization._view import ViewSession
+    from siren.visualization._scene import prepare_scene
     session = ViewSession(fixture_gdml(tmp_path / 'a.gdml'), axes=False, legend=True,
-                          interactive=False, coloured=False, picker=False,
+                          interactive=False, grayscale=True, picker=False,
                           cache_dir=tmp_path / 'cache')
     try:
         prepare_scene(session.path, tmp_path / 'out', emit=session.receive, **session.options)
         assert session.controls['legend'] is None
-        assert session.viewer.pick_scene is None
+        # A right-click on the cube reports the point, not the volume.
+        v = session.viewer
+        v.ren.SetWorldPoint(-10, 0, 3, 1)
+        v.ren.WorldToDisplay()
+        x, y, _ = v.ren.GetDisplayPoint()
+        v.iren.SetEventInformation(round(x), round(y), 0, 0)
+        v.interactorStyle.InvokeEvent('RightButtonPressEvent')
+        text = session.controls['pick'].GetInput()
+        # The cube sits at x = -10 mm.
+        assert session.picked is None and text.startswith('point  (-0.01, ') and 'cube' not in text
     finally:
         session.viewer.renWin.Finalize()
 
@@ -380,8 +396,8 @@ def test_pick_orders_hits_by_world_distance_across_scaled_placements():
     viewer = SimpleNamespace(ren=vtk.vtkRenderer(), actors={}, cutterOrigins={}, bClipper=False)
     renderer = SceneRenderer(viewer)
     near, far = np.eye(4), np.eye(4)
-    near[2, 3] = 20                      # unit box centred at z=20
-    far[:3, :3] = np.diag([1, 1, 10])    # stretched box centred at z=0, top at z=+30
+    near[2, 3] = 20                      # unit box centered at z=20
+    far[:3, :3] = np.diag([1, 1, 10])    # stretched box centered at z=0, top at z=+30
     proto = {'box': dict(name='box', material='Steel', density=7.8, role='')}
     renderer.set_structure(dict(prototypes=proto, instances=[
         dict(prototype='box', name='far', matrix=far.tolist()),
@@ -395,7 +411,7 @@ def test_pick_orders_hits_by_world_distance_across_scaled_placements():
 
 
 def test_session_surfaces_worker_warnings(monkeypatch):
-    from siren import _visualization_view as view
+    from siren.visualization import _view as view
     session = view.ViewSession.__new__(view.ViewSession)
     session.metrics, session._closing = {}, lambda: False
     with pytest.warns(RuntimeWarning, match='cache disabled'):
@@ -415,7 +431,7 @@ def test_refinement_releases_preview_polydata():
     assert len(renderer._source_data) == 1 and renderer._source_users[next(iter(renderer._source_data))] == 1
 
 
-def test_finish_stage_does_not_accumulate_pipeline_bookkeeping():
+def test_finish_stage_does_not_accumulate_actors():
     from pyg4ometry.visualisation import VtkViewerNew
     viewer = VtkViewerNew(defaultCutters=True, axisCubeWidget=False)
     renderer = SceneRenderer(viewer)
@@ -423,9 +439,13 @@ def test_finish_stage_does_not_accumulate_pipeline_bookkeeping():
     arrays = mesh_arrays(pg.geant4.solid.Box('b', 2, 4, 6, reg).mesh())
     renderer.set_structure(dict(prototypes={'box': dict(name='box', material='Steel', density=7.8, role='')},
                                 instances=[dict(prototype='box', name='c%d' % i, matrix=np.eye(4).tolist()) for i in range(3)]))
+    counts = []
     for _ in range(3):  # preview, detail, deferred load
         renderer.add_mesh('box', *(a.copy() for a in arrays))
         renderer.finish_stage()
-    assert len(viewer.instanceNameDict) == 3 and len(viewer.polydata) == 1
+        counts.append((viewer.ren.GetActors().GetNumberOfItems(), len(renderer.actor_layer),
+                       len(renderer._edge_pairs)))
+    assert counts[0] == counts[1] == counts[2]
     assert len(renderer.material_actors['Steel']) == 1
+    assert {'section_xy', 'section_xz', 'section_yz'} <= viewer.actors.keys()
     viewer.renWin.Finalize()

@@ -17,6 +17,76 @@ import warnings
 import xml.etree.ElementTree as ET
 import zipfile
 
+
+@contextmanager
+def _cached_solid_meshes(registry):
+    """Reuse shared CSG meshes for one immutable GDML structure read.
+
+    pyg4ometry recursively calls ``solid.mesh()`` for Boolean operands, even
+    when several logical volumes share those solids. Its MultiUnion transforms
+    the returned meshes in place, so each caller must own a separate mesh.
+    Restore the instance methods afterwards: later geometry/define edits and
+    explicit re-meshing must never see a stale cached result.
+    """
+    originals = []
+    cached = {}
+    seen = set()
+    missing = object()
+
+    def wrap(solid, original):
+        def mesh(*args, **kwargs):
+            # Only the normal, argument-free mesh contract is memoized.
+            if args or kwargs:
+                return original(*args, **kwargs)
+            key = id(solid)
+            if key in cached:
+                return cached[key].clone()
+            result = original()
+            # Keep a private snapshot before a parent can transform the result.
+            # Failed meshing is never cached; retain the backend's error path.
+            if result is not None and callable(getattr(result, "clone", None)):
+                cached[key] = result.clone()
+            return result
+        return mesh
+
+    try:
+        for solid in registry.solidDict.values():
+            if id(solid) in seen:
+                continue
+            seen.add(id(solid))
+            original = getattr(solid, "mesh", None)
+            if not callable(original):
+                continue
+            originals.append((solid, vars(solid).get("mesh", missing)))
+            solid.mesh = wrap(solid, original)
+        yield
+    finally:
+        for solid, original in reversed(originals):
+            if original is missing:
+                del solid.mesh
+            else:
+                solid.mesh = original
+        cached.clear()
+
+
+def _read_pyg4ometry_registry(path, pyg4ometry):
+    # Preserve the reader's normal eager meshing order. In particular, replica
+    # and division constructors can need an already-meshed logical volume.
+    # Only this reader's solid instances are wrapped; no global classes or
+    # pyg4ometry.config.doMeshing state are changed.
+    class CachedReader(pyg4ometry.gdml.Reader):
+        def parseStructure(self, xmldoc, *args, **kwargs):
+            # DivisionVolume can mutate shared dimension expressions while
+            # constructing slices. Those reads are not immutable; preserve the
+            # ordinary reader's behavior instead of caching stale dimensions.
+            if xmldoc.getElementsByTagName("divisionvol"):
+                return super().parseStructure(xmldoc, *args, **kwargs)
+            with _cached_solid_meshes(self.getRegistry()):
+                return super().parseStructure(xmldoc, *args, **kwargs)
+
+    return CachedReader(path).getRegistry()
+
+
 _FORMAT = 2
 _CONFIG_LOCK = threading.RLock()
 
@@ -26,7 +96,7 @@ def normalize_regions(regions):
 
     ``regions`` is a mapping with ``auxtype`` (the GDML ``<auxiliary auxtype=...>``
     key whose value names a logical volume's region), ``styles`` (region name ->
-    ``{"label", "colour", "alpha"}``; these regions must be shells of revolution
+    ``{"label", "color", "alpha"}``; these regions must be shells of revolution
     about their local z axis, of which only outward faces are displayed) and an
     optional ``hidden`` list of region names dropped from the exterior display.
     Detector-specific names belong to the caller, not to this module. Returns a
@@ -42,11 +112,11 @@ def normalize_regions(regions):
     out = {"auxtype": auxtype, "styles": {},
            "hidden": [str(role) for role in regions.get("hidden", ())]}
     for role, style in styles.items():
-        colour = [float(c) for c in style["colour"]]
-        if len(colour) != 3:
-            raise ValueError("region %r colour must have three components" % role)
+        color = [float(c) for c in style["color"]]
+        if len(color) != 3:
+            raise ValueError("region %r color must have three components" % role)
         out["styles"][str(role)] = {"label": str(style.get("label", role)),
-                                    "colour": colour, "alpha": float(style.get("alpha", 1.0))}
+                                    "color": color, "alpha": float(style.get("alpha", 1.0))}
     return out
 
 
@@ -252,9 +322,9 @@ def exterior_faces(vertices, faces, role, regions):
         return faces
     tri = vertices[faces]
     normals = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
-    centres = tri.mean(axis=1)
-    radial = (normals[:, :2] * centres[:, :2]).sum(axis=1)
-    tolerance = np.linalg.norm(normals, axis=1) * np.linalg.norm(centres[:, :2], axis=1) * 1e-10
+    centers = tri.mean(axis=1)
+    radial = (normals[:, :2] * centers[:, :2]).sum(axis=1)
+    tolerance = np.linalg.norm(normals, axis=1) * np.linalg.norm(centers[:, :2], axis=1) * 1e-10
     result = faces[radial > tolerance]
     if not len(result):
         raise ValueError("region shell %r has no outward radial faces" % role)
@@ -294,12 +364,13 @@ def scene_structure(reg, pg, region_auxtype=None):
             sources[key] = (lv, mesh)
         return key
 
-    def walk(lv, matrix, path, ancestors):
+    def walk(lv, matrix, path, ancestors, parent):
         if id(lv) in ancestors:
             raise ValueError("cyclic logical volume hierarchy")
         if lv.type == "logical":
             key = prototype(lv.name, lv)
-            instances.append(dict(prototype=key, name=path, matrix=matrix.tolist()))
+            instances.append(dict(prototype=key, name=path, matrix=matrix.tolist(), parent=parent))
+            parent = len(instances) - 1  # an assembly's parts belong to its mother
         for pv in lv.daughterVolumes:
             if pv.type == "placement":
                 local = np.eye(4)
@@ -307,7 +378,8 @@ def scene_structure(reg, pg, region_auxtype=None):
                 if pv.scale:
                     local[:3, :3] = local[:3, :3] @ np.diag(pv.scale.eval())
                 local[:3, 3] = pv.position.eval()
-                walk(pv.logicalVolume, matrix @ local, path + "/" + pv.name, ancestors | {id(lv)})
+                walk(pv.logicalVolume, matrix @ local, path + "/" + pv.name, ancestors | {id(lv)},
+                     parent)
             elif pv.type in ("replica", "division", "parametrised"):
                 for i, (mesh, transform) in enumerate(zip(pv.meshes, pv.transforms)):
                     rotation, position = transform
@@ -318,18 +390,18 @@ def scene_structure(reg, pg, region_auxtype=None):
                     local[:3, 3] = position
                     key = prototype(pv.name + "#" + str(i), pv.logicalVolume, mesh.localmesh)
                     instances.append(dict(prototype=key, name=path + "/" + pv.name + "#" + str(i),
-                                          matrix=(matrix @ local).tolist()))
+                                          matrix=(matrix @ local).tolist(), parent=parent))
             else:
                 raise ValueError("unsupported display placement: %s" % pv.type)
 
     world = reg.getWorldVolume()
-    walk(world, np.eye(4), world.name, set())
+    walk(world, np.eye(4), world.name, set(), -1)
     return dict(prototypes=prototypes, instances=instances, world=world.name), sources
 
 
 def selected_prototypes(scene, show_gas=False, hidden_volumes=(), display="full", only=None,
                         hidden_roles=()):
-    from .visualization import _LOW_DENSITY
+    from ._common import _LOW_DENSITY
     if display not in ("full", "exterior"):
         raise ValueError("display must be 'full' or 'exterior'")
     selected = []
@@ -346,9 +418,26 @@ def selected_prototypes(scene, show_gas=False, hidden_volumes=(), display="full"
     return selected
 
 
+def section_holes(scene, selected, overlapping=False):
+    """Undrawn daughters of drawn solids: a section needs their shapes as openings.
+
+    In an *overlapping* scene (an exported SIREN model) any volume may be one.
+    """
+    from ._common import _LOW_DENSITY
+    if overlapping:
+        return sorted({row["prototype"] for row in scene["instances"] if row["parent"] >= 0} -
+                      set(selected))
+    instances = scene["instances"]
+    chosen = {name for name in selected if scene["prototypes"][name]["density"] > _LOW_DENSITY}
+    drawn = set(selected)
+    return sorted({row["prototype"] for row in instances
+                   if row["prototype"] not in drawn and row["parent"] >= 0 and
+                   instances[row["parent"]]["prototype"] in chosen})
+
+
 def cached_scene_available(path, *, mesh_slices=48, cache=True, cache_dir=None,
                            show_gas=False, hidden_volumes=(), display="full", only=None,
-                           regions=None):
+                           regions=None, overlapping=False):
     """Skip preview work when all requested full-detail prototypes are cached."""
     if not cache:
         return False
@@ -364,9 +453,11 @@ def cached_scene_available(path, *, mesh_slices=48, cache=True, cache_dir=None,
         registry = pg.gdml.Reader(str(path)).getRegistry()
         metadata, _ = scene_structure(registry, pg, regions and regions["auxtype"])
         directory = (Path(cache_dir) if cache_dir is not None else default_cache_dir()) / key
-        keys = {metadata['prototypes'][name]['mesh_key'] for name in
-                selected_prototypes(metadata, show_gas, hidden_volumes, display, only,
-                                    regions["hidden"] if regions else ())}
+        selected = selected_prototypes(metadata, show_gas, hidden_volumes, display, only,
+                                       regions["hidden"] if regions else ())
+        if display == "full" and only is None:
+            selected += section_holes(metadata, selected, overlapping)
+        keys = {metadata['prototypes'][name]['mesh_key'] for name in selected}
         # Validate content: a truncated or corrupt entry is a miss, so the
         # preview still runs instead of waiting for full-detail recovery.
         for mesh_key in keys:
@@ -380,7 +471,7 @@ def cached_scene_available(path, *, mesh_slices=48, cache=True, cache_dir=None,
 
 def prepare_scene(path, output_dir, *, mesh_slices=48, cache=True, cache_dir=None,
                   show_gas=False, hidden_volumes=(), display="full", only=None,
-                  regions=None, emit=None, stage="detail"):
+                  regions=None, overlapping=False, emit=None, stage="detail"):
     """Prepare selected meshes and emit small JSON events plus numeric files.
 
     Ordinary hidden volumes are never meshed merely to traverse their children.
@@ -392,7 +483,6 @@ def prepare_scene(path, output_dir, *, mesh_slices=48, cache=True, cache_dir=Non
     regions = normalize_regions(regions)
     if display == "exterior" and regions is None:
         raise ValueError("display='exterior' requires a regions mapping")
-    from .visualization import _cached_solid_meshes, _read_pyg4ometry_registry
     if emit is None:
         emit = lambda event: None  # noqa: E731
         # Direct callers get Python warnings; a worker's stderr is not shown
@@ -428,7 +518,9 @@ def prepare_scene(path, output_dir, *, mesh_slices=48, cache=True, cache_dir=Non
                 prototype['mesh_key'] = 'logical:' + name
         selected = selected_prototypes(scene, show_gas, hidden_volumes, display, only,
                                        regions["hidden"] if regions else ())
-        scene.update(selected=selected, eager_fallback=eager, cache_key=key, stage=stage)
+        holes = (section_holes(scene, selected, overlapping)
+                 if display == "full" and only is None else [])
+        scene.update(selected=selected, holes=holes, eager_fallback=eager, cache_key=key, stage=stage)
         emit(dict(kind="structure", scene=scene))
         hits, misses, failed = 0, 0, []
         prepared, outputs = {}, {}
@@ -436,7 +528,7 @@ def prepare_scene(path, output_dir, *, mesh_slices=48, cache=True, cache_dir=Non
         pending_cache = []
         start = time.perf_counter()
         with _cached_solid_meshes(reg):
-            for index, name in enumerate(selected):
+            for index, name in enumerate(selected + holes):
                 lv, explicit = sources[name]
                 mesh_key = scene['prototypes'][name]['mesh_key']
                 token = hashlib.sha256(mesh_key.encode()).hexdigest()
@@ -472,9 +564,11 @@ def prepare_scene(path, output_dir, *, mesh_slices=48, cache=True, cache_dir=Non
                         outputs[variant] = (dest, len(f))
                     dest, face_count = outputs[variant]
                     emit(dict(kind="mesh", prototype=name, path=str(dest), stage=stage,
-                              completed=index + 1, total=len(selected), faces=face_count, vertices=len(v)))
+                              completed=index + 1, total=len(selected) + len(holes), faces=face_count, vertices=len(v)))
                 except Exception as exc:
-                    if stage != "preview":
+                    if stage != "preview" and name in holes:
+                        warn("section opening %s could not be meshed: %s" % (name, exc))
+                    elif stage != "preview":
                         raise RuntimeError("meshing %s failed: %s" % (name, exc)) from exc
                     failed.append(name)
                     emit(dict(kind="preview_skip", prototype=name, message=str(exc)))
