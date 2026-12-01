@@ -27,14 +27,12 @@ public:
     }
     template<class Archive> void load(Archive & ar, std::uint32_t version) {
         if (version!=1) throw std::runtime_error("RestFrameEnvelope2BodyChannel: legacy boost convention rejected; regenerate the archive");
-        std::shared_ptr<siren::geometry::Geometry const> target;
-        int index;
-        ar(cereal::make_nvp("Target", target), cereal::make_nvp("DaughterIndex", index),
-           cereal::virtual_base_class<FinalStateProposal>(this));
-        if (!target || index<0 || index>1)
+        RestFrameEnvelope2BodyChannel loaded;
+        ar(cereal::make_nvp("Target", loaded.target_), cereal::make_nvp("DaughterIndex", loaded.daughter_index_),
+           cereal::virtual_base_class<FinalStateProposal>(&loaded));
+        if (!loaded.target_ || loaded.daughter_index_<0 || loaded.daughter_index_>1)
             throw std::runtime_error("RestFrameEnvelope2BodyChannel: invalid archived target or daughter");
-        target_ = std::move(target);
-        daughter_index_ = index;
+        *this = std::move(loaded);
     }
 private:
     friend class cereal::access;
