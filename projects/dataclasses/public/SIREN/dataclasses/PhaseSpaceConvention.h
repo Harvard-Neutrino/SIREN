@@ -100,6 +100,8 @@ struct PhaseSpaceMeasure {
             ? Type::OnShellCascade : static_cast<Type>(tag);
         if (loaded.type == Type::OnShellCascade)
             loaded = OnShellCascade(loaded.pair_mass, loaded.spectator, loaded.pair_first, loaded.pair_second);
+        else if (loaded.pair_mass != 0)
+            throw std::runtime_error("Unexpected PairMass for unconstrained archived measure");
         *this = loaded;
     }
 

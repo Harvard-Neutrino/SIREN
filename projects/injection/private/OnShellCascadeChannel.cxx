@@ -6,6 +6,7 @@
 #include "SIREN/utilities/Random.h"
 #include "SIREN/dataclasses/InteractionRecord.h"
 #include "OnShellParent.h"
+#include "RestFrameEnvelope.h"
 #include "SIREN/injection/GeometryVolume.h"
 #include "SIREN/utilities/Errors.h"
 #include <limits>
@@ -22,6 +23,13 @@ bool Allowed(Record const & r,double mass) {
         && r.secondary_masses[1]>=0 && r.secondary_masses[1]==r.secondary_masses[2]
         && mass>2*r.secondary_masses[1] && r.primary_mass>mass+r.secondary_masses[0];
 }
+void RequireResolvablePair(P4 const & parent, double mass) {
+    // sqrt(p1*p2) <= E_parent/2 for every orientation of this decay.
+    double resolution = std::numeric_limits<double>::epsilon()*(2*parent.Energy()+16*parent.Mass());
+    if (!(mass > resolution))
+        throw std::domain_error("OnShellCascade pair mass is below the momentum resolution in this frame");
+}
+
 Record Effective(Record const & r,double energy,int daughter) {
     Record e=r;
     e.primary_momentum[0]=detail::OnShellParent(r).Energy();
@@ -42,12 +50,25 @@ P4 OnShellSecondary(Record const & r, int index) {
     return P4::FromMass(r.secondary_masses[index], r.SecondaryFourMomentum(index).Momentum());
 }
 
+double OnShellDot(P4 const & a, P4 const & b) {
+    double pa = a.Momentum().magnitude(), pb = b.Momentum().magnitude();
+    double ma = a.Mass(), mb = b.Mass();
+    double a_minus = ma > 0 ? ma*(ma/(a.Energy()+pa)) : 0;
+    double b_minus = mb > 0 ? mb*(mb/(b.Energy()+pb)) : 0;
+    double dot = a_minus*b.Energy() + pa*b_minus;
+    if (pa > 0 && pb > 0) {
+        auto opening = a.Momentum()/pa - b.Momentum()/pb;
+        dot += (0.5*pa)*pb*siren::math::scalar_product(opening, opening);
+    }
+    return dot;
+}
+
 bool RestDaughterEnergy(Record const & r, P4 const & parent, int index, double pair_mass, double & energy) {
     double pair_energy = siren::math::TwoBodyRestEnergy(r.primary_mass, pair_mass, r.secondary_masses[0]);
     double pair_momentum = siren::math::TwoBodyRestMomentum(r.primary_mass, pair_mass, r.secondary_masses[0]);
     double internal_momentum = siren::math::TwoBodyRestMomentum(pair_mass, r.secondary_masses[1], r.secondary_masses[2]);
     double span = pair_momentum * internal_momentum / pair_mass;
-    energy = OnShellSecondary(r, index).BoostToRest(parent).Energy();
+    energy = OnShellDot(parent, OnShellSecondary(r, index))/r.primary_mass;
     double tolerance = 1e-10 * pair_energy;
     if (!(std::abs(energy - pair_energy/2) <= span + tolerance)) return false;
     energy = std::clamp(energy, pair_energy/2-span, pair_energy/2+span);
@@ -76,9 +97,16 @@ OnShellCascadeChannel::OnShellCascadeChannel(
     Validate(false);
     double sum=weights_[0]+weights_[1]+weights_[2];
     for (auto & w:weights_) w/=sum;
-    if (weights_[0] == 0) throw std::invalid_argument("Cascade isotropic weight underflows after normalization");
+    RequireRepresentableSupport();
     if (weights_[2]>0) target_volume_=ResolveDetectorDirectedVolume(*target_,true,volume);
     BuildComponents();
+}
+
+void OnShellCascadeChannel::RequireRepresentableSupport() const {
+    double smallest_shape = AngularShape(kappa_, kappa_ > -1 && kappa_ < 0 ? 1 : 0);
+    double isotropic_density = weights_[0] * (smallest_shape/AngularShape(kappa_, 1.0/3)) / (16*M_PI*M_PI);
+    if (isotropic_density == 0)
+        throw std::invalid_argument("Cascade isotropic support density underflows");
 }
 
 void OnShellCascadeChannel::BuildComponents() {
@@ -115,19 +143,14 @@ double OnShellCascadeChannel::InternalDensity(Record const & r) const {
         for (int j = 0; j < 4; ++j) total[j] -= r.secondary_momenta[i][j];
     }
     for (double residual : total) if (std::abs(residual) > 1e-10*parent.Energy()) return 0;
+    RequireResolvablePair(parent, pair_mass_);
     auto first = OnShellSecondary(r, 1), second = OnShellSecondary(r, 2);
     double p1 = first.Momentum().magnitude(), p2 = second.Momentum().magnitude();
     double m = r.secondary_masses[1];
-    // E1 E2 - p1.p2, separated into radial and angular differences.
-    double e1_minus_p1 = m > 0 ? m*m/(first.Energy()+p1) : 0;
-    double e2_minus_p2 = m > 0 ? m*m/(second.Energy()+p2) : 0;
-    double pair_squared = 2*(m*m + e1_minus_p1*second.Energy() + p1*e2_minus_p2);
-    if (p1 > 0 && p2 > 0) {
-        auto opening = first.Momentum()/p1 - second.Momentum()/p2;
-        pair_squared += p1*p2*siren::math::scalar_product(opening, opening);
-    }
-    double tolerance = 1e-10*pair_mass_ + 64*std::numeric_limits<double>::epsilon()*parent.Energy();
-    if (std::abs(std::sqrt(pair_squared)-pair_mass_) > tolerance) return 0;
+    double mass = std::sqrt(2*(m*m + OnShellDot(first, second)));
+    double tolerance = 1e-10*pair_mass_ + std::numeric_limits<double>::epsilon()*
+        (4*std::sqrt(p1*p2) + 16*r.primary_mass);
+    if (std::abs(mass-pair_mass_) > tolerance) return 0;
     double EA=siren::math::TwoBodyRestEnergy(r.primary_mass,pair_mass_,r.secondary_masses[0]);
     double energy;
     if (!RestDaughterEnergy(r,parent,1,pair_mass_,energy)) return 0;
@@ -168,6 +191,8 @@ void OnShellCascadeChannel::Sample(
     if (!Allowed(r,pair_mass_)) throw siren::utilities::InjectionFailure(
         siren::utilities::FailureReason::KinematicallyForbidden,
         "OnShellCascade requires open phase space and equal nonnegative pair masses");
+    auto parent=detail::OnShellParent(r);
+    RequireResolvablePair(parent, pair_mass_);
     int d=random->Uniform(0,1)<rho_ ? 1 : 2;
     double c;
     do { c=random->Uniform(-1,1); }
@@ -175,17 +200,24 @@ void OnShellCascadeChannel::Sample(
     double EA=siren::math::TwoBodyRestEnergy(r.primary_mass,pair_mass_,r.secondary_masses[0]);
     double PA=siren::math::TwoBodyRestMomentum(r.primary_mass,pair_mass_,r.secondary_masses[0]);
     double md=r.secondary_masses[d], pd=siren::math::TwoBodyRestMomentum(pair_mass_,md,md);
-    double parallel = PA/2 + EA*(pd/pair_mass_)*c;
+    double speed = 2*(pd/pair_mass_);
+    double mass_ratio = 2*(md/pair_mass_);
+    auto longitudinal = [&](double cosine) {
+        if (cosine >= 0) return (PA + EA*speed*cosine)/2;
+        // Rationalize 1 - speed and EA - PA at the backward endpoint.
+        return (EA*(mass_ratio*mass_ratio/(1+speed) + speed*(1+cosine))
+                - pair_mass_*(pair_mass_/(EA+PA)))/2;
+    };
+    double parallel = longitudinal(c);
     double transverse = pd*std::sqrt((1-c)*(1+c));
     double p = std::hypot(parallel, transverse);
     double energy = std::hypot(md, p);
     auto effective=Effective(r,energy,d);
     double component=random->Uniform(0,1);
-    if (component<weights_[0]) Isotropic2BodyProposal().Sample(random,detector,effective);
+    if ((!envelope_ && !directed_) || component<weights_[0]) Isotropic2BodyProposal().Sample(random,detector,effective);
     else if(!directed_ || component<weights_[0]+weights_[1]) envelope_->Sample(random,detector,effective);
     else directed_->Sample(random,detector,effective);
-    auto parent=detail::OnShellParent(r);
-    auto sampled = OnShellSecondary(effective,0).BoostToRest(parent).Momentum();
+    auto sampled = detail::RestFrameMomentum(OnShellSecondary(effective,0),parent);
     V axis = sampled.magnitude() > 0 ? sampled/sampled.magnitude() : V(0,0,1);
     double ca = p > 0 ? parallel/p : random->Uniform(-1,1);
     double sa = p > 0 ? transverse/p : std::sqrt((1-ca)*(1+ca));
@@ -194,12 +226,15 @@ void OnShellCascadeChannel::Sample(
     first=first/first.magnitude();
     V second=siren::math::cross_product(axis,first);
     double phi=random->Uniform(-M_PI,M_PI);
-    V pair_direction = axis*ca + (first*std::cos(phi) + second*std::sin(phi))*sa;
+    V radial = first*std::cos(phi) + second*std::sin(phi);
+    V pair_direction = axis*ca + radial*sa;
+    V perpendicular = axis*sa - radial*ca;
+    V other_momentum = pair_direction*longitudinal(-c) - perpendicular*transverse;
     V pair_momentum = pair_direction*PA;
     V daughter_momentum = axis*p;
     r.SetSecondaryFourMomentum(0, P4::FromMass(r.secondary_masses[0], pair_momentum*(-1)).BoostToLab(parent));
     r.SetSecondaryFourMomentum(d, P4::FromMass(md, daughter_momentum).BoostToLab(parent));
-    r.SetSecondaryFourMomentum(3-d, P4::FromMass(md, pair_momentum-daughter_momentum).BoostToLab(parent));
+    r.SetSecondaryFourMomentum(3-d, P4::FromMass(md, other_momentum).BoostToLab(parent));
     auto lab = P4::FromMass(pair_mass_, pair_momentum).BoostToLab(parent).Components();
     r.interaction_parameters["cascade_pair_energy"]=lab[0];
     r.interaction_parameters["cascade_pair_px"]=lab[1];

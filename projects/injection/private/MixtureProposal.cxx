@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <iomanip>
+#include <limits>
 #include <sstream>
 
 namespace siren {
@@ -119,10 +121,13 @@ MixtureProposal::EvaluateConventions() const {
                 << "receives all the others within "
                 << PhaseSpaceTopologyName(result.common.topology)
                 << " topology (";
+        message << std::setprecision(std::numeric_limits<double>::max_digits10);
         for (std::size_t i = 0; i < proposals_.size(); ++i) {
             if (i > 0) message << ", ";
             message << "proposal " << i << " (" << proposals_[i]->Name()
                     << ") uses " << PhaseSpaceMeasureName(measures[i]);
+            if (measures[i].type == PhaseSpaceMeasure::Type::OnShellCascade)
+                message << " with pair mass " << measures[i].pair_mass;
         }
         message << ") [siren-docs: errors#measure-compat]";
         result.diagnostics.push_back(

@@ -8,8 +8,29 @@
 
 #include "SIREN/geometry/Geometry.h"
 #include "SIREN/math/Vector3D.h"
+#include "SIREN/math/FourMomentum.h"
 
 namespace siren { namespace injection { namespace detail {
+
+// Project into the boost frame using light-cone components. This avoids
+// subtracting two lab energies of order gamma squared in the angular inverse.
+inline math::Vector3D RestFrameMomentum(math::FourMomentum const & daughter,
+                                         math::FourMomentum const & parent) {
+    auto boost = parent.Momentum();
+    double pp = boost.magnitude();
+    if (pp == 0) return daughter.Momentum();
+    auto axis = boost/pp;
+    double pd = daughter.Momentum().magnitude(), mass = daughter.Mass();
+    math::Vector3D direction = pd > 0 ? daughter.Momentum()/pd : math::Vector3D(0,0,0);
+    auto minus = direction-axis, plus = direction+axis;
+    double radial = mass > 0 ? mass*(mass/(daughter.Energy()+pd)) : 0;
+    double scale = (parent.Energy()+pp)/parent.Mass();
+    double forward = (radial + 0.5*pd*math::scalar_product(plus,plus))/scale;
+    double backward = (radial + 0.5*pd*math::scalar_product(minus,minus))*scale;
+    auto offset = math::scalar_product(direction,axis) >= 0 ? minus : plus;
+    auto transverse = (offset - axis*math::scalar_product(offset,axis))*pd;
+    return transverse + axis*((forward-backward)/2);
+}
 
 // A conservative product of a polar interval union and one azimuth interval
 // in the parent rest frame. The boost preserves azimuth. The forward polar
@@ -49,25 +70,25 @@ inline RestFrameEnvelope BuildRestFrameEnvelope(
     out.axis = pp > 0 ? parent_p/pp : (distance > 0 ? displacement/distance : Vec(0,0,1));
     Vec to_center = distance > 0 ? displacement/distance : out.axis;
     double cosine = std::clamp(siren::math::scalar_product(out.axis, to_center), -1.0, 1.0);
-    out.first = to_center-out.axis*cosine;
-    if (out.first.magnitude() < 1e-12) {
+    out.second = siren::math::vector_product(out.axis,to_center);
+    double sine = out.second.magnitude();
+    if (sine == 0) {
         Vec reference = std::abs(out.axis.GetX()) < .9 ? Vec(1,0,0) : Vec(0,1,0);
-        out.first = reference-out.axis*siren::math::scalar_product(reference,out.axis);
+        out.second = siren::math::vector_product(out.axis, reference);
     }
-    out.first.normalize();
-    out.second = siren::math::vector_product(out.axis,out.first);
     out.second.normalize();
+    out.first = siren::math::vector_product(out.second,out.axis);
+    out.first.normalize();
     out.intervals = {{-1.0,1.0}};
     if (!(distance > radius) || !(radius > 0) || !(rest_momentum > 0)) return out;
-    double alpha = std::acos(cosine), delta = std::asin(std::min(1.0,radius/distance));
-    double cmin = std::cos(std::min(M_PI,alpha+delta));
-    double cmax = std::cos(std::max(0.0,alpha-delta));
+    double alpha = std::atan2(sine,cosine), delta = std::asin(std::min(1.0,radius/distance));
+    double theta_min = std::max(0.0,alpha-delta);
+    double theta_max = std::min(M_PI,alpha+delta);
     double beta = pp/parent_energy, gamma = parent_energy/parent_mass;
-    auto lab_cosine = [&](double u) {
+    auto lab_angle = [&](double u) {
         double z = gamma*(rest_momentum*u+beta*rest_energy);
         double transverse = rest_momentum*std::sqrt(std::max(0.0,1-u*u));
-        double norm = std::hypot(z,transverse);
-        return norm > 0 ? z/norm : 0.0;
+        return std::atan2(transverse,z);
     };
     std::vector<double> breaks{-1.0};
     if (beta*rest_energy > rest_momentum)
@@ -75,9 +96,9 @@ inline RestFrameEnvelope BuildRestFrameEnvelope(
     breaks.push_back(1.0);
     out.intervals.clear();
     for (std::size_t i=1; i<breaks.size(); ++i) {
-        double a=breaks[i-1], b=breaks[i], fa=lab_cosine(a), fb=lab_cosine(b);
-        double low=std::max(cmin,std::min(fa,fb));
-        double high=std::min(cmax,std::max(fa,fb));
+        double a=breaks[i-1], b=breaks[i], fa=lab_angle(a), fb=lab_angle(b);
+        double low=std::max(theta_min,std::min(fa,fb));
+        double high=std::min(theta_max,std::max(fa,fb));
         if (!(high > low)) continue;
         auto invert = [&](double value) {
             if (value == fa) return a;
@@ -85,7 +106,7 @@ inline RestFrameEnvelope BuildRestFrameEnvelope(
             double left=a, right=b;
             for (int step=0; step<60; ++step) {
                 double middle=left+(right-left)*.5;
-                if ((lab_cosine(middle)<value) == (fb>fa)) left=middle;
+                if ((lab_angle(middle)<value) == (fb>fa)) left=middle;
                 else right=middle;
             }
             return left+(right-left)*.5;

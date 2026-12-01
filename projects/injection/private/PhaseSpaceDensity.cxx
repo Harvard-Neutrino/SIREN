@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iomanip>
 #include <limits>
 #include <sstream>
 #include <stdexcept>
@@ -242,8 +243,11 @@ namespace {
         << ", pair_second=" << from.pair_second << "], "
         << "to factorization indices [spectator=" << to.spectator
         << ", pair_first=" << to.pair_first
-        << ", pair_second=" << to.pair_second << "])"
-        << " [siren-docs: errors#measure-compat]";
+        << ", pair_second=" << to.pair_second << "])";
+    oss << std::setprecision(std::numeric_limits<double>::max_digits10);
+    if (from.type == MType::OnShellCascade) oss << ", source pair mass " << from.pair_mass;
+    if (to.type == MType::OnShellCascade) oss << ", destination pair mass " << to.pair_mass;
+    oss << " [siren-docs: errors#measure-compat]";
     throw siren::utilities::MeasureCompatibilityError(oss.str());
 }
 
