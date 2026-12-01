@@ -14,7 +14,7 @@ detail::RestFrameEnvelope Envelope(
 {
     auto parent=detail::OnShellParent(r);
     return detail::BuildRestFrameEnvelope(parent.Energy(),parent.Momentum(),r.primary_mass,
-        TwoBodyRestEnergy(r.primary_mass,r.secondary_masses[index],r.secondary_masses[1-index]),
+        r.secondary_masses[index],
         TwoBodyRestMomentum(r.primary_mass,r.secondary_masses[index],r.secondary_masses[1-index]),
         siren::dataclasses::InteractionVertex(r),target);
 }
@@ -55,13 +55,13 @@ void RestFrameEnvelope2BodyChannel::Sample(
     }
     u=std::clamp(u,-1.0,1.0);
     double phi=(2*random->Uniform(0,1)-1)*box.half_phi;
-    double st=std::sqrt(std::max(0.0,1-u*u));
+    double st=std::sqrt(std::max(0.0,(1-u)*(1+u)));
     double p=TwoBodyRestMomentum(r.primary_mass,r.secondary_masses[0],r.secondary_masses[1]);
     auto v=(box.axis*u+box.first*(st*std::cos(phi))+box.second*(st*std::sin(phi)))*p;
     auto parent=detail::OnShellParent(r);
     using siren::math::FourMomentum;
-    SetSecondaryMomentum(r, daughter_index_, FourMomentum::FromMass(r.secondary_masses[daughter_index_], v).BoostToLab(parent));
-    SetSecondaryMomentum(r, 1-daughter_index_, FourMomentum::FromMass(r.secondary_masses[1-daughter_index_], v*(-1)).BoostToLab(parent));
+    SetSecondaryMomentum(r, daughter_index_, detail::BoostDecayMomentum(FourMomentum::FromMass(r.secondary_masses[daughter_index_], v),parent,detail::DecayFrame::Lab));
+    SetSecondaryMomentum(r, 1-daughter_index_, detail::BoostDecayMomentum(FourMomentum::FromMass(r.secondary_masses[1-daughter_index_], v*(-1)),parent,detail::DecayFrame::Lab));
 }
 
 double RestFrameEnvelope2BodyChannel::Density(
@@ -74,9 +74,9 @@ double RestFrameEnvelope2BodyChannel::Density(
     auto parent = detail::OnShellParent(r);
     auto daughter = siren::math::FourMomentum::FromMass(r.secondary_masses[daughter_index_],
         SecondaryMomentum(r, daughter_index_).Momentum());
-    auto rest = detail::RestFrameMomentum(daughter,parent);
+    auto rest = detail::BoostDecayMomentum(daughter,parent,detail::DecayFrame::Rest).Momentum();
     double p = TwoBodyRestMomentum(r.primary_mass,r.secondary_masses[0],r.secondary_masses[1]);
-    double u = siren::math::scalar_product(rest, box.axis)/p;
+    double u = std::clamp(siren::math::scalar_product(rest, box.axis)/p, -1.0, 1.0);
     double phi = std::atan2(siren::math::scalar_product(rest, box.second),
                             siren::math::scalar_product(rest, box.first));
     return box.Contains(u,phi) ? 1/box.Area() : 0;
