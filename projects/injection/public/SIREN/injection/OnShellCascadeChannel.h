@@ -34,17 +34,21 @@ public:
     }
     template<class Archive> void load(Archive & ar, std::uint32_t version) {
         if (version != 1) throw std::runtime_error("Legacy OnShellCascadeChannel density rejected; regenerate the archive");
-        ar(cereal::make_nvp("Target",target_), cereal::make_nvp("PairMass",pair_mass_),
-           cereal::make_nvp("Kappa",kappa_), cereal::make_nvp("OrientationWeights",weights_),
-           cereal::make_nvp("FirstDaughterProbability",rho_), cereal::make_nvp("TargetVolume",target_volume_),
+        OnShellCascadeChannel loaded;
+        ar(cereal::make_nvp("Target",loaded.target_), cereal::make_nvp("PairMass",loaded.pair_mass_),
+           cereal::make_nvp("Kappa",loaded.kappa_), cereal::make_nvp("OrientationWeights",loaded.weights_),
+           cereal::make_nvp("FirstDaughterProbability",loaded.rho_), cereal::make_nvp("TargetVolume",loaded.target_volume_),
            cereal::virtual_base_class<PhaseSpaceChannel>(this));
-        Validate(true);
-        BuildComponents();
+        loaded.Validate(true);
+        loaded.RequireRepresentableSupport();
+        loaded.BuildComponents();
+        *this = std::move(loaded);
     }
 private:
     friend class cereal::access;
     OnShellCascadeChannel()=default;
     void Validate(bool archived) const;
+    void RequireRepresentableSupport() const;
     // Envelope and volume proposals, built once from the checked volume.
     void BuildComponents();
     std::shared_ptr<siren::geometry::Geometry const> target_;
