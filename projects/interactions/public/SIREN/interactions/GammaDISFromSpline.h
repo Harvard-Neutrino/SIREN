@@ -6,7 +6,11 @@
 // Pythia8 as a full DIS event, as in PythiaDISCrossSection, and its final-state
 // hadrons (and the electron in CC nu_e) are returned as GammaSubshower
 // secondaries: gamma-shaped longitudinal Cherenkov profiles sampled for each
-// particle.
+// particle. Each GammaSubshower carries its share of the parent particle's
+// 4-momentum; its shape is stored as sec<i>_alpha, sec<i>_beta, sec<i>_amp and
+// sec<i>_parent in the interaction parameters, i being the secondary's index.
+// The leading charm hadron (D0, D+-, Ds+-, Lambda_c+) is not decayed and is
+// returned as a regular secondary in the last slot.
 //
 // Inputs:
 //   shower model  JSON file with the gamma-mixture parameter distributions per species
@@ -64,8 +68,9 @@ public:
     // one gamma component of a sampled shower
     struct Component { double alpha; double beta; double amplitude; };
 
-    // a final-state particle in the lab frame; ekin = E - m with Pythia's mass
-    struct FinalParticle { int pid; std::array<double,4> p; double ekin; };
+    // a final-state particle in the lab frame; ekin = E - m with Pythia's mass.
+    // combined marks the pi0 that carries the particles outside the top K.
+    struct FinalParticle { int pid; std::array<double,4> p; double ekin; bool combined = false; };
 
 private:
     std::string shower_model_path_;
@@ -86,7 +91,8 @@ private:
     };
     mutable std::map<std::pair<int,int>, PythiaInstance> pythia_;
 
-    // lepton slot (mu, tau, NC neutrino) + kMaxSub_ GammaSubshower slots
+    // lepton slot (mu, tau, NC neutrino) + kMaxSub_ GammaSubshower slots + one slot
+    // for a charm hadron (a GammaSubshower with zero momentum when there is none)
     std::vector<dataclasses::InteractionSignature> gamma_signatures_;
     std::map<std::pair<siren::dataclasses::ParticleType, siren::dataclasses::ParticleType>,
              std::vector<dataclasses::InteractionSignature>> gamma_signatures_by_parents_;
@@ -121,10 +127,16 @@ public:
     bool equal(CrossSection const & other) const override;
 
     // Returns the hadronic system (and the electron in CC nu_e) as GammaSubshower
-    // secondaries whose 4-momentum slots hold [amplitude, alpha, beta, parent index].
-    // Muons, taus and NC neutrinos are regular secondaries in slot 0.
+    // secondaries. Muons, taus and NC neutrinos are regular secondaries in slot 0,
+    // the leading charm hadron in the last slot.
     void SampleFinalState(dataclasses::CrossSectionDistributionRecord &,
                           std::shared_ptr<siren::utilities::SIREN_random> random) const override;
+
+    // The CSMS total cross section times the fraction assigned to the signature's
+    // charm slot. The fractions only split the rate between the signatures; which
+    // charm hadron an event has is decided by Pythia.
+    using DISFromSpline::TotalCrossSection;
+    double TotalCrossSection(dataclasses::InteractionRecord const &) const override;
 
     // Pythia's final-state density is not known analytically, so it is taken as
     // constant, as in PythiaDISCrossSection without a differential spline. Only the
@@ -193,6 +205,9 @@ private:
                         std::vector<double> & w, std::vector<double> & alpha, std::vector<double> & beta);
 
     void InitializeGammaSignatures();
+
+    // fraction of the total cross section for this signature (1 for other signatures)
+    double SignatureFraction(dataclasses::InteractionSignature const & signature) const;
 
     // Pythia set up for this neutrino, target nucleon and energy
     Pythia8::Pythia & GetPythia(int beam, int target, double E_nu,

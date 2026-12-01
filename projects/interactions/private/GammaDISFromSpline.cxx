@@ -43,6 +43,25 @@ namespace {
     constexpr int    ELECTRON_PDG = 11;
     constexpr int    PYTHIA_TRIES = 100;
 
+    // Fraction of DIS events with a charm hadron, used only to split the total cross
+    // section between the signatures (IceCube, arXiv:1808.07629, finds ~10-20% for CC;
+    // the NC value is a rough guess). Charm hadron shares as in CharmCrossSectionHelpers.h.
+    constexpr double CHARM_FRACTION_CC = 0.15;
+    constexpr double CHARM_FRACTION_NC = 0.05;
+
+    using PT = siren::dataclasses::ParticleType;
+    // charm hadrons returned as real secondaries, with their share of the charm fraction
+    // (D0 0.60, D+- 0.23, Ds 0.15 split evenly between particle and antiparticle; Lambda_c 0.02)
+    std::vector<std::pair<PT, double>> const CHARM_SHARES = {
+        {PT::D0, 0.30}, {PT::D0Bar, 0.30}, {PT::DPlus, 0.115}, {PT::DMinus, 0.115},
+        {PT::DsPlus, 0.075}, {PT::DsMinus, 0.075}, {PT::LambdacPlus, 0.02}};
+
+    bool is_real_charm(int pid) {
+        for(auto const & s : CHARM_SHARES)
+            if(static_cast<int>(s.first) == pid) return true;
+        return false;
+    }
+
     // one species as stored in the shower model file; 2-d arrays are flattened row-major
     struct SpeciesFile {
         int pid = 0;
@@ -376,23 +395,47 @@ void GammaDISFromSpline::InitializeGammaSignatures() {
     // top_k hadrons + 1 pi0 remainder + 1 electron, each up to Kmax components
     kMaxSub_ = (top_k_ + 2) * Kmax_;
 
+    // the last slot holds the charm hadron, or an empty GammaSubshower
+    std::vector<PT> last_slot = {PT::GammaSubshower};
+    for(auto const & s : CHARM_SHARES) last_slot.push_back(s.first);
+
     std::vector<siren::dataclasses::ParticleType> primaries = GetPossiblePrimaries();
     std::vector<siren::dataclasses::ParticleType> targets   = GetPossibleTargets();
     for(siren::dataclasses::ParticleType primary : primaries) {
         int lep = outgoing_lepton_pdg(primary, InteractionType());
         bool shower_lepton = (std::abs(lep) == 11);   // only e+- are showered
-        dataclasses::InteractionSignature sig;
-        sig.primary_type = primary;
+        dataclasses::InteractionSignature base;
+        base.primary_type = primary;
         if(!shower_lepton)
-            sig.secondary_types.push_back(static_cast<siren::dataclasses::ParticleType>(lep));  // slot 0
+            base.secondary_types.push_back(static_cast<siren::dataclasses::ParticleType>(lep));  // slot 0
         for(int i = 0; i < kMaxSub_; ++i)
-            sig.secondary_types.push_back(siren::dataclasses::ParticleType::GammaSubshower);
-        for(siren::dataclasses::ParticleType target : targets) {
-            sig.target_type = target;
-            gamma_signatures_.push_back(sig);
-            gamma_signatures_by_parents_[{primary, target}].push_back(sig);
+            base.secondary_types.push_back(PT::GammaSubshower);
+        for(PT last : last_slot) {
+            dataclasses::InteractionSignature sig = base;
+            sig.secondary_types.push_back(last);
+            for(siren::dataclasses::ParticleType target : targets) {
+                sig.target_type = target;
+                gamma_signatures_.push_back(sig);
+                gamma_signatures_by_parents_[{primary, target}].push_back(sig);
+            }
         }
     }
+}
+
+double GammaDISFromSpline::SignatureFraction(dataclasses::InteractionSignature const & signature) const {
+    int lep = outgoing_lepton_pdg(signature.primary_type, InteractionType());
+    size_t n_expected = (std::abs(lep) == ELECTRON_PDG ? 0 : 1) + kMaxSub_ + 1;
+    if(signature.secondary_types.size() != n_expected) return 1.0;
+    double f_charm = (InteractionType() == 1) ? CHARM_FRACTION_CC : CHARM_FRACTION_NC;
+    PT last = signature.secondary_types.back();
+    if(last == PT::GammaSubshower) return 1.0 - f_charm;
+    for(auto const & s : CHARM_SHARES)
+        if(s.first == last) return f_charm * s.second;
+    return 0.0;
+}
+
+double GammaDISFromSpline::TotalCrossSection(dataclasses::InteractionRecord const & interaction) const {
+    return DISFromSpline::TotalCrossSection(interaction) * SignatureFraction(interaction.signature);
 }
 
 std::vector<siren::dataclasses::InteractionSignature>
@@ -446,10 +489,10 @@ Pythia8::Pythia & GammaDISFromSpline::GetPythia(int beam, int target, double E_n
         p.readString("SpaceShower:dipoleRecoil = on");
         p.readString("PhaseSpace:mHatMin = 0.0");
         p.readString("PhaseSpace:Q2Min = " + std::to_string(GetMinimumQ2()));
-        // Particles with c*tau below 10 mm decay. pi0 has a shower model and the tau is
-        // returned as a track, so both are kept.
+        // Only particles with c*tau below 1 micron (resonances, eta, Sigma0, ...) decay;
+        // charm hadrons and taus are kept. pi0 has a shower model and is kept too.
         p.readString("ParticleDecays:limitTau0 = on");
-        p.readString("ParticleDecays:tau0Max = 10.0");
+        p.readString("ParticleDecays:tau0Max = 0.001");
         p.readString("111:mayDecay = off");
         p.readString("15:mayDecay = off");
         p.readString("Print:quiet = on");
@@ -482,7 +525,7 @@ std::vector<GammaDISFromSpline::FinalParticle> GammaDISFromSpline::SelectParticl
               [](FinalParticle const & a, FinalParticle const & b){ return a.ekin > b.ekin; });
 
     std::vector<FinalParticle> fs;
-    FinalParticle remainder{111, {0.0, 0.0, 0.0, 0.0}, 0.0};
+    FinalParticle remainder{111, {0.0, 0.0, 0.0, 0.0}, 0.0, true};
     int kept = 0;
     for(auto const & pe : particles) {
         int pid = pdg_to_model_pid(pe.pid, random);
@@ -554,17 +597,28 @@ void GammaDISFromSpline::SampleFinalState(
     std::array<double,4> lep = to_lab(ev[i_lep]);
     rk::P4 p3(geom3::Vector3(lep[1], lep[2], lep[3]), std::max(ev[i_lep].m(), 0.0));
 
+    // the most energetic charm hadron that SIREN has a particle type for
+    int i_charm = -1;
+    for(int i = 0; i < ev.size(); ++i)
+        if(ev[i].isFinal() && is_real_charm(ev[i].id()) && (i_charm < 0 || ev[i].e() > ev[i_charm].e()))
+            i_charm = i;
+
     // Everything else is the hadronic system. Neutrinos from decays are invisible and
     // muons from decays are tracks, so both are kept out of the particle list, but
-    // they stay in had_* for the conservation check.
+    // they stay in had_* for the conservation check, as does the charm hadron.
     std::vector<FinalParticle> hadrons;
     std::array<double,4> had = {0.0, 0.0, 0.0, 0.0};
     std::array<double,4> invisible = {0.0, 0.0, 0.0, 0.0};
     std::array<double,4> muons = {0.0, 0.0, 0.0, 0.0};
+    std::array<double,4> charm = {0.0, 0.0, 0.0, 0.0};
     for(int i = 0; i < ev.size(); ++i) {
         if(!ev[i].isFinal() || i == i_lep) continue;
         std::array<double,4> h = to_lab(ev[i]);
         for(int k = 0; k < 4; ++k) had[k] += h[k];
+        if(i == i_charm) {
+            charm = h;
+            continue;
+        }
         int id = std::abs(ev[i].id());
         if(id == 12 || id == 14 || id == 16) {
             for(int k = 0; k < 4; ++k) invisible[k] += h[k];
@@ -594,67 +648,95 @@ void GammaDISFromSpline::SampleFinalState(
     record.interaction_parameters["muon_px"] = muons[1];
     record.interaction_parameters["muon_py"] = muons[2];
     record.interaction_parameters["muon_pz"] = muons[3];
+    record.interaction_parameters["charm_pid"] = (i_charm >= 0) ? static_cast<double>(ev[i_charm].id()) : 0.0;
+    record.interaction_parameters["charm_E"]  = charm[0];
+    record.interaction_parameters["charm_px"] = charm[1];
+    record.interaction_parameters["charm_py"] = charm[2];
+    record.interaction_parameters["charm_pz"] = charm[3];
 
     auto & secondaries = record.GetSecondaryParticleRecords();
     size_t slot = 0;
+    size_t charm_slot = secondaries.size() - 1;
 
     // mu/tau (CC) or the neutrino (NC) stays a regular secondary in slot 0
-    if(!shower_lepton && !secondaries.empty()) {
+    if(!shower_lepton) {
         secondaries[slot].SetFourMomentum({p3.e(), p3.px(), p3.py(), p3.pz()});
         secondaries[slot].SetMass(p3.m());
         secondaries[slot].SetHelicity(record.primary_helicity);
         ++slot;
     }
 
-    // The 4-momentum of each hadron goes into interaction_parameters as hadron<i>_*.
-    // The GammaSubshower secondaries carry [amplitude, alpha, beta, parent index]
-    // in their 4-momentum slots.
-    // hadron<i>_Ekin is the energy given to the shower model.
+    // The charm hadron is a regular secondary in the last slot. Its type is set to the
+    // hadron Pythia made, as in PythiaDISCrossSection; without one the slot is an empty
+    // GammaSubshower.
+    auto & signature = const_cast<dataclasses::InteractionSignature &>(record.signature);
+    if(i_charm >= 0) {
+        signature.secondary_types[charm_slot] = static_cast<PT>(ev[i_charm].id());
+        secondaries[charm_slot].SetFourMomentum(charm);
+        secondaries[charm_slot].SetMass(ev[i_charm].m());
+        secondaries[charm_slot].SetHelicity(record.target_helicity);
+    } else {
+        signature.secondary_types[charm_slot] = PT::GammaSubshower;
+        secondaries[charm_slot].SetFourMomentum({0.0, 0.0, 0.0, 0.0});
+        secondaries[charm_slot].SetMass(0.0);
+        secondaries[charm_slot].SetHelicity(0.0);
+    }
+
+    // Each shower component is a GammaSubshower carrying its share of the parent's
+    // 4-momentum (the share is its amplitude over the parent's total). Its shape goes
+    // into sec<i>_alpha, sec<i>_beta, sec<i>_amp and sec<i>_parent, where the parent
+    // index j refers to hadron<j>_* and -1 to the electron.
+    auto add_components = [&](std::vector<Component> const & comps, std::array<double,4> const & q,
+                              double mass, int parent_index) {
+        double total = 0.0;
+        for(auto const & c : comps) total += c.amplitude;
+        if(!(total > 0.0)) return;
+        for(auto const & c : comps) {
+            if(slot >= charm_slot) break;
+            double w = c.amplitude / total;
+            secondaries[slot].SetFourMomentum({w * q[0], w * q[1], w * q[2], w * q[3]});
+            secondaries[slot].SetMass(w * mass);
+            secondaries[slot].SetHelicity(0.0);
+            std::string pre = "sec" + std::to_string(slot);
+            record.interaction_parameters[pre + "_alpha"]  = c.alpha;
+            record.interaction_parameters[pre + "_beta"]   = c.beta;
+            record.interaction_parameters[pre + "_amp"]    = c.amplitude;
+            record.interaction_parameters[pre + "_parent"] = static_cast<double>(parent_index);
+            ++slot;
+        }
+    };
+
+    // hadron<j>_Ekin is the energy given to the shower model
     std::vector<FinalParticle> particles = SelectParticles(hadrons, had[0], random);
 
     int hidx = 0;
     for(auto & pe : particles) {
-        int pid = pe.pid;
         std::array<double,4> const & q = pe.p;
         std::string pre = "hadron" + std::to_string(hidx);
-        record.interaction_parameters[pre + "_pid"]  = static_cast<double>(pid);
+        record.interaction_parameters[pre + "_pid"]  = static_cast<double>(pe.pid);
         record.interaction_parameters[pre + "_E"]    = q[0];
         record.interaction_parameters[pre + "_px"]   = q[1];
         record.interaction_parameters[pre + "_py"]   = q[2];
         record.interaction_parameters[pre + "_pz"]   = q[3];
         record.interaction_parameters[pre + "_Ekin"] = pe.ekin;
-        int parent_index = hidx;
+        // a single hadron's mass is E - E_kin; the pi0 remainder sums several particles,
+        // so its invariant mass is used
+        double mass = pe.combined
+            ? std::sqrt(std::max(q[0]*q[0] - q[1]*q[1] - q[2]*q[2] - q[3]*q[3], 0.0))
+            : std::max(q[0] - pe.ekin, 0.0);
+        if(pe.ekin > 0.0) add_components(SampleShower(pe.pid, pe.ekin, random), q, mass, hidx);
         ++hidx;
-
-        // parent index i refers to hadron<i>_*, -1 to the electron
-        std::vector<Component> comps;
-        if(pe.ekin > 0.0) comps = SampleShower(pid, pe.ekin, random);
-        for(auto & c : comps) {
-            if(slot >= secondaries.size()) break;   // the signature has kMaxSub_ slots
-            secondaries[slot].SetFourMomentum(
-                {c.amplitude, c.alpha, c.beta, static_cast<double>(parent_index)});
-            secondaries[slot].SetMass(0.0);
-            secondaries[slot].SetHelicity(0.0);
-            ++slot;
-        }
     }
     record.interaction_parameters["had_count"] = static_cast<double>(hidx);
 
     // CC nu_e: the scattered electron showers as well
-    if(shower_lepton && HasSpecies(ELECTRON_PDG)) {
-        std::vector<Component> comps = SampleShower(ELECTRON_PDG, std::max(p3.e() - p3.m(), 0.0), random);
-        for(auto & c : comps) {
-            if(slot >= secondaries.size()) break;
-            secondaries[slot].SetFourMomentum(
-                {c.amplitude, c.alpha, c.beta, -1.0});
-            secondaries[slot].SetMass(0.0);
-            secondaries[slot].SetHelicity(0.0);
-            ++slot;
-        }
-    }
+    if(shower_lepton && HasSpecies(ELECTRON_PDG))
+        add_components(SampleShower(ELECTRON_PDG, std::max(p3.e() - p3.m(), 0.0), random),
+                       {p3.e(), p3.px(), p3.py(), p3.pz()}, p3.m(), -1);
+
     // Finalize() reads mass and 4-momentum from every secondary slot, so the unused
-    // ones are set to zero. Readers skip slots with amplitude 0.
-    for(; slot < secondaries.size(); ++slot) {
+    // ones are set to zero. They have no sec<i>_* entries.
+    for(; slot < charm_slot; ++slot) {
         secondaries[slot].SetFourMomentum({0.0, 0.0, 0.0, 0.0});
         secondaries[slot].SetMass(0.0);
         secondaries[slot].SetHelicity(0.0);
