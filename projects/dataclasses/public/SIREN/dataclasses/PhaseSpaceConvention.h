@@ -118,6 +118,10 @@ struct PhaseSpaceMeasure {
         if (loaded.type == Type::OnShellCascade)
             loaded = OnShellCascade(loaded.pair_mass, loaded.spectator,
                                     loaded.pair_first, loaded.pair_second);
+        else if (loaded.pair_mass != 0)
+            throw std::runtime_error(
+                "PhaseSpaceMeasure: a pair mass in the archive of a measure "
+                "other than OnShellCascade");
         *this = loaded;
     }
 

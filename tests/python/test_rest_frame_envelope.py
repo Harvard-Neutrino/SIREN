@@ -188,3 +188,22 @@ def test_density_normalization_from_independent_analytic_area(gamma,degrees):
         # fails the very same acceptance assertion.
         with pytest.raises(AssertionError):
             assert .8*integral==pytest.approx(1.,rel=2e-9)
+
+
+def test_narrow_off_axis_envelope_replays_at_high_boost():
+    gamma = 5000.
+    axis = np.array([2., 3., 5.])
+    axis /= np.linalg.norm(axis)
+    transverse = np.cross(axis, [0., 0., 1.])
+    transverse /= np.linalg.norm(transverse)
+    angle = .3/gamma
+    center = 30*(axis*math.cos(angle) + transverse*math.sin(angle))
+    target = siren.geometry.Sphere(siren.geometry.Placement(siren.math.Vector3D(*center)), 30*angle*1e-7, 0.)
+    channel = siren.injection.RestFrameEnvelope2BodyChannel(target)
+    r = record(gamma)
+    r.primary_momentum = [gamma, *(axis*math.sqrt(gamma*gamma-1))]
+    assert channel.DirectingActive(r)
+    rng = siren.utilities.SIREN_random(200)
+    for _ in range(1000):
+        channel.Sample(rng, None, r)
+        assert channel.Density(None, r) > 0

@@ -30,3 +30,14 @@ The density sums both daughter choices with their configured probabilities.
 The physical width, branching fraction and angular dependence are supplied
 by the model. A two-body vertex can also use the envelope independently via
 `siren.channels.rest_frame_envelope(daughter, target)` in a mixture.
+
+At `kappa = -1` the internal density vanishes at the angular endpoints. For
+a physical density that stays positive there, the importance-weight variance
+diverges. Choose `kappa > -1` in that case, or mix in a cascade with
+`kappa = 0` and positive weight. The recorded target-daughter index and
+proposal kappa are sampling diagnostics. Density evaluation uses the event
+momenta, the declared measure and the proposal configuration.
+
+The fixed surface must be resolvable from the stored double-precision
+momenta. Generation rejects a pair mass below the worst-case rounding
+allowance for its parent energy and mass before drawing the decay angles.
