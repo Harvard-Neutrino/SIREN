@@ -207,3 +207,24 @@ def test_narrow_off_axis_envelope_replays_at_high_boost():
     for _ in range(1000):
         channel.Sample(rng, None, r)
         assert channel.Density(None, r) > 0
+
+
+@pytest.mark.parametrize("center", [(0., 0., -30.), (30., 0., 0.)])
+def test_massless_daughter_reaches_side_and_backward_targets_at_high_boost(center):
+    gamma = 5000.
+    r = record(gamma, 0.)
+    sphere = siren.geometry.Sphere(siren.geometry.Placement(siren.math.Vector3D(*center)),3.,0.)
+    channel = siren.injection.RestFrameEnvelope2BodyChannel(sphere)
+    assert channel.DirectingActive(r)
+    delta = math.asin(math.sqrt(3)*3/30)
+    backward = center[2] < 0
+    low, high = (-1., -math.cos(delta)) if backward else (-math.sin(delta), math.sin(delta))
+    beta = math.sqrt(1-1/gamma**2)
+    rest_width = (high-low)/(gamma**2*(1-beta*low)*(1-beta*high))
+    area = 2*(math.pi if backward else delta)*rest_width
+    rng = siren.utilities.SIREN_random(1853)
+    for _ in range(1000):
+        channel.Sample(rng,None,r)
+        assert channel.Density(None,r) == pytest.approx(1/area, rel=5e-4)
+        p = np.array(r.secondary_momenta[0][1:])
+        assert low-2e-4 <= p[2]/np.linalg.norm(p) <= high+2e-4

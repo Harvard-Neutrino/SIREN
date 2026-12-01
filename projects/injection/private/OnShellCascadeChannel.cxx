@@ -1,12 +1,10 @@
 #include "SIREN/injection/OnShellCascadeChannel.h"
-#include "SIREN/injection/Isotropic2BodyChannel.h"
 #include "SIREN/injection/RestFrameEnvelope2BodyChannel.h"
 #include "SIREN/injection/DetectorDirected2BodyChannel.h"
 #include "SIREN/injection/TwoBodyKinematics.h"
 #include "SIREN/utilities/Random.h"
 #include "SIREN/dataclasses/RecordKinematics.h"
 #include "OnShellDecayKinematics.h"
-#include "RestFrameEnvelope.h"
 #include "SIREN/injection/GeometryVolume.h"
 #include "SIREN/utilities/Errors.h"
 #include <limits>
@@ -212,13 +210,19 @@ void OnShellCascadeChannel::Sample(
     double transverse = pd*std::sqrt((1-c)*(1+c));
     double p = std::hypot(parallel, transverse);
     double energy = std::hypot(md, p);
-    auto effective=Effective(r,energy,d);
     double component=random->Uniform(0,1);
-    if ((!envelope_ && !directed_) || component<weights_[0]) Isotropic2BodyChannel().Sample(random,detector,effective);
-    else if(!directed_ || component<weights_[0]+weights_[1]) envelope_->Sample(random,detector,effective);
-    else directed_->Sample(random,detector,effective);
-    auto sampled = detail::RestFrameMomentum(OnShellSecondary(effective,0),parent);
-    V axis = sampled.magnitude() > 0 ? sampled/sampled.magnitude() : V(0,0,1);
+    V axis;
+    if ((!envelope_ && !directed_) || component<weights_[0]) {
+        double z = random->Uniform(-1,1), phi = random->Uniform(0,2*M_PI);
+        double radius = std::sqrt((1-z)*(1+z));
+        axis = V(radius*std::cos(phi),radius*std::sin(phi),z);
+    } else {
+        auto effective = Effective(r,energy,d);
+        auto & channel = !directed_ || component<weights_[0]+weights_[1] ? envelope_ : directed_;
+        channel->Sample(random,detector,effective);
+        auto rest = detail::BoostDecayMomentum(OnShellSecondary(effective,0),parent,detail::DecayFrame::Rest).Momentum();
+        axis = rest.magnitude() > 0 ? rest/rest.magnitude() : V(0,0,1);
+    }
     double ca = p > 0 ? parallel/p : random->Uniform(-1,1);
     double sa = p > 0 ? transverse/p : std::sqrt((1-ca)*(1+ca));
     V ref=std::abs(axis.GetZ())<0.9 ? V(0,0,1) : V(1,0,0);
@@ -232,10 +236,13 @@ void OnShellCascadeChannel::Sample(
     V other_momentum = pair_direction*longitudinal(-c) - perpendicular*transverse;
     V pair_momentum = pair_direction*PA;
     V daughter_momentum = axis*p;
-    SetSecondaryMomentum(r, 0, P4::FromMass(r.secondary_masses[0], pair_momentum*(-1)).BoostToLab(parent));
-    SetSecondaryMomentum(r, d, P4::FromMass(md, daughter_momentum).BoostToLab(parent));
-    SetSecondaryMomentum(r, 3-d, P4::FromMass(md, other_momentum).BoostToLab(parent));
-    auto lab = P4::FromMass(pair_mass_, pair_momentum).BoostToLab(parent).Components();
+    auto to_lab = [&](double mass, V const & v) {
+        return detail::BoostDecayMomentum(P4::FromMass(mass,v), parent, detail::DecayFrame::Lab);
+    };
+    SetSecondaryMomentum(r, 0, to_lab(r.secondary_masses[0], pair_momentum*(-1)));
+    SetSecondaryMomentum(r, d, to_lab(md, daughter_momentum));
+    SetSecondaryMomentum(r, 3-d, to_lab(md, other_momentum));
+    auto lab = to_lab(pair_mass_, pair_momentum).Components();
     r.interaction_parameters["cascade_pair_energy"]=lab[0];
     r.interaction_parameters["cascade_pair_px"]=lab[1];
     r.interaction_parameters["cascade_pair_py"]=lab[2];
