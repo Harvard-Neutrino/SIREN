@@ -1,0 +1,116 @@
+"""The helicity case of DarkNews upscattering follows the event into its weight.
+
+DarkNews has one upscattering case per helicity of the upscattered fermion
+(h_upscattered = -1 conserving, +1 flipping), with different dsigma/dQ2. The
+sampled case is stored as the fermion's helicity, its decay uses the matching
+decay case, and the production density of the record is that of the same case.
+"""
+
+import math
+import os
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+siren = pytest.importorskip("siren")
+pytest.importorskip("DarkNews")
+
+from siren import _util
+
+ParticleType = siren.dataclasses.Particle.ParticleType
+
+DARKNEWS_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    "resources",
+    "processes",
+    "DarkNewsTables",
+)
+M_UPS = 0.1  # GeV
+M_TARGET = 37.2155  # GeV
+
+
+class _Particle:
+    """Compares equal to its PDG code, like DarkNews particle objects."""
+
+    def __init__(self, pdgid):
+        self.pdgid = pdgid
+
+    def __eq__(self, other):
+        return int(other) == self.pdgid if isinstance(other, int) else other is self
+
+    __hash__ = object.__hash__
+
+
+def _cross_section(h_upscattered, scale, projectile=14):
+    path = os.path.join(DARKNEWS_DIR, "DarkNewsCrossSection.py")
+    if not os.path.isfile(path):
+        pytest.skip("DarkNewsCrossSection.py not present")
+    module = _util.load_module("siren_test_darknews_cross_section_helicity", path)
+    ups_case = SimpleNamespace(
+        nuclear_target=SimpleNamespace(pdgid=1000180400, name="Ar40"),
+        nu_projectile=_Particle(projectile),
+        nu_upscattered=_Particle(int(ParticleType.N4)),
+        scattering_regime="coherent",
+        h_upscattered=h_upscattered,
+        Ethreshold=0.12,
+        MA=M_TARGET,
+        m_ups=M_UPS,
+        diff_xsec_Q2=lambda energy, q2: np.atleast_1d(scale / (1.0 + np.asarray(q2) / 0.01) ** 2),
+        total_xsec=lambda energy: scale * energy,
+    )
+    return module.PyDarkNewsCrossSection(ups_case, always_interpolate=False)
+
+
+def _upscattering_record(cross_section, stored_helicity, beam_helicity=-0.5, energy=0.3, q2=1e-3):
+    """nu + target (at rest) -> fermion + target at momentum transfer q2."""
+    e3 = energy - q2 / (2.0 * M_TARGET)
+    p3 = math.sqrt(e3**2 - M_UPS**2)
+    cos = (energy * e3 - 0.5 * (q2 + M_UPS**2)) / (energy * p3)
+    fermion = np.array([e3, p3 * math.sqrt(1.0 - cos**2), 0.0, p3 * cos])
+    record = siren.dataclasses.InteractionRecord()
+    record.signature = cross_section.GetPossibleSignatures()[0]
+    record.primary_mass = 0.0
+    record.primary_momentum = [energy, 0.0, 0.0, energy]
+    record.primary_helicity = beam_helicity
+    record.target_mass = M_TARGET
+    record.secondary_momenta = [list(fermion), list(np.array([energy + M_TARGET, 0.0, 0.0, energy]) - fermion)]
+    record.secondary_masses = [M_UPS, M_TARGET]
+    record.secondary_helicities = [stored_helicity, 0.0]
+    return record
+
+
+def test_signature_lists_the_secondaries():
+    signature = _cross_section(-1, 1e-40).GetPossibleSignatures()[0]
+    assert list(signature.secondary_types) == [ParticleType.N4, ParticleType.Ar40Nucleus]
+
+
+@pytest.mark.parametrize("projectile,projectile_helicity", [(14, -0.5), (-14, +0.5)])
+@pytest.mark.parametrize("beam_helicity", [0.0, None])
+def test_stored_helicity_names_the_case(projectile, projectile_helicity, beam_helicity):
+    """Also when the beam record carries no helicity (0)."""
+    for h_upscattered in (-1, +1):
+        cross_section = _cross_section(h_upscattered, 1e-40, projectile)
+        record = siren.dataclasses.InteractionRecord()
+        record.primary_helicity = projectile_helicity if beam_helicity is None else beam_helicity
+        assert cross_section.SecondaryHelicities(record)[0] == h_upscattered * projectile_helicity
+
+
+@pytest.mark.parametrize("beam_helicity", [-0.5, 0.0])
+def test_production_density_follows_the_stored_case(beam_helicity):
+    conserving, flipping = _cross_section(-1, 1e-40), _cross_section(+1, 5.5e-39)
+    q2 = 1e-3
+    density = {-1: 1e-40 / (1.0 + q2 / 0.01) ** 2, +1: 5.5e-39 / (1.0 + q2 / 0.01) ** 2}
+    for sampled, other in ((conserving, flipping), (flipping, conserving)):
+        h = sampled.ups_case.h_upscattered
+        record = _upscattering_record(sampled, stored_helicity=h * -0.5, beam_helicity=beam_helicity, q2=q2)
+        assert sampled.DifferentialCrossSection(record) == pytest.approx(density[h], rel=1e-6)
+        assert other.DifferentialCrossSection(record) == 0
+        # the native density of the final state, dsigma/dQ2 over sigma
+        assert sampled.FinalStateProbability(record) == pytest.approx(
+            density[h] / sampled.TotalCrossSection(record), rel=1e-6)
+        assert other.FinalStateProbability(record) == 0
+
+    # A record without a stored helicity is not conditioned
+    record = _upscattering_record(conserving, stored_helicity=0.0, q2=q2)
+    assert conserving.DifferentialCrossSection(record) > 0 and flipping.DifferentialCrossSection(record) > 0

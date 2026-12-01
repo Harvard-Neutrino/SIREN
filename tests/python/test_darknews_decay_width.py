@@ -1,4 +1,5 @@
-"""Widths of DarkNews HNL decays: on-shell vector width, helicity cases, caching.
+"""Widths of DarkNews HNL decays: on-shell vector width, helicity cases, angular
+densities, serialization and the two entry points.
 
 DarkNews makes one decay case per parent helicity, and each case carries the
 parent's full width. A parent has one helicity, so SIREN must decay it through
@@ -12,6 +13,7 @@ derived by hand (twice that for a Majorana N, which also decays to nubar V).
 
 import math
 import os
+import pickle
 from types import SimpleNamespace
 
 import numpy as np
@@ -76,11 +78,13 @@ def test_on_shell_vector_width(hnl_type, channels, m4, mzprime):
     assert float(np.real(case.total_width())) == pytest.approx(width * (mzprime / m4) ** 2, rel=1e-10)
 
 
-def _helicity_pair(module, projectile_helicity=-0.5):
-    decays = {h: module.PyDarkNewsDecay(_decay_case(h)) for h in (-1, +1)}
-    for decay in decays.values():  # as load_processes sets them up
-        decay.helicity_siblings = 2
-        decay.projectile_helicity = projectile_helicity
+def _helicity_pair(module, projectile_helicity=-0.5, case=None):
+    case = case or _decay_case
+    decays = {h: module.PyDarkNewsDecay(case(h)) for h in (-1, +1)}
+    # as every entry point sets them up
+    projectile = None if projectile_helicity is None else (
+        ParticleType.NuMu if projectile_helicity < 0 else ParticleType.NuMuBar)
+    module.assign_helicity_cases(list(decays.values()), projectile)
     return decays
 
 
@@ -97,10 +101,9 @@ def _hnl_record(decay, helicity, energy=1.0):
 def _upscattered_helicity(h_upscattered, projectile_helicity):
     """HNL helicity as PyDarkNewsCrossSection.SecondaryHelicities stores it."""
     xs_module = _load("DarkNewsCrossSection", "siren_test_darknews_cross_section_width")
-    xs = xs_module.PyDarkNewsCrossSection(SimpleNamespace(h_upscattered=h_upscattered, m_ups=0.106, MA=37.2))
-    record = siren.dataclasses.InteractionRecord()
-    record.primary_helicity = projectile_helicity
-    record.target_helicity = 0.0
+    projectile = SimpleNamespace(pdgid=14 if projectile_helicity < 0 else -14)
+    xs = xs_module.PyDarkNewsCrossSection(SimpleNamespace(h_upscattered=h_upscattered, nu_projectile=projectile))
+    record = siren.dataclasses.InteractionRecord()  # no helicity on the beam record
     return xs.SecondaryHelicities(record)[0]
 
 
@@ -152,3 +155,121 @@ def test_width_is_computed_once(monkeypatch):
         decay.TotalDecayWidth(record)
         decay.TotalDecayWidthAllFinalStates(record)
     assert len(calls) == 1
+
+
+def test_helicity_cases_survive_pickling():
+    module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
+    decays = list(_helicity_pair(module).values())
+    record = _hnl_record(decays[0], helicity=+0.5)  # helicity conserving from a neutrino
+    restored = pickle.loads(pickle.dumps(decays))
+    for before, after in zip(decays, restored):
+        assert after.helicity_siblings == 2 and after.projectile_helicity == -0.5
+        assert after.TotalDecayWidth(record) == before.TotalDecayWidth(record)
+    length = siren.interactions.InteractionCollection(ParticleType.N4, decays).TotalDecayLengthAllFinalStates(record)
+    assert siren.interactions.InteractionCollection(ParticleType.N4, restored).TotalDecayLengthAllFinalStates(
+        record) == pytest.approx(length, rel=1e-12)
+
+
+def _boost(p, beta):
+    """Boost the four-vector p = (E, px, py, pz) by the velocity beta."""
+    b2 = float(np.dot(beta, beta))
+    if b2 == 0:
+        return np.array(p, dtype=float)
+    gamma = 1.0 / math.sqrt(1.0 - b2)
+    bp = float(np.dot(beta, p[1:]))
+    return np.array([gamma * (p[0] + bp), *(np.array(p[1:]) + ((gamma - 1.0) * bp / b2 + gamma * p[0]) * np.array(beta))])
+
+
+def _two_body_record(decay, helicity, cost, energy=1.0):
+    """N -> nu + X with X at cos(theta) = cost in the N rest frame; X is a photon or a Z' -> e+ e-."""
+    record = _hnl_record(decay, helicity, energy)
+    case = decay.dec_case
+    m_parent = case.m_parent
+    m_x = getattr(case, "mzprime", 0.0) if hasattr(case, "vector_on_shell") else 0.0
+    p_star = (m_parent**2 - m_x**2) / (2.0 * m_parent)
+    direction = np.array([math.sqrt(1.0 - cost**2), 0.0, cost])
+    to_lab = np.array([0.0, 0.0, math.sqrt(energy**2 - m_parent**2) / energy])
+    nu = _boost([p_star, *(-p_star * direction)], to_lab)
+    if m_x == 0:
+        visible = {ParticleType.Gamma: _boost([p_star, *(p_star * direction)], to_lab)}
+    else:
+        m_e = 0.000510998950
+        p_e = math.sqrt(m_x**2 / 4.0 - m_e**2)
+        x_velocity = p_star / math.sqrt(p_star**2 + m_x**2) * direction
+        visible = {ParticleType.EMinus: _boost(_boost([m_x / 2.0, 0.0, p_e, 0.0], x_velocity), to_lab),
+                   ParticleType.EPlus: _boost(_boost([m_x / 2.0, 0.0, -p_e, 0.0], x_velocity), to_lab)}
+    record.secondary_momenta = [list(visible.get(t, nu)) for t in record.signature.secondary_types]
+    return record
+
+
+def _photon_case(h_parent, hnl_type="dirac"):
+    model = dn.model.GenericHNLModel(m4=0.106, mu_tr_mu4=6e-7, HNLtype=hnl_type)
+    return dn.processes.FermionSinglePhotonDecay(
+        nu_parent=dn.pdg.neutrino4, nu_daughter=dn.pdg.nulight, h_parent=h_parent, TheoryModel=model)
+
+
+@pytest.mark.parametrize("case", [_decay_case, _photon_case, lambda h: _photon_case(h, "majorana")],
+                         ids=["vector-dilepton", "dipole-photon", "dipole-photon-majorana"])
+@pytest.mark.parametrize("helicity", [-0.5, 0.0, +0.5])
+def test_angular_density_integrates_to_one(case, helicity):
+    """Summed over the helicity cases, the density of the final state is normalized.
+
+    It does not depend on Gamma(Z' -> e+ e-), which DarkNews's differential
+    width carries as a factor, and an untracked helicity (0) shares it between
+    the cases instead of counting each in full.
+    """
+    module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
+    decays = list(_helicity_pair(module, case=case).values())
+    nodes, weights = np.polynomial.legendre.leggauss(12)
+    total = sum(decay.TotalDecayWidthAllFinalStates(_hnl_record(decay, helicity)) for decay in decays)
+    assert total == pytest.approx(decays[0].HelicityStateWidth())
+    integral = 0.0
+    for decay in decays:
+        for cost, weight in zip(nodes, weights):
+            record = _two_body_record(decay, helicity, cost)
+            # the native FinalStateProbability: DifferentialDecayWidth / TotalDecayWidth
+            integral += weight * decay.TotalDecayWidth(record) / total * decay.FinalStateProbability(record)
+            assert decay.DifferentialDecayWidth(record) == pytest.approx(
+                decay.TotalDecayWidth(record) * decay.FinalStateProbability(record))
+    assert integral == pytest.approx(1.0, rel=1e-9)
+
+
+def test_unpolarized_without_a_projectile():
+    module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
+    decays = _helicity_pair(module, projectile_helicity=None)
+    width = decays[-1].HelicityStateWidth()
+    for helicity in (-0.5, 0.0, +0.5):
+        record = _hnl_record(decays[-1], helicity)
+        assert [d.TotalDecayWidth(record) for d in decays.values()] == pytest.approx([0.5 * width, 0.5 * width])
+
+
+VECTOR_MODEL = dict(m4=0.106, mzprime=0.030, Umu4=math.sqrt(2.0e-10), UD4=1.0,
+                    epsilon=8e-4, gD=2.0, HNLtype="dirac", decay_product="e+e-")
+
+
+def test_controller_and_loader_share_the_decays(tmp_path):
+    """SIREN_Controller.InputDarkNewsModel and load_processes give one decay length."""
+    from siren.SIREN_Controller import SIREN_Controller
+    try:
+        controller = SIREN_Controller(1, experiment="CCM")
+    except (AttributeError, TypeError, OSError) as exc:
+        pytest.skip(f"Cannot create CCM controller: {exc}")
+    controller.InputDarkNewsModel(ParticleType.NuMu, str(tmp_path / "controller"), **VECTOR_MODEL)
+    from_controller = [d for d in controller.DN_processes.decays
+                       if ParticleType(d.dec_case.nu_parent.pdgid) == ParticleType.N4]
+    _, decays, _, _ = siren.resources.load_processes(
+        "DarkNewsTables", primary_type=ParticleType.NuMu, nuclear_targets=["Ar40"],
+        table_name=str(tmp_path / "loader"), **VECTOR_MODEL)
+    from_loader = decays[ParticleType.N4]
+
+    assert type(from_controller[0]) is type(from_loader[0])
+    assert type(controller.DN_processes.cross_sections[0]).__name__ == "PyDarkNewsCrossSection"
+    assert hasattr(controller.DN_processes.cross_sections[0], "direct_evaluation_counts")
+    lengths = []
+    for cases in (from_controller, from_loader):
+        record = _hnl_record(cases[0], helicity=+0.5)
+        lengths.append(siren.interactions.InteractionCollection(ParticleType.N4, list(cases)).TotalDecayLengthAllFinalStates(record))
+    assert lengths[0] == pytest.approx(lengths[1], rel=1e-12)
+    # 0.1790 mm at 1 GeV: c tau0 = 1.9083e-3 cm, as DarkNews's own generator reports
+    assert lengths[0] == pytest.approx(1.79014e-4, rel=1e-4)
+    assert controller.DN_min_decay_width == pytest.approx(from_loader[0].HelicityStateWidth())

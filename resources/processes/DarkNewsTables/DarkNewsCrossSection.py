@@ -370,11 +370,11 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
             self.ups_case.nu_projectile.pdgid
         )
         signature.target_type = self.target_type
-        signature.secondary_types = []
-        signature.secondary_types.append(
-            Particle.ParticleType(self.ups_case.nu_upscattered.pdgid)
-        )
-        signature.secondary_types.append(self.target_type)
+        # assign the whole list: appending to signature.secondary_types changes a copy
+        signature.secondary_types = [
+            Particle.ParticleType(self.ups_case.nu_upscattered.pdgid),
+            Particle.ParticleType(self.ups_case.nuclear_target.pdgid),
+        ]
         return [signature]
 
     def GetPossibleSignaturesFromParents(self, primary_type, target_type):
@@ -400,6 +400,15 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
     def DifferentialCrossSection(self, arg1, target=None, energy=None, Q2=None):
         if type(arg1) == dataclasses.InteractionRecord:
             interaction = arg1
+            # The record of a sampled interaction carries the helicity of the
+            # upscattered fermion, which says which helicity case made it. The
+            # density of that final state under the other case is zero, so the
+            # weight follows the case that the decay of this fermion uses. A
+            # record without a stored helicity is not conditioned.
+            helicities = interaction.secondary_helicities
+            if len(helicities) > 0 and helicities[0] != 0:
+                if not np.isclose(helicities[0], self._upscattered_helicity()):
+                    return 0
             # Calculate Q2 assuming we are in the target rest frame
             m1sq = interaction.primary_momentum[0] ** 2 - np.sum(
                 [p**2 for p in interaction.primary_momentum[1:]]
@@ -461,15 +470,18 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
         secondary_masses.append(self.ups_case.MA)
         return secondary_masses
 
+    # Helicity stored for the upscattered fermion: h_upscattered (-1 helicity
+    # conserving, +1 flipping) times the projectile's helicity, -1/2 for a
+    # neutrino and +1/2 for an antineutrino (as DarkNews and
+    # PrimaryNeutrinoHelicityDistribution assign it; it does not depend on
+    # whether the primary's record carries a helicity). The record-form
+    # DifferentialCrossSection and PyDarkNewsDecay.HelicityFraction read it back.
+    def _upscattered_helicity(self):
+        projectile_helicity = -0.5 if self.ups_case.nu_projectile.pdgid > 0 else 0.5
+        return self.ups_case.h_upscattered * projectile_helicity
+
     def SecondaryHelicities(self, record):
-        secondary_helicities = []
-        secondary_helicities.append(
-            self.ups_case.h_upscattered * record.primary_helicity
-        )
-        secondary_helicities.append(record.target_helicity)
-        self.h_ups = self.ups_case.m_ups
-        self.h_target = self.ups_case.MA
-        return secondary_helicities
+        return [self._upscattered_helicity(), record.target_helicity]
 
     def TotalCrossSection(self, arg1, energy=None, target=None):
         # Handle overloaded arguments

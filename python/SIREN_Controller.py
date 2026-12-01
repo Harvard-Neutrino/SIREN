@@ -239,7 +239,7 @@ class SIREN_Controller:
         kwargs["nuclear_targets"] = self.GetDetectorModelTargets()[1]
         # Initialize DarkNews cross sections and decays
         self.DN_processes = PyDarkNewsInteractionCollection(
-            table_dir=table_dir, **kwargs
+            table_dir=table_dir, projectile_type=primary_type, **kwargs
         )
 
         if fill_tables_at_start:
@@ -272,7 +272,7 @@ class SIREN_Controller:
             if secondary_type not in secondary_decays.keys():
                 secondary_decays[secondary_type] = []
             secondary_decays[secondary_type].append(decay)
-            total_decay_width = decay.TotalDecayWidth(secondary_type)
+            total_decay_width = decay.HelicityStateWidth()
             if total_decay_width < self.DN_min_decay_width:
                 self.DN_min_decay_width = total_decay_width
         # Now make the list of secondary cross section collections
@@ -352,7 +352,7 @@ class SIREN_Controller:
                 decay.dec_case.nu_parent.pdgid
             ):
                 primary_decays.append(decay)
-                total_decay_width = decay.TotalDecayWidth(primary_type)
+                total_decay_width = decay.HelicityStateWidth()
                 if total_decay_width > 0 and total_decay_width < self.DN_min_decay_width:
                     self.DN_min_decay_width = total_decay_width
         primary_interaction_collection = _interactions.InteractionCollection(

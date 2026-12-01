@@ -1,3 +1,4 @@
+import collections
 import os
 import warnings
 import numpy as np
@@ -167,12 +168,39 @@ class _FakeMCInterface:
         self.rng = lambda x: self.rng_func(np.empty(x)).astype(float)
 
 
+# DarkNews makes one decay case per parent helicity (h_parent = h_upscattered:
+# -1 helicity conserving, +1 flipping), and each case carries the parent's full
+# width. Every entry point that builds the decays of a model calls this once on
+# the whole list, so that a parent decays through the case of its own helicity
+# and the widths of the cases do not add. It records on each case how many
+# cases share its final state, and the helicity of the projectile that makes
+# the parents (-1/2 for a neutrino, +1/2 for an antineutrino, as DarkNews and
+# PrimaryNeutrinoHelicityDistribution assign it). Without a projectile the
+# parents are treated as unpolarized.
+def assign_helicity_cases(decays, projectile_type=None):
+    def final_state(decay):
+        signature = decay.GetPossibleSignatures()[0]
+        return (int(signature.primary_type), tuple(int(t) for t in signature.secondary_types))
+
+    cases_per_final_state = collections.Counter(final_state(decay) for decay in decays)
+    projectile_helicity = None
+    if projectile_type is not None:
+        projectile_helicity = -0.5 if int(projectile_type) > 0 else 0.5
+    for decay in decays:
+        decay.helicity_siblings = cases_per_final_state[final_state(decay)]
+        decay.projectile_helicity = projectile_helicity
+
+
 # A class representing a single decay_case DarkNews class
 # Only handles methods concerning the decay part
 class PyDarkNewsDecay(DarkNewsDecay):
     def __init__(self, dec_case):
         DarkNewsDecay.__init__(self)  # C++ constructor
         self.dec_case = dec_case
+
+        # Set by assign_helicity_cases
+        self.helicity_siblings = None
+        self.projectile_helicity = None
 
         # Some variables for storing the decay phase space integrator
         self.decay_integrator = None
@@ -218,6 +246,10 @@ class PyDarkNewsDecay(DarkNewsDecay):
                 "PS_weights": self.PS_weights,
                 "PS_weights_CDF": self.PS_weights_CDF,
                 "total_width": self.total_width,
+                # getattr: objects pickled by earlier versions lack these
+                "helicity_siblings": getattr(self, "helicity_siblings", None),
+                "projectile_helicity": getattr(self, "projectile_helicity", None),
+                "_helicity_state_width": getattr(self, "_helicity_state_width", None),
                }
 
     def SetIntegratorAndNorm(self, decay_norm, decay_integrator):
@@ -303,10 +335,51 @@ class PyDarkNewsDecay(DarkNewsDecay):
         else:
             print("%s is not a valid decay class type!" % type(self.dec_case))
             exit(0)
-        ret = self.dec_case.differential_width(momenta)
-        if hasattr(ret, "item"):
-            ret = ret.item()
-        return ret
+        # DarkNews's differential width is not normalized to this decay's width:
+        # for an on-shell mediator it carries Gamma(mediator -> l+ l-) as a
+        # factor. Use only its shape, so that the differential width integrates
+        # to TotalDecayWidth and the final-state density to one, whatever the
+        # mediator's couplings and whatever share of the parents this helicity
+        # case describes.
+        width = self.TotalDecayWidth(record)
+        if width == 0:
+            return 0
+        shape = self.dec_case.differential_width(momenta)
+        if hasattr(shape, "item"):
+            shape = shape.item()
+        return width * shape / self._differential_width_integral()
+
+    # Integral of dec_case.differential_width over its density variables
+    # (DensityVariables). Mirrors the cases of DarkNews's differential_width.
+    def _differential_width_integral(self):
+        integral = getattr(self, "_differential_integral", None)
+        if integral is not None:
+            return integral
+        dec = self.dec_case
+        # the two-body angular distributions are at most linear in cos(theta)
+        cost, weights = np.polynomial.legendre.leggauss(8)
+        if isinstance(dec, FermionSinglePhotonDecay):
+            integral = np.sum(weights * decay_rates.diff_gamma_Ni_to_Nj_gamma(
+                cost=cost, vertex_ij=dec.Tih, mi=dec.m_parent, mj=dec.m_daughter,
+                HNLtype=dec.HNLtype, h=dec.h_parent))
+        elif dec.vector_on_shell and dec.scalar_off_shell:
+            integral = np.sum(weights * decay_rates.diff_gamma_Ni_to_Nj_V(
+                cost=cost, vertex_ij=dec.Dih, mi=dec.m_parent, mj=dec.m_daughter,
+                mV=dec.mzprime, HNLtype=dec.HNLtype, h=dec.h_parent))
+            integral *= decay_rates.gamma_V_to_ell_ell(
+                vertex=dec.TheoryModel.deV, mV=dec.mzprime, m_ell=dec.mm)
+        elif dec.vector_off_shell and dec.scalar_on_shell:
+            integral = np.sum(weights * decay_rates.diff_gamma_Ni_to_Nj_S(
+                cost=cost, vertex_ij=dec.Sih, mi=dec.m_parent, mj=dec.m_daughter,
+                mS=dec.mhprime, HNLtype=dec.HNLtype, h=dec.h_parent))
+            integral *= decay_rates.gamma_S_to_ell_ell(
+                vertex=dec.TheoryModel.deS, mS=dec.mhprime, m_ell=dec.mm)
+        else:
+            # off-shell mediators: the width is the integral of this same
+            # differential width over (t, u, c3, phi34)
+            integral = self.HelicityStateWidth()
+        self._differential_integral = float(np.real(integral))
+        return self._differential_integral
 
     # Width of the parent's decay in the helicity state h_parent of this decay
     # case. A parent has one helicity, so this is its full width for this final
@@ -362,30 +435,29 @@ class PyDarkNewsDecay(DarkNewsDecay):
             return float(np.real(width))
         return float(np.real(dec.total_width()))
 
-    # Fraction of decays of the parent in `record` that this decay case
-    # describes. DarkNews makes one decay case per parent helicity (h_parent =
-    # h_upscattered: -1 helicity conserving, +1 flipping), and each carries the
-    # parent's full width, so only the case matching the parent's helicity
-    # applies. load_processes sets projectile_helicity and helicity_siblings.
+    # Fraction of the decays of the parent in `record` that this decay case
+    # describes (see assign_helicity_cases): one for the case that matches the
+    # parent's helicity and zero for the others, or an equal share of each case
+    # when the helicity cannot be matched.
     def HelicityFraction(self, record=None):
         siblings = getattr(self, "helicity_siblings", None)
-        projectile_helicity = getattr(self, "projectile_helicity", None)
-        helicity = 0.0 if record is None else record.primary_helicity
-        if siblings is None or projectile_helicity is None:
+        if siblings is None:
             if not getattr(self, "_warned_unknown_helicity", False):
                 self._warned_unknown_helicity = True
                 warnings.warn(
-                    "PyDarkNewsDecay was not set up by load_processes: it applies "
-                    "to every parent helicity, so the widths of decay cases that "
-                    "differ only in h_parent add up",
+                    "assign_helicity_cases was not called on this PyDarkNewsDecay: "
+                    "it applies to every parent helicity, so the widths of decay "
+                    "cases that differ only in h_parent add up",
                     RuntimeWarning,
                 )
             return 1.0
-        if helicity == 0:
-            # Parent helicity not tracked (no helicity distribution on the
-            # primary): treat the parent as unpolarized.
+        projectile_helicity = getattr(self, "projectile_helicity", None)
+        helicity = 0.0 if record is None else record.primary_helicity
+        if helicity == 0 or projectile_helicity is None:
+            # No parent helicity on the record, or no projectile to relate it
+            # to h_parent: treat the parent as unpolarized.
             return 1.0 / siblings
-        # DarkNewsCrossSection.SecondaryHelicities stores
+        # PyDarkNewsCrossSection.SecondaryHelicities stores
         # h_upscattered * (projectile helicity) for the upscattered fermion.
         return 1.0 if np.isclose(helicity / projectile_helicity, self.dec_case.h_parent) else 0.0
 
@@ -403,7 +475,11 @@ class PyDarkNewsDecay(DarkNewsDecay):
             return 0
         return self.HelicityFraction(record) * self.HelicityStateWidth()
 
-    def TotalDecayWidth(self, record):
+    def TotalDecayWidth(self, arg1):
+        if isinstance(arg1, dataclasses.Particle.ParticleType):
+            # the overload for a parent type: its width over all final states
+            return self.TotalDecayWidthAllFinalStates(arg1)
+        record = arg1
         sig = self.GetPossibleSignatures()[0]
         if (
             (record.signature.primary_type != sig.primary_type)
