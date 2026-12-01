@@ -1,6 +1,7 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 #include <cereal/cereal.hpp>
@@ -59,6 +60,24 @@
 PYBIND11_DECLARE_HOLDER_TYPE(T__,std::shared_ptr<T__>);
 
 using namespace pybind11;
+
+namespace {
+using Measure = siren::dataclasses::PhaseSpaceMeasure;
+
+template<class T>
+void BindMeasureField(class_<Measure> & binding, char const * name, T Measure::*field) {
+    binding.def_property(name, [field](Measure const & measure) { return measure.*field; },
+        [field](Measure & measure, T value) {
+            if (measure.type == Measure::Type::OnShellCascade)
+                throw attribute_error("Build a new constrained measure with OnShellCascade()");
+            if constexpr (std::is_same_v<T, Measure::Type>) {
+                if (value == Measure::Type::OnShellCascade)
+                    throw value_error("OnShellCascade() requires a pair mass and daughter indices");
+            }
+            measure.*field = value;
+        });
+}
+}
 
 PYBIND11_MODULE(injection,m) {
   using namespace siren::injection;
@@ -165,14 +184,13 @@ PYBIND11_MODULE(injection,m) {
     .value("Unspecified", PhaseSpaceMeasure::Type::Unspecified,
            "No measure declared.");
 
-  class_<PhaseSpaceMeasure>(m, "PhaseSpaceMeasure")
+  class_<PhaseSpaceMeasure> measure_class(m, "PhaseSpaceMeasure");
+  BindMeasureField(measure_class, "type", &PhaseSpaceMeasure::type);
+  BindMeasureField(measure_class, "spectator", &PhaseSpaceMeasure::spectator);
+  BindMeasureField(measure_class, "pair_first", &PhaseSpaceMeasure::pair_first);
+  BindMeasureField(measure_class, "pair_second", &PhaseSpaceMeasure::pair_second);
+  measure_class
     .def(init<>())
-    // Read-only: the fields define equality and the hash, and only the
-    // factories validate them. Build a different measure with a factory.
-    .def_readonly("type", &PhaseSpaceMeasure::type)
-    .def_readonly("spectator", &PhaseSpaceMeasure::spectator)
-    .def_readonly("pair_first", &PhaseSpaceMeasure::pair_first)
-    .def_readonly("pair_second", &PhaseSpaceMeasure::pair_second)
     .def_readonly("pair_mass", &PhaseSpaceMeasure::pair_mass)
     .def(pybind11::pickle(
         [](PhaseSpaceMeasure const & measure) {
