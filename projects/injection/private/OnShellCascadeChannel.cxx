@@ -126,7 +126,8 @@ double OnShellCascadeChannel::InternalDensity(Record const & r) const {
         auto opening = first.Momentum()/p1 - second.Momentum()/p2;
         pair_squared += p1*p2*siren::math::scalar_product(opening, opening);
     }
-    if (std::abs(std::sqrt(pair_squared)-pair_mass_) > 1e-10 * r.primary_mass) return 0;
+    double tolerance = 1e-10*pair_mass_ + 64*std::numeric_limits<double>::epsilon()*parent.Energy();
+    if (std::abs(std::sqrt(pair_squared)-pair_mass_) > tolerance) return 0;
     double EA=siren::math::TwoBodyRestEnergy(r.primary_mass,pair_mass_,r.secondary_masses[0]);
     double energy;
     if (!RestDaughterEnergy(r,parent,1,pair_mass_,energy)) return 0;
@@ -174,7 +175,10 @@ void OnShellCascadeChannel::Sample(
     double EA=siren::math::TwoBodyRestEnergy(r.primary_mass,pair_mass_,r.secondary_masses[0]);
     double PA=siren::math::TwoBodyRestMomentum(r.primary_mass,pair_mass_,r.secondary_masses[0]);
     double md=r.secondary_masses[d], pd=siren::math::TwoBodyRestMomentum(pair_mass_,md,md);
-    double energy=EA/2+PA*pd*c/pair_mass_;
+    double parallel = PA/2 + EA*(pd/pair_mass_)*c;
+    double transverse = pd*std::sqrt((1-c)*(1+c));
+    double p = std::hypot(parallel, transverse);
+    double energy = std::hypot(md, p);
     auto effective=Effective(r,energy,d);
     double component=random->Uniform(0,1);
     if (component<weights_[0]) Isotropic2BodyProposal().Sample(random,detector,effective);
@@ -182,14 +186,14 @@ void OnShellCascadeChannel::Sample(
     else directed_->Sample(random,detector,effective);
     auto parent=detail::OnShellParent(r);
     auto sampled = OnShellSecondary(effective,0).BoostToRest(parent).Momentum();
-    double p=std::sqrt(std::max(0.0,(energy-md)*(energy+md)));
     V axis = sampled.magnitude() > 0 ? sampled/sampled.magnitude() : V(0,0,1);
-    double ca=p==0 ? random->Uniform(-1,1) : std::clamp((EA*energy-pair_mass_*pair_mass_/2)/(PA*p),-1.0,1.0);
+    double ca = p > 0 ? parallel/p : random->Uniform(-1,1);
+    double sa = p > 0 ? transverse/p : std::sqrt((1-ca)*(1+ca));
     V ref=std::abs(axis.GetZ())<0.9 ? V(0,0,1) : V(1,0,0);
     V first=ref-axis*siren::math::scalar_product(ref,axis);
     first=first/first.magnitude();
     V second=siren::math::cross_product(axis,first);
-    double phi=random->Uniform(-M_PI,M_PI), sa=std::sqrt(std::max(0.0,1-ca*ca));
+    double phi=random->Uniform(-M_PI,M_PI);
     V pair_direction = axis*ca + (first*std::cos(phi) + second*std::sin(phi))*sa;
     V pair_momentum = pair_direction*PA;
     V daughter_momentum = axis*p;

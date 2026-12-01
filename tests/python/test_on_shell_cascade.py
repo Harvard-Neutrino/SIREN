@@ -416,3 +416,19 @@ def test_prompt_vertex_stops_at_the_three_final_particles_and_reweights():
     np.testing.assert_allclose(sim.weighter.weight_all(replayed), expected, rtol=2e-12, atol=0)
     with pytest.raises(siren.errors.ConfigurationError, match="Python subclass"):
         results.reweight()
+
+
+@pytest.mark.parametrize("pair_mass", [1e-7, 1e-9, 1e-11])
+def test_light_massless_pairs_keep_their_opening_angle(pair_mass):
+    r = record(gamma=1, mass=0)
+    channel = siren.injection.OnShellCascadeChannel(target(), pair_mass, 0, [1, 0, 0])
+    other = siren.injection.OnShellCascadeChannel(target(), 1.01*pair_mass, 0, [1, 0, 0])
+    rng = siren.utilities.SIREN_random(133)
+    for _ in range(100):
+        channel.Sample(rng, None, r)
+        p, q = np.asarray(r.secondary_momenta)[1:, 1:]
+        a, b = np.linalg.norm(p), np.linalg.norm(q)
+        measured = math.sqrt(a*b)*np.linalg.norm(p/a-q/b)
+        assert measured == pytest.approx(pair_mass, rel=2e-4, abs=0)
+        assert channel.Density(None, r) > 0
+        assert other.Density(None, r) == 0
