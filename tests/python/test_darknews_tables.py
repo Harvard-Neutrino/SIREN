@@ -1,5 +1,6 @@
-"""DarkNews interpolation tables: filling at start and direct-evaluation counts."""
+"""DarkNews interpolation tables: filling, coverage in Q2 and direct evaluations."""
 
+import math
 import os
 from types import SimpleNamespace
 
@@ -101,7 +102,7 @@ def test_direct_evaluations_are_counted():
     target = ParticleType.Ar40Nucleus
 
     direct = module.PyDarkNewsCrossSection(_dipole_ups_case(), always_interpolate=False)
-    assert direct.direct_evaluation_counts() == {"total": 0, "differential": 0}
+    assert direct.direct_evaluation_counts() == {"total": 0, "differential": 0, "invalid": 0}
     for q2 in (1e-3, 2e-3, 5e-3):
         assert direct.DifferentialCrossSection(ParticleType.NuMu, target, 0.3, q2) > 0
     assert direct.direct_evaluation_counts()["differential"] == 3
@@ -115,7 +116,7 @@ def test_direct_evaluations_are_counted():
         record.primary_momentum = [energy, 0.0, 0.0, 0.0]
         q2 = 0.5 * (tabled.Q2Min(record) + tabled.Q2Max(record))
         assert tabled.DifferentialCrossSection(ParticleType.NuMu, target, energy, q2) >= 0
-    assert tabled.direct_evaluation_counts() == {"total": 0, "differential": 0}
+    assert tabled.direct_evaluation_counts() == {"total": 0, "differential": 0, "invalid": 0}
 
 
 def test_queries_below_the_table_are_computed_not_zero():
@@ -132,17 +133,81 @@ def test_queries_below_the_table_are_computed_not_zero():
     assert xs.direct_evaluation_counts()["differential"] == 1
 
 
-def test_table_reaches_q2min_when_q2max_is_large():
-    module = _load("DarkNewsCrossSection", "siren_test_darknews_cross_section")
+def _light_fermion_table(module, Emax=0.10):
+    """A table whose rows start at different z: Q2max/Q2min grows quickly with E.
+
+    dsigma/dQ2 falls steeply just above Q2min, like coherent scattering.
+    """
     ups = _dipole_ups_case()
     ups.m_ups = 0.01
     ups.Ethreshold = 0.0101
+    ups.diff_xsec_Q2 = lambda energy, q2: np.atleast_1d(1e-40 / (1.0 + np.asarray(q2) / 1e-6) ** 2)
     xs = module.PyDarkNewsCrossSection(ups, interp_tolerance=0.2)
-    xs.FillInterpolationTables(Emax=0.05)
+    xs.FillInterpolationTables(Emax=Emax)
     table = xs.differential_cross_section_table
-    for energy in np.unique(table[:, 0]):
+    energies = np.unique(table[:, 0])
+    lowest_z = np.array([table[table[:, 0] == energy, 1].min() for energy in energies])
+    return ups, xs, energies, lowest_z
+
+
+def test_table_reaches_q2min_when_q2max_is_large():
+    module = _load("DarkNewsCrossSection", "siren_test_darknews_cross_section")
+    _, xs, energies, lowest_z = _light_fermion_table(module)
+    required = []
+    for energy, z in zip(energies, lowest_z):
         record = siren.dataclasses.InteractionRecord()
         record.primary_momentum = [energy, 0.0, 0.0, 0.0]
         q2min, q2max = xs.Q2Min(record), xs.Q2Max(record)
-        lowest_z = table[table[:, 0] == energy, 1].min()
-        assert lowest_z <= max(0.01 * q2min / (q2max - q2min), xs.tolerance) * (1 + 1e-9)
+        required.append(0.01 * q2min / (q2max - q2min))
+        assert z <= required[-1] * (1 + 1e-9)
+    # the highest rows need a lower start than the fixed 1e-6 of earlier versions
+    assert min(required) < 1e-7
+
+
+def test_lookup_below_the_neighbouring_rows_is_computed():
+    """Rows at higher energies start lower in z; they must not answer for these."""
+    module = _load("DarkNewsCrossSection", "siren_test_darknews_cross_section")
+    ups, xs, energies, lowest_z = _light_fermion_table(module)
+    z = 9e-7
+    # Between two adjacent rows that both start above z, yet inside the table's
+    # convex hull: the triangulation answers from distant rows, and is wrong.
+    for row in range(len(energies) - 1):
+        energy = math.sqrt(energies[row] * energies[row + 1])
+        interpolated = xs.differential_cross_section_interpolator([energy, z]).item()
+        if lowest_z[row] > z and lowest_z[row + 1] > z and np.isfinite(interpolated):
+            break
+    else:
+        pytest.fail("no lookup point below two adjacent rows inside the hull")
+    record = siren.dataclasses.InteractionRecord()
+    record.primary_momentum = [energy, 0.0, 0.0, 0.0]
+    q2 = xs.Q2Min(record) + z * (xs.Q2Max(record) - xs.Q2Min(record))
+    direct = ups.diff_xsec_Q2(energy, q2).item()
+    assert abs(interpolated / direct - 1.0) > 0.05
+
+    value = xs.DifferentialCrossSection(ParticleType.NuMu, ParticleType.Ar40Nucleus, energy, q2)
+    assert value == pytest.approx(direct, rel=1e-12)
+    assert xs.direct_evaluation_counts()["differential"] == 1
+
+
+def test_negative_cross_sections_count_as_zero():
+    """DarkNews can return dsigma/dQ2 < 0 next to Q2min; a density cannot be negative."""
+    module = _load("DarkNewsCrossSection", "siren_test_darknews_cross_section")
+    target = ParticleType.Ar40Nucleus
+    ups = _dipole_ups_case()
+    record = siren.dataclasses.InteractionRecord()
+    record.primary_momentum = [0.3, 0.0, 0.0, 0.0]
+    probe = module.PyDarkNewsCrossSection(ups, always_interpolate=False)
+    q2min = probe.Q2Min(record)
+    positive = ups.diff_xsec_Q2
+    ups.diff_xsec_Q2 = lambda energy, q2: np.where(np.asarray(q2) < 1.5 * q2min, -1e-41, positive(energy, q2))
+
+    direct = module.PyDarkNewsCrossSection(ups, always_interpolate=False)
+    assert direct.DifferentialCrossSection(ParticleType.NuMu, target, 0.3, 1.2 * q2min) == 0
+    assert direct.DifferentialCrossSection(ParticleType.NuMu, target, 0.3, 3.0 * q2min) > 0
+    assert direct.direct_evaluation_counts() == {"total": 0, "differential": 2, "invalid": 1}
+
+    tabled = module.PyDarkNewsCrossSection(ups, interp_tolerance=0.2)
+    for energy in (0.25, 0.3, 0.35):
+        tabled.FillTableAtEnergy(energy, total=False)
+    assert tabled.differential_cross_section_table[:, 2].min() == 0
+    assert tabled.DifferentialCrossSection(ParticleType.NuMu, target, 0.3, 1.2 * q2min) == 0

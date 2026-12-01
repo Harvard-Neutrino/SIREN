@@ -183,7 +183,15 @@ void DarkNewsCrossSection::SampleFinalState(dataclasses::CrossSectionDistributio
         kin_vars[1] = std::pow(10,random->Uniform(log_minQ2,log_maxQ2));
     }
 
-    test_cross_section = DifferentialCrossSection(record.GetPrimaryType(), record.GetTargetType(), primary_energy, kin_vars[1]);
+    // dsigma/dQ2 as a sampling density. A negative or NaN value from the
+    // cross-section model counts as zero: otherwise it could trap the chain
+    // (a negative current value rejects every positive proposal).
+    auto Density = [&](double Q2) {
+        double value = DifferentialCrossSection(record.GetPrimaryType(), record.GetTargetType(), primary_energy, Q2);
+        return (value > 0) ? value : 0.0;
+    };
+
+    test_cross_section = Density(kin_vars[1]);
     cross_section = test_cross_section;
 
     // Independence Metropolis-Hastings chain targeting dsigma/dQ2.
@@ -197,7 +205,7 @@ void DarkNewsCrossSection::SampleFinalState(dataclasses::CrossSectionDistributio
     for(size_t j = 0; j <= burnin; j++) {
         // repeat the sampling from above to get a new valid point
         test_kin_vars[1] = std::pow(10,random->Uniform(log_minQ2,log_maxQ2));
-        test_cross_section = DifferentialCrossSection(record.GetPrimaryType(), record.GetTargetType(), primary_energy, test_kin_vars[1]);
+        test_cross_section = Density(test_kin_vars[1]);
         double odds = (test_cross_section * test_kin_vars[1]) / (cross_section * kin_vars[1]);
         accept = (cross_section == 0 || (odds > 1.) || random->Uniform(0, 1) < odds);
 

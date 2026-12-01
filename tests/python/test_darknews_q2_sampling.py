@@ -123,3 +123,26 @@ def test_sampled_q2_follows_dsigma_dq2(energy):
     expected = np.sum(np.log10(grid) * weights) / np.sum(weights)
     spread = math.sqrt(np.sum((np.log10(grid) - expected) ** 2 * weights) / np.sum(weights))
     assert abs(np.mean(np.log10(q2)) - expected) < 5 * spread / math.sqrt(n)
+
+
+class NegativeBelowCut(DipoleUpscattering):
+    """The dipole above CUT; a negative value below it, as DarkNews can return near Q2min."""
+
+    CUT = 1e-3  # GeV^2
+
+    def DifferentialCrossSection(self, arg1, target=None, energy=None, Q2=None):
+        value = DipoleUpscattering.DifferentialCrossSection(self, arg1, target, energy, Q2)
+        return -value if Q2 < self.CUT else value
+
+
+def test_negative_density_is_never_sampled():
+    """A negative dsigma/dQ2 counts as zero: no draw lands there, and the rest is unbiased."""
+    xs = NegativeBelowCut()
+    energy, n = 3.0, 2000
+    q2 = np.sort(_sample_q2(xs, energy, n, seed=20261201))
+    _, hi = xs._bounds(energy)
+    assert q2[0] >= xs.CUT
+
+    cdf = _dipole_cdf(q2, xs.CUT, hi)
+    distance = max(np.max(np.arange(1, n + 1) / n - cdf), np.max(cdf - np.arange(0, n) / n))
+    assert distance < 1.95 / math.sqrt(n), f"KS distance {distance:.4f}"

@@ -19,6 +19,14 @@ from siren.dataclasses import Particle
 from DarkNews import phase_space
 
 
+# dsigma/dQ2 is used as a sampling density, so it cannot be negative. DarkNews
+# returns slightly negative values next to the kinematic limits; those, and
+# non-finite values, count as zero wherever they enter: in filled tables, in
+# interpolated values and in direct evaluations.
+def _as_density(value):
+    return value if 0 < value < np.inf else 0.0
+
+
 # A class representing a single ups_case DarkNews class
 # Only handles methods concerning the upscattering part
 class PyDarkNewsCrossSection(DarkNewsCrossSection):
@@ -43,14 +51,20 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
         self.differential_cross_section_table = np.empty((0, 3), dtype=float)
 
     # Number of cross sections computed by DarkNews itself instead of read from
-    # the interpolation tables. With filled tables a run should make none; each
-    # direct differential evaluation costs milliseconds of Python.
+    # the interpolation tables ("total", "differential"); each direct
+    # differential evaluation costs milliseconds of Python. "invalid" counts the
+    # direct differential evaluations that DarkNews returned negative or
+    # non-finite, which are used as zero.
     def direct_evaluation_counts(self):
-        counts = self.__dict__.setdefault("_direct_evaluations", {"total": 0, "differential": 0})
+        counts = self.__dict__.setdefault(
+            "_direct_evaluations", {"total": 0, "differential": 0, "invalid": 0}
+        )
         return dict(counts)
 
     def _count_direct_evaluation(self, mode):
-        counts = self.__dict__.setdefault("_direct_evaluations", {"total": 0, "differential": 0})
+        counts = self.__dict__.setdefault(
+            "_direct_evaluations", {"total": 0, "differential": 0, "invalid": 0}
+        )
         counts[mode] += 1
 
     def load_from_table(self, table_dir):
@@ -139,6 +153,11 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
             self.differential_cross_section_table = (
                 self.differential_cross_section_table[idxs]
             )
+            # Energy and lowest z of each row (the table is sorted by E, then z)
+            self._row_energies, first_of_row = np.unique(
+                self.differential_cross_section_table[:, 0], return_index=True
+            )
+            self._row_lowest_z = self.differential_cross_section_table[first_of_row, 1]
             # If we only have two energy points, don't try to construct interpolator
             if len(np.unique(self.differential_cross_section_table[:, 0])) <= 2:
                 return
@@ -234,14 +253,16 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
                     % inputs[0]
                 )
                 return -1
+            if mode == "differential" and not self._rows_reach(*inputs):
+                return -1
             val = interpolator(inputs)
             if hasattr(val, "item"):
                 val = val.item()
             if not np.isfinite(val):
-                # Outside the table's convex hull (for example below its lowest
-                # z): compute the cross section instead of returning zero.
+                # Outside the table's convex hull: compute the cross section
+                # instead of returning zero.
                 return -1
-            return max(0, val)
+            return _as_density(val)
 
         UseSinglePoint, Interpolate, closest_idx = self._interpolation_flags(
             inputs, mode
@@ -255,12 +276,24 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
                 exit(0)
             return interp_table[closest_idx, -1]
         elif Interpolate:
+            if mode == "differential" and not self._rows_reach(*inputs):
+                return -1
             val = interpolator(inputs)
             if hasattr(val, "item"):
                 val = val.item()
-            return val if np.isfinite(val) else -1
+            return _as_density(val) if np.isfinite(val) else -1
         else:
             return -1
+
+    # Whether the two energy rows that bracket E both reach down to z. Rows
+    # start at different z (FillTableAtEnergy, and tables saved by earlier
+    # versions), so below the neighbouring rows' lowest point a triangle of the
+    # (E, z) triangulation spans distant rows and returns a finite but wrong
+    # value. Such lookups are computed directly instead.
+    def _rows_reach(self, energy, z):
+        upper = min(np.searchsorted(self._row_energies, energy), len(self._row_energies) - 1)
+        lower = max(upper - 1, 0)
+        return z >= max(self._row_lowest_z[lower], self._row_lowest_z[upper])
 
     def FillTableAtEnergy(
         self, E: float, total: bool = True, diff: bool = True, factor: float = 0.8
@@ -297,7 +330,7 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
             while z < zmax:
                 Q2 = Q2min + z * (Q2max - Q2min)
                 dxsec = self.ups_case.diff_xsec_Q2(E, Q2).item()
-                new_diff_points.append((E, z, dxsec))
+                new_diff_points.append((E, z, _as_density(dxsec)))
                 num_added_points += 1
                 z *= 1 + factor * self.interp_tolerance
 
@@ -458,7 +491,9 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
         # If we have reached this block, we must compute the differential cross section using DarkNews
         self._count_direct_evaluation("differential")
         dxsec = self.ups_case.diff_xsec_Q2(energy, Q2).item()
-        return dxsec
+        if _as_density(dxsec) != dxsec:
+            self._count_direct_evaluation("invalid")
+        return _as_density(dxsec)
 
     def TargetMass(self, target_type):
         target_mass = self.ups_case.MA
