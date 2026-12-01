@@ -74,7 +74,7 @@ double RestFrameEnvelope2BodyChannel::Density(
     auto parent = detail::OnShellParent(r);
     auto daughter = siren::math::FourMomentum::FromMass(r.secondary_masses[daughter_index_],
         SecondaryMomentum(r, daughter_index_).Momentum());
-    auto rest = daughter.BoostToRest(parent).Momentum();
+    auto rest = detail::RestFrameMomentum(daughter,parent);
     double p = TwoBodyRestMomentum(r.primary_mass,r.secondary_masses[0],r.secondary_masses[1]);
     double u = siren::math::scalar_product(rest, box.axis)/p;
     double phi = std::atan2(siren::math::scalar_product(rest, box.second),

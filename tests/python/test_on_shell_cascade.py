@@ -432,3 +432,44 @@ def test_light_massless_pairs_keep_their_opening_angle(pair_mass):
         assert measured == pytest.approx(pair_mass, rel=2e-4, abs=0)
         assert channel.Density(None, r) > 0
         assert other.Density(None, r) == 0
+
+
+def test_existing_measure_fields_remain_settable_and_constraints_are_validated():
+    measure = siren.Measure.SolidAngleLab()
+    measure.spectator = 1
+    assert measure == siren.Measure.SolidAngleLab(1)
+    constrained = siren.Measure.OnShellCascade(.03)
+    with pytest.raises(ValueError):
+        measure.type = constrained.type
+    with pytest.raises(AttributeError):
+        constrained.spectator = 1
+    with pytest.raises(ValueError, match="underflows"):
+        siren.injection.OnShellCascadeChannel(target(), .03, 0., [5e-324, 1., 0.])
+
+
+def test_nearby_light_pair_surfaces_remain_distinct_in_a_fast_frame():
+    r = record(gamma=1000, mass=0)
+    rng = siren.utilities.SIREN_random(133)
+    channel = siren.injection.OnShellCascadeChannel(target(), 1.e-11, 0., [1.,0.,0.])
+    other = siren.injection.OnShellCascadeChannel(target(), 1.01e-11, 0., [1.,0.,0.])
+    for _ in range(256):
+        channel.Sample(rng,None,r)
+        assert channel.Density(None,r) > 0
+        assert other.Density(None,r) == 0
+
+
+def test_very_asymmetric_light_pair_retains_density():
+    r = record(gamma=1, mass=0)
+    channel = siren.injection.OnShellCascadeChannel(target(), 1.e-7, 0., [1.,0.,0.], 1.)
+    rng = siren.utilities.SIREN_random(9253)
+    for _ in range(32):
+        channel.Sample(rng,None,r)
+        assert channel.Density(None,r) > 0
+
+
+def test_unresolvable_pair_surfaces_fail_before_sampling():
+    channel = siren.injection.OnShellCascadeChannel(target(), 1e-22, 0., [1, 0, 0])
+    r = record(gamma=1000., mass=0.)
+    with pytest.raises(ValueError, match="momentum resolution"):
+        channel.Sample(siren.utilities.SIREN_random(133), None, r)
+    assert r.secondary_momenta == [[0.]*4]*3
