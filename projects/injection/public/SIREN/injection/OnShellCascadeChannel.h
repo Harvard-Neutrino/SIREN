@@ -38,7 +38,7 @@ public:
         ar(cereal::make_nvp("Target",loaded.target_), cereal::make_nvp("PairMass",loaded.pair_mass_),
            cereal::make_nvp("Kappa",loaded.kappa_), cereal::make_nvp("OrientationWeights",loaded.weights_),
            cereal::make_nvp("FirstDaughterProbability",loaded.rho_), cereal::make_nvp("TargetVolume",loaded.target_volume_),
-           cereal::virtual_base_class<FinalStateProposal>(this));
+           cereal::virtual_base_class<FinalStateProposal>(&loaded));
         loaded.Validate(true);
         loaded.RequireRepresentableSupport();
         loaded.BuildComponents();

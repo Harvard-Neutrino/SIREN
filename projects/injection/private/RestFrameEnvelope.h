@@ -8,29 +8,8 @@
 
 #include "SIREN/geometry/Geometry.h"
 #include "SIREN/math/Vector3D.h"
-#include "SIREN/math/FourMomentum.h"
 
 namespace siren { namespace injection { namespace detail {
-
-// Project into the boost frame using light-cone components. This avoids
-// subtracting two lab energies of order gamma squared in the angular inverse.
-inline math::Vector3D RestFrameMomentum(math::FourMomentum const & daughter,
-                                         math::FourMomentum const & parent) {
-    auto boost = parent.Momentum();
-    double pp = boost.magnitude();
-    if (pp == 0) return daughter.Momentum();
-    auto axis = boost/pp;
-    double pd = daughter.Momentum().magnitude(), mass = daughter.Mass();
-    math::Vector3D direction = pd > 0 ? daughter.Momentum()/pd : math::Vector3D(0,0,0);
-    auto minus = direction-axis, plus = direction+axis;
-    double radial = mass > 0 ? mass*(mass/(daughter.Energy()+pd)) : 0;
-    double scale = (parent.Energy()+pp)/parent.Mass();
-    double forward = (radial + 0.5*pd*math::scalar_product(plus,plus))/scale;
-    double backward = (radial + 0.5*pd*math::scalar_product(minus,minus))*scale;
-    auto offset = math::scalar_product(direction,axis) >= 0 ? minus : plus;
-    auto transverse = (offset - axis*math::scalar_product(offset,axis))*pd;
-    return transverse + axis*((forward-backward)/2);
-}
 
 // A conservative product of a polar interval union and one azimuth interval
 // in the parent rest frame. The boost preserves azimuth. The forward polar
@@ -56,7 +35,7 @@ struct RestFrameEnvelope {
 
 inline RestFrameEnvelope BuildRestFrameEnvelope(
     double parent_energy, RestFrameEnvelope::Vec const & parent_p,
-    double parent_mass, double rest_energy, double rest_momentum,
+    double parent_mass, double rest_mass, double rest_momentum,
     RestFrameEnvelope::Vec const & position,
     siren::geometry::Geometry const & target)
 {
@@ -84,10 +63,15 @@ inline RestFrameEnvelope BuildRestFrameEnvelope(
     double alpha = std::atan2(sine,cosine), delta = std::asin(std::min(1.0,radius/distance));
     double theta_min = std::max(0.0,alpha-delta);
     double theta_max = std::min(M_PI,alpha+delta);
-    double beta = pp/parent_energy, gamma = parent_energy/parent_mass;
+    double beta = pp/parent_energy;
+    double rest_energy = std::hypot(rest_mass, rest_momentum);
+    double rapidity_factor = (parent_energy+pp)/parent_mass;
+    double radial = rest_mass > 0 ? rest_mass*(rest_mass/(rest_energy+rest_momentum)) : 0;
     auto lab_angle = [&](double u) {
-        double z = gamma*(rest_momentum*u+beta*rest_energy);
-        double transverse = rest_momentum*std::sqrt(std::max(0.0,1-u*u));
+        double forward = rapidity_factor*(radial+rest_momentum*(1+u));
+        double backward = (radial+rest_momentum*(1-u))/rapidity_factor;
+        double z = (forward-backward)/2;
+        double transverse = rest_momentum*std::sqrt(std::max(0.0,(1-u)*(1+u)));
         return std::atan2(transverse,z);
     };
     std::vector<double> breaks{-1.0};
