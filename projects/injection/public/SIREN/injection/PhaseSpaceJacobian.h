@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace siren {
 namespace injection {
@@ -247,13 +248,25 @@ inline double SolidAngleRestToMandelstamQ2AbsJacobian(
     double m_outgoing,
     double m_recoil)
 {
-    if (s <= 0.0) return 0.0;
-    double p_in_cm_sq = Kallen(s, m_beam * m_beam, m_target * m_target)
-                        / (4.0 * s);
-    double p_out_cm_sq = Kallen(s, m_outgoing * m_outgoing, m_recoil * m_recoil)
-                         / (4.0 * s);
-    if (p_in_cm_sq <= 0.0 || p_out_cm_sq <= 0.0) return 0.0;
-    return 2.0 * std::sqrt(p_in_cm_sq * p_out_cm_sq);
+    if (!(s > 0.0) || !std::isfinite(s)) return 0.0;
+    int exponent;
+    const double cm_mass = std::frexp(std::sqrt(s), &exponent);
+    const double scaled_s = std::ldexp(s, -2 * exponent);
+    // Retain the signed distance to threshold even if sqrt(s) rounds to a mass sum.
+    const double correction = std::fma(-cm_mass, cm_mass, scaled_s) / (2.0 * cm_mass);
+    auto cm_momentum = [=](double a, double b) {
+        if (!(a >= 0.0 && b >= 0.0)) return 0.0;
+        if (a < b) std::swap(a, b);
+        a = std::ldexp(a, -exponent);
+        b = std::ldexp(b, -exponent);
+        const double available = cm_mass - a;
+        const double gap = (available - b) + correction;
+        if (!(gap > 0.0)) return 0.0;
+        return std::sqrt(gap * ((available + b) + correction)
+                         * (cm_mass + a + b) * (cm_mass + a - b)) / (2.0 * cm_mass);
+    };
+    return std::ldexp(2.0 * cm_momentum(m_beam, m_target)
+                          * cm_momentum(m_outgoing, m_recoil), 2 * exponent);
 }
 
 // Elastic scattering: the outgoing masses equal the incoming ones.

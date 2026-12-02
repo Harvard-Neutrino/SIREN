@@ -489,6 +489,31 @@ TEST(JacobianInvertibility, SolidAngleMandelstamJacobianProductIsUnity) {
 //  Category 2: Normalization integrals                                //
 // ================================================================== //
 
+TEST(ScatteringJacobian, ResolvesThresholdAndMasslessLegs) {
+    using siren::injection::phase_space_jacobian::SolidAngleRestToMandelstamQ2AbsJacobian;
+    double s = 4e16;
+    double cm = std::sqrt(s), heavy = cm * (1.0 - std::ldexp(1., -35));
+    double incoming = (s - 1.0) / (2.0 * cm);
+    double outgoing = (cm - heavy) * (cm + heavy) / (2.0 * cm);
+    double expected = 2.0 * incoming * outgoing;
+    EXPECT_NEAR(SolidAngleRestToMandelstamQ2AbsJacobian(s, 0., 1., heavy, 0.),
+                expected, 1e-14 * expected);
+    EXPECT_NEAR(SolidAngleRestToMandelstamQ2AbsJacobian(s, 0., heavy, 1., 0.),
+                expected, 1e-14 * expected);
+    double open = std::nextafter(1., 2.);
+    ASSERT_EQ(std::sqrt(open), 1.);
+    EXPECT_DOUBLE_EQ(SolidAngleRestToMandelstamQ2AbsJacobian(open, 0., 0., 1., 0.),
+                     (open - 1.) / 2.);
+    for (double scale : {1e-250, 1., 1e250})
+        EXPECT_NEAR(SolidAngleRestToMandelstamQ2AbsJacobian(scale, 0., 0., 0., 0.),
+                    scale / 2., 1e-14 * scale);
+    for (double energy_sq : {0., -1., std::numeric_limits<double>::infinity()})
+        EXPECT_EQ(SolidAngleRestToMandelstamQ2AbsJacobian(energy_sq, 0., 0., 0., 0.), 0.);
+    EXPECT_EQ(SolidAngleRestToMandelstamQ2AbsJacobian(4., 1., 1., 0., 0.), 0.);
+    EXPECT_EQ(SolidAngleRestToMandelstamQ2AbsJacobian(4., 0., 0., 3., 0.), 0.);
+    EXPECT_EQ(SolidAngleRestToMandelstamQ2AbsJacobian(4., -1., 0., 0., 0.), 0.);
+}
+
 TEST(JacobianIntegrals, SolidAngleRestToMandelstamQ2PhiIntegralAgreement) {
     // 2->2 scattering: m_beam=0.008, m_target=37.215, E_beam=1.0
     // In the lab frame the target is at rest.
