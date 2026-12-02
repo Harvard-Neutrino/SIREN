@@ -269,13 +269,14 @@ def test_active_cone_density_matches_massless_aberration(gamma):
         assert channel.Density(None, r) == pytest.approx(oracle, rel=3e-8, abs=0)
 
 
-def scattering_channel_and_record(qmode):
+def scattering_channel_and_record(qmode, directed_index=0):
     j = siren.injection
     kwargs = {'Geometry': {}, 'Propagator': {'mediator_mass': .2},
               'Tabulated': {'q2_cdf_nodes': [0., 1., 10.],
                             'q2_cdf_values': [0., .5, 1.]}}[qmode]
     channel = j.DetectorDirectedScatteringChannel(
-        box((0, 0, 100)), q2_mode=getattr(j.ScatteringQ2Mode, qmode), **kwargs)
+        box((0, 0, 100)), directed_index=directed_index,
+        q2_mode=getattr(j.ScatteringQ2Mode, qmode), **kwargs)
     r = siren.dataclasses.InteractionRecord()
     sig = siren.dataclasses.InteractionSignature()
     sig.primary_type = siren.particles.NuMu
@@ -481,3 +482,42 @@ def test_scattering_uses_the_same_open_invariant_for_generation_and_density(mode
     # The propagator density is quadratic in the inverse distance to its pole.
     assert channel.Density(None, rec) == pytest.approx(float(density),
                                                        rel=2e-7 if mode == 'Propagator' else 2e-12)
+
+@pytest.mark.parametrize('directed_index', [0, 1])
+@pytest.mark.parametrize('mode', ['Geometry', 'Propagator', 'Tabulated'])
+def test_oblique_photon_scattering_replays_the_generated_transfer(mode, directed_index):
+    beam = 2e16 + 4.
+    heavy = 2e8
+    channel, rec = scattering_channel_and_record(mode, directed_index)
+    rec.primary_mass = 0.
+    rec.primary_momentum = [beam] + [beam/math.sqrt(3.)]*3
+    rec.target_mass = 1.
+    masses = [0., heavy]
+    rec.secondary_masses = masses if directed_index == 0 else masses[::-1]
+
+    # With this stored s, (s - m4^2)(s - 1)/s rounds to 8 GeV².
+    high = 8.
+    seed = 17 if mode == 'Propagator' else 173
+    u = siren.utilities.SIREN_random(seed).Uniform(0., 1.)
+    if mode == 'Geometry':
+        q2 = (1-u)*high
+        density = 1/(2*math.pi*high)
+    elif mode == 'Propagator':
+        mass2 = .2**2
+        q2 = 1/((1-u)/mass2 + u/(high+mass2)) - mass2
+        density = 1/(1/mass2 - 1/(high+mass2))/(q2+mass2)**2/(2*math.pi)
+    else:
+        cdf_high = .5 + (high-1)/18
+        q2 = 1 + 18*(u*cdf_high-.5)
+        density = 1/(18*cdf_high*2*math.pi)
+
+    channel.Sample(siren.utilities.SIREN_random(seed), None, rec)
+    assert rec.interaction_parameters['Q2'] == pytest.approx(q2, rel=2e-12, abs=2e-14)
+    rec.interaction_parameters = {}
+    assert channel.Density(None, rec) == pytest.approx(density, rel=2e-12, abs=0.)
+    if mode != 'Geometry':
+        momenta = rec.secondary_momenta
+        energy = momenta[directed_index][0]
+        momenta[directed_index] = [energy, 0., 0., -energy]
+        rec.secondary_momenta = momenta
+        assert channel.Density(None, rec) == 0.
