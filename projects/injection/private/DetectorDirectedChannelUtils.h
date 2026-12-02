@@ -25,22 +25,29 @@ namespace detail {
 static const double kTwoPi = 2.0 * M_PI;
 static const double kFourPi = 4.0 * M_PI;
 
-// Match an observed rest angle to the valid inverse-boost branch. Keep the
-// existing numerical tolerance shared by ordinary and angular-sector densities.
 inline int MatchDirectedSolution(std::array<siren::math::TwoBodyLabSolution, 2> const & solutions,
-                                 double cos_rest_actual) {
+                                 double observed_p, double observed_e, double mass,
+                                 double beta, double gamma, double cos_lab, double p_rest) {
     int chosen = -1;
-    double best_dist = 1e30;
+    double best = std::numeric_limits<double>::infinity();
     for (int index = 0; index < 2; ++index) {
-        auto const & sol = solutions[index];
-        if (!sol.valid) continue;
-        double distance = std::abs(sol.cos_theta_rest - cos_rest_actual);
-        if (distance < best_dist) {
-            best_dist = distance;
+        double distance = std::abs(solutions[index].p_lab - observed_p);
+        if (solutions[index].valid && distance < best) {
+            best = distance;
             chosen = index;
         }
     }
-    return best_dist <= 0.1 ? chosen : -1;
+    if (chosen < 0 || !std::isfinite(observed_e)) return -1;
+    const double root = solutions[chosen].p_lab;
+    const double on_shell = std::hypot(observed_p, mass);
+    const double excess = observed_e - on_shell;
+    const double roundoff = 4.0 * std::numeric_limits<double>::epsilon() * on_shell;
+    // Difference in rest longitudinal momentum from the selected root, using
+    // (E - E_root)/(p - p_root) = (p + p_root)/(E + E_root) on shell.
+    const double slope = (observed_p + root) / (on_shell + std::hypot(root, mass));
+    const double delta = (observed_p - root) * (cos_lab - beta * slope)
+                       - beta * (std::abs(excess) > roundoff ? excess : 0.0);
+    return gamma * std::abs(delta) <= 0.1 * p_rest ? chosen : -1;
 }
 
 // Deterministic orthonormal frame perpendicular to a unit axis. All directed
@@ -445,6 +452,7 @@ inline bool HasTwoBodyStepPhaseSpace(
 }
 
 struct DirectedStepResult {
+    siren::math::Vector3D partner;
     siren::math::Vector3D lab_dir;
     double p_lab;
     double E_lab;
@@ -479,6 +487,57 @@ inline double DirectedRestJacobian(
     double hi = std::max(solutions[0].jacobian, solutions[1].jacobian);
     // J0*J1/(J0+J1), evaluated without forming the product.
     return hi == 0.0 ? 0.0 : lo / (1.0 + lo / hi);
+}
+
+// Isotropic rest-frame sample with proper boost to lab; rest_density 1/4pi.
+inline DirectedStepResult IsotropicBoostStep(
+    double parent_px, double parent_py, double parent_pz,
+    double parent_mass,
+    double daughter_mass,
+    double other_mass,
+    std::shared_ptr<siren::utilities::SIREN_random> random)
+{
+    DirectedStepResult result;
+    double p_rest = siren::math::TwoBodyRestMomentum(parent_mass, daughter_mass, other_mass);
+    double p_parent = std::sqrt(parent_px*parent_px + parent_py*parent_py + parent_pz*parent_pz);
+
+    double cos_theta = 2.0 * random->Uniform(0, 1) - 1.0;
+    double phi = kTwoPi * random->Uniform(0, 1);
+    double sin_theta = std::sqrt(std::max(0.0, 1.0 - cos_theta * cos_theta));
+
+    if (p_parent < 1e-15) {
+        result.lab_dir = siren::math::Vector3D(
+            sin_theta * std::cos(phi), sin_theta * std::sin(phi), cos_theta);
+        result.p_lab = p_rest;
+        result.partner = -(result.lab_dir * p_rest);
+    } else {
+        siren::math::Vector3D parent_dir(parent_px/p_parent, parent_py/p_parent, parent_pz/p_parent);
+        siren::math::Vector3D perp1, perp2;
+        SectorPerpFrame(parent_dir, perp1, perp2);
+        siren::math::Vector3D p_rest_vec =
+            parent_dir * (p_rest * cos_theta)
+            + perp1 * (p_rest * sin_theta * std::cos(phi))
+            + perp2 * (p_rest * sin_theta * std::sin(phi));
+        auto frame = siren::math::FourMomentum::FromMass(parent_mass, {parent_px, parent_py, parent_pz});
+        auto lab = siren::math::FourMomentum::FromMass(daughter_mass, p_rest_vec).BoostToLab(frame).Components();
+        result.partner = siren::math::FourMomentum::FromMass(other_mass, -p_rest_vec).BoostToLab(frame).Momentum();
+        siren::math::Vector3D p_lab_vec(lab[1], lab[2], lab[3]);
+        result.p_lab = p_lab_vec.magnitude();
+        result.lab_dir = (result.p_lab > 0.0) ? p_lab_vec / result.p_lab : parent_dir;
+    }
+    result.E_lab = std::sqrt(result.p_lab * result.p_lab + daughter_mass * daughter_mass);
+    result.rest_density = 1.0 / kFourPi;
+    return result;
+}
+
+inline siren::math::Vector3D DirectedPartner(
+    siren::math::FourMomentum const & frame, siren::math::Vector3D const & axis,
+    siren::math::Vector3D const & lab_dir, siren::math::TwoBodyLabSolution const & solution,
+    double p_rest, double other_mass)
+{
+    auto transverse = siren::math::vector_product(axis, siren::math::vector_product(lab_dir, axis));
+    auto rest = axis * (p_rest * solution.cos_theta_rest) + transverse * solution.p_lab;
+    return siren::math::FourMomentum::FromMass(other_mass, -rest).BoostToLab(frame).Momentum();
 }
 
 // Sample one directed 2-body sub-step and return the lab direction,
@@ -518,40 +577,8 @@ inline DirectedStepResult SampleDirectedStep(
         geo.regime == DirectedRegime::KinInBound ||
         (geo.regime == DirectedRegime::Rest && geo.inside_geometry)) {
 
-        double cos_theta = 2.0 * random->Uniform(0, 1) - 1.0;
-        double phi = kTwoPi * random->Uniform(0, 1);
-        double sin_theta = std::sqrt(1.0 - cos_theta * cos_theta);
-
-        siren::math::Vector3D rest_dir(
-            sin_theta * std::cos(phi),
-            sin_theta * std::sin(phi),
-            cos_theta);
-
-        if (p_parent < 1e-15) {
-            result.lab_dir = rest_dir;
-            result.p_lab = p_rest;
-        } else {
-            siren::math::Vector3D parent_dir(parent_px/p_parent, parent_py/p_parent, parent_pz/p_parent);
-
-            siren::math::Vector3D perp1, perp2;
-            SectorPerpFrame(parent_dir, perp1, perp2);
-            siren::math::Vector3D p_rest_vec =
-                parent_dir * (p_rest * cos_theta)
-                + perp1 * (p_rest * sin_theta * std::cos(phi))
-                + perp2 * (p_rest * sin_theta * std::sin(phi));
-            // Same frame as the directed branch below: gamma = E/parent_mass.
-            auto lab = siren::math::FourMomentum::FromMass(daughter_mass, p_rest_vec)
-            .BoostToLab(siren::math::FourMomentum::FromMass(
-                parent_mass, {parent_px, parent_py, parent_pz})).Components();
-            siren::math::Vector3D p_lab_vec(lab[1], lab[2], lab[3]);
-            result.p_lab = p_lab_vec.magnitude();
-            result.lab_dir = (result.p_lab > 1e-15) ? p_lab_vec / result.p_lab
-                           : parent_dir;
-        }
-
-        result.E_lab = std::sqrt(result.p_lab * result.p_lab + daughter_mass * daughter_mass);
-        result.rest_density = 1.0 / kFourPi;
-        return result;
+        return IsotropicBoostStep(parent_px, parent_py, parent_pz,
+                                  parent_mass, daughter_mass, other_mass, random);
     }
 
     // ---- Directed regimes ----
@@ -666,8 +693,12 @@ inline DirectedStepResult SampleDirectedStep(
     if (geo.regime == DirectedRegime::Rest) {
         g_angular = 1.0 / geo.omega_bound;
         // At rest J=1, J_total=1, so rest_density = g_angular
+        result.partner = -(lab_dir * p_rest);
         result.rest_density = g_angular;
     } else {
+        result.partner = DirectedPartner(siren::math::FourMomentum::FromMass(
+            parent_mass, {parent_px, parent_py, parent_pz}), parent_dir, lab_dir,
+            solutions[chosen], p_rest, other_mass);
         if (geo.regime == DirectedRegime::BoundInKin &&
             mode == DetectorDirected2BodyChannel::Mode::Volume) {
             g_angular = SolidAngleDensity(target, target_volume, decay_pos, lab_dir);
@@ -747,11 +778,8 @@ inline double DensityDirectedStep(
 
     auto solutions = siren::math::SolveLabAngle(beta, gamma, p_rest, E_rest, daughter_mass, cos_theta_lab);
 
-    double p_par_lab = p_A * cos_theta_lab;
-    double p_par_rest = gamma * (p_par_lab - beta * daughter_E);
-    double cos_rest_actual = p_par_rest / p_rest;
-
-    int chosen = MatchDirectedSolution(solutions, cos_rest_actual);
+    int chosen = MatchDirectedSolution(solutions, p_A, daughter_E, daughter_mass,
+                                       beta, gamma, cos_theta_lab, p_rest);
     if (chosen < 0) return 0.0;
 
     double g_angular;
@@ -823,48 +851,6 @@ inline bool SectorActive(DirectedRegime regime, bool inside_geometry) {
     return false;
 }
 
-// Isotropic rest-frame sample with proper boost to lab; rest_density 1/4pi.
-// Used only when the sector proposal is deterministically inactive.
-inline DirectedStepResult IsotropicBoostStep(
-    double parent_E,
-    double parent_px, double parent_py, double parent_pz,
-    double parent_mass,
-    double daughter_mass,
-    double other_mass,
-    std::shared_ptr<siren::utilities::SIREN_random> random)
-{
-    DirectedStepResult result;
-    double p_rest = siren::math::TwoBodyRestMomentum(parent_mass, daughter_mass, other_mass);
-    double p_parent = std::sqrt(parent_px*parent_px + parent_py*parent_py + parent_pz*parent_pz);
-
-    double cos_theta = 2.0 * random->Uniform(0, 1) - 1.0;
-    double phi = kTwoPi * random->Uniform(0, 1);
-    double sin_theta = std::sqrt(std::max(0.0, 1.0 - cos_theta * cos_theta));
-
-    if (p_parent < 1e-15) {
-        result.lab_dir = siren::math::Vector3D(
-            sin_theta * std::cos(phi), sin_theta * std::sin(phi), cos_theta);
-        result.p_lab = p_rest;
-    } else {
-        siren::math::Vector3D parent_dir(parent_px/p_parent, parent_py/p_parent, parent_pz/p_parent);
-        siren::math::Vector3D perp1, perp2;
-        SectorPerpFrame(parent_dir, perp1, perp2);
-        siren::math::Vector3D p_rest_vec =
-            parent_dir * (p_rest * cos_theta)
-            + perp1 * (p_rest * sin_theta * std::cos(phi))
-            + perp2 * (p_rest * sin_theta * std::sin(phi));
-        auto lab = siren::math::FourMomentum::FromMass(daughter_mass, p_rest_vec)
-            .BoostToLab(siren::math::FourMomentum::FromMass(
-                parent_mass, {parent_px, parent_py, parent_pz})).Components();
-        siren::math::Vector3D p_lab_vec(lab[1], lab[2], lab[3]);
-        result.p_lab = p_lab_vec.magnitude();
-        result.lab_dir = (result.p_lab > 1e-15) ? p_lab_vec / result.p_lab : parent_dir;
-    }
-    result.E_lab = std::sqrt(result.p_lab * result.p_lab + daughter_mass * daughter_mass);
-    result.rest_density = 1.0 / kFourPi;
-    return result;
-}
-
 inline DirectedStepResult SampleAngularSectorStep(
     double parent_E,
     double parent_px, double parent_py, double parent_pz,
@@ -892,7 +878,7 @@ inline DirectedStepResult SampleAngularSectorStep(
         parent_mass, daughter_mass, other_mass, decay_pos, target);
 
     if (!SectorActive(geo.regime, geo.inside_geometry)) {
-        return IsotropicBoostStep(parent_E, parent_px, parent_py, parent_pz,
+        return IsotropicBoostStep(parent_px, parent_py, parent_pz,
                                   parent_mass, daughter_mass, other_mass, random);
     }
 
@@ -918,6 +904,7 @@ inline DirectedStepResult SampleAngularSectorStep(
         result.lab_dir = lab_dir;
         result.p_lab = p_rest;
         result.E_lab = std::sqrt(p_rest * p_rest + daughter_mass * daughter_mass);
+        result.partner = -(lab_dir * p_rest);
         result.rest_density = g_angular;
         return result;
     }
@@ -948,6 +935,9 @@ inline DirectedStepResult SampleAngularSectorStep(
     result.lab_dir = lab_dir;
     result.p_lab = solutions[chosen].p_lab;
     result.E_lab = std::sqrt(result.p_lab * result.p_lab + daughter_mass * daughter_mass);
+    result.partner = DirectedPartner(siren::math::FourMomentum::FromMass(
+        parent_mass, {parent_px, parent_py, parent_pz}), parent_dir, lab_dir,
+        solutions[chosen], p_rest, other_mass);
     result.rest_density = g_angular * DirectedRestJacobian(
         solutions, chosen, DirectedBranchSelection::InverseJacobianWeighted);
     return result;
@@ -1019,11 +1009,8 @@ inline double DensityAngularSectorStep(
     if (cos_theta_lab < cos_critical) return 0.0;
 
     auto solutions = siren::math::SolveLabAngle(beta, gamma, p_rest, E_rest, daughter_mass, cos_theta_lab);
-    double p_par_lab = p_A * cos_theta_lab;
-    double p_par_rest = gamma * (p_par_lab - beta * daughter_E);
-    double cos_rest_actual = (p_rest > 0.0) ? p_par_rest / p_rest : 0.0;
-
-    int chosen = MatchDirectedSolution(solutions, cos_rest_actual);
+    int chosen = MatchDirectedSolution(solutions, p_A, daughter_E, daughter_mass,
+                                       beta, gamma, cos_theta_lab, p_rest);
     if (chosen < 0) return 0.0;
 
     return g_angular * DirectedRestJacobian(
