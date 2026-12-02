@@ -188,6 +188,47 @@ def test_three_body_off_shell_daughters_have_zero_proposal_support(index):
     assert not channel.DirectingActive(r)
 
 
+@pytest.mark.parametrize('mode', ['two_body', 'direct', 'recursive'])
+def test_directed_density_replays_rounded_daughter_energies(mode):
+    j = siren.injection
+    r = record3(100.)
+    target = box((0, 0, 100), .003)
+    directed = int(mode == 'recursive')
+    if mode == 'two_body':
+        sig = r.signature
+        sig.secondary_types = sig.secondary_types[:2]
+        r.signature = sig
+        r.secondary_masses = [.9, .09]
+        r.secondary_helicities = [0.] * 2
+        r.secondary_momenta = [[0.] * 4] * 2
+        channel = j.DetectorDirected2BodyChannel(target, 0, j.DirectedMode.Cone)
+    elif mode == 'direct':
+        r.secondary_masses = [.9, .04, .04]
+        channel = j.DetectorDirected3BodyChannel(factorization=j.ThreeBodyMode.Direct, target=target)
+    else:
+        r.secondary_masses = [.005, .9, .08]
+        channel = j.DetectorDirected3BodyChannel(factorization=j.ThreeBodyMode.Recursive, target=target,
+                    directed_index=1, spectator_index=0, pair_first_index=1, pair_second_index=2)
+    channel.Sample(siren.utilities.SIREN_random(17), None, r)
+    assert channel.DirectingActive(r)
+    original = np.array(r.secondary_momenta)
+    assert max(abs(original.sum(axis=0) - r.primary_momentum)) < 1e-10 * r.primary_momentum[0]
+    density = channel.Density(None, r)
+    assert density > 0.
+    other = np.arange(len(original)) != directed
+    for offset in (-1e-6, 1e-6, -1e-4, 1e-4):
+        momenta = original.copy()
+        shift = offset * original[directed, 0]
+        momenta[directed, 0] += shift
+        momenta[other, 0] -= shift * original[other, 0] / original[other, 0].sum()
+        r.secondary_momenta = momenta.tolist()
+        assert momenta.sum(axis=0) == pytest.approx(original.sum(axis=0), rel=2e-15, abs=1e-14)
+        if abs(offset) < 2e-5:
+            assert channel.Density(None, r) == pytest.approx(density, rel=1e-12, abs=0)
+        else:
+            assert channel.Density(None, r) == 0.
+
+
 def test_python_q2_parameters_reach_native_constructor():
     j = siren.injection
     r = record3()
