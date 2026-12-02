@@ -457,16 +457,8 @@ void DetectorDirected3BodyChannel::SampleDirect(
         M, m_dir, M_X,
         vertex, *target_, target_volume_, mode_, random);
 
-    double dir_E = step1.E_lab;
-    double dir_px = step1.p_lab * step1.lab_dir.GetX();
-    double dir_py = step1.p_lab * step1.lab_dir.GetY();
-    double dir_pz = step1.p_lab * step1.lab_dir.GetZ();
-
-    // X 4-momentum by conservation
-    double X_E = init.E - dir_E;
-    double X_px = init.px - dir_px;
-    double X_py = init.py - dir_py;
-    double X_pz = init.pz - dir_pz;
+    auto directed = FourMomentum::FromMass(m_dir, step1.lab_dir * step1.p_lab);
+    auto pair = FourMomentum::FromMass(M_X, step1.partner);
 
     // Step 2: X -> other_a + other_b (isotropic in X rest frame)
     double p_ab_rest = TwoBodyRestMomentum(M_X, m_a, m_b);
@@ -479,24 +471,12 @@ void DetectorDirected3BodyChannel::SampleDirect(
     double a_py_rest = p_ab_rest * sin_ab * std::sin(phi_ab);
     double a_pz_rest = p_ab_rest * cos_ab;
 
-    // Boost a and b from X rest frame to lab frame
-    // X has the sampled invariant mass M_X.
-    auto a_lab = FourMomentum::FromMass(m_a, {a_px_rest, a_py_rest, a_pz_rest})
-        .BoostToLab(FourMomentum::FromMass(M_X, {X_px, X_py, X_pz})).Components();
-    double a_E_lab = a_lab[0];
-    double a_px_lab = a_lab[1];
-    double a_py_lab = a_lab[2];
-    double a_pz_lab = a_lab[3];
-
-    double b_E_lab = X_E - a_E_lab;
-    double b_px_lab = X_px - a_px_lab;
-    double b_py_lab = X_py - a_py_lab;
-    double b_pz_lab = X_pz - a_pz_lab;
-
-    // Write results
-    siren::dataclasses::SetSecondaryMomentum(record, roles_.directed, FourMomentum::FromComponents({dir_E, dir_px, dir_py, dir_pz}));
-    siren::dataclasses::SetSecondaryMomentum(record, roles_.pair_first, FourMomentum::FromComponents({a_E_lab, a_px_lab, a_py_lab, a_pz_lab}));
-    siren::dataclasses::SetSecondaryMomentum(record, roles_.pair_second, FourMomentum::FromComponents({b_E_lab, b_px_lab, b_py_lab, b_pz_lab}));
+    siren::math::Vector3D p_a(a_px_rest, a_py_rest, a_pz_rest);
+    auto first = FourMomentum::FromMass(m_a, p_a).BoostToLab(pair);
+    auto second = FourMomentum::FromMass(m_b, -p_a).BoostToLab(pair);
+    siren::dataclasses::SetSecondaryMomentum(record, roles_.directed, directed);
+    siren::dataclasses::SetSecondaryMomentum(record, roles_.pair_first, first);
+    siren::dataclasses::SetSecondaryMomentum(record, roles_.pair_second, second);
     record.interaction_parameters["phase_space_s_X"] = s_X;
 }
 
@@ -565,7 +545,6 @@ void DetectorDirected3BodyChannel::SampleRecursive(
     double s_pair = SampleInvariantMassSquared(random, s_min, s_max);
     double m_pair = std::sqrt(s_pair);
 
-    double E_parent = init.E;
     double px_parent = init.px;
     double py_parent = init.py;
     double pz_parent = init.pz;
@@ -590,17 +569,9 @@ void DetectorDirected3BodyChannel::SampleRecursive(
                   + perp1 * (p1_rest * sin1 * std::cos(phi1))
                   + perp2 * (p1_rest * sin1 * std::sin(phi1));
     }
-    auto pair_lab = FourMomentum::FromMass(m_pair, pair_rest)
-        .BoostToLab(FourMomentum::FromMass(M, {px_parent, py_parent, pz_parent})).Components();
-    double pair_E = pair_lab[0];
-    double pair_px = pair_lab[1];
-    double pair_py = pair_lab[2];
-    double pair_pz = pair_lab[3];
-
-    double spec_E = E_parent - pair_E;
-    double spec_px = px_parent - pair_px;
-    double spec_py = py_parent - pair_py;
-    double spec_pz = pz_parent - pair_pz;
+    auto frame = FourMomentum::FromMass(M, {px_parent, py_parent, pz_parent});
+    auto pair = FourMomentum::FromMass(m_pair, pair_rest).BoostToLab(frame).Components();
+    auto spectator = FourMomentum::FromMass(m_spectator, -pair_rest).BoostToLab(frame);
 
     // Step 2: pair -> directed + other (directed toward target)
     int other_pair_index = roles_.PairOther();
@@ -610,23 +581,15 @@ void DetectorDirected3BodyChannel::SampleRecursive(
     siren::math::Vector3D vertex = siren::dataclasses::InteractionVertex(record);
 
     auto step2 = detail::SampleDirectedStep(
-        pair_E, pair_px, pair_py, pair_pz,
+        pair[0], pair[1], pair[2], pair[3],
         m_pair, m_directed, m_other,
         vertex, *target_, target_volume_, mode_, random);
 
-    double dir_E = step2.E_lab;
-    double dir_px = step2.p_lab * step2.lab_dir.GetX();
-    double dir_py = step2.p_lab * step2.lab_dir.GetY();
-    double dir_pz = step2.p_lab * step2.lab_dir.GetZ();
-
-    double oth_E = pair_E - dir_E;
-    double oth_px = pair_px - dir_px;
-    double oth_py = pair_py - dir_py;
-    double oth_pz = pair_pz - dir_pz;
-
-    siren::dataclasses::SetSecondaryMomentum(record, roles_.outer, FourMomentum::FromComponents({spec_E, spec_px, spec_py, spec_pz}));
-    siren::dataclasses::SetSecondaryMomentum(record, roles_.directed, FourMomentum::FromComponents({dir_E, dir_px, dir_py, dir_pz}));
-    siren::dataclasses::SetSecondaryMomentum(record, other_pair_index, FourMomentum::FromComponents({oth_E, oth_px, oth_py, oth_pz}));
+    auto directed = FourMomentum::FromMass(m_directed, step2.lab_dir * step2.p_lab);
+    auto other = FourMomentum::FromMass(m_other, step2.partner);
+    siren::dataclasses::SetSecondaryMomentum(record, roles_.outer, spectator);
+    siren::dataclasses::SetSecondaryMomentum(record, roles_.directed, directed);
+    siren::dataclasses::SetSecondaryMomentum(record, other_pair_index, other);
     record.interaction_parameters["phase_space_s_pair"] = s_pair;
 }
 
