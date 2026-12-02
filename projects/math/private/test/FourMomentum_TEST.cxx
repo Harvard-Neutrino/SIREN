@@ -36,6 +36,24 @@ TEST(FourMomentum, KnownMassSurvivesCancellationAndBoost) {
     EXPECT_DOUBLE_EQ(FourMomentum::FromComponents(lab.Components()).Mass(), 0.);
 }
 
+TEST(FourMomentum, BackwardPhotonAtHighRapidity) {
+    for (double gamma : {999., 5e3, 1e8}) {
+        double p = std::sqrt((gamma-1.) * (gamma+1.));
+        auto frame = FourMomentum::FromMass(1., {0., 0., p});
+        double soft_energy = .5 / (gamma+p);
+        for (double sign : {-1., 1.}) {
+            auto back = FourMomentum::FromMass(0., {0., 0., -sign*.5}, sign < 0.);
+            auto front = FourMomentum::FromMass(0., {0., 0., sign*.5}, sign < 0.);
+            auto lab = back.BoostToLab(frame);
+            auto rest = front.BoostToRest(frame);
+            EXPECT_NEAR(lab.Energy(), sign*soft_energy, 2e-14*soft_energy);
+            EXPECT_NEAR(lab.Components()[3], -sign*soft_energy, 2e-14*soft_energy);
+            EXPECT_NEAR(rest.Energy(), sign*soft_energy, 2e-14*soft_energy);
+            EXPECT_NEAR(rest.Components()[3], sign*soft_energy, 2e-14*soft_energy);
+        }
+    }
+}
+
 TEST(FourMomentum, RestMasslessAndBothEnergySigns) {
     auto frame = FourMomentum::FromMass(2., {0., 0., 0.});
     for (bool negative : {false, true}) {

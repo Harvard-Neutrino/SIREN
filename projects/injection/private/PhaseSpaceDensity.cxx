@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 
@@ -138,20 +139,18 @@ double ConvertDensity(
         double cos_theta_lab =
             (px_A*px + py_A*py + pz_A*pz) / (p_A * p_parent);
 
-        double E_A_lab = daughter_momentum[0];
-        double p_par_lab = p_A * cos_theta_lab;
-        double p_par_rest = gamma_parent * (p_par_lab - beta_parent * E_A_lab);
-        double cos_theta_rest_actual = (p_rest > 0) ? p_par_rest / p_rest : 0.0;
+        if (!std::isfinite(daughter_momentum[0]))
+            ThrowUnconvertible("daughter energy must be finite", from, to, topology);
 
         auto solutions = SolveLabAngle(
             beta_parent, gamma_parent, p_rest, E_rest,
             m_A, cos_theta_lab);
 
         double best_J = 0.0;
-        double best_dist = 1e30;
+        double best_dist = std::numeric_limits<double>::infinity();
         for (auto const & sol : solutions) {
             if (!sol.valid) continue;
-            double dist = std::abs(sol.cos_theta_rest - cos_theta_rest_actual);
+            double dist = std::abs(sol.p_lab - p_A);
             if (dist < best_dist) {
                 best_dist = dist;
                 best_J = sol.jacobian;
@@ -160,7 +159,7 @@ double ConvertDensity(
         // An unconvertible point must not pass through unconverted.
         if (best_J <= 0.0 || !std::isfinite(best_J))
             ThrowUnconvertible(
-                best_dist > 1e29
+                !std::isfinite(best_dist)
                     ? "no lab<->rest solution matches this record (lab "
                       "angle outside the kinematically allowed cone; "
                       "inconsistent record?)"

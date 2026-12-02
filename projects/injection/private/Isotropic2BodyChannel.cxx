@@ -75,10 +75,12 @@ void Isotropic2BodyChannel::Sample(
     double pz_rest = p_rest * cos_theta;
 
     auto parent = detail::OnShellParent(record);
-    auto daughter = siren::math::FourMomentum::FromMass(
-        m_A, siren::math::Vector3D(px_rest, py_rest, pz_rest)).BoostToLab(parent);
-    siren::dataclasses::SetSecondaryMomentum(record, daughter_index_, daughter);
-    siren::dataclasses::SetSecondaryMomentum(record, 1 - daughter_index_, parent - daughter);
+    auto first = siren::math::FourMomentum::FromMass(
+        m_A, {px_rest, py_rest, pz_rest}).BoostToLab(parent);
+    auto second = siren::math::FourMomentum::FromMass(
+        m_B, {-px_rest, -py_rest, -pz_rest}).BoostToLab(parent);
+    siren::dataclasses::SetSecondaryMomentum(record, daughter_index_, first);
+    siren::dataclasses::SetSecondaryMomentum(record, 1 - daughter_index_, second);
 }
 
 double Isotropic2BodyChannel::Density(

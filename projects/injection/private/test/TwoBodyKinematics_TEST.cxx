@@ -99,6 +99,59 @@ TEST(TwoBodyKinematics, MasslessNoCriticalAngle) {
     EXPECT_EQ(n_valid, 1);
 }
 
+TEST(TwoBodyKinematics, BackwardAndForwardMasslessAberration) {
+    for (double gamma : {750., 999., 5000., 1e8}) {
+        double bg = std::sqrt((gamma-1.)*(gamma+1.));
+        for (double c : {-1., -.9999999999, 0., .9999999999, 1.}) {
+            double d = 1./(gamma+bg) + bg*(1.-c);
+            auto roots = SolveLabAngle(bg/gamma, gamma, .5, .5, 0., c);
+            ASSERT_TRUE(roots[0].valid);
+            EXPECT_FALSE(roots[1].valid);
+            EXPECT_NEAR(roots[0].p_lab, .5/d, 2e-14*(.5/d));
+            EXPECT_NEAR(roots[0].jacobian, d*d, 2e-14*d*d);
+        }
+    }
+}
+
+TEST(TwoBodyKinematics, MassiveCancellationAndFold) {
+    constexpr double gamma = 999.;
+    double bg = std::sqrt((gamma-1.)*(gamma+1.)), beta = bg/gamma;
+    constexpr double p = .5, m = 1e-5;
+    double e = std::hypot(p,m);
+    auto back = SolveLabAngle(beta, gamma, p, e, m, -1.);
+    ASSERT_TRUE(back[0].valid);
+    EXPECT_FALSE(back[1].valid);
+    double exp_eta = gamma + bg;
+    double expected = ((e+p)/exp_eta - exp_eta*m*(m/(e+p)))/2.;
+    EXPECT_NEAR(back[0].p_lab, expected, 1e-13*expected);
+    EXPECT_NEAR(back[0].cos_theta_rest, -1., 1e-13);
+
+    // Just inside the fold both roots must survive, with opposite rest-angle branches.
+    constexpr double mass = .25;
+    double energy = std::hypot(p,mass);
+    auto forward = SolveLabAngle(beta, gamma, p, energy, mass, 1.);
+    for (int branch : {0, 1}) {
+        double sign = branch == 0 ? 1. : -1.;
+        double momentum = bg*energy + sign*gamma*p;
+        double jacobian = p*p*std::abs(gamma*p + sign*bg*energy)/std::pow(momentum, 3);
+        ASSERT_TRUE(forward[branch].valid);
+        EXPECT_NEAR(forward[branch].p_lab, momentum, 2e-14*momentum);
+        EXPECT_NEAR(forward[branch].cos_theta_rest, sign, 2e-14);
+        EXPECT_NEAR(forward[branch].jacobian, jacobian, 2e-14*jacobian);
+    }
+    double sin_critical = p/(bg*mass);
+    double critical = std::sqrt((1.-sin_critical)*(1.+sin_critical));
+    auto inside = SolveLabAngle(beta,gamma,p,energy,mass,critical+1e-10);
+    ASSERT_TRUE(inside[0].valid);
+    ASSERT_TRUE(inside[1].valid);
+    EXPECT_GT(inside[0].p_lab, inside[1].p_lab);
+    EXPECT_GT(inside[0].jacobian, 0.);
+    EXPECT_GT(inside[1].jacobian, 0.);
+    auto outside = SolveLabAngle(beta,gamma,p,energy,mass,critical-1e-10);
+    EXPECT_FALSE(outside[0].valid);
+    EXPECT_FALSE(outside[1].valid);
+}
+
 TEST(TwoBodyKinematics, MassiveTwoSolutions) {
     // For massive daughters when beta_parent > beta_daughter_rest,
     // lab angles below the critical angle should have two solutions.
