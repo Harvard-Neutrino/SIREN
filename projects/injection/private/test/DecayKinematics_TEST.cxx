@@ -22,6 +22,50 @@ namespace {
 using siren::dataclasses::InteractionRecord;
 using siren::injection::test::TwoBodyDecayRecord;
 
+TEST(DecayKinematics, IsotropicBoostPreservesEitherSoftDaughter) {
+    siren::injection::Isotropic2BodyChannel channel;
+    auto sample = [&](InteractionRecord &record) {
+        channel.Sample(std::make_shared<siren::utilities::SIREN_random>(173), nullptr, record);
+    };
+    auto record = TwoBodyDecayRecord();
+    record.primary_mass = 1.;
+    record.primary_momentum = {1., 0., 0., 0.};
+    record.secondary_masses = {0., 0.};
+    sample(record);
+    auto first = record.secondary_momenta[0];
+    double norm = std::hypot(first[1], first[2], first[3]);
+    constexpr double gamma = 1e8;
+    double p = std::sqrt((gamma-1.)*(gamma+1.));
+    double expected = .5 / (gamma+p);
+    for (int index : {0, 1}) {
+        double direction = index == 0 ? -p : p;
+        record.primary_momentum = {gamma, direction*first[1]/norm,
+            direction*first[2]/norm, direction*first[3]/norm};
+        sample(record);
+        EXPECT_NEAR(record.secondary_momenta[index][0], expected, 2e-12*expected);
+        EXPECT_GT(channel.Density(nullptr, record), 0.);
+    }
+}
+
+TEST(DecayKinematics, ForwardLabDensityUsesTheObservedMassiveBranch) {
+    using namespace siren::injection;
+    auto record = TwoBodyDecayRecord();
+    constexpr double gamma = 1e10, mass = .25, energy = .5;
+    double p = std::sqrt((energy - mass)*(energy + mass));
+    record.primary_mass = 1.;
+    record.primary_momentum = {gamma, 0., 0., gamma};
+    record.secondary_masses = {mass, mass};
+    for (double sign : {-1., 1.}) {
+        double observed = gamma*(energy + sign*p);
+        double other = gamma*(energy - sign*p);
+        record.secondary_momenta = {{observed, 0., 0., observed}, {other, 0., 0., other}};
+        double jacobian = p*p/(observed*observed);
+        double density = ConvertDensity(1., PhaseSpaceMeasure::SolidAngleLab(0),
+            PhaseSpaceMeasure::SolidAngleRest(), PhaseSpaceTopology::Decay2Body, record);
+        EXPECT_NEAR(density, jacobian, 2e-14*jacobian);
+    }
+}
+
 TEST(KinematicInjectionFailure, IsotropicTwoBodyRejectsSubThresholdDecay) {
     siren::injection::Isotropic2BodyChannel channel(0);
     InteractionRecord record = TwoBodyDecayRecord();
