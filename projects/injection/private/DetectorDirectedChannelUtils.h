@@ -15,6 +15,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <memory>
 #include <utility>
 #include <algorithm>
@@ -278,6 +279,14 @@ inline double ConeIntersectionSolidAngle(
     return segment(theta1, theta2) + segment(theta2, theta1);
 }
 
+inline std::pair<double, double> DirectedRestKinematics(
+    double parent_mass, double daughter_mass, double other_mass, std::optional<double> scattering_p)
+{
+    if (scattering_p) return {*scattering_p, std::hypot(daughter_mass, *scattering_p)};
+    return {TwoBodyRestMomentum(parent_mass, daughter_mass, other_mass),
+            TwoBodyRestEnergy(parent_mass, daughter_mass, other_mass)};
+}
+
 // Classify the geometric relationship between the bounding cone
 // (around the target) and the kinematic cone (around the parent
 // direction) for a single 2-body sub-step.
@@ -288,13 +297,13 @@ inline DirectedGeometry ComputeDirectedRegime(
     double daughter_mass,
     double other_mass,
     siren::math::Vector3D const & decay_pos,
-    siren::geometry::Geometry const & target)
+    siren::geometry::Geometry const & target,
+    std::optional<double> scattering_p = std::nullopt)
 {
     DirectedGeometry geo;
     geo.inside_geometry = false;
 
-    double p_rest = TwoBodyRestMomentum(parent_mass, daughter_mass, other_mass);
-    double E_rest = TwoBodyRestEnergy(parent_mass, daughter_mass, other_mass);
+    auto [p_rest, E_rest] = DirectedRestKinematics(parent_mass, daughter_mass, other_mass, scattering_p);
     double p_parent = std::sqrt(parent_px*parent_px + parent_py*parent_py + parent_pz*parent_pz);
 
     // Parent at rest
@@ -406,7 +415,8 @@ inline DirectedGeometry ClassifyDirectedRegime(
     double parent_px, double parent_py, double parent_pz,
     double parent_mass, double daughter_mass, double other_mass,
     siren::math::Vector3D const & decay_pos,
-    siren::geometry::Geometry const & target)
+    siren::geometry::Geometry const & target,
+    std::optional<double> scattering_p = std::nullopt)
 {
     // Beyond this bound the analytic lab-angle inverse loses precision.
     // Both sampling and density use the full isotropic rest-frame proposal.
@@ -416,7 +426,7 @@ inline DirectedGeometry ClassifyDirectedRegime(
         return fallback;
     }
     return ComputeDirectedRegime(parent_E, parent_px, parent_py, parent_pz,
-        parent_mass, daughter_mass, other_mass, decay_pos, target);
+        parent_mass, daughter_mass, other_mass, decay_pos, target, scattering_p);
 }
 
 // Regimes where the directed 2-body step produces a DIRECTIONAL proposal,
@@ -493,11 +503,10 @@ inline DirectedStepResult IsotropicBoostStep(
     double parent_px, double parent_py, double parent_pz,
     double parent_mass,
     double daughter_mass,
-    double other_mass,
+    double other_mass, double p_rest,
     std::shared_ptr<siren::utilities::SIREN_random> random)
 {
     DirectedStepResult result;
-    double p_rest = TwoBodyRestMomentum(parent_mass, daughter_mass, other_mass);
     double p_parent = std::sqrt(parent_px*parent_px + parent_py*parent_py + parent_pz*parent_pz);
 
     double cos_theta = 2.0 * random->Uniform(0, 1) - 1.0;
@@ -553,7 +562,8 @@ inline DirectedStepResult SampleDirectedStep(
     DetectorDirected2BodyChannel::Mode mode,
     std::shared_ptr<siren::utilities::SIREN_random> random,
     DirectedBranchSelection branch_selection =
-        DirectedBranchSelection::InverseJacobianWeighted)
+        DirectedBranchSelection::InverseJacobianWeighted,
+    std::optional<double> scattering_p = std::nullopt)
 {
     if (!HasTwoBodyStepPhaseSpace(parent_mass, daughter_mass, other_mass)) {
         throw siren::utilities::InjectionFailure(
@@ -562,14 +572,13 @@ inline DirectedStepResult SampleDirectedStep(
     }
 
     DirectedStepResult result;
-    double p_rest = TwoBodyRestMomentum(parent_mass, daughter_mass, other_mass);
-    double E_rest = TwoBodyRestEnergy(parent_mass, daughter_mass, other_mass);
+    auto [p_rest, E_rest] = DirectedRestKinematics(parent_mass, daughter_mass, other_mass, scattering_p);
     double p_parent = std::sqrt(parent_px*parent_px + parent_py*parent_py + parent_pz*parent_pz);
 
     DirectedGeometry geo = ClassifyDirectedRegime(
         parent_E, parent_px, parent_py, parent_pz,
         parent_mass, daughter_mass, other_mass,
-        decay_pos, target);
+        decay_pos, target, scattering_p);
 
     // ---- Isotropic regimes: sample uniformly in rest frame ----
     if (geo.regime == DirectedRegime::Disjoint ||
@@ -577,7 +586,7 @@ inline DirectedStepResult SampleDirectedStep(
         (geo.regime == DirectedRegime::Rest && geo.inside_geometry)) {
 
         return IsotropicBoostStep(parent_px, parent_py, parent_pz,
-                                  parent_mass, daughter_mass, other_mass, random);
+                                  parent_mass, daughter_mass, other_mass, p_rest, random);
     }
 
     // ---- Directed regimes ----
@@ -728,20 +737,20 @@ inline double DensityDirectedStep(
     double target_volume,
     DetectorDirected2BodyChannel::Mode mode,
     DirectedBranchSelection branch_selection =
-        DirectedBranchSelection::InverseJacobianWeighted)
+        DirectedBranchSelection::InverseJacobianWeighted,
+    std::optional<double> scattering_p = std::nullopt)
 {
     if (!HasTwoBodyStepPhaseSpace(parent_mass, daughter_mass, other_mass)) {
         return 0.0;
     }
 
-    double p_rest = TwoBodyRestMomentum(parent_mass, daughter_mass, other_mass);
-    double E_rest = TwoBodyRestEnergy(parent_mass, daughter_mass, other_mass);
+    auto [p_rest, E_rest] = DirectedRestKinematics(parent_mass, daughter_mass, other_mass, scattering_p);
     double p_parent = std::sqrt(parent_px*parent_px + parent_py*parent_py + parent_pz*parent_pz);
 
     DirectedGeometry geo = ClassifyDirectedRegime(
         parent_E, parent_px, parent_py, parent_pz,
         parent_mass, daughter_mass, other_mass,
-        decay_pos, target);
+        decay_pos, target, scattering_p);
 
     // ---- Isotropic regimes ----
     if (geo.regime == DirectedRegime::Disjoint ||
@@ -878,7 +887,7 @@ inline DirectedStepResult SampleAngularSectorStep(
 
     if (!SectorActive(geo.regime, geo.inside_geometry)) {
         return IsotropicBoostStep(parent_px, parent_py, parent_pz,
-                                  parent_mass, daughter_mass, other_mass, random);
+                                  parent_mass, daughter_mass, other_mass, p_rest, random);
     }
 
     // Active: sample within the (u, phi) bin of the bounding cone.
