@@ -73,6 +73,37 @@ TEST(DecayKinematics, BackwardLabDensityUsesTheDeclaredParentFrame) {
     }
 }
 
+TEST(DecayKinematics, LabDensityResolvesAnglesInsideTheForwardBoostCone) {
+    using namespace siren::injection;
+    auto record = TwoBodyDecayRecord();
+    constexpr double mass = 1e-9, gamma = 1e7;
+    const double bg = std::sqrt((gamma-1.)*(gamma+1.));
+    record.primary_mass = mass;
+    record.primary_momentum = {gamma*mass, 0., 0., bg*mass};
+    record.secondary_masses = {0., 0.};
+    auto converted = [&]() {
+        return ConvertDensity(1., PhaseSpaceMeasure::SolidAngleLab(0),
+                              PhaseSpaceMeasure::SolidAngleRest(), PhaseSpaceTopology::Decay2Body, record);
+    };
+    for (double angle : {1e-8, 1e-7, 1e-6}) {
+        double doppler = 1./(gamma+bg) + 2.*bg*std::pow(std::sin(angle/2.), 2);
+        double energy = mass/(2.*doppler);
+        record.secondary_momenta[0] = {energy, energy*std::sin(angle), 0., energy*std::cos(angle)};
+        EXPECT_NEAR(converted(), doppler*doppler, 1e-12*doppler*doppler);
+    }
+
+    const double m = mass/5., p = (mass-m)*(mass+m)/(2.*mass), energy = std::hypot(m,p);
+    record.secondary_masses[0] = m;
+    for (double c : {-.99, .75}) {
+        const double transverse = p*std::sqrt((1.-c)*(1.+c));
+        const double parallel = gamma*p*c + bg*energy;
+        const double k = std::hypot(transverse, parallel);
+        record.secondary_momenta[0] = {std::hypot(k,m), transverse, 0., parallel};
+        double jacobian = p*p*std::abs(gamma*p + bg*energy*c)/std::pow(k, 3);
+        EXPECT_NEAR(converted(), jacobian, 1e-12*jacobian);
+    }
+}
+
 TEST(DecayKinematics, ForwardLabDensityUsesTheObservedMassiveBranch) {
     using namespace siren::injection;
     auto record = TwoBodyDecayRecord();
