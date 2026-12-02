@@ -152,6 +152,28 @@ TEST(TwoBodyKinematics, MassiveCancellationAndFold) {
     EXPECT_FALSE(outside[1].valid);
 }
 
+TEST(TwoBodyKinematics, TwoForwardBranchesWhenRestEnergyRoundsToMass) {
+    constexpr double m = .999, other = .00001;
+    double parent = std::nextafter(m + other, 2.);
+    double p = TwoBodyRestMomentum(parent, m, other);
+    double energy = TwoBodyRestEnergy(parent, m, other);
+    ASSERT_GT(p, 0.);
+    ASSERT_EQ(energy, m);
+    for (double gamma : {2., 999.}) {
+        double bg = std::sqrt((gamma - 1.)*(gamma + 1.));
+        auto solutions = SolveLabAngle(bg/gamma, gamma, p, energy, m, 1.);
+        for (int branch : {0, 1}) {
+            double sign = branch == 0 ? 1. : -1.;
+            double momentum = bg*energy + sign*gamma*p;
+            double jacobian = p*p*std::abs(gamma*p + sign*bg*energy)/std::pow(momentum, 3);
+            ASSERT_TRUE(solutions[branch].valid);
+            EXPECT_NEAR(solutions[branch].p_lab, momentum, 2e-14*momentum);
+            EXPECT_NEAR(solutions[branch].cos_theta_rest, sign, 2e-14);
+            EXPECT_NEAR(solutions[branch].jacobian, jacobian, 2e-14*jacobian);
+        }
+    }
+}
+
 TEST(TwoBodyKinematics, MassiveTwoSolutions) {
     // For massive daughters when beta_parent > beta_daughter_rest,
     // lab angles below the critical angle should have two solutions.

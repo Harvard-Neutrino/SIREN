@@ -58,12 +58,14 @@ std::array<TwoBodyLabSolution, 2> SolveLabAngle(
     const double a = beta * c, b = E_rest * inv_gamma;
     const double abs_c = std::abs(c);
     const double denom = ((1.0 - abs_c) + abs_c * one_minus_beta) * (1.0 + std::abs(a));
-    const double mass_term = m_daughter * std::sqrt(denom);
-    double disc = (b - mass_term) * (b + mass_term);
+    const double sin_squared = (1.0 - abs_c) * (1.0 + abs_c);
+    const double rest_term = p_rest * inv_gamma;
+    const double mass_term = m_daughter * beta * std::sqrt(sin_squared);
+    double disc = (rest_term - mass_term) * (rest_term + mass_term);
     if (!std::isfinite(disc) || !(denom > 0)) return solutions;
     if (disc < 0.0) {
         const double tol = 32.0 * std::numeric_limits<double>::epsilon()
-            * std::max(b*b, mass_term*mass_term);
+            * std::max(rest_term*rest_term, mass_term*mass_term);
         if (disc < -tol) return solutions;
         disc = 0.0;
     }
@@ -73,12 +75,14 @@ std::array<TwoBodyLabSolution, 2> SolveLabAngle(
 
     // Evaluate the larger root directly and use their product for the smaller.
     const double large = q / denom;
-    const double small = disc == 0.0 ? large : ((m_daughter-b)*(m_daughter+b)) / q;
+    const double mass_beta = m_daughter * beta;
+    const double small = disc == 0.0 ? large : ((mass_beta-rest_term)*(mass_beta+rest_term)) / q;
     const int large_branch = std::signbit(a) ? 1 : 0;
     for (int branch = 0; branch < 2; ++branch) {
         const double p = branch == large_branch ? large : small;
         if (!(p > 0.0) || !std::isfinite(p)) continue;
-        const double cosine = (p*c*inv_gamma - beta*E_rest)/p_rest;
+        const double signed_root = branch == 0 ? root : -root;
+        const double cosine = (c*inv_gamma*signed_root - beta*E_rest*sin_squared) / denom / p_rest;
         if (!std::isfinite(cosine) || std::abs(cosine) > 1.0 + 1e-10) continue;
         // On either root |p - beta*c*E_lab| equals the square root of the discriminant.
         const double jacobian = (gamma*root/p)*(p_rest/p);
