@@ -95,3 +95,34 @@ def test_secondary_replacement_is_transactional(tmp_path):
     with pytest.raises(RuntimeError, match="Duplicate"):
         generator.SetSecondaryProcesses([valid, valid])
     assert list(generator.GetSecondaryProcessMap()) == [primary.primary_type]
+
+
+@pytest.mark.parametrize("source_kind", ["custom", "late_csv", "early_csv"])
+def test_creation_survival_requires_a_known_origin_before_vertex(tmp_path, source_kind):
+    class ClippedOrigin(dist.VertexPositionDistribution):
+        def ProvidedVariables(self):
+            return {dist.DistributionVariable.InitialPosition}
+
+        def Sample(self, random, model, interactions, record):
+            record.initial_position = [0., 0., 9.]
+
+    generator = facade(tmp_path)
+    bounded = generator.primary.distributions[-1]
+    direction = dist.FixedDirection([0., 0., 1.])
+    path = tmp_path / "origin.csv"
+    path.write_text("x0,y0,z0\n0,0,0\n")
+    origin = (ClippedOrigin() if source_kind == "custom"
+              else dist.PrimaryExternalDistribution(str(path)))
+    positions = [bounded, origin] if source_kind == "late_csv" else [origin, bounded]
+    generator.primary.distributions = [
+        dist.PrimaryMass(1.), dist.Monoenergetic(math.sqrt(10.)), direction, *positions
+    ]
+    if source_kind == "early_csv":
+        row = generator.generate(1, on_failure="raise")[0].tree[0].record
+        assert row.primary_initial_position == [0., 0., 0.]
+    elif source_kind == "late_csv":
+        with pytest.raises(ValueError, match="requires variables.*InitialPosition"):
+            generator.engine
+    else:
+        with pytest.raises(siren.errors.ConfigurationError, match="creation point"):
+            generator.engine
