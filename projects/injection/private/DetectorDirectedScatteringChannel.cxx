@@ -49,47 +49,53 @@ FourMomentum BeamMomentum(siren::dataclasses::InteractionRecord const & record) 
     return *beam;
 }
 
-// Collinear Q^2 from the light-cone components E+p and m^2/(E+p).
-double CollinearQ2(double plus1, double plus3, double m1, double m3) {
-    return (plus1 - plus3) * (m3 * (m3 / plus3) - m1 * (m1 / plus1));
+struct ScatteringCM {
+    double s, incoming, outgoing;
+    bool Open() const { return incoming > 0.0 && outgoing > 0.0; }
+};
+
+ScatteringCM CenterOfMass(double energy, double m1, double m2, double m3, double m4) {
+    double s = m1*m1 + m2*m2 + 2.*m2*energy;
+    return {s, siren::math::TwoBodyRestMomentumFromS(s, m1, m2),
+               siren::math::TwoBodyRestMomentumFromS(s, m3, m4)};
 }
 
-double ComputeQ2(
-    FourMomentum const & p1,
-    FourMomentum const & p3,
-    double m1,
-    double m3)
+double ComputeQ2(FourMomentum const & p1, FourMomentum const & p3, FourMomentum const & p4,
+                 double m1, double m2, double m3, double m4)
 {
     auto beam = p1.Momentum();
     auto final = p3.Momentum();
     double k1 = beam.magnitude(), k3 = final.magnitude();
-    double q2 = CollinearQ2(p1.Energy() + k1, p3.Energy() + k3, m1, m3);
+    double plus1 = p1.Energy() + k1, plus3 = p3.Energy() + k3;
+    double minus_difference = m3*(m3/plus3) - m1*(m1/plus1);
+    double radial = (plus1 - plus3) * minus_difference;
+    double angular = 0.0;
     if (k1 > 0.0 && k3 > 0.0) {
         auto difference = beam / k1 - final / k3;
-        q2 += k1 * k3 * siren::math::scalar_product(difference, difference);
+        angular = k1 * k3 * siren::math::scalar_product(difference, difference);
     }
-    return q2;
+    double k4 = p4.Momentum().magnitude();
+    if (p4.Energy() > 0.0 && (k4 > 0.0 || m4 > 0.0)) {
+        double t4 = k4 * (k4/(std::hypot(k4, m4) + m4));
+        double recoil_term = 2.*m2*t4, mass_term = (m2-m4)*(m2-m4);
+        // Use the better-conditioned transfer when the hard beam and daughter almost coincide.
+        if (recoil_term + mass_term < (plus1 + plus3) * std::abs(minus_difference))
+            return recoil_term - mass_term;
+    }
+    return radial + angular;
 }
 
-// Kinematic Q^2 limits for the 2->2 process 1 + 2(rest) -> 3 + 4, from
-// the CM scattering angle endpoints (cos_cm = +1 forward -> Q2min,
-// cos_cm = -1 backward -> Q2max).  Q^2 = -(p1 - p3)^2.
-bool Q2Range(double E1, double m1, double m2, double m3, double m4,
+bool Q2Range(ScatteringCM const & cm, double m1, double m2, double m3, double m4,
              double & q2min, double & q2max) {
-    double s = m1 * m1 + m2 * m2 + 2.0 * m2 * E1;
-    if (s <= 0.0) return false;
-    double root_s = std::sqrt(s);
-    if (root_s <= m3 + m4) return false;
-    double E1cm = (s + m1 * m1 - m2 * m2) / (2.0 * root_s);
-    double E3cm = (s + m3 * m3 - m4 * m4) / (2.0 * root_s);
-    double p1cm = siren::math::TwoBodyRestMomentum(root_s, m1, m2);
-    double p3cm = siren::math::TwoBodyRestMomentum(root_s, m3, m4);
-    if (p1cm <= 0.0 || p3cm <= 0.0) return false;
-    q2min = CollinearQ2(E1cm + p1cm, E3cm + p3cm, m1, m3);
-    q2max = q2min + 4.0 * p1cm * p3cm;
-    // Do not clamp the forward endpoint to zero. For unequal initial/final
-    // masses, physical downscattering can have a small timelike-transfer
-    // region where Q^2 = -(p1 - p3)^2 is negative.
+    if (!cm.Open()) return false;
+    double plus1 = std::hypot(m1, cm.incoming) + cm.incoming;
+    double plus3 = std::hypot(m3, cm.outgoing) + cm.outgoing;
+    double minus2 = m2*(m2/(std::hypot(m2, cm.incoming) + cm.incoming));
+    double minus4 = m4*(m4/(std::hypot(m4, cm.outgoing) + cm.outgoing));
+    // In the CM, plus1 + minus2 = plus3 + minus4 = sqrt(s).
+    double difference = plus1 + plus3 < minus2 + minus4 ? plus1 - plus3 : minus4 - minus2;
+    q2min = difference * (m3*(m3/plus3) - m1*(m1/plus1));
+    q2max = q2min + 4.0 * cm.incoming * cm.outgoing;
     return q2max > q2min;
 }
 
@@ -207,15 +213,14 @@ bool DetectorDirectedScatteringChannel::DirectingActive(
     double m2 = record.target_mass;
     double m3 = record.secondary_masses[directed_index_];
     double m4 = record.secondary_masses[other_index];
-    auto total = p1 + FourMomentum::FromMass(m2, {0, 0, 0});
-    double s = record.primary_mass * record.primary_mass + m2 * m2 + 2.0 * m2 * p1.Energy();
-    if (s <= 0.0 || std::sqrt(s) <= m3 + m4) return false;
-    total = FourMomentum::FromMass(std::sqrt(s), p1.Momentum());
+    auto cm = CenterOfMass(p1.Energy(), record.primary_mass, m2, m3, m4);
+    if (!cm.Open()) return false;
+    auto total = FourMomentum::FromMass(std::sqrt(cm.s), p1.Momentum());
 
     siren::math::Vector3D vertex = siren::math::Vector3D(record.interaction_vertex);
     auto geometry = detail::ClassifyDirectedRegime(
         total.Energy(), total.Momentum().GetX(), total.Momentum().GetY(), total.Momentum().GetZ(),
-        std::sqrt(s), m3, m4, vertex, *target_);
+        std::sqrt(cm.s), m3, m4, vertex, *target_, cm.outgoing);
     return detail::IsDirectedStepActive(
         geometry.regime, geometry.inside_geometry);
 }
@@ -242,14 +247,12 @@ void DetectorDirectedScatteringChannel::Sample(
     double m3 = record.secondary_masses[directed_index_];
     double m4 = record.secondary_masses[other_index];
 
-    auto p2 = FourMomentum::FromMass(m2, {0, 0, 0});
-    auto total = p1 + p2;
-    double s = record.primary_mass * record.primary_mass + m2 * m2 + 2.0 * m2 * p1.Energy();
-    if (s <= 0.0 || std::sqrt(s) <= m3 + m4) {
+    auto cm = CenterOfMass(p1.Energy(), m1, m2, m3, m4);
+    if (!cm.Open()) {
         throw siren::utilities::InjectionFailure(
             "DetectorDirectedScatteringChannel: no physical 2->2 phase space");
     }
-    total = FourMomentum::FromMass(std::sqrt(s), p1.Momentum());
+    auto total = FourMomentum::FromMass(std::sqrt(cm.s), p1.Momentum());
 
     siren::math::Vector3D vertex = siren::math::Vector3D(record.interaction_vertex);
 
@@ -259,9 +262,9 @@ void DetectorDirectedScatteringChannel::Sample(
     // pointing is impossible or adds no support restriction.
     auto step = detail::SampleDirectedStep(
         total.Energy(), total.Momentum().GetX(), total.Momentum().GetY(), total.Momentum().GetZ(),
-        std::sqrt(s), m3, m4,
+        std::sqrt(cm.s), m3, m4,
         vertex, *target_, target_volume_, mode_, random,
-        detail::DirectedBranchSelection::Uniform);
+        detail::DirectedBranchSelection::Uniform, cm.outgoing);
 
     auto directed = FourMomentum::FromMass(m3, step.lab_dir * step.p_lab);
     auto other = FourMomentum::FromMass(m4, step.partner);
@@ -269,7 +272,7 @@ void DetectorDirectedScatteringChannel::Sample(
     record.SetSecondaryFourMomentum(directed_index_, directed);
     record.SetSecondaryFourMomentum(other_index, other);
 
-    double Q2 = ComputeQ2(p1, directed, m1, m3);
+    double Q2 = ComputeQ2(p1, directed, other, m1, m2, m3, m4);
     double energy_loss_y = 1.0 - directed.Energy() / p1.Energy();
     double recoil_y = (directed.Energy() - m3) / p1.Energy();
     record.interaction_parameters["energy"] = p1.Energy();
@@ -305,26 +308,23 @@ double DetectorDirectedScatteringChannel::Density(
     double m3 = record.secondary_masses[directed_index_];
     double m4 = record.secondary_masses[other_index];
 
-    auto p2 = FourMomentum::FromMass(m2, {0, 0, 0});
-    auto total = p1 + p2;
-    double s = record.primary_mass * record.primary_mass + m2 * m2 + 2.0 * m2 * p1.Energy();
-    if (s <= 0.0 || std::sqrt(s) <= m3 + m4) return 0.0;
-    total = FourMomentum::FromMass(std::sqrt(s), p1.Momentum());
+    auto cm = CenterOfMass(p1.Energy(), m1, m2, m3, m4);
+    if (!cm.Open()) return 0.0;
+    auto total = FourMomentum::FromMass(std::sqrt(cm.s), p1.Momentum());
 
     siren::math::Vector3D vertex = siren::math::Vector3D(record.interaction_vertex);
 
     double rest_density = detail::DensityDirectedStep(
         total.Energy(), total.Momentum().GetX(), total.Momentum().GetY(), total.Momentum().GetZ(),
-        std::sqrt(s), m3, m4,
+        std::sqrt(cm.s), m3, m4,
         directed.Energy(),
         directed.Momentum().GetX(), directed.Momentum().GetY(), directed.Momentum().GetZ(),
         vertex, *target_, target_volume_, mode_,
-        detail::DirectedBranchSelection::Uniform);
+        detail::DirectedBranchSelection::Uniform, cm.outgoing);
     if (rest_density <= 0.0) return 0.0;
 
     namespace J = siren::injection::phase_space_jacobian;
-    double q2_density = J::SolidAngleRestDensityToMandelstamQ2PhiDensity(
-        rest_density, s, m1, m2, m3, m4);
+    double q2_density = rest_density / (2.0 * cm.incoming * cm.outgoing);
     if (variable_ == Variable::Q2) return q2_density;
     return J::MandelstamQ2DensityToFixedMassYDensity(
         q2_density, m2, p1.Energy());
@@ -342,9 +342,10 @@ void DetectorDirectedScatteringChannel::SampleFromQ2Mapping(
     double m4 = record.secondary_masses[other_index];
     double p1_mag = p1.Momentum().magnitude();
 
+    auto cm = CenterOfMass(p1.Energy(), m1, m2, m3, m4);
     double q2min = 0.0, q2max = 0.0;
     if (p1_mag <= 0.0 ||
-        !Q2Range(p1.Energy(), m1, m2, m3, m4, q2min, q2max)) {
+        !Q2Range(cm, m1, m2, m3, m4, q2min, q2max)) {
         throw siren::utilities::InjectionFailure(
             "DetectorDirectedScatteringChannel: no valid Q2 range for mapping mode");
     }
@@ -377,18 +378,17 @@ void DetectorDirectedScatteringChannel::SampleFromQ2Mapping(
     siren::math::Vector3D x, y;
     detail::SectorPerpFrame(axis, x, y);
     auto transverse = x * std::cos(phi) + y * std::sin(phi);
-    double cm_mass = std::sqrt(m1*m1 + m2*m2 + 2.0*m2*p1.Energy());
-    double cm_p = siren::math::TwoBodyRestMomentum(cm_mass, m3, m4);
+    double cm_p = cm.outgoing;
     auto rest = axis * (cm_p * (backward - forward))
               + transverse * (2.0 * cm_p * std::sqrt(forward * backward));
-    auto frame = FourMomentum::FromMass(cm_mass, p1.Momentum());
+    auto frame = FourMomentum::FromMass(std::sqrt(cm.s), p1.Momentum());
     auto p3 = FourMomentum::FromMass(m3, rest).BoostToLab(frame);
     auto p4 = FourMomentum::FromMass(m4, -rest).BoostToLab(frame);
 
     record.SetSecondaryFourMomentum(directed_index_, p3);
     record.SetSecondaryFourMomentum(other_index, p4);
 
-    double Q2_actual = ComputeQ2(p1, p3, m1, m3);
+    double Q2_actual = ComputeQ2(p1, p3, p4, m1, m2, m3, m4);
     record.interaction_parameters["energy"] = p1.Energy();
     record.interaction_parameters["Q2"] = Q2_actual;
     record.interaction_parameters["bjorken_y"] = 1.0 - p3.Energy() / p1.Energy();
@@ -412,10 +412,11 @@ double DetectorDirectedScatteringChannel::DensityFromQ2Mapping(
     double m3 = record.secondary_masses[directed_index_];
     double m4 = record.secondary_masses[other_index];
 
+    auto cm = CenterOfMass(p1.Energy(), m1, m2, m3, m4);
     double q2min = 0.0, q2max = 0.0;
-    if (!Q2Range(p1.Energy(), m1, m2, m3, m4, q2min, q2max)) return 0.0;
+    if (!Q2Range(cm, m1, m2, m3, m4, q2min, q2max)) return 0.0;
 
-    double Q2 = ComputeQ2(p1, directed, m1, m3);
+    double Q2 = ComputeQ2(p1, directed, record.SecondaryFourMomentum(other_index), m1, m2, m3, m4);
     if (Q2 < q2min || Q2 > q2max) return 0.0;
 
     // The channel reports the full dQ2 dphi proposal density. The mapping is
