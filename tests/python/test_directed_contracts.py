@@ -430,3 +430,54 @@ def test_geometry_scattering_replays_an_open_heavy_daughter_channel():
     assert photon[0] == pytest.approx(expected_energy, rel=2e-13, abs=0)
     assert math.hypot(*photon[1:]) == pytest.approx(expected_energy, rel=2e-13, abs=0)
     assert ch.Density(None, rec) == pytest.approx(1/(8*math.pi*p_in*p_out), rel=2e-13, abs=0)
+
+
+@pytest.mark.parametrize('one_ulp', [False, True])
+@pytest.mark.parametrize('mode', ['Geometry', 'Propagator', 'Tabulated'])
+def test_scattering_uses_the_same_open_invariant_for_generation_and_density(mode, one_ulp):
+    from decimal import Decimal as D, localcontext
+    beam = 2e16 + 4.
+    s = 1. + 2*beam
+    rounded = math.sqrt(s)
+    heavy = math.nextafter(rounded, 0.) if one_ulp else rounded*(1.-2.**-35)
+    channel, rec = scattering_channel_and_record(mode)
+    rec.primary_mass = 0.
+    rec.primary_momentum = [beam, 0., 0., beam]
+    rec.target_mass = 1.
+    rec.secondary_masses = [heavy, 0.]
+    seed = 173
+    with localcontext() as context:
+        context.prec = 80
+        cm = D(s).sqrt()
+        p_in = (D(s)-1)/(2*cm)
+        p_out = (D(s)-D(heavy)**2)/(2*cm)
+        gamma = (D(s)+1)/(2*cm)
+        low = 2*p_out/(gamma+p_in)-1
+        span = 4*p_in*p_out
+        high = low+span
+        u = D(siren.utilities.SIREN_random(seed).Uniform(0., 1.))
+        if mode == 'Geometry':
+            q2 = low + (1-u)*span
+            density = 1/(8*D(math.pi)*p_in*p_out)
+        elif mode == 'Propagator':
+            m2 = D(.2**2)
+            hi = high + m2
+            lo = max(m2+low, D(1e-9)*hi)
+            q2 = 1/((1-u)/lo+u/hi)-m2
+            density = 1/((1/lo-1/hi)*(q2+m2)**2*2*D(math.pi))
+        else:
+            upper = min(high, D(10))
+            cdf = D('.5')+(upper-1)/18
+            point = u*cdf
+            q2 = 2*point if point < D('.5') else 1+18*(point-D('.5'))
+            slope = D('.5') if q2 < 1 else D(1)/18
+            density = slope/(cdf*2*D(math.pi))
+        recoil_energy = (1+q2)/2
+    channel.Sample(siren.utilities.SIREN_random(seed), None, rec)
+    photon = rec.secondary_momenta[1]
+    assert photon[0] == pytest.approx(float(recoil_energy), rel=2e-12, abs=0)
+    assert math.hypot(*photon[1:]) == pytest.approx(photon[0], rel=2e-14)
+    assert rec.interaction_parameters['Q2'] == pytest.approx(float(q2), rel=2e-12, abs=2e-14)
+    # The propagator density is quadratic in the inverse distance to its pole.
+    assert channel.Density(None, rec) == pytest.approx(float(density),
+                                                       rel=2e-7 if mode == 'Propagator' else 2e-12)
