@@ -1,5 +1,7 @@
 #include "SIREN/injection/PhaseSpaceChannel.h"
 
+#include "OnShellDecayKinematics.h"
+
 #include "SIREN/dataclasses/InteractionRecord.h"
 #include "SIREN/injection/PhaseSpaceJacobian.h"
 #include "SIREN/injection/TwoBodyKinematics.h"
@@ -107,13 +109,14 @@ double ConvertDensity(
         double p_rest = TwoBodyRestMomentum(M, m_A, m_B);
         double E_rest = TwoBodyRestEnergy(M, m_A, m_B);
 
-        double E_parent = record.primary_momentum[0];
+        if (!detail::OnShellParentValid(record))
+            ThrowUnconvertible("invalid on-shell two-body decay parent", from, to, topology);
         double px = record.primary_momentum[1];
         double py = record.primary_momentum[2];
         double pz = record.primary_momentum[3];
-        double p_parent = std::sqrt(px*px + py*py + pz*pz);
+        double p_parent = std::hypot(px, py, pz);
         // Parent at rest: lab and rest frames coincide.
-        if (p_parent < 1e-15) return density;
+        if (p_parent == 0.0) return density;
 
         if (!(p_rest > 0.0))
             ThrowUnconvertible(
@@ -121,6 +124,7 @@ double ConvertDensity(
                 "threshold for these daughter masses",
                 from, to, topology);
 
+        double E_parent = std::hypot(M, p_parent);
         double beta_parent = p_parent / E_parent;
         double gamma_parent = E_parent / M;
 
@@ -129,15 +133,16 @@ double ConvertDensity(
         double px_A = daughter_momentum[1];
         double py_A = daughter_momentum[2];
         double pz_A = daughter_momentum[3];
-        double p_A = std::sqrt(px_A*px_A + py_A*py_A + pz_A*pz_A);
-        if (p_A < 1e-15)
+        double p_A = std::hypot(px_A, py_A, pz_A);
+        if (!(p_A > 0.0) || !std::isfinite(p_A))
             ThrowUnconvertible(
-                "daughter momentum is degenerate (|p| ~ 0), so the lab "
+                "daughter momentum is zero or non-finite, so the lab "
                 "angle is undefined for this record",
                 from, to, topology);
 
         double cos_theta_lab =
-            (px_A*px + py_A*py + pz_A*pz) / (p_A * p_parent);
+            (px_A / p_A) * (px / p_parent) + (py_A / p_A) * (py / p_parent)
+            + (pz_A / p_A) * (pz / p_parent);
 
         if (!std::isfinite(daughter_momentum[0]))
             ThrowUnconvertible("daughter energy must be finite", from, to, topology);

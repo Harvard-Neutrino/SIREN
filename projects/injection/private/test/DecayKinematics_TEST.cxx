@@ -47,6 +47,32 @@ TEST(DecayKinematics, IsotropicBoostPreservesEitherSoftDaughter) {
     }
 }
 
+TEST(DecayKinematics, BackwardLabDensityUsesTheDeclaredParentFrame) {
+    using namespace siren::injection;
+    auto record = TwoBodyDecayRecord();
+    record.secondary_masses = {0., 0.};
+    for (double mass : {1., 1e-9}) {
+        double gamma = mass == 1. ? 500. : 1e7;
+        double boost_momentum = std::sqrt((gamma - 1.) * (gamma + 1.));
+        double doppler = gamma + boost_momentum;
+        double soft = 0.5 * mass / doppler;
+        double hard = 0.5 * mass * doppler;
+        record.primary_mass = mass;
+        record.secondary_momenta = {{soft, 0., 0., -soft}, {hard, 0., 0., hard}};
+        for (double rounding : {-1e-5, 0., 1e-5}) {
+            record.primary_momentum = {mass * gamma * (1. + rounding), 0., 0.,
+                                       mass * boost_momentum};
+            double density = ConvertDensity(1., PhaseSpaceMeasure::SolidAngleLab(0),
+                PhaseSpaceMeasure::SolidAngleRest(), PhaseSpaceTopology::Decay2Body, record);
+            EXPECT_NEAR(density, doppler * doppler, 2e-14 * doppler * doppler);
+        }
+        record.primary_momentum[0] *= 1.01;
+        EXPECT_THROW(ConvertDensity(1., PhaseSpaceMeasure::SolidAngleLab(0),
+            PhaseSpaceMeasure::SolidAngleRest(), PhaseSpaceTopology::Decay2Body, record),
+            siren::utilities::MeasureCompatibilityError);
+    }
+}
+
 TEST(DecayKinematics, ForwardLabDensityUsesTheObservedMassiveBranch) {
     using namespace siren::injection;
     auto record = TwoBodyDecayRecord();
