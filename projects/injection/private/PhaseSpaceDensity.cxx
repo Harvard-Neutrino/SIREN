@@ -4,7 +4,7 @@
 
 #include "SIREN/dataclasses/InteractionRecord.h"
 #include "SIREN/injection/PhaseSpaceJacobian.h"
-#include "SIREN/injection/TwoBodyKinematics.h"
+#include "TwoBodyKinematicsDetail.h"
 #include "SIREN/utilities/Errors.h"
 
 #include <algorithm>
@@ -140,16 +140,12 @@ double ConvertDensity(
                 "angle is undefined for this record",
                 from, to, topology);
 
-        double cos_theta_lab =
-            (px_A / p_A) * (px / p_parent) + (py_A / p_A) * (py / p_parent)
-            + (pz_A / p_A) * (pz / p_parent);
-
         if (!std::isfinite(daughter_momentum[0]))
             ThrowUnconvertible("daughter energy must be finite", from, to, topology);
 
-        auto solutions = SolveLabAngle(
-            beta_parent, gamma_parent, p_rest, E_rest,
-            m_A, cos_theta_lab);
+        auto solutions = detail::SolveLabAngleFromMomenta(
+            beta_parent, gamma_parent, p_rest, E_rest, m_A,
+            {px, py, pz}, {px_A, py_A, pz_A});
 
         double best_J = 0.0;
         double best_dist = std::numeric_limits<double>::infinity();
