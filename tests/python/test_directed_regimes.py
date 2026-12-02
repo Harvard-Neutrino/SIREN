@@ -500,3 +500,36 @@ def test_tiling_covers_separated_regions_single_misses():
     tiled = dt.build_subtraction_tiling([A, B], volume_fn=lambda g: 8.0)
     ti_A, ti_B = directed_hits(tiled, 33)
     assert ti_A > 0.2 and ti_B > 0.2              # tiling directs at BOTH
+
+
+@pytest.mark.parametrize("mode", [siren.injection.DirectedMode.Cone,
+                                  siren.injection.DirectedMode.Volume])
+def test_backward_massless_density_below_boost_fallback(mode):
+    gamma = 999.
+    width, distance = 0.02, 30.
+    box = _box_at(0., 0., -distance, width)
+    channel = siren.injection.DetectorDirected2BodyChannel(box, 0, mode)
+    rec = _make_record(0., M_V1 * gamma)
+    boost_momentum = math.sqrt((gamma - 1.) * (gamma + 1.))
+
+    for slope in np.linspace(0., 0.4 * width / distance, 17):
+        cos_lab = -1. / math.hypot(1., slope)
+        doppler = gamma - boost_momentum * cos_lab
+        energy = 0.5 * M_V1 / doppler
+        photon = np.array([energy, -energy * slope * cos_lab, 0., energy * cos_lab])
+        rec.secondary_momenta = [photon.tolist(), (rec.primary_momentum - photon).tolist()]
+        if mode == siren.injection.DirectedMode.Cone:
+            sin_squared = 3. * (width / (2. * distance)) ** 2
+            cap_area = 2. * math.pi * sin_squared / (1. + math.sqrt(1. - sin_squared))
+            lab_density = 1. / cap_area
+        else:
+            # These rays enter and leave through the cube's two z faces.
+            near = (distance - width / 2.) / -cos_lab
+            far = (distance + width / 2.) / -cos_lab
+            lab_density = (far - near) * (far**2 + far * near + near**2) / (3. * width**3)
+        assert channel.Density(None, rec) == pytest.approx(lab_density * doppler**2, rel=1e-6)
+
+    rng = siren.utilities.SIREN_random(451)
+    for _ in range(100):
+        channel.Sample(rng, None, rec)
+        assert channel.Density(None, rec) > 0.
