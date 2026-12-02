@@ -284,3 +284,85 @@ def test_scattering_retains_supported_rounded_source(qmode):
     channel.Sample(siren.utilities.SIREN_random(19), None, r)
     assert channel.Density(None, r) > 0.
     np.testing.assert_array_equal(r.primary_momentum, raw)
+
+
+@pytest.mark.parametrize('index', [0, 1])
+@pytest.mark.parametrize('sector', [False, True])
+def test_directed_fallback_preserves_the_soft_partner(index, sector):
+    j = siren.injection
+    gamma = 1e8
+    rec = record3(gamma)
+    signature = rec.signature
+    signature.secondary_types = signature.secondary_types[:2]
+    rec.signature = signature
+    mass = 1.0 - 2.0**-40
+    rec.secondary_masses = [mass, 0.] if index == 0 else [0., mass]
+    rec.secondary_momenta = [[0.] * 4] * 2
+    rec.secondary_helicities = [0., 0.]
+    ch = (j.DetectorDirectedAngularSectorChannel(box(), 0., 1., 0., 2*math.pi, index)
+          if sector else j.DetectorDirected2BodyChannel(box(), index))
+    seed = 173
+    c = 2*siren.utilities.SIREN_random(seed).Uniform(0., 1.) - 1
+    p_star = (1. - mass)*(1. + mass)/2
+    expected = p_star * (gamma - math.sqrt((gamma-1)*(gamma+1))*c)
+    assert not ch.DirectingActive(rec)
+    ch.Sample(siren.utilities.SIREN_random(seed), None, rec)
+    photon = rec.secondary_momenta[1-index]
+    assert photon[0] == pytest.approx(expected, rel=2e-13, abs=0)
+    assert math.hypot(*photon[1:]) == pytest.approx(expected, rel=2e-13, abs=0)
+    assert ch.Density(None, rec) == pytest.approx(1/(4*math.pi))
+
+
+@pytest.mark.parametrize('qmode', ['Propagator', 'Tabulated'])
+def test_q2_mapped_scattering_preserves_soft_recoil(qmode):
+    ch, rec = scattering_channel_and_record(qmode)
+    beam, target = 2e16, 1.
+    rec.primary_mass = 0.
+    rec.primary_momentum = [beam, 0., 0., beam]
+    rec.target_mass = target
+    rec.secondary_masses = [0., target]
+    seed = 318
+    u = siren.utilities.SIREN_random(seed).Uniform(0., 1.)
+    if qmode == 'Propagator':
+        qmax = 4*beam**2/(1+2*beam)
+        hi = qmax + .2**2
+        lo = max(.2**2, 1e-9*hi)
+        expected_q2 = 1/((1-u)/lo + u/hi) - .2**2
+    else:
+        expected_q2 = 2*u if u < .5 else 1 + 18*(u-.5)
+    ch.Sample(siren.utilities.SIREN_random(seed), None, rec)
+    recoil = rec.secondary_momenta[1]
+    assert recoil[0] == pytest.approx(target + expected_q2/(2*target), rel=5e-13)
+    assert math.hypot(target, *recoil[1:]) == pytest.approx(recoil[0], rel=2e-14)
+    assert rec.interaction_parameters['Q2'] == pytest.approx(expected_q2, rel=2e-12)
+    assert ch.Density(None, rec) > 0
+
+
+@pytest.mark.parametrize('recursive', [False, True])
+def test_three_body_boost_retains_soft_subsystem(recursive):
+    j = siren.injection
+    gamma, heavy, seed = 1e8, 1. - 2.**-40, 314
+    rec = record3(gamma)
+    mode = j.ThreeBodyMode.Recursive if recursive else j.ThreeBodyMode.Direct
+    kwargs = dict(spectator_index=0, pair_first_index=1, pair_second_index=2) if recursive else {}
+    ch = j.DetectorDirected3BodyChannel(factorization=mode, target=box(),
+                                        directed_index=int(recursive), **kwargs)
+    rec.secondary_masses = [0., heavy, 0.] if recursive else [heavy, 0., 0.]
+    draw = siren.utilities.SIREN_random(seed)
+    u = draw.Uniform(0., 1.)
+    c = 2*draw.Uniform(0., 1.) - 1
+    if recursive:
+        pair = math.sqrt(heavy**2 + u*(1. - heavy**2))
+        pstar = (1. - pair)*(1. + pair)/2
+        estar = pstar
+    else:
+        pair = math.sqrt(u)*(1.-heavy)
+        pstar = math.sqrt(((1.-heavy)-pair)*((1.-heavy)+pair)
+                          *((1.+heavy)-pair)*((1.+heavy)+pair))/2
+        estar = math.hypot(pstar, pair)
+    expected = gamma*estar - math.sqrt((gamma-1)*(gamma+1))*pstar*c
+    ch.Sample(siren.utilities.SIREN_random(seed), None, rec)
+    observed = (rec.secondary_momenta[0][0] if recursive
+                else sum(p[0] for p in rec.secondary_momenta[1:]))
+    assert observed == pytest.approx(expected, rel=2e-12, abs=0)
+    assert ch.Density(None, rec) > 0

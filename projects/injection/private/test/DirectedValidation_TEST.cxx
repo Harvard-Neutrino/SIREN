@@ -1784,3 +1784,20 @@ TEST(DirectedRejectionExhaustion, ThinVolumeHasTypedSamplingFailure) {
     }
     EXPECT_GT(failures,0);
 }
+
+TEST(DirectedKinematics, MatchTheMeasuredMomentumOfEitherNearThresholdBranch) {
+    using namespace siren::injection;
+    constexpr double gamma = 999., m = .999, other = .00001;
+    const double frame_p = std::sqrt((gamma-1.)*(gamma+1.));
+    const double parent = std::nextafter(m + other, 2.);
+    const double p = TwoBodyRestMomentum(parent, m, other);
+    const double energy = TwoBodyRestEnergy(parent, m, other);
+    auto solutions = SolveLabAngle(frame_p/gamma, gamma, p, energy, m, 1.);
+    for (int branch : {0, 1}) {
+        const double sign = branch == 0 ? 1. : -1.;
+        const double observed = frame_p*energy + sign*gamma*p;
+        ASSERT_TRUE(solutions[branch].valid);
+        EXPECT_EQ(detail::MatchDirectedSolution(solutions, observed, std::hypot(observed, m),
+                                                m, frame_p/gamma, gamma, 1., p), branch);
+    }
+}

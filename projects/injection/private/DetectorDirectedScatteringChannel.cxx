@@ -52,10 +52,9 @@ FourMomentum BeamMomentum(siren::dataclasses::InteractionRecord const & record) 
     return *beam;
 }
 
-double MomentumMagnitude(double e, double m) {
-    double p2 = e * e - m * m;
-    if (p2 <= 0.0) return 0.0;
-    return std::sqrt(p2);
+// Collinear Q^2 from the light-cone components E+p and m^2/(E+p).
+double CollinearQ2(double plus1, double plus3, double m1, double m3) {
+    return (plus1 - plus3) * (m3 * (m3 / plus3) - m1 * (m1 / plus1));
 }
 
 double ComputeQ2(
@@ -64,26 +63,15 @@ double ComputeQ2(
     double m1,
     double m3)
 {
-    return 2.0 * (p1.Energy() * p3.Energy() - p1.Momentum() * p3.Momentum()) - m1 * m1 - m3 * m3;
-}
-
-double CosThetaFromQ2(
-    double Q2,
-    double E1,
-    double p1_mag,
-    double m1,
-    double m2,
-    double m3,
-    double m4)
-{
-    if (m2 <= 0.0 || p1_mag <= 0.0) {
-        return std::numeric_limits<double>::quiet_NaN();
+    auto beam = p1.Momentum();
+    auto final = p3.Momentum();
+    double k1 = beam.magnitude(), k3 = final.magnitude();
+    double q2 = CollinearQ2(p1.Energy() + k1, p3.Energy() + k3, m1, m3);
+    if (k1 > 0.0 && k3 > 0.0) {
+        auto difference = beam / k1 - final / k3;
+        q2 += k1 * k3 * siren::math::scalar_product(difference, difference);
     }
-    double E4 = (Q2 + m2 * m2 + m4 * m4) / (2.0 * m2);
-    double E3 = E1 + m2 - E4;
-    double p3_mag = MomentumMagnitude(E3, m3);
-    if (p3_mag <= 0.0) return std::numeric_limits<double>::quiet_NaN();
-    return (E1 * E3 - 0.5 * (Q2 + m1 * m1 + m3 * m3)) / (p1_mag * p3_mag);
+    return q2;
 }
 
 // Kinematic Q^2 limits for the 2->2 process 1 + 2(rest) -> 3 + 4, from
@@ -97,13 +85,11 @@ bool Q2Range(double E1, double m1, double m2, double m3, double m4,
     if (root_s <= m3 + m4) return false;
     double E1cm = (s + m1 * m1 - m2 * m2) / (2.0 * root_s);
     double E3cm = (s + m3 * m3 - m4 * m4) / (2.0 * root_s);
-    double p1cm = MomentumMagnitude(E1cm, m1);
-    double p3cm = MomentumMagnitude(E3cm, m3);
+    double p1cm = TwoBodyRestMomentum(root_s, m1, m2);
+    double p3cm = TwoBodyRestMomentum(root_s, m3, m4);
     if (p1cm <= 0.0 || p3cm <= 0.0) return false;
-    // Q^2 = -(m1^2 + m3^2 - 2 E1cm E3cm + 2 p1cm p3cm cos_cm)
-    double base = m1 * m1 + m3 * m3 - 2.0 * E1cm * E3cm;
-    q2min = -(base + 2.0 * p1cm * p3cm);   // cos_cm = +1
-    q2max = -(base - 2.0 * p1cm * p3cm);   // cos_cm = -1
+    q2min = CollinearQ2(E1cm + p1cm, E3cm + p3cm, m1, m3);
+    q2max = q2min + 4.0 * p1cm * p3cm;
     // Do not clamp the forward endpoint to zero. For unequal initial/final
     // masses, physical downscattering can have a small timelike-transfer
     // region where Q^2 = -(p1 - p3)^2 is negative.
@@ -128,19 +114,6 @@ bool RestrictToAbovePropagatorPole(
     double q2_floor = -mediator_mass_squared + 1e-9 * span_above;
     if (q2min < q2_floor) q2min = q2_floor;
     return q2max > q2min;
-}
-
-// Construct a unit direction at polar angle theta (cos_theta) from the
-// beam axis, with the given azimuth phi about that axis.
-siren::math::Vector3D DirectionAtPolarAngle(
-    siren::math::Vector3D const & beam, double cos_theta, double phi) {
-    siren::math::Vector3D z = beam.normalized();
-    siren::math::Vector3D x, y;
-    detail::SectorPerpFrame(z, x, y);
-    double sin_theta = std::sqrt(std::max(0.0, 1.0 - cos_theta * cos_theta));
-    return (z * cos_theta
-            + x * (sin_theta * std::cos(phi))
-            + y * (sin_theta * std::sin(phi))).normalized();
 }
 
 } // anonymous namespace
@@ -295,7 +268,7 @@ void DetectorDirectedScatteringChannel::Sample(
         detail::DirectedBranchSelection::Uniform);
 
     auto directed = FourMomentum::FromMass(m3, step.lab_dir * step.p_lab);
-    auto other = total - directed;
+    auto other = FourMomentum::FromMass(m4, step.partner);
 
     SetSecondaryMomentum(record, directed_index_, directed);
     SetSecondaryMomentum(record, other_index, other);
@@ -380,6 +353,7 @@ void DetectorDirectedScatteringChannel::SampleFromQ2Mapping(
             "DetectorDirectedScatteringChannel: no valid Q2 range for mapping mode");
     }
 
+    const double physical_min = q2min;
     double Q2;
     if (q2_mode_ == Q2Mode::Propagator) {
         double m_med2 = mediator_mass_ * mediator_mass_;
@@ -399,29 +373,21 @@ void DetectorDirectedScatteringChannel::SampleFromQ2Mapping(
         Q2 = map.Forward(random->Uniform(0.0, 1.0));
     }
 
-    double cos_theta = CosThetaFromQ2(Q2, p1.Energy(), p1_mag, m1, m2, m3, m4);
-    if (!std::isfinite(cos_theta)) {
-        // Numerical edge: clamp into the physical range.
-        cos_theta = std::max(-1.0, std::min(1.0, cos_theta));
-    }
-    cos_theta = std::max(-1.0, std::min(1.0, cos_theta));
-
+    double span = q2max - physical_min;
+    double forward = std::clamp((Q2 - physical_min) / span, 0.0, 1.0);
+    double backward = std::clamp((q2max - Q2) / span, 0.0, 1.0);
     double phi = random->Uniform(0.0, detail::kTwoPi);
-    siren::math::Vector3D dir = DirectionAtPolarAngle(p1.Momentum(), cos_theta, phi);
-
-    // With the polar angle (hence Q^2) fixed, the outgoing energy follows
-    // from 2->2 kinematics: E3 = E1 + m2 - E4, E4 = (Q2 + m2^2 + m4^2)/(2 m2).
-    double E4 = (Q2 + m2 * m2 + m4 * m4) / (2.0 * m2);
-    double E3 = p1.Energy() + m2 - E4;
-    double p3_mag = MomentumMagnitude(E3, m3);
-    if (p3_mag <= 0.0) {
-        throw siren::utilities::InjectionFailure(
-            "DetectorDirectedScatteringChannel: unphysical outgoing momentum in mapping mode");
-    }
-
-    auto p3 = FourMomentum::FromMass(m3, dir * p3_mag);
-    auto p2 = FourMomentum::FromMass(m2, {0, 0, 0});
-    auto p4 = p1 + p2 - p3;
+    auto axis = p1.Momentum() / p1_mag;
+    siren::math::Vector3D x, y;
+    detail::SectorPerpFrame(axis, x, y);
+    auto transverse = x * std::cos(phi) + y * std::sin(phi);
+    double cm_mass = std::sqrt(m1*m1 + m2*m2 + 2.0*m2*p1.Energy());
+    double cm_p = TwoBodyRestMomentum(cm_mass, m3, m4);
+    auto rest = axis * (cm_p * (backward - forward))
+              + transverse * (2.0 * cm_p * std::sqrt(forward * backward));
+    auto frame = FourMomentum::FromMass(cm_mass, p1.Momentum());
+    auto p3 = FourMomentum::FromMass(m3, rest).BoostToLab(frame);
+    auto p4 = FourMomentum::FromMass(m4, -rest).BoostToLab(frame);
 
     SetSecondaryMomentum(record, directed_index_, p3);
     SetSecondaryMomentum(record, other_index, p4);
