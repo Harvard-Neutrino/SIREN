@@ -104,3 +104,34 @@ def test_origin_only_csv_requires_a_separate_vertex_sampler(tmp_path):
     for positions in ([origin, vertex], [vertex, origin]):
         lo, hi = injector(positions).PrimaryInjectionBounds(dataclasses.InteractionRecord())
         assert (lo.GetX(), hi.GetX()) == (97., 97.)
+
+
+class OriginAndLength(distributions.VertexPositionDistribution):
+    def ProvidedVariables(self):
+        return {distributions.DistributionVariable.InitialPosition}
+
+    def Sample(self, random, model, interactions, record):
+        record.initial_position = [1., 0., 0.]
+        record.length = 2.
+
+    def InjectionBounds(self, model, interactions, record):
+        x, y, z = record.primary_initial_position
+        return Vector3D(x, y, z), Vector3D(x + 4., y, z)
+
+
+@pytest.mark.parametrize("csv_last, expected_origin", [(True, 3.), (False, 1.)])
+def test_origin_csv_and_implicit_vertex_keep_sampler_bounds(tmp_path, csv_last, expected_origin):
+    path = tmp_path / "origin.csv"
+    path.write_text("x0,y0,z0\n3,0,0\n")
+    origin = distributions.PrimaryExternalDistribution(str(path))
+    path = tmp_path / "parameters.csv"
+    path.write_text("tag\n12\n")
+    parameters = distributions.PrimaryExternalDistribution(str(path))
+    sampler = OriginAndLength()
+    positions = [sampler, origin] if csv_last else [origin, sampler]
+    engine = injector([*positions, parameters])
+    row = engine.GenerateEvent().tree[0].record
+    assert row.primary_initial_position == [expected_origin, 0., 0.]
+    assert row.interaction_vertex == [expected_origin + 2., 0., 0.]
+    lo, hi = engine.PrimaryInjectionBounds(row)
+    assert (lo.GetX(), hi.GetX()) == (expected_origin, expected_origin + 4.)

@@ -97,6 +97,7 @@ Injector::Injector(
 std::shared_ptr<distributions::VertexPositionDistribution> Injector::FindPrimaryVertexDistribution(std::shared_ptr<siren::injection::PrimaryInjectionProcess> process) {
     std::shared_ptr<distributions::VertexPositionDistribution> vertex_distribution;
     std::shared_ptr<distributions::VertexPositionDistribution> initial_position_only;
+    bool has_external_origin = false;
     for(auto distribution : process->GetPrimaryInjectionDistributions()) {
         std::set<distributions::DistributionVariable> variables = distribution->ProvidedVariables();
         std::shared_ptr<distributions::VertexPositionDistribution> position_distribution =
@@ -109,17 +110,19 @@ std::shared_ptr<distributions::VertexPositionDistribution> Injector::FindPrimary
             }
             vertex_distribution = position_distribution;
         } else if(position_distribution && variables.count(distributions::DistributionVariable::InitialPosition)) {
-            initial_position_only = position_distribution;
+            if(std::dynamic_pointer_cast<distributions::PrimaryExternalDistribution>(position_distribution))
+                has_external_origin = true;
+            else
+                initial_position_only = position_distribution;
         }
     }
     if(vertex_distribution)
         return vertex_distribution;
-    if(initial_position_only) {
-        if(std::dynamic_pointer_cast<distributions::PrimaryExternalDistribution>(initial_position_only))
-            throw siren::utilities::ConfigurationError(
-                "An initial-position-only external table requires a separate vertex sampler");
+    if(initial_position_only)
         return initial_position_only;
-    }
+    if(has_external_origin)
+        throw siren::utilities::ConfigurationError(
+            "An initial-position-only external table requires a separate vertex sampler");
     throw(siren::utilities::AddProcessFailure("No primary vertex distribution specified!"));
 }
 
