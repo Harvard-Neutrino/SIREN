@@ -61,7 +61,7 @@ ScatteringCM CenterOfMass(double energy, double m1, double m2, double m3, double
 }
 
 double ComputeQ2(FourMomentum const & p1, FourMomentum const & p3, FourMomentum const & p4,
-                 double m1, double m2, double m3, double m4)
+                 double m1, double m2, double m3, double m4, double s)
 {
     auto beam = p1.Momentum();
     auto final = p3.Momentum();
@@ -71,8 +71,24 @@ double ComputeQ2(FourMomentum const & p1, FourMomentum const & p3, FourMomentum 
     double radial = (plus1 - plus3) * minus_difference;
     double angular = 0.0;
     if (k1 > 0.0 && k3 > 0.0) {
-        auto difference = beam / k1 - final / k3;
+        auto axis = beam / k1;
+        auto difference = axis - final / k3;
         angular = k1 * k3 * siren::math::scalar_product(difference, difference);
+        if (m1 == 0.0 && m3 == 0.0) {
+            // For nearly parallel oblique rays, component rounding can dominate the angle.
+            double angular_scale = k1 * k3 * (
+                std::abs(axis.GetX() * difference.GetX()) +
+                std::abs(axis.GetY() * difference.GetY()) +
+                std::abs(axis.GetZ() * difference.GetZ()));
+            double gap = std::fma(-m4, m4, s);
+            double energy_scale = std::abs(gap) + 2.0 * m2 * k3;
+            if (energy_scale < angular_scale) {
+                double from_energy = std::fma(-2.0 * m2, k3, gap);
+                double tolerance = 16.0 * std::numeric_limits<double>::epsilon() * angular_scale;
+                if (from_energy >= 0.0 && std::abs(from_energy - angular) <= tolerance)
+                    return from_energy;
+            }
+        }
     }
     double k4 = p4.Momentum().magnitude();
     if (p4.Energy() > 0.0 && (k4 > 0.0 || m4 > 0.0)) {
@@ -272,7 +288,7 @@ void DetectorDirectedScatteringChannel::Sample(
     record.SetSecondaryFourMomentum(directed_index_, directed);
     record.SetSecondaryFourMomentum(other_index, other);
 
-    double Q2 = ComputeQ2(p1, directed, other, m1, m2, m3, m4);
+    double Q2 = ComputeQ2(p1, directed, other, m1, m2, m3, m4, cm.s);
     double energy_loss_y = 1.0 - directed.Energy() / p1.Energy();
     double recoil_y = (directed.Energy() - m3) / p1.Energy();
     record.interaction_parameters["energy"] = p1.Energy();
@@ -388,7 +404,7 @@ void DetectorDirectedScatteringChannel::SampleFromQ2Mapping(
     record.SetSecondaryFourMomentum(directed_index_, p3);
     record.SetSecondaryFourMomentum(other_index, p4);
 
-    double Q2_actual = ComputeQ2(p1, p3, p4, m1, m2, m3, m4);
+    double Q2_actual = ComputeQ2(p1, p3, p4, m1, m2, m3, m4, cm.s);
     record.interaction_parameters["energy"] = p1.Energy();
     record.interaction_parameters["Q2"] = Q2_actual;
     record.interaction_parameters["bjorken_y"] = 1.0 - p3.Energy() / p1.Energy();
@@ -416,7 +432,7 @@ double DetectorDirectedScatteringChannel::DensityFromQ2Mapping(
     double q2min = 0.0, q2max = 0.0;
     if (!Q2Range(cm, m1, m2, m3, m4, q2min, q2max)) return 0.0;
 
-    double Q2 = ComputeQ2(p1, directed, record.SecondaryFourMomentum(other_index), m1, m2, m3, m4);
+    double Q2 = ComputeQ2(p1, directed, record.SecondaryFourMomentum(other_index), m1, m2, m3, m4, cm.s);
     if (Q2 < q2min || Q2 > q2max) return 0.0;
 
     // The channel reports the full dQ2 dphi proposal density. The mapping is
