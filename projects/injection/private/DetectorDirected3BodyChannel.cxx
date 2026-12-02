@@ -1,6 +1,7 @@
 #include "SIREN/injection/DetectorDirected3BodyChannel.h"
 
 #include "DetectorDirectedChannelUtils.h"
+#include "OnShellParent.h"
 #include "SIREN/dataclasses/InteractionRecord.h"
 #include "SIREN/math/FourMomentum.h"
 
@@ -46,7 +47,7 @@ bool InitialStateValid(
     if (!mass_ok || !std::isfinite(m) || !std::isfinite(p[0]) || !std::isfinite(p[1])
         || !std::isfinite(p[2]) || !std::isfinite(p[3])) return false;
     double energy = std::hypot(m, record.PrimaryFourMomentum().Momentum().magnitude());
-    return std::abs(p[0] - energy) <= 2e-5 * energy;
+    return std::abs(p[0] - energy) <= detail::kOnShellEnergyTolerance * energy;
 }
 
 bool FinalStateValid(siren::dataclasses::InteractionRecord const & record) {
@@ -57,7 +58,7 @@ bool FinalStateValid(siren::dataclasses::InteractionRecord const & record) {
         for (double value : p) if (!std::isfinite(value)) return false;
         double energy = std::hypot(mass, std::hypot(p[1], p[2], p[3]));
         if (!std::isfinite(energy) || energy <= 0.0 ||
-            std::abs(p[0] - energy) > 2e-5 * energy) return false;
+            std::abs(p[0] - energy) > detail::kOnShellEnergyTolerance * energy) return false;
     }
     return true;
 }
@@ -102,7 +103,7 @@ double PairMassSquaredInRestFrame(
         auto known = FourMomentum::FromMass(
             record.secondary_masses[index], raw.Momentum());
         if (!std::isfinite(raw.Energy()) ||
-            std::abs(raw.Energy() - known.Energy()) > 2e-5 * known.Energy()) {
+            std::abs(raw.Energy() - known.Energy()) > detail::kOnShellEnergyTolerance * known.Energy()) {
             throw std::domain_error("Directed pair daughter is off its mass shell");
         }
         return known;
