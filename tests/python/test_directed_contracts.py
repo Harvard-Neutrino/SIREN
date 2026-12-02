@@ -366,3 +366,26 @@ def test_three_body_boost_retains_soft_subsystem(recursive):
                 else sum(p[0] for p in rec.secondary_momenta[1:]))
     assert observed == pytest.approx(expected, rel=2e-12, abs=0)
     assert ch.Density(None, rec) > 0
+
+
+def test_geometry_scattering_replays_an_open_heavy_daughter_channel():
+    ch, rec = scattering_channel_and_record('Geometry')
+    beam, target = 2e16, 1.
+    cm = math.sqrt(target**2 + 2*beam*target)
+    heavy = cm*(1. - 2.**-35)
+    rec.primary_mass = 0.
+    rec.primary_momentum = [beam, 0., 0., beam]
+    rec.target_mass = target
+    rec.secondary_masses = [heavy, 0.]
+    seed = 173
+    c = 2*siren.utilities.SIREN_random(seed).Uniform(0., 1.) - 1.
+    p_in = beam*target/cm
+    p_out = (cm-heavy)*(cm+heavy)/(2*cm)
+    bg = beam/cm
+    expected_energy = p_out*(math.hypot(1., bg) - bg*c)
+    assert not ch.DirectingActive(rec)
+    ch.Sample(siren.utilities.SIREN_random(seed), None, rec)
+    photon = rec.secondary_momenta[1]
+    assert photon[0] == pytest.approx(expected_energy, rel=2e-13, abs=0)
+    assert math.hypot(*photon[1:]) == pytest.approx(expected_energy, rel=2e-13, abs=0)
+    assert ch.Density(None, rec) == pytest.approx(1/(8*math.pi*p_in*p_out), rel=2e-13, abs=0)
