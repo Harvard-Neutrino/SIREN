@@ -199,7 +199,8 @@ def validate_creation_position(process, *, is_primary):
             _d.SecondaryPhysicalVertexDistribution,
         )
         sets_origin = ()
-    positions = [d for d in process.distributions if isinstance(d, base)]
+    positions = [d for d in process.distributions if isinstance(d, base)
+                 and (not is_primary or DV.InteractionVertex in d.ProvidedVariables())]
     # Without a position sampler there is no creation point to judge; the
     # checks of the required distributions report the missing position.
     if not positions:
