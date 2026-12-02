@@ -2,6 +2,7 @@
 #ifndef SIREN_DetectorDirectedChannelUtils_H
 #define SIREN_DetectorDirectedChannelUtils_H
 
+#include "OnShellDecayKinematics.h"
 #include "SIREN/geometry/AABB.h"
 #include "SIREN/geometry/Geometry.h"
 #include "SIREN/injection/DetectorDirected2BodyChannel.h"
@@ -40,13 +41,11 @@ inline int MatchDirectedSolution(std::array<TwoBodyLabSolution, 2> const & solut
     if (chosen < 0 || !std::isfinite(observed_e)) return -1;
     const double root = solutions[chosen].p_lab;
     const double on_shell = std::hypot(observed_p, mass);
-    const double excess = observed_e - on_shell;
-    const double roundoff = 4.0 * std::numeric_limits<double>::epsilon() * on_shell;
+    if (std::abs(observed_e - on_shell) > kOnShellEnergyTolerance * on_shell) return -1;
     // Difference in rest longitudinal momentum from the selected root, using
     // (E - E_root)/(p - p_root) = (p + p_root)/(E + E_root) on shell.
     const double slope = (observed_p + root) / (on_shell + std::hypot(root, mass));
-    const double delta = (observed_p - root) * (cos_lab - beta * slope)
-                       - beta * (std::abs(excess) > roundoff ? excess : 0.0);
+    const double delta = (observed_p - root) * (cos_lab - beta * slope);
     return gamma * std::abs(delta) <= 0.1 * p_rest ? chosen : -1;
 }
 
