@@ -3,7 +3,9 @@
 #define SIREN_PrimaryExternalDistribution_H
 
 #include <memory>                                        // for shared_ptr
+#include <set>                                           // for set
 #include <string>                                        // for string
+#include <tuple>
 #include <vector>                                        // for vector
 #include <cstdint>                                       // for uint32_t
 #include <stdexcept>                                     // for runtime_error
@@ -13,9 +15,12 @@
 #include <cereal/types/base_class.hpp>
 #include <cereal/types/utility.hpp>
 #include <cereal/types/vector.hpp>
+#include <cereal/types/set.hpp>
 #include <cereal/types/string.hpp>
 
-#include "SIREN/distributions/Distributions.h"  // for WeightableDi...
+#include "SIREN/distributions/Distributions.h"       // for WeightableDi...
+#include "SIREN/distributions/primary/vertex/VertexPositionDistribution.h"
+#include "SIREN/distributions/DistributionVariable.h" // for DistributionVariable
 
 namespace siren { namespace interactions { class InteractionCollection; } }
 namespace siren { namespace dataclasses { class InteractionRecord; } }
@@ -26,7 +31,7 @@ namespace cereal { class access; }
 namespace siren {
 namespace distributions {
 
-class PrimaryExternalDistribution : virtual public PrimaryInjectionDistribution {
+class PrimaryExternalDistribution : virtual public VertexPositionDistribution {
 friend cereal::access;
 protected:
     PrimaryExternalDistribution() {};
@@ -39,6 +44,13 @@ private:
     bool vertex_set = false;
     bool mom_set = false;
     double emin = 0;
+    std::set<DistributionVariable> provided_variables_;
+    void ComputeProvidedVariables();
+    std::tuple<siren::math::Vector3D, siren::math::Vector3D> SamplePosition(
+            std::shared_ptr<siren::utilities::SIREN_random> rand,
+            std::shared_ptr<siren::detector::DetectorModel const> detector_model,
+            std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
+            siren::dataclasses::PrimaryDistributionRecord & record) const override;
 public:
     PrimaryExternalDistribution(std::string _filename);
     PrimaryExternalDistribution(std::string _filename, double emin);
@@ -46,6 +58,16 @@ public:
     size_t GetPhysicalNumEvents() const;
     void Sample(std::shared_ptr<siren::utilities::SIREN_random> rand, std::shared_ptr<siren::detector::DetectorModel const> detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> interactions, siren::dataclasses::PrimaryDistributionRecord & record) const override;
     virtual double GenerationProbability(std::shared_ptr<siren::detector::DetectorModel const> detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> interactions, siren::dataclasses::InteractionRecord const & record) const override;
+    std::tuple<siren::math::Vector3D, siren::math::Vector3D> InjectionBounds(
+            std::shared_ptr<siren::detector::DetectorModel const> detector_model,
+            std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
+            siren::dataclasses::InteractionRecord const & record) const override;
+    bool AreEquivalent(std::shared_ptr<siren::detector::DetectorModel const> detector_model,
+            std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
+            std::shared_ptr<WeightableDistribution const> distribution,
+            std::shared_ptr<siren::detector::DetectorModel const> second_detector_model,
+            std::shared_ptr<siren::interactions::InteractionCollection const> second_interactions) const override;
+    virtual std::set<DistributionVariable> ProvidedVariables() const override;
     virtual std::vector<std::string> DensityVariables() const override;
     virtual std::string Name() const override;
     virtual std::shared_ptr<PrimaryInjectionDistribution> clone() const override;
@@ -73,6 +95,7 @@ public:
             archive(::cereal::make_nvp("InitPosSet", init_pos_set));
             archive(::cereal::make_nvp("VertexSet", vertex_set));
             archive(::cereal::make_nvp("MomSet", mom_set));
+            ComputeProvidedVariables();
         } else {
             throw std::runtime_error("PrimaryExternalDistribution only supports version <= 0!");
         }
@@ -87,6 +110,6 @@ protected:
 
 CEREAL_CLASS_VERSION(siren::distributions::PrimaryExternalDistribution, 0);
 CEREAL_REGISTER_TYPE(siren::distributions::PrimaryExternalDistribution);
-CEREAL_REGISTER_POLYMORPHIC_RELATION(siren::distributions::PrimaryInjectionDistribution, siren::distributions::PrimaryExternalDistribution);
+CEREAL_REGISTER_POLYMORPHIC_RELATION(siren::distributions::VertexPositionDistribution, siren::distributions::PrimaryExternalDistribution);
 
 #endif // SIREN_PrimaryExternalDistribution_H

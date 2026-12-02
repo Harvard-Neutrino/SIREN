@@ -7,15 +7,23 @@
 namespace rk {
     P4& P4::boost(const Boost& b)
     {
-        if (m_ < 0.0)
-        {
-            const double msq(e_*e_ - p_.lengthSquared());
-            assert(msq >= 0.0);
-            msqIsNonNegative_ = true;
-            m_ = sqrt(msq);
-        }
+        m();
         const double par(b.dir_.dot(p_));
-        p_ += b.dir_*(b.c_*par - e_*b.s_);
+        const double along = (e_ < 0.0) == (b.s_ < 0.0) ? -1.0 : 1.0;
+        if (b.c_ >= 1.0 && along*par < 0.0)
+        {
+            // Transform E ± p_parallel separately when the boost opposes the particle.
+            const geom3::Vector3 axis = b.dir_*along;
+            const double p = p_.length();
+            const geom3::Vector3 offset = p_/p + axis;
+            const double radial = m_*(m_/(fabs(e_) + p));
+            const double plus = radial + (0.5*p)*offset.lengthSquared();
+            const double scale = (1.0 + b.c_) + fabs(b.s_);
+            const double parallel = 0.5*(scale*plus - (fabs(e_) - along*par)/scale);
+            p_ = (offset - axis*offset.dot(axis))*p + axis*parallel;
+        }
+        else
+            p_ += b.dir_*(b.c_*par - e_*b.s_);
         e_ = sqrt(m_*m_ + p_.lengthSquared()) * (e_ < 0.0 ? -1.0 : 1.0);
         return *this;
     }
