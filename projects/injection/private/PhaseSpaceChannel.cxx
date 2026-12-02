@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <iomanip>
+#include <limits>
 #include <sstream>
 #include <typeinfo>
 
@@ -20,6 +22,7 @@ namespace {
 int MeasurePriority(PhaseSpaceMeasure const & m) {
     switch (m.type) {
         case MType::SolidAngleRest:  return 0;
+        case MType::OnShellCascade:
         case MType::Recursive2Body:  return 0;
         case MType::MandelstamQ2Phi:  return 1;
         case MType::FixedMassYPhi:    return 2;
@@ -209,6 +212,9 @@ MultiChannelPhaseSpace::EvaluateConventions() const {
                        << " within "
                        << PhaseSpaceTopologyName(result.common.topology)
                        << " topology [siren-docs: errors#measure-compat]";
+            if (measures[i].type == MType::OnShellCascade && result.common.measure.type == MType::OnShellCascade)
+                diagnostic << std::setprecision(std::numeric_limits<double>::max_digits10)
+                           << " (pair masses " << measures[i].pair_mass << " and " << result.common.measure.pair_mass << ")";
             severity = ChannelDiagnostic::Severity::Fatal;
         } else {
             diagnostic << "Channel " << i << " (" << channels_[i]->Name()
