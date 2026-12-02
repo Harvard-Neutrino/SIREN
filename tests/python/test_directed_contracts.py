@@ -439,7 +439,7 @@ def test_scattering_uses_the_same_open_invariant_for_generation_and_density(mode
     beam = 2e16 + 4.
     s = 1. + 2*beam
     rounded = math.sqrt(s)
-    heavy = math.nextafter(rounded, 0.) if one_ulp else rounded*(1.-2.**-35)
+    heavy = float(np.nextafter(rounded, 0.)) if one_ulp else rounded*(1.-2.**-35)
     channel, rec = scattering_channel_and_record(mode)
     rec.primary_mass = 0.
     rec.primary_momentum = [beam, 0., 0., beam]
