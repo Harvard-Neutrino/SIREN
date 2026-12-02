@@ -85,7 +85,8 @@ void DetectorDirectedAngularSectorChannel::Sample(
     auto daughter = siren::math::FourMomentum::FromMass(
         record.secondary_masses[daughter_index_], result.lab_dir * result.p_lab);
     record.SetSecondaryFourMomentum(daughter_index_, daughter);
-    record.SetSecondaryFourMomentum(1 - daughter_index_, parent - daughter);
+    record.SetSecondaryFourMomentum(1 - daughter_index_,
+        siren::math::FourMomentum::FromMass(record.secondary_masses[1 - daughter_index_], result.partner));
 }
 
 double DetectorDirectedAngularSectorChannel::Density(
