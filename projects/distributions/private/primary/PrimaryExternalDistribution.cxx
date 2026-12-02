@@ -201,6 +201,33 @@ void PrimaryExternalDistribution::Sample(
     }
 }
 
+std::tuple<siren::math::Vector3D, siren::math::Vector3D> PrimaryExternalDistribution::SamplePosition(
+        std::shared_ptr<siren::utilities::SIREN_random> rand,
+        std::shared_ptr<siren::detector::DetectorModel const> detector_model,
+        std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
+        siren::dataclasses::PrimaryDistributionRecord & record) const {
+    Sample(rand, detector_model, interactions, record);
+    return {siren::math::Vector3D(record.GetInitialPosition()),
+            siren::math::Vector3D(record.GetInteractionVertex())};
+}
+
+std::tuple<siren::math::Vector3D, siren::math::Vector3D> PrimaryExternalDistribution::InjectionBounds(
+        std::shared_ptr<siren::detector::DetectorModel const>,
+        std::shared_ptr<siren::interactions::InteractionCollection const>,
+        siren::dataclasses::InteractionRecord const & record) const {
+    siren::math::Vector3D vertex(record.interaction_vertex);
+    return {vertex, vertex};
+}
+
+bool PrimaryExternalDistribution::AreEquivalent(
+        std::shared_ptr<siren::detector::DetectorModel const>,
+        std::shared_ptr<siren::interactions::InteractionCollection const>,
+        std::shared_ptr<WeightableDistribution const> distribution,
+        std::shared_ptr<siren::detector::DetectorModel const>,
+        std::shared_ptr<siren::interactions::InteractionCollection const>) const {
+    return *this == *distribution;
+}
+
 std::set<DistributionVariable> PrimaryExternalDistribution::ProvidedVariables() const {
     return provided_variables_;
 }

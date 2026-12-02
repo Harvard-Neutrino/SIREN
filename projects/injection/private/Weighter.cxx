@@ -32,6 +32,7 @@
 
 #include "SIREN/injection/Injector.h"
 
+#include "SIREN/distributions/primary/PrimaryExternalDistribution.h"
 #include "SIREN/distributions/primary/vertex/VertexPositionDistribution.h"
 
 #include "SIREN/interactions/CrossSection.h"
@@ -69,6 +70,13 @@ void Weighter::Initialize() {
                 << ") for injector " << i
                 << " [siren-docs: errors#configuration]";
             throw siren::utilities::ConfigurationError(oss.str());
+        }
+        auto const & mode = primary_physical_process->GetWeightingMode();
+        if(mode.compute_interaction_probability || mode.compute_position_probability) {
+            auto vertex = injector->FindPrimaryVertexDistribution(injector->GetPrimaryProcess());
+            if(std::dynamic_pointer_cast<distributions::PrimaryExternalDistribution>(vertex))
+                throw siren::utilities::ConfigurationError(
+                    "External point-table vertices require Fixed weighting; use a separate vertex sampler for propagation");
         }
         primary_process_weighters.push_back(std::make_shared<PrimaryProcessWeighter>(PrimaryProcessWeighter(primary_physical_process, injector->GetPrimaryProcess(), detector_model)));
         std::map<siren::dataclasses::ParticleType, std::shared_ptr<SecondaryProcessWeighter>>
