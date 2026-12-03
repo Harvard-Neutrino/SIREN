@@ -146,14 +146,13 @@ inline siren::math::Vector3D SampleVolumePoint(
         "Failed to sample a point inside target volume after 10000 attempts");
 }
 
-// Sample a direction uniformly within a spherical cap centered on
-// `axis` with half-angle whose cosine is `cos_half`.
-inline siren::math::Vector3D SampleCapDirection(
+// Uniform in solid angle between two polar angles about the given axis.
+inline siren::math::Vector3D SampleAnnularDirection(
     siren::math::Vector3D const & axis,
-    double cos_half,
+    double cos_outer, double cos_inner,
     std::shared_ptr<siren::utilities::SIREN_random> random)
 {
-    double cos_theta = cos_half + (1.0 - cos_half) * random->Uniform(0, 1);
+    double cos_theta = cos_outer + (cos_inner - cos_outer) * random->Uniform(0, 1);
     double sin_theta = std::sqrt(std::max(0.0, 1.0 - cos_theta * cos_theta));
     double phi = kTwoPi * random->Uniform(0, 1);
 
@@ -643,20 +642,17 @@ inline DirectedStepResult SampleDirectedStep(
             }
         }
     } else {
-        // Overlap: the lens is contained in each cone, so uniform draws from
-        // the smaller cone are a proven superset of the lens; the two
-        // half-space tests below make accepted directions uniform on the lens,
-        // matching DensityDirectedStep's 1/omega_eff over the same support.
         double cos_bound = std::cos(geo.theta_bound);
         bool bound_smaller = geo.omega_bound <= geo.omega_kin;
+        auto const &axis = bound_smaller ? geo.to_center : parent_dir;
+        double cos_outer = bound_smaller ? cos_bound : cos_critical;
+        double other_angle = bound_smaller ? geo.theta_kin : geo.theta_bound;
+        // By the spherical triangle inequality, no lens point is closer to
+        // this axis than axis_sep - other_angle. Omit that empty inner cap.
+        double cos_inner = std::cos(std::max(0.0, geo.axis_sep - other_angle));
 
         for (int attempt = 0; attempt < 10000; ++attempt) {
-            if (bound_smaller) {
-                lab_dir = SampleConeDirection(target, random, decay_pos).first;
-            } else {
-                lab_dir = SampleCapDirection(
-                    parent_dir, cos_critical, random);
-            }
+            lab_dir = SampleAnnularDirection(axis, cos_outer, cos_inner, random);
             double cos_lab = siren::math::scalar_product(lab_dir, parent_dir);
             if (cos_lab < cos_critical) continue;
             double cos_to = siren::math::scalar_product(lab_dir, geo.to_center);
