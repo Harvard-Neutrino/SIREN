@@ -98,6 +98,15 @@ double DarkNewsCrossSection::Q2Max(dataclasses::InteractionRecord const & intera
     return 0;
 }
 
+double DarkNewsCrossSection::KinematicTargetMass(dataclasses::InteractionRecord const & record) const {
+    return TargetMass(record.signature.target_type);
+}
+
+dataclasses::PhaseSpaceMeasure DarkNewsCrossSection::MeasureForSignature(
+    dataclasses::InteractionSignature const &) const {
+    return dataclasses::PhaseSpaceMeasure::Q2();
+}
+
 double DarkNewsCrossSection::TargetMass(dataclasses::ParticleType const &) const {
     // Should be implemented on the python side
     // Not pure virtual in order to allow SampleFinalState to call

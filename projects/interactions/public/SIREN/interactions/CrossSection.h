@@ -43,6 +43,7 @@ public:
     virtual double InteractionThreshold(dataclasses::InteractionRecord const &) const = 0;
     virtual void SampleFinalState(dataclasses::CrossSectionDistributionRecord &, std::shared_ptr<siren::utilities::SIREN_random>) const = 0;
     virtual double SampleInteractionTime(siren::dataclasses::CrossSectionDistributionRecord const & record, std::shared_ptr<siren::utilities::SIREN_random> random) const;
+    virtual double KinematicTargetMass(dataclasses::InteractionRecord const & record) const;
     // Returns the secondary masses [GeV] for one record; by default the masses
     // of the record's secondary types.
     virtual std::vector<double> SecondaryMassesForRecord(dataclasses::InteractionRecord const & record) const;
