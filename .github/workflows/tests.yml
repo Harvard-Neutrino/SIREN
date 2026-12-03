@@ -85,7 +85,10 @@ jobs:
         env:
           # apt-installed gsl/cfitsio from /usr, plus the from-source HepMC3 3.3.1 prefix
           CMAKE_PREFIX_PATH: /usr:${{ env.HEPMC3_PREFIX }}
-        run: pip install -v . --config-settings=cmake.define.SIREN_REQUIRE_HEPMC3=ON
+        # The DarkNews extra installs DarkNews itself, which the DarkNews table,
+        # decay-width and helicity tests need (they are importorskip-guarded and
+        # skip without it).
+        run: pip install -v ".[DarkNews]" --config-settings=cmake.define.SIREN_REQUIRE_HEPMC3=ON
 
       - name: Build native library and test executables
         run: |
@@ -108,6 +111,10 @@ jobs:
           # find_package regression that silently falls back to the no-HepMC3
           # stub must fail the job instead of letting the HepMC3 suite skip.
           SIREN_TEST_REQUIRE_HEPMC3: "1"
+          # Likewise for DarkNews, installed above through the DarkNews extra:
+          # if it stops importing, the job must fail instead of letting the
+          # DarkNews tests skip.
+          SIREN_TEST_REQUIRE_DARKNEWS: "1"
         run: pytest tests/python -v --color=yes
 
       # Restore the newest asset-cache entry; save a new one only when the run
