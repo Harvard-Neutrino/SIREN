@@ -25,6 +25,12 @@ configuration error. Override `SecondaryMasses(types)` for masses controlled by
 model parameters; explicit mass and helicity hooks remain authoritative, including
 through the DarkNews trampolines. Registration does not change the native mass table.
 
+External scattering proposals use the detector's target mass by default. A model
+can override `KinematicTargetMass(record)` when its scattering calculation uses
+a different mass. DarkNews uses its own target mass for both physical and
+directed sampling. For coherent elastic scattering the recoiling nucleus has
+that same mass.
+
 The differential hook receives an `InteractionRecord`. The sampler receives a
 `CrossSectionDistributionRecord` and writes its secondary particle records.
 Sampling must follow the normalized differential rate in the declared measure;
