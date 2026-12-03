@@ -808,7 +808,7 @@ def dk2nu_to_primary_distribution(
     selected = slice(None) if mask.all() else np.flatnonzero(mask)
     pt = ptype[selected]
     row_masses = _parent_masses(pt, masses)
-    weight = np.asarray(dk2nu_data["nimpwt"][selected], dtype=float) / simulated_pot
+    weight = np.asarray(dk2nu_data["nimpwt"], dtype=float)[selected] / simulated_pot
     metadata = _extra_columns(_source_columns(dk2nu_data, extra_columns), mask)
 
     spin_keys = ("pol_x", "pol_y", "pol_z")
