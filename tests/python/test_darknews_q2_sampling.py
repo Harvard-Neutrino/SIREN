@@ -146,3 +146,66 @@ def test_negative_density_is_never_sampled():
     cdf = _dipole_cdf(q2, xs.CUT, hi)
     distance = max(np.max(np.arange(1, n + 1) / n - cdf), np.max(cdf - np.arange(0, n) / n))
     assert distance < 1.95 / math.sqrt(n), f"KS distance {distance:.4f}"
+
+
+class NarrowWindow(DipoleUpscattering):
+    """Positive on 8% of the proposal's log10(Q2) range only, rising steeply inside it."""
+
+    LOW, HIGH, POWER = 0.02, 0.06, 3  # GeV^2, GeV^2, dsigma/dQ2 ~ Q2^POWER
+
+    def DifferentialCrossSection(self, arg1, target=None, energy=None, Q2=None):
+        if Q2 < self.LOW or Q2 > self.HIGH:
+            return 0.0
+        return (Q2 / self.LOW) ** self.POWER
+
+
+def test_small_support_is_sampled_without_bias():
+    """Every draw has a positive density, and the draws follow it inside the window.
+
+    Most proposals miss the window. They are drawn again instead of being
+    accepted (which returned events at zero density) or counted as steps of
+    the chain (which would leave it near its starting point, uniform in log Q2).
+    """
+    xs = NarrowWindow()
+    energy, n = 3.0, 600
+    q2 = np.sort(_sample_q2(xs, energy, n, seed=20261202))
+    assert q2[0] >= xs.LOW and q2[-1] <= xs.HIGH
+
+    power = xs.POWER + 1
+    cdf = (q2**power - xs.LOW**power) / (xs.HIGH**power - xs.LOW**power)
+    distance = max(np.max(np.arange(1, n + 1) / n - cdf), np.max(cdf - np.arange(0, n) / n))
+    assert distance < 1.95 / math.sqrt(n), f"KS distance {distance:.4f}"
+
+
+class Constant(DipoleUpscattering):
+    """A channel whose differential cross section has one value everywhere."""
+
+    def __init__(self, value):
+        DipoleUpscattering.__init__(self)
+        self.value = value
+
+    def DifferentialCrossSection(self, arg1, target=None, energy=None, Q2=None):
+        return self.value
+
+
+@pytest.mark.parametrize("value", [0.0, -1.0, float("nan"), float("inf")])
+def test_no_positive_density_is_an_explicit_failure(value):
+    """No event is returned without a finite, positive density; the bounded search ends in an error."""
+    with pytest.raises(RuntimeError, match="no Q2 with a positive differential cross section"):
+        _sample_q2(Constant(value), 3.0, 1, seed=1)
+
+
+class Sliver(NarrowWindow):
+    """Positive on 0.2% of the proposal's log10(Q2) range."""
+
+    LOW, HIGH = 0.0200, 0.0205
+
+
+def test_unfinished_chain_is_an_explicit_failure():
+    """A draw whose proposals run out before the chain's last step is not returned.
+
+    A draw has 4200 proposals; about 7 of them fall in the sliver, fewer than
+    the 41 steps of the chain.
+    """
+    with pytest.raises(RuntimeError, match="the Q2 chain took [0-9]+ of 41 steps"):
+        _sample_q2(Sliver(), 3.0, 1, seed=1)
