@@ -115,6 +115,10 @@ double pyCrossSection::SampleInteractionTime(dataclasses::CrossSectionDistributi
     )
 }
 
+double pyCrossSection::KinematicTargetMass(dataclasses::InteractionRecord const & record) const {
+    SELF_OVERRIDE(self, CrossSection, double, KinematicTargetMass, "KinematicTargetMass", record)
+}
+
 std::vector<double> pyCrossSection::SecondaryMasses(std::vector<siren::dataclasses::ParticleType> const & secondary_types) const {
     SELF_OVERRIDE(
         self,

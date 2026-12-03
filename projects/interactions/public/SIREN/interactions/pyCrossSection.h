@@ -42,6 +42,7 @@ public:
     double InteractionThreshold(dataclasses::InteractionRecord const & interaction) const override;
     void SampleFinalState(dataclasses::CrossSectionDistributionRecord & record, std::shared_ptr<siren::utilities::SIREN_random> random) const override;
     double SampleInteractionTime(dataclasses::CrossSectionDistributionRecord const & record, std::shared_ptr<siren::utilities::SIREN_random> random) const override;
+    double KinematicTargetMass(dataclasses::InteractionRecord const & record) const override;
     std::vector<double> SecondaryMasses(std::vector<siren::dataclasses::ParticleType> const & secondary_types) const override;
     std::vector<double> SecondaryHelicities(dataclasses::InteractionRecord const & record) const override;
     std::vector<siren::dataclasses::ParticleType> GetPossibleTargets() const override;
