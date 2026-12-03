@@ -29,7 +29,8 @@ def write_beam(path, *, times=True, pots=(3.0, 7.0), bad_ancestor=False):
     return path
 
 
-def test_full_exposure_selection_and_order_independent_source_ids(tmp_path):
+def test_full_exposure_selection_and_order_independent_source_ids(tmp_path, monkeypatch):
+    monkeypatch.setattr(dk2nu, "_CHUNK_ROWS", 1)
     a = write_beam(tmp_path / "a.root")
     b = write_beam(tmp_path / "b.root", pots=(20.0,))
     x = dk2nu.read_dk2nu([a, b], parent_pdg=211)
@@ -49,7 +50,8 @@ def test_full_exposure_selection_and_order_independent_source_ids(tmp_path):
     assert event.interaction_parameters["source_entry"] in (0, 2)
 
 
-def test_mixed_file_times_do_not_depend_on_order(tmp_path):
+def test_mixed_file_times_do_not_depend_on_order(tmp_path, monkeypatch):
+    monkeypatch.setattr(dk2nu, "_CHUNK_ROWS", 2)
     a = write_beam(tmp_path / "timed.root")
     b = write_beam(tmp_path / "untimed.root", times=False)
     for files in ([a, b], [b, a]):
@@ -61,6 +63,19 @@ def test_mixed_file_times_do_not_depend_on_order(tmp_path):
         timeless = dk2nu.read_dk2nu(files, read_time=False)
         assert "t0" not in timeless
         assert len(timeless["ptype"]) == 6
+
+
+def test_empty_beam_tree_preserves_columns_and_exposure(tmp_path):
+    uproot = pytest.importorskip("uproot")
+    path = tmp_path / "empty.root"
+    with uproot.recreate(path) as f:
+        f.mktree("dk2nuTree", {name: "float64" for name in dk2nu._BRANCH_SETS[1].values()})
+        f.mktree("dkmetaTree", {"dkmeta/pots": np.array([3., 7.])})
+    data = dk2nu.read_dk2nu(path)
+    assert data["pot"] == 10
+    assert data["source_files"][0]["entries"] == data["source_files"][0]["selected_entries"] == 0
+    for key in ("ptype", "source_entry", "source_file_id", "pol_x", "t0", "time_available"):
+        assert data[key].shape == (0,)
 
 
 def test_reader_refuses_slicing_duplicates_and_damaged_ancestors(tmp_path):

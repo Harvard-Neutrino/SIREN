@@ -318,6 +318,54 @@ def _as_frame_transform(frame):
         "with rotation/translation (or R/t) attributes" % (frame,))
 
 
+_CHUNK_ROWS = 32_768
+
+
+def _read_beam_chunk(tree, branches, start, stop, file_id, filename, filters,
+                     read_polarization, read_time, anc):
+    import awkward as ak
+
+    data = tree.arrays(list(branches.values()), library="np", entry_start=start, entry_stop=stop)
+    mapping = {"ptype":"ptype", "E":"ppenergy", "px":"pdpx", "py":"pdpy", "pz":"pdpz",
+               "vx":"vx", "vy":"vy", "vz":"vz", "nimpwt":"nimpwt", "ntype":"ntype", "ndecay":"ndecay"}
+    columns = {k: np.asarray(data[branches[v]]) for k, v in mapping.items()}
+    n = len(columns["ptype"])
+    for key, values in columns.items():
+        if values.shape != (n,) or not np.all(np.isfinite(values)):
+            raise ConfigurationError(f"{filename}: invalid {key} rows")
+    if np.any(columns["nimpwt"] < 0):
+        raise ConfigurationError(f"{filename}: negative importance weights require explicit upstream selection")
+    for key in ("ptype", "ntype", "ndecay"):
+        if np.any(columns[key] != np.floor(columns[key])):
+            raise ConfigurationError(f"{filename}: nonintegral {key}")
+        columns[key] = columns[key].astype(np.int64)
+    columns.update(source_file_id=np.full(n, file_id, dtype=np.int64),
+                   source_entry=np.arange(start, stop, dtype=np.int64),
+                   source_sampling_probability=np.ones(n))
+    if read_polarization:
+        columns.update(_muon_polarization(data, branches))
+    mask = np.ones(n, dtype=bool)
+    for key, selection in filters:
+        if selection is not None:
+            mask &= np.isin(columns[key], selection)
+    if read_time:
+        columns["t0"] = np.full(n, np.nan)
+        columns["time_available"] = np.zeros(n, dtype=bool)
+        if anc is not None:
+            arr = tree.arrays(list(anc.values()), library="ak", entry_start=start, entry_stop=stop)
+            lengths = ak.to_numpy(ak.num(arr[anc["pdg"]]))
+            time_lengths = ak.to_numpy(ak.num(arr[anc["startt"]]))
+            if np.any((lengths[mask] == 0) | (lengths[mask] != time_lengths[mask])):
+                raise ConfigurationError(f"{filename}: incomplete ancestor chains")
+            last_pdg = ak.to_numpy(ak.fill_none(ak.firsts(arr[anc["pdg"]][:, ::-1]), 0))
+            last_t = ak.to_numpy(ak.fill_none(ak.firsts(arr[anc["startt"]][:, ::-1]), np.nan))
+            if np.any(last_pdg[mask] != columns["ntype"][mask]) or not np.all(np.isfinite(last_t[mask])):
+                raise ConfigurationError(f"{filename}: ancestor does not end in the recorded neutrino with a finite time")
+            columns["t0"] = last_t
+            columns["time_available"] = np.isfinite(last_t)
+    return {key: values[mask] for key, values in columns.items()}
+
+
 def read_dk2nu(
     filenames, parent_pdg=None, decay_modes=None, nu_pdg=None,
     read_time=True, read_polarization=True, entry_start=None, entry_stop=None,
@@ -332,13 +380,13 @@ def read_dk2nu(
     Duplicate files are rejected. Times are read independently per file: missing
     times are NaN with ``time_available=False``, never a fabricated zero. Set
     ``read_time=False`` explicitly for a calculation that does not use timing.
+    The reader filters in batches and retains the selected rows in memory.
     Empty or inconsistent ancestor chains raise instead of dropping rows.
     """
     import hashlib
     import os
     try:
         import uproot
-        import awkward as ak
     except ImportError as exc:
         raise ImportError("read_dk2nu requires uproot and awkward") from exc
     if entry_start is not None or entry_stop is not None:
@@ -360,7 +408,7 @@ def read_dk2nu(
         if file_id in seen:
             raise ConfigurationError("Duplicate source file or colliding source ID: " + str(filename))
         seen[file_id] = digest
-        with uproot.open(filename) as f:
+        with uproot.open(filename, array_cache=None) as f:
             if "dk2nuTree" not in f or "dkmetaTree" not in f:
                 raise ConfigurationError(f"{filename}: missing dk2nuTree or exposure metadata")
             tree, meta = f["dk2nuTree"], f["dkmetaTree"]
@@ -372,57 +420,33 @@ def read_dk2nu(
                 raise ConfigurationError(f"{filename}: POT entries must be finite and positive")
             pot = math.fsum(pots)
             branches = _detect_branches(tree, read_polarization=read_polarization)
-            data = tree.arrays(list(branches.values()), library="np")
-            mapping = {"ptype":"ptype", "E":"ppenergy", "px":"pdpx", "py":"pdpy", "pz":"pdpz",
-                       "vx":"vx", "vy":"vy", "vz":"vz", "nimpwt":"nimpwt", "ntype":"ntype", "ndecay":"ndecay"}
-            columns = {k: np.asarray(data[branches[v]]) for k, v in mapping.items()}
-            n = len(columns["ptype"])
-            for key, values in columns.items():
-                if values.shape != (n,) or not np.all(np.isfinite(values)):
-                    raise ConfigurationError(f"{filename}: invalid {key} rows")
-            if np.any(columns["nimpwt"] < 0):
-                raise ConfigurationError(f"{filename}: negative importance weights require explicit upstream selection")
-            for key in ("ptype", "ntype", "ndecay"):
-                if np.any(columns[key] != np.floor(columns[key])):
-                    raise ConfigurationError(f"{filename}: nonintegral {key}")
-                columns[key] = columns[key].astype(np.int64)
-            columns.update(source_file_id=np.full(n, file_id, dtype=np.int64),
-                           source_entry=np.arange(n, dtype=np.int64),
-                           source_sampling_probability=np.ones(n))
-            if read_polarization:
-                columns.update(_muon_polarization(data, branches))
-            mask = np.ones(n, dtype=bool)
-            for key, selection in (("ptype", parent_pdg), ("ndecay", decay_modes), ("ntype", nu_pdg)):
-                if selection is not None:
-                    mask &= np.isin(columns[key], selection)
-            if read_time:
-                columns["t0"] = np.full(n, np.nan)
-                columns["time_available"] = np.zeros(n, dtype=bool)
-                anc = next((b for b in _ANCESTOR_SETS if all(v in tree.keys() for v in b.values())), None)
-                if anc is not None:
-                    arr = tree.arrays(list(anc.values()), library="ak")
-                    lengths = ak.to_numpy(ak.num(arr[anc["pdg"]]))
-                    time_lengths = ak.to_numpy(ak.num(arr[anc["startt"]]))
-                    if np.any((lengths[mask] == 0) | (lengths[mask] != time_lengths[mask])):
-                        raise ConfigurationError(f"{filename}: incomplete ancestor chains")
-                    last_pdg = ak.to_numpy(ak.fill_none(ak.firsts(arr[anc["pdg"]][:, ::-1]), 0))
-                    last_t = ak.to_numpy(ak.fill_none(ak.firsts(arr[anc["startt"]][:, ::-1]), np.nan))
-                    if np.any(last_pdg[mask] != columns["ntype"][mask]) or not np.all(np.isfinite(last_t[mask])):
-                        raise ConfigurationError(f"{filename}: ancestor does not end in the recorded neutrino with a finite time")
-                    columns["t0"] = last_t
-                    columns["time_available"] = np.isfinite(last_t)
-            for key, values in columns.items():
-                all_data.setdefault(key, []).append(values[mask])
+            filters = (("ptype", parent_pdg), ("ndecay", decay_modes), ("ntype", nu_pdg))
+            tree_keys = set(tree.keys())
+            anc = next((b for b in _ANCESTOR_SETS if tree_keys.issuperset(b.values())), None)
+            entries = tree.num_entries
+            selected = 0
+            # One empty batch retains the branch dtypes and optional columns of an empty file.
+            for start in range(0, max(1, entries), _CHUNK_ROWS):
+                stop = min(start + _CHUNK_ROWS, entries)
+                batch = _read_beam_chunk(tree, branches, start, stop, file_id, filename, filters,
+                                         read_polarization, read_time, anc)
+                selected += len(batch["ptype"])
+                for key, values in batch.items():
+                    all_data.setdefault(key, []).append(values)
             all_pots.extend(pots)
             sources.append({"path": os.fspath(filename), "sha256": digest, "source_file_id": file_id,
-                            "pot": pot, "entries": n, "selected_entries": int(mask.sum())})
+                            "pot": pot, "entries": entries, "selected_entries": selected})
     try:
         total_pot = math.fsum(all_pots)
     except OverflowError as exc:
         raise ConfigurationError("Total POT must be finite") from exc
     if not math.isfinite(total_pot):
         raise ConfigurationError("Total POT must be finite")
-    result = {k: np.concatenate(v) for k, v in all_data.items()}
+    result = {}
+    for key in list(all_data):
+        parts = all_data.pop(key)
+        result[key] = parts[0] if len(parts) == 1 else np.concatenate(parts)
+        del parts
     result.update(pot=total_pot, source_files=sources)
     return result
 
@@ -660,6 +684,15 @@ def _extra_columns(columns, mask):
     return result
 
 
+def _rotate_into_detector(detector_model, vectors, magnitudes):
+    for i, (vector, magnitude) in enumerate(zip(vectors, magnitudes)):
+        if magnitude:
+            direction = GeometryDirection(Vector3D(*(vector / magnitude)))
+            rotated = detector_model.GeoDirectionToDetDirection(direction).get()
+            vectors[i] = (rotated.GetX() * magnitude, rotated.GetY() * magnitude,
+                          rotated.GetZ() * magnitude)
+
+
 def dk2nu_to_primary_distribution(
     dk2nu_data,
     detector_model,
@@ -772,123 +805,61 @@ def dk2nu_to_primary_distribution(
             "compute per-POT weights. The input file(s) carried no POT metadata "
             "(no dkmetaTree/pots branch)." % (simulated_pot,))
 
-    E = dk2nu_data["E"][mask]
-    px = dk2nu_data["px"][mask]
-    py = dk2nu_data["py"][mask]
-    pz = dk2nu_data["pz"][mask]
-    vx = dk2nu_data["vx"][mask]
-    vy = dk2nu_data["vy"][mask]
-    vz = dk2nu_data["vz"][mask]
-    # Normalize in binary64 even when the beam input stores float32 weights.
-    nimpwt = np.asarray(dk2nu_data["nimpwt"], dtype=float)[mask]
-    pt = ptype[mask]
-    t0 = dk2nu_data["t0"][mask] if "t0" in dk2nu_data else None
-
-    # Muon spin axes ride along as pol_x/y/z columns (and from there into
-    # each record's interaction parameters) when any selected row carries
-    # one; a table of meson rows stays free of them.
-    pol = None
-    if all(k in dk2nu_data for k in ("pol_x", "pol_y", "pol_z")):
-        pol = np.stack([dk2nu_data["pol_x"][mask],
-                        dk2nu_data["pol_y"][mask],
-                        dk2nu_data["pol_z"][mask]], axis=1)
-        if not np.any(np.abs(pol) > 0):
-            pol = None
-
-    weight = nimpwt / simulated_pot
-
+    selected = slice(None) if mask.all() else np.flatnonzero(mask)
+    pt = ptype[selected]
     row_masses = _parent_masses(pt, masses)
+    weight = np.asarray(dk2nu_data["nimpwt"][selected], dtype=float) / simulated_pot
     metadata = _extra_columns(_source_columns(dk2nu_data, extra_columns), mask)
 
-    # Map the file's coordinates into the frame the transform targets:
-    # positions (after cm -> m) pick up the rotation and translation,
-    # momenta and spin axes the rotation alone. The default transform is
-    # the identity into the geometry frame.
-    pos_m = np.stack([vx, vy, vz], axis=1) * 0.01
-    mom = np.stack([px, py, pz], axis=1)
-    pos_m = pos_m @ xform.rotation.T + xform.translation
-    mom = mom @ xform.rotation.T
-    if pol is not None:
-        pol = pol @ xform.rotation.T
-    to_detector = xform.target == "detector"
-
-    # The decay time from the ancestor chain becomes the primary's initial
-    # time (the t0 column of PrimaryExternalDistribution), so interaction
-    # times downstream are physical.
+    spin_keys = ("pol_x", "pol_y", "pol_z")
+    has_spin = (all(k in dk2nu_data for k in spin_keys)
+                and any(np.any(dk2nu_data[k][selected]) for k in spin_keys))
     keys = ["E", "px", "py", "pz", "x", "y", "z", "m", "weight"]
-    if t0 is not None:
+    if "t0" in dk2nu_data:
         keys.append("t0")
-    if pol is not None:
-        keys += ["pol_x", "pol_y", "pol_z"]
-    keys += list(metadata)
-    data = []
-    for i in range(len(E)):
-        # Convert position from geometry to detector coordinates, unless
-        # the frame transform already landed in detector coordinates.
-        if to_detector:
-            x_det = (float(pos_m[i][0]), float(pos_m[i][1]),
-                     float(pos_m[i][2]))
-        else:
-            geo_pos = GeometryPosition(Vector3D(*pos_m[i]))
-            det_pos = detector_model.GeoPositionToDetPosition(geo_pos).get()
-            x_det = (det_pos.GetX(), det_pos.GetY(), det_pos.GetZ())
+    if has_spin:
+        keys.extend(spin_keys)
+    keys.extend(metadata)
 
-        # Convert momentum direction from geometry to detector coordinates.
-        # Energy is a scalar and is unchanged; the 3-momentum direction
-        # must be rotated if the detector axes differ from geometry axes.
-        p_mag = math.sqrt(float(mom[i][0])**2 + float(mom[i][1])**2
-                          + float(mom[i][2])**2)
-        if to_detector or p_mag == 0.0:
-            px_det, py_det, pz_det = (float(mom[i][0]), float(mom[i][1]),
-                                      float(mom[i][2]))
-        else:
-            geo_dir = GeometryDirection(Vector3D(
-                float(mom[i][0]) / p_mag, float(mom[i][1]) / p_mag,
-                float(mom[i][2]) / p_mag))
-            det_dir = detector_model.GeoDirectionToDetDirection(geo_dir).get()
-            px_det = det_dir.GetX() * p_mag
-            py_det = det_dir.GetY() * p_mag
-            pz_det = det_dir.GetZ() * p_mag
+    data = np.empty((len(pt), len(keys)), dtype=np.float64)
+    data[:, 7] = row_masses
+    data[:, 8] = weight
+    if "t0" in dk2nu_data:
+        data[:, keys.index("t0")] = dk2nu_data["t0"][selected]
+    for key, values in metadata.items():
+        data[:, keys.index(key)] = values
 
-        m = row_masses[i]
-        # dk2nu stores momentum at decay (pdpx/pdpy/pdpz) but energy
-        # at production (ppenergy). Compute on-shell energy from the
-        # decay-point momentum and known mass.
-        E_decay = math.sqrt(p_mag * p_mag + m * m)
-        row = [
-            E_decay, px_det, py_det, pz_det,
-            x_det[0], x_det[1], x_det[2],
-            m, float(weight[i]),
-        ]
-        if t0 is not None:
-            row.append(float(t0[i]))
-        if pol is not None:
-            # The spin axis is a rest-frame direction expressed in the
-            # file's spatial basis; rotate it like the momentum (all these
-            # frames are related by rotations and pure boosts, which share
-            # their spatial bases).
-            norm = float(np.linalg.norm(pol[i]))
-            if to_detector or norm == 0.0:
-                row += [float(pol[i][0]), float(pol[i][1]), float(pol[i][2])]
-            else:
-                geo_ax = GeometryDirection(Vector3D(*(pol[i] / norm)))
-                det_ax = detector_model.GeoDirectionToDetDirection(geo_ax).get()
-                row += [det_ax.GetX() * norm, det_ax.GetY() * norm,
-                        det_ax.GetZ() * norm]
-        row += [float(values[i]) for values in metadata.values()]
-        data.append(row)
+    for start in range(0, len(pt), _CHUNK_ROWS):
+        rows = slice(start, min(start + _CHUNK_ROWS, len(pt)))
+        take = rows if isinstance(selected, slice) else selected[rows]
+        positions = np.column_stack([dk2nu_data[k][take] for k in ("vx", "vy", "vz")]) * 0.01
+        positions = positions @ xform.rotation.T + xform.translation
+        momenta = np.column_stack([dk2nu_data[k][take] for k in ("px", "py", "pz")]) @ xform.rotation.T
+        magnitude = np.sqrt(np.sum(momenta * momenta, axis=1))
+        data[rows, 0] = np.sqrt(magnitude * magnitude + row_masses[rows] ** 2)
+        if xform.target == "geometry":
+            for i, xyz in enumerate(positions):
+                pos = detector_model.GeoPositionToDetPosition(GeometryPosition(Vector3D(*xyz))).get()
+                positions[i] = (pos.GetX(), pos.GetY(), pos.GetZ())
+            _rotate_into_detector(detector_model, momenta, magnitude)
+        data[rows, 1:4] = momenta
+        data[rows, 4:7] = positions
+        if has_spin:
+            spin = np.column_stack([dk2nu_data[k][take] for k in spin_keys]) @ xform.rotation.T
+            if xform.target == "geometry":
+                _rotate_into_detector(detector_model, spin, np.linalg.norm(spin, axis=1))
+            col = keys.index("pol_x")
+            data[rows, col:col + 3] = spin
 
     if sampling_bias is not None:
         # The bias shapes the row selection only; the physical row weights
         # (nimpwt/POT, already in the table) de-bias it through the
         # distribution's physical density, so no composition happens here.
         if callable(sampling_bias):
-            sw = np.asarray(
-                sampling_bias(E, px, py, pz, vx, vy, vz),
-                dtype=float,
-            )
-            if sw.shape != E.shape:
-                sw = np.broadcast_to(sw, E.shape).astype(float).copy()
+            raw = [dk2nu_data[k][mask] for k in ("E", "px", "py", "pz", "vx", "vy", "vz")]
+            sw = np.asarray(sampling_bias(*raw), dtype=float)
+            if sw.shape != pt.shape:
+                sw = np.broadcast_to(sw, pt.shape)
         else:
             sw = np.asarray(sampling_bias, dtype=float)
             if sw.shape != np.shape(dk2nu_data["E"]):

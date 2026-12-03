@@ -81,6 +81,51 @@ def test_detector_frame_is_a_passthrough():
         == pytest.approx((0.6, 0.0, 0.8))
 
 
+@pytest.mark.parametrize("parent_filter", [None, 211])
+@pytest.mark.parametrize("target", ["detector", "geometry"])
+def test_chunked_transform_preserves_spin_and_array_selection_weights(monkeypatch, parent_filter, target):
+    monkeypatch.setattr(dk2nu, "_CHUNK_ROWS", 2)
+    data = {k: np.repeat(v, 5) if isinstance(v, np.ndarray) else v
+            for k, v in _one_row_data().items()}
+    data["ptype"][1] = 321
+    data["source_entry"] = np.arange(5)
+    data["vx"] = 100.0 * np.arange(5)
+    data["t0"] = 10.0 + np.arange(5)
+    data["pol_x"][:3] = 0
+    weights = np.arange(1.0, 6.0)
+    frame = dk2nu.FrameTransform(ROT_Y90, [1., 2., 3.], target=target)
+    detector = None
+    axes = np.ones(3)
+    if target == "geometry":
+        detector = siren.detector.DetectorModel()
+        axes = np.array([-1., -1., 1.])
+        rotation = siren.math.Quaternion()
+        rotation.SetMatrix(siren.math.Matrix3D(*np.diag(axes).flatten()))
+        detector.DetectorRotation = rotation
+    table = dk2nu.dk2nu_to_primary_distribution(
+        data, detector, parent_pdg=parent_filter, sampling_bias=weights, frame=frame)
+    selected = set(range(5)) if parent_filter is None else {0, 2, 3, 4}
+    rng = siren.utilities.SIREN_random(987)
+    seen = set()
+    for _ in range(128):
+        rec = siren.dataclasses.PrimaryDistributionRecord(siren.particles.PiPlus)
+        table.Sample(rng, None, None, rec)
+        event = siren.dataclasses.InteractionRecord()
+        rec.finalize(event)
+        params = dict(event.interaction_parameters)
+        entry = int(params["source_entry"])
+        seen.add(entry)
+        assert rec.initial_time == data["t0"][entry]
+        assert rec.interaction_vertex == pytest.approx(axes * [31., 1.5, 3. - entry])
+        assert rec.three_momentum == pytest.approx(axes * [1.5, .2, -.1])
+        assert [params[k] for k in ("pol_x", "pol_y", "pol_z")] == pytest.approx(
+            axes * [.8, 0., -data["pol_x"][entry]])
+        assert params["weight"] == pytest.approx(.25)
+        relative_to_uniform = len(selected) * weights[entry] / sum(weights[i] for i in selected)
+        assert params["PrimaryExternalDistribution_gen_prob"] == pytest.approx(relative_to_uniform)
+    assert seen == selected
+
+
 def test_rigid_transform_rotates_everything_consistently():
     """A rotated, translated file frame: positions pick up rotation and
     translation; momenta and spin axes rotate; scalars are untouched."""
