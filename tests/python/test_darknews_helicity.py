@@ -59,7 +59,10 @@ def _cross_section(h_upscattered, scale, projectile=14):
         diff_xsec_Q2=lambda energy, q2: np.atleast_1d(scale / (1.0 + np.asarray(q2) / 0.01) ** 2),
         total_xsec=lambda energy: scale * energy,
     )
-    return module.PyDarkNewsCrossSection(ups_case, always_interpolate=False)
+    cross_section = module.PyDarkNewsCrossSection(ups_case, always_interpolate=False)
+    # The class evaluates the DarkNews amplitude itself; the stand-in has none.
+    cross_section._dxsec_dQ2 = lambda energy, q2: ups_case.diff_xsec_Q2(energy, q2).item()
+    return cross_section
 
 
 def _upscattering_record(cross_section, stored_helicity, beam_helicity=-0.5, energy=0.3, q2=1e-3):
@@ -104,11 +107,11 @@ def test_production_density_follows_the_stored_case(beam_helicity):
     for sampled, other in ((conserving, flipping), (flipping, conserving)):
         h = sampled.ups_case.h_upscattered
         record = _upscattering_record(sampled, stored_helicity=h * -0.5, beam_helicity=beam_helicity, q2=q2)
-        assert sampled.DifferentialCrossSection(record) == pytest.approx(density[h], rel=1e-6)
+        assert sampled.DifferentialCrossSection(record) == pytest.approx(density[h], rel=1e-6, abs=0)
         assert other.DifferentialCrossSection(record) == 0
         # the native density of the final state, dsigma/dQ2 over sigma
         assert sampled.FinalStateProbability(record) == pytest.approx(
-            density[h] / sampled.TotalCrossSection(record), rel=1e-6)
+            density[h] / sampled.TotalCrossSection(record), rel=1e-6, abs=0)
         assert other.FinalStateProbability(record) == 0
 
     # A record without a stored helicity is not conditioned

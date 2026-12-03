@@ -1,4 +1,5 @@
 import os
+import warnings
 import numpy as np
 import functools
 from scipy.interpolate import LinearNDInterpolator, PchipInterpolator
@@ -16,13 +17,14 @@ from siren import dataclasses
 from siren.dataclasses import Particle
 
 # DarkNews methods
+from DarkNews import amplitudes
 from DarkNews import phase_space
 
 
-# dsigma/dQ2 is used as a sampling density, so it cannot be negative. DarkNews
-# returns slightly negative values next to the kinematic limits; those, and
-# non-finite values, count as zero wherever they enter: in filled tables, in
-# interpolated values and in direct evaluations.
+# dsigma/dQ2 is used as a sampling density, so it cannot be negative. Negative
+# and non-finite values count as zero wherever they enter: in filled tables, in
+# interpolated values and in direct evaluations. (DarkNews's diff_xsec_Q2
+# returned negative values; _dxsec_dQ2 below says why it is not used.)
 def _as_density(value):
     return value if 0 < value < np.inf else 0.0
 
@@ -124,11 +126,41 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
         if self.target_type == Particle.ParticleType.PPlus:
             self.target_type = Particle.ParticleType.HNucleus
 
+        self._drop_outdated_differential_table()
+
         # Initialize interpolation objects
         self.total_cross_section_interpolator = None
         self.differential_cross_section_interpolator = None
         self._redefine_interpolation_objects(total=True, diff=True)
         self.is_configured = True
+
+    # A stored dsigma/dQ2 table is used only if it holds what _dxsec_dQ2 gives.
+    # A table filled before _dxsec_dQ2 replaced DarkNews's diff_xsec_Q2 holds
+    # that function's values (zero for the helicity-flipping channels), while
+    # lookups outside the table are computed with _dxsec_dQ2: keeping it would
+    # put two different functions into one density. The two differ at every Q2
+    # (by 2e-4 or more for a dark photon), so comparing a few entries is
+    # enough. On a mismatch the table is dropped, and it is filled again like a
+    # new one: by FillInterpolationTables, which a lookup calls when it finds
+    # no table.
+    def _drop_outdated_differential_table(self):
+        table = self.differential_cross_section_table
+        if len(table) == 0:
+            return
+        record = dataclasses.InteractionRecord()
+        for E, z, stored in table[np.linspace(0, len(table) - 1, 5).astype(int)]:
+            record.primary_momentum = [E, 0, 0, 0]
+            Q2min, Q2max = self.Q2Min(record), self.Q2Max(record)
+            current = _as_density(self._dxsec_dQ2(E, Q2min + z * (Q2max - Q2min)))
+            if not np.isclose(stored, current, rtol=1e-6, atol=0):
+                warnings.warn(
+                    "A stored DarkNews dsigma/dQ2 table does not hold the current "
+                    "differential cross section (at E = %g GeV, z = %g: %g stored, "
+                    "%g computed). It is not used and will be filled again."
+                    % (E, z, stored, current)
+                )
+                self.differential_cross_section_table = np.empty((0, 3), dtype=float)
+                return
 
     # Sorts and redefines scipy interpolation objects
     def _redefine_interpolation_objects(self, total=False, diff=False):
@@ -329,7 +361,7 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
             z = zmin
             while z < zmax:
                 Q2 = Q2min + z * (Q2max - Q2min)
-                dxsec = self.ups_case.diff_xsec_Q2(E, Q2).item()
+                dxsec = self._dxsec_dQ2(E, Q2)
                 new_diff_points.append((E, z, _as_density(dxsec)))
                 num_added_points += 1
                 z *= 1 + factor * self.interp_tolerance
@@ -490,10 +522,29 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
 
         # If we have reached this block, we must compute the differential cross section using DarkNews
         self._count_direct_evaluation("differential")
-        dxsec = self.ups_case.diff_xsec_Q2(energy, Q2).item()
+        dxsec = self._dxsec_dQ2(energy, Q2)
         if _as_density(dxsec) != dxsec:
             self._count_direct_evaluation("invalid")
         return _as_density(dxsec)
+
+    # dsigma/dQ2 in cm^2/GeV^2 from the DarkNews amplitude, for a massless
+    # projectile of this energy on the target at rest.
+    #
+    # This replaces ups_case.diff_xsec_Q2, which in the DarkNews releases up to
+    # 0.4.10 builds the Mandelstam variable u with m_ups where m_ups^2 belongs
+    # (corrected on the DarkNews main branch in December 2026, not yet in a
+    # release). DarkNews's integrand, which gives total_xsec and DarkNews's own
+    # events, uses s + t + u = 2 MA^2 + m_ups^2, as here. With the other u the
+    # helicity-flipping dsigma/dQ2 is negative over most or all of the Q2 range
+    # and the proton-elastic one is up to several per cent low; with this u the
+    # integral of dsigma/dQ2 over Q2 equals total_xsec for every channel.
+    def _dxsec_dQ2(self, energy, Q2):
+        ups = self.ups_case
+        s = ups.MA**2 + 2 * energy * ups.MA
+        t = -Q2
+        u = 2 * ups.MA**2 + ups.m_ups**2 - s - t
+        dxsec = amplitudes.upscattering_dxsec_dQ2([s, t, u], process=ups, diagrams=["total"])
+        return float(np.squeeze(dxsec)) * ups.target_multiplicity
 
     def TargetMass(self, target_type):
         target_mass = self.ups_case.MA

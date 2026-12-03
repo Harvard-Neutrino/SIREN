@@ -2,13 +2,14 @@
 
 import math
 import os
+import warnings
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 siren = pytest.importorskip("siren")
-pytest.importorskip("DarkNews")
+dn = pytest.importorskip("DarkNews")
 
 from siren import _util
 
@@ -97,18 +98,29 @@ def _dipole_ups_case():
     )
 
 
+def _cross_section(module, ups, **options):
+    """A PyDarkNewsCrossSection whose dsigma/dQ2 is the stand-in's diff_xsec_Q2.
+
+    The class evaluates the DarkNews amplitude itself (_dxsec_dQ2). A stand-in
+    has no amplitude, so its density takes that place.
+    """
+    xs = module.PyDarkNewsCrossSection(ups, **options)
+    xs._dxsec_dQ2 = lambda energy, q2: ups.diff_xsec_Q2(energy, q2).item()
+    return xs
+
+
 def test_direct_evaluations_are_counted():
     module = _load("DarkNewsCrossSection", "siren_test_darknews_cross_section")
     target = ParticleType.Ar40Nucleus
 
-    direct = module.PyDarkNewsCrossSection(_dipole_ups_case(), always_interpolate=False)
+    direct = _cross_section(module, _dipole_ups_case(), always_interpolate=False)
     assert direct.direct_evaluation_counts() == {"total": 0, "differential": 0, "invalid": 0}
     for q2 in (1e-3, 2e-3, 5e-3):
         assert direct.DifferentialCrossSection(ParticleType.NuMu, target, 0.3, q2) > 0
     assert direct.direct_evaluation_counts()["differential"] == 3
 
     # With tables filled over the energy range used, nothing is computed directly.
-    tabled = module.PyDarkNewsCrossSection(_dipole_ups_case(), interp_tolerance=0.2)
+    tabled = _cross_section(module, _dipole_ups_case(), interp_tolerance=0.2)
     tabled.FillInterpolationTables(Emax=0.5)
     for energy in (0.2, 0.3, 0.4):
         assert tabled.TotalCrossSection(ParticleType.NuMu, energy, target) > 0
@@ -123,13 +135,13 @@ def test_queries_below_the_table_are_computed_not_zero():
     module = _load("DarkNewsCrossSection", "siren_test_darknews_cross_section")
     target = ParticleType.Ar40Nucleus
     ups = _dipole_ups_case()
-    xs = module.PyDarkNewsCrossSection(ups, interp_tolerance=0.2)
+    xs = _cross_section(module, ups, interp_tolerance=0.2)
     xs.FillInterpolationTables(Emax=0.5)
     record = siren.dataclasses.InteractionRecord()
     record.primary_momentum = [0.3, 0.0, 0.0, 0.0]
     q2 = xs.Q2Min(record) * 1.001  # below the table's lowest z point
     value = xs.DifferentialCrossSection(ParticleType.NuMu, target, 0.3, q2)
-    assert value == pytest.approx(ups.diff_xsec_Q2(0.3, q2).item())
+    assert value == pytest.approx(ups.diff_xsec_Q2(0.3, q2).item(), rel=1e-6, abs=0)
     assert xs.direct_evaluation_counts()["differential"] == 1
 
 
@@ -142,7 +154,7 @@ def _light_fermion_table(module, Emax=0.10):
     ups.m_ups = 0.01
     ups.Ethreshold = 0.0101
     ups.diff_xsec_Q2 = lambda energy, q2: np.atleast_1d(1e-40 / (1.0 + np.asarray(q2) / 1e-6) ** 2)
-    xs = module.PyDarkNewsCrossSection(ups, interp_tolerance=0.2)
+    xs = _cross_section(module, ups, interp_tolerance=0.2)
     xs.FillInterpolationTables(Emax=Emax)
     table = xs.differential_cross_section_table
     energies = np.unique(table[:, 0])
@@ -185,29 +197,120 @@ def test_lookup_below_the_neighbouring_rows_is_computed():
     assert abs(interpolated / direct - 1.0) > 0.05
 
     value = xs.DifferentialCrossSection(ParticleType.NuMu, ParticleType.Ar40Nucleus, energy, q2)
-    assert value == pytest.approx(direct, rel=1e-12)
+    assert value == pytest.approx(direct, rel=1e-12, abs=0)
     assert xs.direct_evaluation_counts()["differential"] == 1
 
 
 def test_negative_cross_sections_count_as_zero():
-    """DarkNews can return dsigma/dQ2 < 0 next to Q2min; a density cannot be negative."""
+    """A cross-section model can return dsigma/dQ2 < 0; a density cannot be negative."""
     module = _load("DarkNewsCrossSection", "siren_test_darknews_cross_section")
     target = ParticleType.Ar40Nucleus
     ups = _dipole_ups_case()
     record = siren.dataclasses.InteractionRecord()
     record.primary_momentum = [0.3, 0.0, 0.0, 0.0]
-    probe = module.PyDarkNewsCrossSection(ups, always_interpolate=False)
+    probe = _cross_section(module, ups, always_interpolate=False)
     q2min = probe.Q2Min(record)
     positive = ups.diff_xsec_Q2
     ups.diff_xsec_Q2 = lambda energy, q2: np.where(np.asarray(q2) < 1.5 * q2min, -1e-41, positive(energy, q2))
 
-    direct = module.PyDarkNewsCrossSection(ups, always_interpolate=False)
+    direct = _cross_section(module, ups, always_interpolate=False)
     assert direct.DifferentialCrossSection(ParticleType.NuMu, target, 0.3, 1.2 * q2min) == 0
     assert direct.DifferentialCrossSection(ParticleType.NuMu, target, 0.3, 3.0 * q2min) > 0
     assert direct.direct_evaluation_counts() == {"total": 0, "differential": 2, "invalid": 1}
 
-    tabled = module.PyDarkNewsCrossSection(ups, interp_tolerance=0.2)
+    tabled = _cross_section(module, ups, interp_tolerance=0.2)
     for energy in (0.25, 0.3, 0.35):
         tabled.FillTableAtEnergy(energy, total=False)
     assert tabled.differential_cross_section_table[:, 2].min() == 0
     assert tabled.DifferentialCrossSection(ParticleType.NuMu, target, 0.3, 1.2 * q2min) == 0
+
+
+def test_outdated_differential_table_is_not_used(tmp_path):
+    """A saved table that holds another function than the current dsigma/dQ2 is dropped on load.
+
+    Tables written before the class evaluated the amplitude itself hold the
+    values of DarkNews's diff_xsec_Q2. Lookups outside a table are computed, so
+    keeping such a table would put two functions into one density.
+    """
+    module = _load("DarkNewsCrossSection", "siren_test_darknews_cross_section")
+    target = ParticleType.Ar40Nucleus
+    ups = _dipole_ups_case()
+    energies = (0.25, 0.3, 0.35)
+
+    written = _cross_section(module, ups, interp_tolerance=0.2)
+    for energy in energies:
+        written.FillTableAtEnergy(energy, total=False)
+    written.save_to_table(str(tmp_path))
+    rows = len(written.differential_cross_section_table)
+
+    # The same function: the table is kept, and lookups inside it are not computed.
+    same = _cross_section(module, ups, interp_tolerance=0.2)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        same.load_from_table(str(tmp_path))
+    assert len(same.differential_cross_section_table) == rows
+
+    # Another function (10% away everywhere): the table is dropped, with a
+    # warning, and the first lookup fills it again with the current function.
+    def current(energy, q2):
+        return 1.1 * ups.diff_xsec_Q2(energy, q2).item()
+
+    changed = module.PyDarkNewsCrossSection(ups, interp_tolerance=0.2)
+    changed._dxsec_dQ2 = current
+    with pytest.warns(UserWarning, match="does not hold the current differential cross section"):
+        changed.load_from_table(str(tmp_path))
+    assert len(changed.differential_cross_section_table) == 0
+
+    record = siren.dataclasses.InteractionRecord()
+    record.primary_momentum = [0.3, 0.0, 0.0, 0.0]
+    q2 = math.sqrt(changed.Q2Min(record) * changed.Q2Max(record))
+    value = changed.DifferentialCrossSection(ParticleType.NuMu, target, 0.3, q2)
+    assert value == pytest.approx(current(0.3, q2), rel=0.02, abs=0)  # interpolated
+    table = changed.differential_cross_section_table
+    energy, z, stored = table[len(table) // 2]
+    record.primary_momentum = [energy, 0.0, 0.0, 0.0]
+    q2 = changed.Q2Min(record) + z * (changed.Q2Max(record) - changed.Q2Min(record))
+    assert stored == pytest.approx(current(energy, q2), rel=1e-12, abs=0)
+
+    # An object restored from a pickle arrives with its table already set, and
+    # is then configured: the same check applies.
+    restored = module.PyDarkNewsCrossSection(ups, interp_tolerance=0.2)
+    restored._dxsec_dQ2 = current
+    restored.differential_cross_section_table = written.differential_cross_section_table.copy()
+    with pytest.warns(UserWarning, match="does not hold the current differential cross section"):
+        restored.configure()
+    assert len(restored.differential_cross_section_table) == 0
+
+
+@pytest.mark.parametrize("helicity,energy", [("conserving", 0.5), ("flipping", 1.0)])
+def test_differential_cross_section_integrates_to_the_total(helicity, energy):
+    """dsigma/dQ2 is positive, and its integral over Q2 is DarkNews's total cross section.
+
+    The diff_xsec_Q2 of the DarkNews releases up to 0.4.10 fails both: it builds
+    the Mandelstam u with m_ups where m_ups^2 belongs, which makes the
+    helicity-flipping dsigma/dQ2 negative and the proton-elastic one 7% low at
+    0.5 GeV. The total comes from DarkNews's integrand, which has the correct u.
+    """
+    module = _load("DarkNewsCrossSection", "siren_test_darknews_cross_section")
+    model = dn.model.ThreePortalModel(
+        m4=0.106, mzprime=0.030, Umu4=math.sqrt(2.0e-10), UD4=1.0, epsilon=8e-4, gD=2.0, HNLtype="dirac")
+    ups = dn.processes.UpscatteringProcess(
+        nu_projectile=dn.pdg.numu,
+        nu_upscattered=model.neutrino4,
+        nuclear_target=dn.nuclear_tools.NuclearTarget("Ar40"),
+        scattering_regime="p-el",
+        helicity=helicity,
+        TheoryModel=model,
+    )
+    xs = module.PyDarkNewsCrossSection(ups, always_interpolate=False)
+    target = xs.GetPossibleTargets()[0]
+    record = siren.dataclasses.InteractionRecord()
+    record.primary_momentum = [energy, 0.0, 0.0, 0.0]
+    q2 = np.logspace(math.log10(xs.Q2Min(record)), math.log10(xs.Q2Max(record)), 402)[1:-1]
+    density = np.array([xs.DifferentialCrossSection(ParticleType.NuMu, target, energy, x) for x in q2])
+    assert np.all(density > 0)
+
+    in_log_q2 = density * q2
+    integral = np.sum(0.5 * (in_log_q2[1:] + in_log_q2[:-1]) * np.diff(np.log(q2)))
+    total = float(np.squeeze(ups.total_xsec(energy, NINT=10, NEVAL=5000, NINT_warmup=5, NEVAL_warmup=1000, seed=1)))
+    assert integral == pytest.approx(total, rel=1e-2, abs=0)
