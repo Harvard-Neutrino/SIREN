@@ -556,15 +556,23 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
         secondary_masses.append(self.ups_case.MA)
         return secondary_masses
 
-    # Helicity stored for the upscattered fermion: h_upscattered (-1 helicity
-    # conserving, +1 flipping) times the projectile's helicity, -1/2 for a
-    # neutrino and +1/2 for an antineutrino (as DarkNews and
-    # PrimaryNeutrinoHelicityDistribution assign it; it does not depend on
-    # whether the primary's record carries a helicity). The record-form
+    # Helicity stored for the upscattered fermion: its physical helicity, as
+    # DarkNews's event writer assigns it (DarkNews/MC.py). The projectile has
+    # helicity -1/2 (neutrino) or +1/2 (antineutrino), as
+    # PrimaryNeutrinoHelicityDistribution assigns it, whether or not the
+    # primary's record carries one. Helicity-conserving production
+    # (h_upscattered = -1) passes it on to the fermion, and helicity-flipping
+    # production (h_upscattered = +1) reverses it. The record form of
     # DifferentialCrossSection and PyDarkNewsDecay.HelicityFraction read it back.
+    #
+    # Records written before this convention store the opposite sign, or zero
+    # when the beam record carried no helicity. Nothing in a record says which
+    # convention wrote it, so those events cannot be reweighted with this
+    # class: with the old sign each one would be given to the other helicity
+    # case. They have to be generated again.
     def _upscattered_helicity(self):
         projectile_helicity = -0.5 if self.ups_case.nu_projectile.pdgid > 0 else 0.5
-        return self.ups_case.h_upscattered * projectile_helicity
+        return -self.ups_case.h_upscattered * projectile_helicity
 
     def SecondaryHelicities(self, record):
         return [self._upscattered_helicity(), record.target_helicity]

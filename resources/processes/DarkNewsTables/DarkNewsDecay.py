@@ -471,9 +471,11 @@ class PyDarkNewsDecay(DarkNewsDecay):
             # No parent helicity on the record, or no projectile to relate it
             # to h_parent: treat the parent as unpolarized.
             return 1.0 / siblings
-        # PyDarkNewsCrossSection.SecondaryHelicities stores
-        # h_upscattered * (projectile helicity) for the upscattered fermion.
-        return 1.0 if np.isclose(helicity / projectile_helicity, self.dec_case.h_parent) else 0.0
+        # PyDarkNewsCrossSection.SecondaryHelicities stores the physical
+        # helicity of the upscattered fermion, -h_upscattered * (projectile
+        # helicity). DarkNews builds the decay case of that fermion with
+        # h_parent = h_upscattered, for a neutrino and an antineutrino beam alike.
+        return 1.0 if np.isclose(-helicity / projectile_helicity, self.dec_case.h_parent) else 0.0
 
     def TotalDecayWidthAllFinalStates(self, arg1):
         record = None

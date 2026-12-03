@@ -114,6 +114,8 @@ def test_parent_decays_through_its_own_helicity_case(h_upscattered, projectile_h
     decays = _helicity_pair(module, projectile_helicity)
     width = decays[-1].HelicityStateWidth()
     helicity = _upscattered_helicity(h_upscattered, projectile_helicity)
+    # the physical helicity: the beam's for conserving production, the opposite for flipping
+    assert helicity == (projectile_helicity if h_upscattered == -1 else -projectile_helicity)
     record = _hnl_record(decays[-1], helicity)
 
     for h_parent, decay in decays.items():
@@ -160,7 +162,7 @@ def test_width_is_computed_once(monkeypatch):
 def test_helicity_cases_survive_pickling():
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
     decays = list(_helicity_pair(module).values())
-    record = _hnl_record(decays[0], helicity=+0.5)  # helicity conserving from a neutrino
+    record = _hnl_record(decays[0], helicity=-0.5)  # helicity conserving from a neutrino
     restored = pickle.loads(pickle.dumps(decays))
     for before, after in zip(decays, restored):
         assert after.helicity_siblings == 2 and after.projectile_helicity == -0.5

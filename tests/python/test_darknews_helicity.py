@@ -88,25 +88,41 @@ def test_signature_lists_the_secondaries():
     assert list(signature.secondary_types) == [ParticleType.N4, ParticleType.Ar40Nucleus]
 
 
-@pytest.mark.parametrize("projectile,projectile_helicity", [(14, -0.5), (-14, +0.5)])
-@pytest.mark.parametrize("beam_helicity", [0.0, None])
-def test_stored_helicity_names_the_case(projectile, projectile_helicity, beam_helicity):
-    """Also when the beam record carries no helicity (0)."""
-    for h_upscattered in (-1, +1):
-        cross_section = _cross_section(h_upscattered, 1e-40, projectile)
-        record = siren.dataclasses.InteractionRecord()
-        record.primary_helicity = projectile_helicity if beam_helicity is None else beam_helicity
-        assert cross_section.SecondaryHelicities(record)[0] == h_upscattered * projectile_helicity
+# Physical helicity of the upscattered fermion, as DarkNews's event writer
+# assigns it: the beam's helicity (-1/2 neutrino, +1/2 antineutrino) for
+# helicity-conserving production (h_upscattered = -1), the opposite one for
+# helicity-flipping production (h_upscattered = +1).
+PHYSICAL_HELICITY = {
+    (14, -1): -0.5,
+    (14, +1): +0.5,
+    (-14, -1): +0.5,
+    (-14, +1): -0.5,
+}
 
 
-@pytest.mark.parametrize("beam_helicity", [-0.5, 0.0])
-def test_production_density_follows_the_stored_case(beam_helicity):
-    conserving, flipping = _cross_section(-1, 1e-40), _cross_section(+1, 5.5e-39)
+@pytest.mark.parametrize("projectile,h_upscattered", sorted(PHYSICAL_HELICITY))
+@pytest.mark.parametrize("beam_record_has_helicity", [True, False])
+def test_stored_helicity_is_the_physical_one(projectile, h_upscattered, beam_record_has_helicity):
+    """For both beam signs, and also when the beam record carries no helicity (0)."""
+    cross_section = _cross_section(h_upscattered, 1e-40, projectile)
+    record = siren.dataclasses.InteractionRecord()
+    beam_helicity = -0.5 if projectile > 0 else +0.5
+    record.primary_helicity = beam_helicity if beam_record_has_helicity else 0.0
+    assert cross_section.SecondaryHelicities(record)[0] == PHYSICAL_HELICITY[projectile, h_upscattered]
+
+
+@pytest.mark.parametrize("projectile", [14, -14])
+@pytest.mark.parametrize("beam_record_has_helicity", [True, False])
+def test_production_density_follows_the_stored_case(projectile, beam_record_has_helicity):
+    """A record labelled with the physical helicity gets the density of the case that made it."""
+    conserving, flipping = _cross_section(-1, 1e-40, projectile), _cross_section(+1, 5.5e-39, projectile)
     q2 = 1e-3
     density = {-1: 1e-40 / (1.0 + q2 / 0.01) ** 2, +1: 5.5e-39 / (1.0 + q2 / 0.01) ** 2}
+    beam_helicity = (-0.5 if projectile > 0 else +0.5) if beam_record_has_helicity else 0.0
     for sampled, other in ((conserving, flipping), (flipping, conserving)):
         h = sampled.ups_case.h_upscattered
-        record = _upscattering_record(sampled, stored_helicity=h * -0.5, beam_helicity=beam_helicity, q2=q2)
+        record = _upscattering_record(
+            sampled, stored_helicity=PHYSICAL_HELICITY[projectile, h], beam_helicity=beam_helicity, q2=q2)
         assert sampled.DifferentialCrossSection(record) == pytest.approx(density[h], rel=1e-6, abs=0)
         assert other.DifferentialCrossSection(record) == 0
         # the native density of the final state, dsigma/dQ2 over sigma
