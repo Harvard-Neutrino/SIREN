@@ -209,3 +209,93 @@ def test_unfinished_chain_is_an_explicit_failure():
     """
     with pytest.raises(RuntimeError, match="the Q2 chain took [0-9]+ of 41 steps"):
         _sample_q2(Sliver(), 3.0, 1, seed=1)
+
+
+class _HydrogenChannel:
+    """What an Injector asks of a channel before it samples the final state."""
+
+    def _signature(self):
+        signature = siren.dataclasses.InteractionSignature()
+        signature.primary_type = ParticleType.NuMu
+        signature.target_type = ParticleType.HNucleus
+        signature.secondary_types = [ParticleType.N4, ParticleType.HNucleus]
+        return signature
+
+    def GetPossiblePrimaries(self):
+        return [ParticleType.NuMu]
+
+    def GetPossibleTargets(self):
+        return [ParticleType.HNucleus]
+
+    def GetPossibleTargetsFromPrimary(self, primary_type):
+        return [ParticleType.HNucleus]
+
+    def GetPossibleSignatures(self):
+        return [self._signature()]
+
+    def GetPossibleSignaturesFromParents(self, primary_type, target_type):
+        return [self._signature()]
+
+    def TotalCrossSection(self, arg1, energy=None, target=None):
+        return 1e-38  # cm^2
+
+    def InteractionThreshold(self, record):
+        return 0.0
+
+
+class NarrowWindowChannel(_HydrogenChannel, NarrowWindow):
+    pass
+
+
+class SliverChannel(_HydrogenChannel, Sliver):
+    pass
+
+
+def _hydrogen_injector(channel, n_events):
+    """3 GeV nu_mu from the centre of a hydrogen sphere, interacting within 25 m."""
+    detector = siren.detector.DetectorModel()
+    materials = detector.Materials
+    materials.AddMaterial("HYDROGEN", {1000010010: 1.0})
+    detector.Materials = materials
+    sector = siren.detector.DetectorSector()
+    sector.name = "hydrogen"
+    sector.level = 0
+    sector.material_id = materials.GetMaterialId("HYDROGEN")
+    sector.geo = siren.geometry.Sphere(siren.geometry.Placement(siren.math.Vector3D(0, 0, 0)), 100.0, 0.0)
+    sector.density = siren.detector.ConstantDensityDistribution(1.0)
+    detector.AddSector(sector)
+
+    injector = siren.injection.Injector()
+    injector.number_of_events = n_events
+    injector.seed = 234
+    injector.detector_model = detector
+    injector.primary_type = ParticleType.NuMu
+    injector.primary_interactions = [channel]
+    injector.primary_injection_distributions = [
+        siren.distributions.PrimaryMass(0),
+        siren.distributions.Monoenergetic(3.0),
+        siren.distributions.FixedDirection(siren.math.Vector3D(0, 0, 1)),
+        siren.distributions.PointSourcePositionDistribution(siren.math.Vector3D(0, 0, 0), 25.0),
+    ]
+    return injector
+
+
+def test_sampler_failure_reaches_the_caller_of_the_generator():
+    """A draw that fails is an error from GenerateEvents, not an empty event.
+
+    The injector returns an empty event for an attempt that contributes
+    nothing. A channel that was selected with a positive total cross section
+    and then cannot be sampled does contribute, so its failure must not look
+    like that.
+    """
+    from siren._util import GenerateEvents
+
+    # The same set-up generates events when the chain can finish.
+    injector = _hydrogen_injector(NarrowWindowChannel(), n_events=5)
+    events, _ = GenerateEvents(injector)
+    assert [len(event.tree) for event in events] == [1] * 5
+
+    injector = _hydrogen_injector(SliverChannel(), n_events=5)
+    with pytest.raises(RuntimeError, match="the Q2 chain took [0-9]+ of 41 steps"):
+        GenerateEvents(injector)
+    assert injector.injected_events == 0

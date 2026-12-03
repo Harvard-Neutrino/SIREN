@@ -2,6 +2,7 @@
 
 #include <array>                                              // for array
 #include <cmath>                                              // for sqrt, M_PI
+#include <stdexcept>                                          // for runtime_error
 #include <string>                                             // for basic_s...
 #include <vector>                                             // for vector
 #include <stddef.h>                                           // for size_t
@@ -14,7 +15,7 @@
 #include "SIREN/dataclasses/InteractionSignature.h"  // for Interac...
 #include "SIREN/dataclasses/Particle.h"              // for Particle
 #include "SIREN/utilities/Random.h"                  // for SIREN_random
-#include "SIREN/utilities/Errors.h"                  // for InjectionFailure, PythonImplementationError
+#include "SIREN/utilities/Errors.h"                  // for PythonImplementationError
 
 namespace siren {
 namespace interactions {
@@ -211,6 +212,13 @@ void DarkNewsCrossSection::SampleFinalState(dataclasses::CrossSectionDistributio
     // is positive everywhere a draw uses burnin + 2 of them. A draw that runs
     // out of proposals fails: before the first positive density there is no
     // event to return, and before the last step the chain has not converged.
+    //
+    // That failure is a std::runtime_error and not an InjectionFailure.
+    // Injector::GenerateEvent takes an InjectionFailure to mean that the
+    // attempt contributes nothing, and returns an empty event for it. Here the
+    // total cross section has selected this channel, so the attempt does
+    // contribute: a density that cannot be sampled is an error in the model or
+    // in this sampler, and it has to reach the caller of the generator.
     const size_t max_proposals = 100 * (burnin + 2);
 
     cross_section = Density(kin_vars[1]);
@@ -224,7 +232,7 @@ void DarkNewsCrossSection::SampleFinalState(dataclasses::CrossSectionDistributio
     if(cross_section == 0) {
         // The total cross section selected this channel, but its differential
         // cross section is not positive anywhere the search looked.
-        throw(siren::utilities::InjectionFailure(
+        throw(std::runtime_error(
             "DarkNewsCrossSection: no Q2 with a positive differential cross section in "
             + std::to_string(max_proposals) + " proposals at a primary energy of "
             + std::to_string(primary_energy) + " GeV"));
@@ -253,7 +261,7 @@ void DarkNewsCrossSection::SampleFinalState(dataclasses::CrossSectionDistributio
         }
     }
     if(steps <= burnin) {
-        throw(siren::utilities::InjectionFailure(
+        throw(std::runtime_error(
             "DarkNewsCrossSection: the Q2 chain took " + std::to_string(steps) + " of "
             + std::to_string(burnin + 1) + " steps in " + std::to_string(max_proposals)
             + " proposals at a primary energy of " + std::to_string(primary_energy)
