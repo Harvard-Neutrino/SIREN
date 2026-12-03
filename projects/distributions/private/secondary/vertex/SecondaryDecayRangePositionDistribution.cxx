@@ -4,6 +4,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -11,12 +12,14 @@
 
 #include "SIREN/dataclasses/InteractionSignature.h"
 #include "SIREN/dataclasses/Particle.h"
+#include "SIREN/detector/ConstantDensityDistribution.h"
 #include "SIREN/detector/Coordinates.h"
 #include "SIREN/detector/DetectorModel.h"
 #include "SIREN/detector/Path.h"
 #include "SIREN/geometry/Geometry.h"
 #include "SIREN/interactions/CrossSection.h"
 #include "SIREN/interactions/InteractionCollection.h"
+#include "SIREN/utilities/Constants.h"
 #include "SIREN/utilities/Errors.h"
 #include "SIREN/utilities/Random.h"
 
@@ -37,6 +40,96 @@ struct TransportParameters {
     std::vector<siren::dataclasses::ParticleType> targets;
     std::vector<double> total_cross_sections;
     double total_decay_length = std::numeric_limits<double>::infinity();
+};
+
+// The quadrature asks for many inverses on one ray with the same transport.
+// Keep the ordinary Path solver for heterogeneous profiles and optical boundaries.
+class ParentDepthInverse {
+    struct Segment {
+        double start;
+        double length;
+        double before;
+        double after;
+        double composition;
+        std::shared_ptr<const detector::DensityDistribution> density;
+    };
+    detector::Path & path_;
+    TransportParameters const & transport_;
+    std::vector<Segment> segments_;
+
+public:
+    ParentDepthInverse(detector::Path & path, TransportParameters const & transport)
+        : path_(path), transport_(transport) {
+        if(transport.targets.empty() || transport.total_decay_length !=
+           std::numeric_limits<double>::infinity()) {
+            return;
+        }
+        auto const & hits = path_.GetIntersections();
+        auto const & direction = path_.GetGeoDirection();
+        auto const & origin = path_.GetGeoFirstPoint();
+        if(hits.direction * direction <= 0.0) {
+            return;
+        }
+        double offset = (hits.position - origin) * direction;
+        double traversed = 0.0;
+        auto model = path_.GetDetectorModel();
+        model->SectorLoop([&](auto current, auto next, double previous) {
+            double end = offset + next->distance;
+            if(end <= 0.0) {
+                return false;
+            }
+            double start = std::max({0.0, offset + current->distance, offset + previous});
+            if(start > path_.GetDistance()) {
+                return true;
+            }
+            auto sector = model->GetSector(current->hierarchy);
+            if(!dynamic_cast<detector::ConstantDensityDistribution const *>(sector.density.get())) {
+                segments_.clear();
+                return true;
+            }
+            auto fractions = model->GetMaterials().GetTargetParticleFraction(
+                sector.material_id, transport.targets.begin(), transport.targets.end());
+            for(std::size_t i = 0; i < fractions.size(); ++i) {
+                fractions[i] *= transport.total_cross_sections[i];
+            }
+            double composition = std::accumulate(fractions.begin(), fractions.end(), 0.0);
+            double length = end - start;
+            double increment = sector.density->Integral(origin + start * direction, direction, length);
+            increment *= composition * utilities::Constants::m / utilities::Constants::cm;
+            double after = traversed + increment;
+            if(!std::isfinite(after) || after < traversed || length < 0.0) {
+                segments_.clear();
+                return true;
+            }
+            if(after > traversed) {
+                segments_.push_back({start, length, traversed, after, composition, sector.density});
+            }
+            traversed = after;
+            return end >= path_.GetDistance();
+        }, hits);
+    }
+
+    double Distance(double depth) const {
+        auto segment = std::lower_bound(segments_.begin(), segments_.end(), depth,
+            [](Segment const & s, double value) { return s.after < value; });
+        if(segment != segments_.end()) {
+            double remaining = depth - segment->before;
+            double margin = 16 * std::numeric_limits<double>::epsilon() * std::abs(depth);
+            if(remaining > margin && segment->after - depth > margin) {
+                remaining /= 100.0;
+                remaining /= segment->composition;
+                auto const & direction = path_.GetGeoDirection();
+                auto start = path_.GetGeoFirstPoint() + segment->start * direction;
+                double delta = segment->density->InverseIntegral(start, direction, remaining,
+                                                                  segment->length);
+                if(delta >= 0.0) {
+                    return std::min(path_.GetDistance(), segment->start + delta);
+                }
+            }
+        }
+        return path_.GetDistanceFromStartInBounds(depth, transport_.targets,
+            transport_.total_cross_sections, transport_.total_decay_length);
+    }
 };
 
 struct DepthSegment {
@@ -426,13 +519,9 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
             context->parent_transport.total_cross_sections,
             context->parent_transport.total_decay_length);
     };
-    auto distance_at_parent_depth = [&context](double depth) {
-        return context->support_lower
-            + context->path->GetDistanceFromStartInBounds(
-                depth,
-                context->parent_transport.targets,
-                context->parent_transport.total_cross_sections,
-                context->parent_transport.total_decay_length);
+    ParentDepthInverse parent_inverse(*context->path, context->parent_transport);
+    auto distance_at_parent_depth = [&](double depth) {
+        return context->support_lower + parent_inverse.Distance(depth);
     };
     auto daughter_depth_at = [&context](double distance) {
         return context->path->GetInteractionDepthFromStartInBounds(
@@ -442,13 +531,14 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
             context->daughter_transport.total_decay_length);
     };
 
-    auto evaluate_segment = [&](double lower_depth, double upper_depth) {
+    auto evaluate_segment = [&](double lower_depth, double upper_depth,
+                               double boundary_log_max = -std::numeric_limits<double>::infinity()) {
         double depth_width = upper_depth - lower_depth;
         double lower_distance = distance_at_parent_depth(lower_depth);
         double upper_distance = distance_at_parent_depth(upper_depth);
         double middle_distance = distance_at_parent_depth(
             0.5 * (lower_depth + upper_depth));
-        double log_maximum_success = std::max({
+        double log_maximum_success = std::max({boundary_log_max,
             LogDaughterSuccessProbability(*context, lower_distance),
             LogDaughterSuccessProbability(*context, middle_distance),
             LogDaughterSuccessProbability(*context, upper_distance)});
@@ -500,7 +590,12 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
         double lower_depth = parent_depth_at(natural_edges[i]);
         double upper_depth = parent_depth_at(natural_edges[i + 1]);
         if(upper_depth > lower_depth) {
-            auto segment = evaluate_segment(lower_depth, upper_depth);
+            // Optical-depth inversion at a material boundary can return a point
+            // on the far side of a transparent sector. Include its known physical edges.
+            double boundary_bound = std::max(
+                LogDaughterSuccessProbability(*context, natural_edges[i]),
+                LogDaughterSuccessProbability(*context, natural_edges[i + 1]));
+            auto segment = evaluate_segment(lower_depth, upper_depth, boundary_bound);
             if(std::isfinite(segment.log_envelope_weight)) {
                 working_segments.push_back(segment);
             }
