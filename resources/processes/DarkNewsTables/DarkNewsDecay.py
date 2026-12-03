@@ -168,6 +168,38 @@ class _FakeMCInterface:
         self.rng = lambda x: self.rng_func(np.empty(x)).astype(float)
 
 
+# Energy of a four-momentum (E, px, py, pz) in the rest frame of a parent of
+# mass `mass`, and the cosine of the angle between its direction there and the
+# parent's direction of flight (zero for a momentum that vanishes there).
+def _rest_frame_energy_and_cosine(parent, mass, momentum):
+    parent_momentum = np.linalg.norm(parent[1:])
+    axis = parent[1:] / parent_momentum if parent_momentum > 0 else np.array([0.0, 0.0, 1.0])
+    along = momentum[1:] @ axis
+    transverse_squared = max(momentum[1:] @ momentum[1:] - along**2, 0.0)
+    # the boost acts along the direction of flight only
+    energy = (parent[0] * momentum[0] - parent_momentum * along) / mass
+    along_rest = (parent[0] * along - parent_momentum * momentum[0]) / mass
+    magnitude = np.sqrt(along_rest**2 + transverse_squared)
+    return energy, (along_rest / magnitude if magnitude > 0 else 0.0)
+
+
+# A phase-space variable computed from the momenta of a final state at the edge
+# of phase space can come out beyond [low, high] by rounding. Up to `tolerance`
+# beyond, the value is taken as lying on the edge; further out the momenta are
+# not a final state of the decay, and None is returned. A value on the edge is
+# returned `margin` inside the range (or at its middle, if the range is
+# narrower than that), where the rate functions are finite.
+def _onto_range(value, low, high, tolerance, margin):
+    if value < low - tolerance or value > high + tolerance:
+        return None
+    margin = min(margin, 0.5 * (high - low))
+    return min(max(value, low + margin), high - margin)
+
+
+def _dot(p, q):
+    return p[0] * q[0] - p[1:] @ q[1:]
+
+
 # DarkNews makes one decay case per parent helicity (h_parent = h_upscattered:
 # -1 helicity conserving, +1 flipping), and each case carries the parent's full
 # width. Every entry point that builds the decays of a model calls this once on
@@ -289,7 +321,7 @@ class PyDarkNewsDecay(DarkNewsDecay):
 
     def DifferentialDecayWidth(self, record):
         # Momentum variables of HNL necessary for calculating decay phase space
-        PN = np.array(record.primary_momentum)
+        PN = np.array(record.primary_momentum, dtype=float)
 
         if isinstance(self.dec_case, FermionSinglePhotonDecay):
             gamma_idx = 0
@@ -301,8 +333,7 @@ class PyDarkNewsDecay(DarkNewsDecay):
                 print("No gamma found in the list of secondaries!")
                 exit(0)
 
-            Pgamma = np.array(record.secondary_momenta[gamma_idx])
-            momenta = np.expand_dims(PN, 0), np.expand_dims(Pgamma, 0)
+            boson = np.array(record.secondary_momenta[gamma_idx], dtype=float)
 
         elif isinstance(self.dec_case, FermionDileptonDecay):
             lepminus_idx = -1
@@ -326,60 +357,118 @@ class PyDarkNewsDecay(DarkNewsDecay):
             if -1 in [lepminus_idx, lepplus_idx, nu_idx]:
                 print("Couldn't find two leptons and a neutrino in the final state!")
                 exit(0)
-            Pnu = np.array(record.secondary_momenta[nu_idx])
-            Plepminus = np.array(record.secondary_momenta[lepminus_idx])
-            Plepplus = np.array(record.secondary_momenta[lepplus_idx])
-            momenta = (
-                np.expand_dims(PN, 0),
-                np.expand_dims(Plepminus, 0),
-                np.expand_dims(Plepplus, 0),
-                np.expand_dims(Pnu, 0),
-            )
+            Pnu = np.array(record.secondary_momenta[nu_idx], dtype=float)
+            Plepminus = np.array(record.secondary_momenta[lepminus_idx], dtype=float)
+            Plepplus = np.array(record.secondary_momenta[lepplus_idx], dtype=float)
+            boson = Plepminus + Plepplus
         else:
             print("%s is not a valid decay class type!" % type(self.dec_case))
             exit(0)
-        # DarkNews's differential width is not normalized to this decay's width:
-        # for an on-shell mediator it carries Gamma(mediator -> l+ l-) as a
-        # factor. Use only its shape, so that the differential width integrates
-        # to TotalDecayWidth and the final-state density to one, whatever the
-        # mediator's couplings and whatever share of the parents this helicity
-        # case describes.
         width = self.TotalDecayWidth(record)
         if width == 0:
             return 0
-        shape = self.dec_case.differential_width(momenta)
-        if hasattr(shape, "item"):
-            shape = shape.item()
-        return width * shape / self._differential_width_integral()
+        # Only the shape is taken from DarkNews, so that the differential width
+        # integrates to TotalDecayWidth and the final-state density to one,
+        # whatever share of the parents this helicity case describes. The shape
+        # is a DarkNews rate function, evaluated on variables that are taken
+        # from the record here (_two_body_shape and _three_body_shape say why
+        # dec_case.differential_width is not used).
+        if self.DensityVariables() == "cost":
+            _, cos_boson = _rest_frame_energy_and_cosine(PN, self.dec_case.m_parent, boson)
+            shape = self._two_body_shape(cos_boson)
+        else:
+            shape = self._three_body_shape(PN, Plepminus, Plepplus, Pnu)
+        return width * float(np.real(shape)) / self._differential_width_integral()
 
-    # Integral of dec_case.differential_width over its density variables
-    # (DensityVariables). Mirrors the cases of DarkNews's differential_width.
+    # DarkNews's differential width of N -> nu X, X a photon or a Z' or h' on
+    # shell, as a function of the cosine of the angle of X in the parent's rest
+    # frame, measured from the parent's direction of flight. That is the angle
+    # dec_case.differential_width passes to these functions.
+    #
+    # dec_case.differential_width also multiplies the Z' and h' distributions by
+    # Gamma(X -> l+ l-), computed from the vector coupling deV, or the scalar
+    # coupling deS, alone. The factor does not depend on the angle, and it
+    # vanishes for a mediator that couples to the leptons through deA only, so
+    # it is left out here.
+    def _two_body_shape(self, cost):
+        dec = self.dec_case
+        if isinstance(dec, FermionSinglePhotonDecay):
+            return decay_rates.diff_gamma_Ni_to_Nj_gamma(
+                cost=cost, vertex_ij=dec.Tih, mi=dec.m_parent, mj=dec.m_daughter,
+                HNLtype=dec.HNLtype, h=dec.h_parent)
+        if dec.vector_on_shell:
+            return decay_rates.diff_gamma_Ni_to_Nj_V(
+                cost=cost, vertex_ij=dec.Dih, mi=dec.m_parent, mj=dec.m_daughter,
+                mV=dec.mzprime, HNLtype=dec.HNLtype, h=dec.h_parent)
+        return decay_rates.diff_gamma_Ni_to_Nj_S(
+            cost=cost, vertex_ij=dec.Sih, mi=dec.m_parent, mj=dec.m_daughter,
+            mS=dec.mhprime, HNLtype=dec.HNLtype, h=dec.h_parent)
+
+    # DarkNews's differential width of N -> l- l+ nu through off-shell
+    # mediators, for the momenta of a final state. Its variables are those of
+    # DarkNews's decay integrand and generator (phase_space.three_body_decay):
+    #
+    #     t = (p_l- + p_l+)^2,   u = (p_l- + p_nu)^2,
+    #     c3 = cosine of the angle of the l+,
+    #     phi34 = azimuth of the nu about the l+ direction,
+    #
+    # in the parent's rest frame, the polar angle measured from the parent's
+    # direction of flight. The rate depends on phi34 only through the cosine of
+    # the angle of the nu, c4 = c3 c34 - s3 s34 cos(phi34), where c34 is the
+    # cosine of the angle between l+ and nu, which t and u fix. c3 and c4 are
+    # read off the momenta and phi34 follows from that relation.
+    #
+    # dec_case.differential_width is not used. In DarkNews 0.4.8 it passes the
+    # products p_l- . p_l+ and p_l- . p_nu as t and u, and for phi34 a
+    # difference of azimuths about the direction of flight (the DarkNews main
+    # branch of December 2026 has the first corrected, not the second).
+    #
+    # Momenta that lie outside the decay's phase space have density zero.
+    def _three_body_shape(self, parent, lepton_minus, lepton_plus, daughter):
+        dec = self.dec_case
+        m1, m2, m3, m4 = dec.m_parent, dec.mm, dec.mp, dec.m_daughter
+        # as products of the momenta, which stay accurate when one of them is soft
+        t = m2**2 + m3**2 + 2 * _dot(lepton_minus, lepton_plus)
+        u = m2**2 + m4**2 + 2 * _dot(lepton_minus, daughter)
+        _, c3 = _rest_frame_energy_and_cosine(parent, m1, lepton_plus)
+        _, c4 = _rest_frame_energy_and_cosine(parent, m1, daughter)
+
+        # Products of lab momenta are good to a few rounding errors of the
+        # parent's energy squared, and DarkNews's limits of u to a few of
+        # m1^4 / t, the size of the terms they are a difference of.
+        rounding = 16 * np.finfo(float).eps
+        tolerance = 1e-9 * parent[0] ** 2
+        t = _onto_range(t, phase_space.three_body_tmin(m1, m2, m3, m4), phase_space.three_body_tmax(m1, m2, m3, m4),
+                        tolerance, rounding * m1**2)
+        if t is None:
+            return 0.0
+        u = _onto_range(u, phase_space.three_body_umin(m1, m2, m3, m4, t), phase_space.three_body_umax(m1, m2, m3, m4, t),
+                        tolerance, rounding * m1**4 / t)
+        if u is None:
+            return 0.0
+
+        energy3 = (m1**2 + m3**2 - u) / (2 * m1)
+        energy4 = (m1**2 + m4**2 - t) / (2 * m1)
+        c34 = (t + u - m2**2 - m1**2 + 2 * energy3 * energy4) / (
+            2 * np.sqrt(energy3**2 - m3**2) * np.sqrt(energy4**2 - m4**2))
+        sines = np.sqrt(max((1 - c3**2) * (1 - c34**2), 0.0))
+        cos_phi34 = np.clip((c3 * c34 - c4) / sines, -1.0, 1.0) if sines > 0 else 1.0
+        v = m1**2 + m2**2 + m3**2 + m4**2 - t - u
+        return decay_rates.diff_gamma_Ni_to_Nj_ell_ell([t, u, v, c3, np.arccos(cos_phi34)], dec)
+
+    # Integral over its density variables (DensityVariables) of the shape that
+    # DifferentialDecayWidth uses.
     def _differential_width_integral(self):
         integral = getattr(self, "_differential_integral", None)
         if integral is not None:
             return integral
-        dec = self.dec_case
-        # the two-body angular distributions are at most linear in cos(theta)
-        cost, weights = np.polynomial.legendre.leggauss(8)
-        if isinstance(dec, FermionSinglePhotonDecay):
-            integral = np.sum(weights * decay_rates.diff_gamma_Ni_to_Nj_gamma(
-                cost=cost, vertex_ij=dec.Tih, mi=dec.m_parent, mj=dec.m_daughter,
-                HNLtype=dec.HNLtype, h=dec.h_parent))
-        elif dec.vector_on_shell and dec.scalar_off_shell:
-            integral = np.sum(weights * decay_rates.diff_gamma_Ni_to_Nj_V(
-                cost=cost, vertex_ij=dec.Dih, mi=dec.m_parent, mj=dec.m_daughter,
-                mV=dec.mzprime, HNLtype=dec.HNLtype, h=dec.h_parent))
-            integral *= decay_rates.gamma_V_to_ell_ell(
-                vertex=dec.TheoryModel.deV, mV=dec.mzprime, m_ell=dec.mm)
-        elif dec.vector_off_shell and dec.scalar_on_shell:
-            integral = np.sum(weights * decay_rates.diff_gamma_Ni_to_Nj_S(
-                cost=cost, vertex_ij=dec.Sih, mi=dec.m_parent, mj=dec.m_daughter,
-                mS=dec.mhprime, HNLtype=dec.HNLtype, h=dec.h_parent))
-            integral *= decay_rates.gamma_S_to_ell_ell(
-                vertex=dec.TheoryModel.deS, mS=dec.mhprime, m_ell=dec.mm)
+        if self.DensityVariables() == "cost":
+            # at most linear in cos(theta): the quadrature is exact
+            cost, weights = np.polynomial.legendre.leggauss(8)
+            integral = np.sum(weights * self._two_body_shape(cost))
         else:
-            # off-shell mediators: the width is the integral of this same
-            # differential width over (t, u, c3, phi34)
+            # the width is the integral of this same differential width over
+            # (t, u, c3, phi34)
             integral = self.HelicityStateWidth()
         self._differential_integral = float(np.real(integral))
         return self._differential_integral

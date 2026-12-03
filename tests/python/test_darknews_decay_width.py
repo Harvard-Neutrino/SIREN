@@ -1,5 +1,5 @@
 """Widths of DarkNews HNL decays: on-shell vector width, helicity cases, angular
-densities, serialization and the two entry points.
+and three-body densities, serialization and the two entry points.
 
 DarkNews makes one decay case per parent helicity, and each case carries the
 parent's full width. A parent has one helicity, so SIREN must decay it through
@@ -183,11 +183,14 @@ def _boost(p, beta):
 
 
 def _two_body_record(decay, helicity, cost, energy=1.0):
-    """N -> nu + X with X at cos(theta) = cost in the N rest frame; X is a photon or a Z' -> e+ e-."""
+    """N -> nu + X with X at cos(theta) = cost in the N rest frame; X is a photon, or a Z' or h' -> e+ e-."""
     record = _hnl_record(decay, helicity, energy)
     case = decay.dec_case
     m_parent = case.m_parent
-    m_x = getattr(case, "mzprime", 0.0) if hasattr(case, "vector_on_shell") else 0.0
+    if not hasattr(case, "vector_on_shell"):
+        m_x = 0.0
+    else:
+        m_x = case.mzprime if case.vector_on_shell else case.mhprime
     p_star = (m_parent**2 - m_x**2) / (2.0 * m_parent)
     direction = np.array([math.sqrt(1.0 - cost**2), 0.0, cost])
     to_lab = np.array([0.0, 0.0, math.sqrt(energy**2 - m_parent**2) / energy])
@@ -234,6 +237,172 @@ def test_angular_density_integrates_to_one(case, helicity):
             assert decay.DifferentialDecayWidth(record) == pytest.approx(
                 decay.TotalDecayWidth(record) * decay.FinalStateProbability(record), rel=1e-6, abs=0)
     assert integral == pytest.approx(1.0, rel=1e-9, abs=0)
+
+
+def _on_shell_mediator_case(mediator, lepton_couplings):
+    """N4 -> nu X with X a 30 MeV Z' or h' on shell, which then goes to e+ e- through the given couplings."""
+    if mediator == "vector":
+        model = dn.model.GenericHNLModel(m4=0.106, mzprime=0.030, d_mu4=1e-4, HNLtype="dirac", **lepton_couplings)
+    else:
+        model = dn.model.GenericHNLModel(
+            m4=0.106, mzprime=1.25, mhprime=0.030, s_mu4=1e-4, HNLtype="dirac", **lepton_couplings)
+    return dn.processes.FermionDileptonDecay(
+        nu_parent=dn.pdg.neutrino4, nu_daughter=dn.pdg.nulight, final_lepton1=dn.pdg.electron,
+        final_lepton2=-dn.pdg.electron, h_parent=-1, TheoryModel=model)
+
+
+@pytest.mark.parametrize("mediator,first,second", [
+    ("vector", dict(deV=1e-3, deA=0.0), dict(deV=0.0, deA=1e-3)),
+    ("scalar", dict(deS=1e-3, deP=0.0), dict(deS=0.0, deP=1e-3)),
+])
+def test_angular_density_does_not_depend_on_the_mediator_lepton_coupling(mediator, first, second):
+    """N -> nu X has the same angular density whichever coupling takes the mediator X to e+ e-.
+
+    DarkNews's differential width carries Gamma(X -> e+ e-), computed from deV
+    alone for a Z' and from deS alone for an h'. That is zero for a purely
+    axial or pseudoscalar coupling. The density of a distribution linear in
+    cos(theta) is 1/2 at cos(theta) = 0 whatever its slope.
+    """
+    module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
+    densities = []
+    for lepton_couplings in (first, second):
+        case = _on_shell_mediator_case(mediator, lepton_couplings)
+        assert case.vector_on_shell == (mediator == "vector") and case.scalar_on_shell == (mediator == "scalar")
+        decay = module.PyDarkNewsDecay(case)
+        module.assign_helicity_cases([decay], ParticleType.NuMu)
+        densities.append([decay.FinalStateProbability(_two_body_record(decay, 0.0, cost))
+                          for cost in (-0.9, -0.3, 0.0, 0.4, 0.8)])
+    assert densities[0][2] == pytest.approx(0.5, rel=1e-12, abs=0)
+    assert densities[1] == pytest.approx(densities[0], rel=1e-12, abs=0)
+    # not flat: the test would not notice a density that ignored the angle
+    assert abs(densities[0][0] - densities[0][4]) > 0.1
+
+
+def _three_body_events(case, unit, energy, cos_parent, phi_parent):
+    """Final states of N -> l- l+ nu from DarkNews's generator, and its integrand there.
+
+    `unit` holds points of the unit hypercube in the generator's variables
+    (t, u, c3, phi34). Returns the lab momenta of N, l-, l+ and nu, DarkNews's
+    differential width at each point and the volume element of the hypercube.
+    """
+    masses = (case.m_parent, case.mm, case.mp, case.m_daughter)
+    t_min, t_max = dn.phase_space.three_body_tmin(*masses), dn.phase_space.three_body_tmax(*masses)
+    t = t_min + (t_max - t_min) * unit[:, 0]
+    u_min, u_max = dn.phase_space.three_body_umin(*masses, t), dn.phase_space.three_body_umax(*masses, t)
+    u = u_min + (u_max - u_min) * unit[:, 1]
+    c3 = 2.0 * unit[:, 2] - 1.0
+    phi34 = 2.0 * math.pi * unit[:, 3]
+    n = len(unit)
+    momenta = dn.phase_space.three_body_decay(
+        dict(t=t, u=u, c3=c3, phi34=phi34),
+        boost=dict(EP_LAB=np.full(n, energy), costP_LAB=np.full(n, cos_parent), phiP_LAB=np.full(n, phi_parent)),
+        m1=masses[0], m2=masses[1], m3=masses[2], m4=masses[3], rng=np.random.default_rng(1).random)
+    width = dn.decay_rates.diff_gamma_Ni_to_Nj_ell_ell([t, u, sum(m * m for m in masses) - t - u, c3, phi34], case)
+    return momenta, np.asarray(width, dtype=float), (t_max - t_min) * (u_max - u_min) * 4.0 * math.pi
+
+
+def _three_body_record(decay, parent, lepton_minus, lepton_plus, daughter):
+    record = siren.dataclasses.InteractionRecord()
+    record.signature = decay.GetPossibleSignatures()[0]
+    record.primary_mass = decay.dec_case.m_parent
+    record.primary_momentum = list(parent)
+    record.primary_helicity = 0.0
+    charged = {ParticleType.EMinus: lepton_minus, ParticleType.EPlus: lepton_plus}
+    record.secondary_momenta = [list(charged.get(t, daughter)) for t in record.signature.secondary_types]
+    return record
+
+
+def _off_shell_decay(module, h_parent=-1, hnl_type="dirac"):
+    case = _decay_case(h_parent, hnl_type, mzprime=0.300)
+    assert case.vector_off_shell and case.scalar_off_shell
+    decay = module.PyDarkNewsDecay(case)
+    module.assign_helicity_cases([decay], ParticleType.NuMu)
+    return decay
+
+
+@pytest.mark.parametrize("hnl_type", ["dirac", "majorana"])
+@pytest.mark.parametrize("h_parent", [-1, +1])
+@pytest.mark.parametrize("energy,cos_parent,phi_parent", [(1.0, 1.0, 0.0), (0.3, 0.3, 1.1), (10.0, -0.6, 4.0)])
+def test_off_shell_density_is_the_generator_integrand(hnl_type, h_parent, energy, cos_parent, phi_parent):
+    """The record's differential width is DarkNews's integrand at the variables that made the momenta.
+
+    DarkNews's generator builds the momenta from (t, u, c3, phi34) and weights
+    them with its integrand there, so that value is what the density of a
+    record must give back. DarkNews's own differential_width does not: its t
+    and u are about half the invariant masses, which gives a wrong value
+    everywhere and no value at all on part of phase space.
+    """
+    module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
+    decay = _off_shell_decay(module, h_parent, hnl_type)
+    decay._helicity_state_width = 1.0  # the width only normalizes; skip its VEGAS integral
+    unit = np.random.default_rng(234).random((200, 4))
+    momenta, expected, _ = _three_body_events(decay.dec_case, unit, energy, cos_parent, phi_parent)
+    assert np.all(expected > 0)
+    for i in range(len(unit)):
+        record = _three_body_record(decay, *(p[i] for p in momenta))
+        # TotalDecayWidth is 1 here, so this is the shape itself
+        assert decay.DifferentialDecayWidth(record) == pytest.approx(expected[i], rel=1e-6, abs=0)
+        assert decay.FinalStateProbability(record) == pytest.approx(expected[i], rel=1e-6, abs=0)
+
+
+@pytest.mark.parametrize("energy", [1.0, 100.0])
+def test_off_shell_density_at_the_edge_of_phase_space(energy):
+    """Final states at the boundary of the Dalitz region have a finite density.
+
+    There the lab momenta fix the invariants only to rounding, and DarkNews's
+    rate takes the square root of a difference that vanishes on the boundary.
+    """
+    module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
+    decay = _off_shell_decay(module)
+    decay._helicity_state_width = 1.0
+
+    def densities(distance):
+        ends = (distance, 1.0 - distance)
+        unit = np.array([(t, u, c3, phi34) for t in ends + (0.4,) for u in ends + (0.6,)
+                         for c3 in ends + (0.3,) for phi34 in (0.0, 0.37, 0.5)])
+        with np.errstate(invalid="ignore", divide="ignore"):
+            momenta, expected, _ = _three_body_events(decay.dec_case, unit, energy, 0.3, 1.1)
+        # at the corners the generator itself can return no momenta
+        made = np.flatnonzero(np.all([np.all(np.isfinite(p), axis=1) for p in momenta], axis=0))
+        assert len(made) > len(unit) / 3
+        return np.array([decay.DifferentialDecayWidth(_three_body_record(decay, *(p[i] for p in momenta)))
+                         for i in made]), expected[made]
+
+    for distance in (1e-7, 1e-10, 1e-13, 0.0):
+        density, _ = densities(distance)
+        assert np.all(np.isfinite(density)) and np.all(density >= 0)
+    if energy == 1.0:
+        # a part in 1e5 of the range from the boundary the density is still accurate
+        density, expected = densities(1e-5)
+        assert density == pytest.approx(expected, rel=1e-4, abs=0)
+
+
+def test_off_shell_density_is_zero_outside_phase_space():
+    module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
+    decay = _off_shell_decay(module)
+    decay._helicity_state_width = 1.0
+    momenta, _, _ = _three_body_events(decay.dec_case, np.array([[0.5, 0.5, 0.6, 0.25]]), 1.0, 1.0, 0.0)
+    parent, lepton_minus, lepton_plus, daughter = (p[0] for p in momenta)
+    assert decay.DifferentialDecayWidth(_three_body_record(decay, parent, lepton_minus, lepton_plus, daughter)) > 0
+    # a pair heavier than the parent
+    assert decay.DifferentialDecayWidth(
+        _three_body_record(decay, parent, 20.0 * lepton_minus, 20.0 * lepton_plus[[0, 2, 1, 3]], daughter)) == 0
+
+
+def test_off_shell_density_integrates_to_one():
+    """Over phase space the native density integrates to one, with the width DarkNews integrates by VEGAS."""
+    qmc = pytest.importorskip("scipy.stats.qmc")
+    module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
+    decay = _off_shell_decay(module)
+    unit = qmc.Sobol(4, scramble=True, seed=234).random_base2(12)
+    momenta, _, volume = _three_body_events(decay.dec_case, unit, 1.0, 0.3, 1.1)
+    density = np.array([decay.FinalStateProbability(_three_body_record(decay, *(p[i] for p in momenta)))
+                        for i in range(len(unit))])
+    assert np.all(np.isfinite(density)) and np.all(density >= 0)
+    # 4096 Sobol points and the VEGAS estimate of the width are each good to a
+    # few parts in a thousand; DarkNews's differential_width was 7% high on
+    # the points where it was finite
+    assert np.mean(density * volume) == pytest.approx(1.0, rel=0.01, abs=0)
 
 
 def test_unpolarized_without_a_projectile():
