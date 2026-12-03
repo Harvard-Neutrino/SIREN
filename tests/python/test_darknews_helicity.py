@@ -61,7 +61,7 @@ def _cross_section(h_upscattered, scale, projectile=14):
     )
     cross_section = module.PyDarkNewsCrossSection(ups_case, always_interpolate=False)
     # The class evaluates the DarkNews amplitude itself; the stand-in has none.
-    cross_section._dxsec_dQ2 = lambda energy, q2: ups_case.diff_xsec_Q2(energy, q2).item()
+    cross_section._dxsec_dQ2 = lambda energy, q2: np.squeeze(ups_case.diff_xsec_Q2(energy, q2))[()]
     return cross_section
 
 

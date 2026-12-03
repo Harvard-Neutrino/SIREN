@@ -106,7 +106,7 @@ def _cross_section(module, ups, **options):
     has no amplitude, so its density takes that place.
     """
     xs = module.PyDarkNewsCrossSection(ups, **options)
-    xs._dxsec_dQ2 = lambda energy, q2: ups.diff_xsec_Q2(energy, q2).item()
+    xs._dxsec_dQ2 = lambda energy, q2: np.squeeze(ups.diff_xsec_Q2(energy, q2))[()]
     return xs
 
 
@@ -186,7 +186,7 @@ def test_lookup_below_the_neighbouring_rows_is_computed():
     # convex hull: the triangulation answers from distant rows, and is wrong.
     for row in range(len(energies) - 1):
         energy = math.sqrt(energies[row] * energies[row + 1])
-        interpolated = xs.differential_cross_section_interpolator([energy, z]).item()
+        interpolated = xs._interpolated_differential(energy, z).item()
         if lowest_z[row] > z and lowest_z[row + 1] > z and np.isfinite(interpolated):
             break
     else:
@@ -254,7 +254,7 @@ def test_outdated_differential_table_is_not_used(tmp_path):
     # Another function (10% away everywhere): the table is dropped, with a
     # warning, and the first lookup fills it again with the current function.
     def current(energy, q2):
-        return 1.1 * ups.diff_xsec_Q2(energy, q2).item()
+        return 1.1 * np.squeeze(ups.diff_xsec_Q2(energy, q2))[()]
 
     changed = module.PyDarkNewsCrossSection(ups, interp_tolerance=0.2)
     changed._dxsec_dQ2 = current
@@ -332,20 +332,88 @@ def test_differential_table_without_the_current_version_is_not_used(tmp_path):
     # Another version in the table's own file: dropped.
     other = tmp_path / "other"
     other.mkdir()
-    np.savez(other / module.DIFFERENTIAL_TABLE_FILE, table=table, version=module.DIFFERENTIAL_TABLE_VERSION + 1)
+    np.savez(other / module.DIFFERENTIAL_TABLE_FILE, table=table, version=module.TABLE_VERSION + 1)
     with pytest.warns(UserWarning, match="not the current version"):
         assert len(load(other).differential_cross_section_table) == 0
 
     # A restored pickle arrives as the saved state and is then configured. The
     # state of this revision has the version; the state an earlier revision
     # writes has the table without it.
-    assert written.get_representation()["differential_table_version"] == module.DIFFERENTIAL_TABLE_VERSION
+    assert written.get_representation()["differential_table_version"] == module.TABLE_VERSION
     restored = _cross_section(module, ups, interp_tolerance=0.2)
     restored.differential_cross_section_table = table.copy()
     del restored.differential_table_version
     with pytest.warns(UserWarning, match="has no version"):
         restored.configure()
     assert len(restored.differential_cross_section_table) == 0
+
+
+def test_total_table_without_the_current_version_is_not_used(tmp_path):
+    """Saved totals are used only if this revision wrote them.
+
+    Earlier revisions saved DarkNews's own total cross section, without a
+    version, as total_cross_sections.npy or in a pickle. Near threshold that
+    integral runs over a Q2 range that is not physical for a light fermion on
+    a nucleus, so such a table cannot be mixed with the current totals.
+    """
+    module = _load("DarkNewsCrossSection", "siren_test_darknews_cross_section")
+    ups = _dipole_ups_case()
+    written = _cross_section(module, ups, interp_tolerance=0.2)
+    for energy in (0.25, 0.3, 0.35):
+        written.FillTableAtEnergy(energy, diff=False)
+    table = written.total_cross_section_table.copy()
+    assert np.all(table[:, 1] > 0)
+
+    def load(directory):
+        xs = _cross_section(module, ups, interp_tolerance=0.2)
+        xs.load_from_table(str(directory))
+        return xs
+
+    # Written and read by this revision: kept, without a warning.
+    current = tmp_path / "current"
+    current.mkdir()
+    written.save_to_table(str(current), diff=False)
+    assert os.listdir(current) == [module.TOTAL_TABLE_FILE]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert np.array_equal(load(current).total_cross_section_table, table)
+
+    # The file of earlier revisions, here with the very same numbers: not read,
+    # and left as it was when this revision saves its own.
+    unversioned = tmp_path / "unversioned"
+    unversioned.mkdir()
+    np.save(unversioned / module.UNVERSIONED_TOTAL_TABLE_FILE, table)
+    with pytest.warns(UserWarning, match="total cross sections from DarkNews's own integral"):
+        xs = load(unversioned)
+    assert len(xs.total_cross_section_table) == 0
+    xs.FillTableAtEnergy(0.3, diff=False)
+    xs.save_to_table(str(unversioned), diff=False)
+    assert sorted(os.listdir(unversioned)) == sorted([module.TOTAL_TABLE_FILE, module.UNVERSIONED_TOTAL_TABLE_FILE])
+    assert np.array_equal(np.load(unversioned / module.UNVERSIONED_TOTAL_TABLE_FILE), table)
+
+    # Another version in the table's own file: dropped.
+    other = tmp_path / "other"
+    other.mkdir()
+    np.savez(other / module.TOTAL_TABLE_FILE, table=table, version=module.TABLE_VERSION - 1)
+    with pytest.warns(UserWarning, match="total cross-section table has version 1, not the current version"):
+        assert len(load(other).total_cross_section_table) == 0
+
+    # The current version with other numbers (another model in the directory): dropped.
+    scaled = tmp_path / "scaled"
+    scaled.mkdir()
+    np.savez(scaled / module.TOTAL_TABLE_FILE, table=table * [1.0, 1.01], version=module.TABLE_VERSION)
+    with pytest.warns(UserWarning, match="does not hold the current total cross section"):
+        assert len(load(scaled).total_cross_section_table) == 0
+
+    # The pickled state of this revision has the version; the state an earlier
+    # revision writes has the totals without it.
+    assert written.get_representation()["total_table_version"] == module.TABLE_VERSION
+    restored = _cross_section(module, ups, interp_tolerance=0.2)
+    restored.total_cross_section_table = table.copy()
+    del restored.total_table_version
+    with pytest.warns(UserWarning, match="total cross-section table has no version"):
+        restored.configure()
+    assert len(restored.total_cross_section_table) == 0
 
 
 def _proton_elastic_ups_case(helicity):
@@ -373,7 +441,7 @@ def test_differential_table_survives_a_pickle_round_trip():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         restored.configure()
-    assert restored.differential_table_version == module.DIFFERENTIAL_TABLE_VERSION
+    assert restored.differential_table_version == module.TABLE_VERSION
     assert len(restored.differential_cross_section_table) == rows
 
     # What the pickle of an earlier revision restores: the table, no version.
@@ -407,3 +475,5 @@ def test_differential_cross_section_integrates_to_the_total(helicity, energy):
     integral = np.sum(0.5 * (in_log_q2[1:] + in_log_q2[:-1]) * np.diff(np.log(q2)))
     total = float(np.squeeze(ups.total_xsec(energy, NINT=10, NEVAL=5000, NINT_warmup=5, NEVAL_warmup=1000, seed=1)))
     assert integral == pytest.approx(total, rel=1e-2, abs=0)
+    # and the total of this class, its own integral of the same density
+    assert xs.TotalCrossSection(ParticleType.NuMu, energy, target) == pytest.approx(total, rel=2e-3, abs=0)
