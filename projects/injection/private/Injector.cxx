@@ -138,6 +138,25 @@ std::shared_ptr<distributions::SecondaryVertexPositionDistribution> Injector::Fi
 void Injector::SetPrimaryProcess(std::shared_ptr<siren::injection::PrimaryInjectionProcess> primary) {
     if(!primary) throw siren::utilities::AddProcessFailure("Primary process cannot be null");
     std::shared_ptr<distributions::VertexPositionDistribution> vtx_dist = FindPrimaryVertexDistribution(primary);
+    using siren::dataclasses::VertexWeightingMode;
+    bool external = vtx_dist->ProvidesExternalBounds();
+    bool mode_external = primary->GetWeightingMode().bound_source == VertexWeightingMode::BoundSource::Distribution;
+    if(external && !mode_external) {
+        throw(siren::utilities::AddProcessFailure(
+            "Primary vertex distribution \"" + vtx_dist->Name() + "\" supplies its own "
+            "injection bounds (segment table); the primary process must use "
+            "VertexWeightingMode::ExternalBounds() [siren-docs: errors#configuration]"));
+    }
+    if(!external && mode_external) {
+        throw(siren::utilities::AddProcessFailure(
+            "VertexWeightingMode::ExternalBounds() requires a primary vertex distribution "
+            "that supplies its own injection bounds (a segment table, see "
+            "PrimaryExternalDistribution::SetSegmentColumn); \"" +
+            vtx_dist->Name() + "\" does not [siren-docs: errors#configuration]"));
+    }
+    auto table = std::dynamic_pointer_cast<distributions::PrimaryExternalDistribution>(vtx_dist);
+    if (table && primary->GetInteractions() && primary->GetInteractions()->HasCrossSections())
+        table->ValidateScatteringLengths();
     primary_process = primary;
     primary_position_distribution = vtx_dist;
 }
@@ -348,8 +367,23 @@ void Injector::SampleProcessFinalState(
 {
     // Select the interaction and signature in one rate-weighted draw, then
     // sample the final state from the registered proposal, if there is one.
-    std::shared_ptr<siren::interactions::Interaction> selected_interaction =
-        SelectChannel(record, process.GetInteractions());
+    std::shared_ptr<siren::interactions::Interaction> selected_interaction;
+    try {
+        selected_interaction = SelectChannel(record, process.GetInteractions());
+    } catch (siren::utilities::InjectionFailure const &) {
+        auto interactions = process.GetInteractions();
+        if (&process != primary_process.get() || !primary_position_distribution->ProvidesExternalBounds()
+                || !interactions || !interactions->HasCrossSections()) throw;
+        DetectorPosition vertex(record.interaction_vertex);
+        siren::math::Vector3D direction(record.primary_momentum[1], record.primary_momentum[2], record.primary_momentum[3]);
+        direction.normalize();
+        auto intersections = detector_model->GetIntersections(vertex, DetectorDirection(direction));
+        auto targets = detector_model->GetAvailableTargets(intersections, vertex);
+        auto const & configured = interactions->TargetTypes();
+        if (std::any_of(targets.begin(), targets.end(), [&](auto target) { return configured.count(target); })) throw;
+        throw siren::utilities::InjectionFailure(siren::utilities::FailureReason::NoTargetsOnPath,
+            "No configured scattering target in the material at the sampled segment vertex");
+    }
     auto phase_space = process.GetPhaseSpace(record.signature);
     if (phase_space) {
         PreparePhaseSpaceFinalState(record, selected_interaction);

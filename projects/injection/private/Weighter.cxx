@@ -121,10 +121,16 @@ void Weighter::Initialize() {
 void Weighter::CheckExternalTableLayouts() const {
     using siren::distributions::PrimaryExternalDistribution;
     std::vector<std::pair<std::string, std::shared_ptr<PrimaryExternalDistribution const>>> tables;
+    std::vector<std::shared_ptr<PrimaryExternalDistribution const>> proposals, physical_tables;
     for(size_t idx = 0; idx < injectors.size(); ++idx) {
         auto vertex = injectors[idx]->FindPrimaryVertexDistribution(injectors[idx]->GetPrimaryProcess());
+        if (auto segment = std::dynamic_pointer_cast<PrimaryExternalDistribution const>(vertex))
+            if (segment->ProvidesExternalBounds()) proposals.push_back(segment);
         auto mode = primary_physical_process->GetWeightingMode();
-        if(std::dynamic_pointer_cast<PrimaryExternalDistribution const>(vertex)
+        if(vertex->ProvidesExternalBounds() != (mode.bound_source == siren::dataclasses::VertexWeightingMode::BoundSource::Distribution))
+            throw siren::utilities::ConfigurationError(
+                "The physical weighting mode and the primary vertex distribution must agree on ExternalBounds");
+        if(std::dynamic_pointer_cast<PrimaryExternalDistribution const>(vertex) && !vertex->ProvidesExternalBounds()
                 && (mode.compute_interaction_probability || mode.compute_position_probability || mode.survival_from_creation))
             throw siren::utilities::ConfigurationError(
                 "External point-table vertices require Fixed weighting; use a separate "
@@ -137,7 +143,10 @@ void Weighter::CheckExternalTableLayouts() const {
     if(primary_physical_process) {
         for(auto const & dist : primary_physical_process->GetPhysicalDistributions()) {
             auto table = std::dynamic_pointer_cast<PrimaryExternalDistribution const>(dist);
-            if(table) tables.emplace_back("the primary physical process", table);
+            if(table) {
+                tables.emplace_back("the primary physical process", table);
+                if (table->ProvidesExternalBounds()) physical_tables.push_back(table);
+            }
         }
     }
     for(size_t j = 1; j < tables.size(); ++j) {
@@ -154,6 +163,7 @@ void Weighter::CheckExternalTableLayouts() const {
             << "may differ) [siren-docs: errors#configuration]";
         throw siren::utilities::ConfigurationError(oss.str());
     }
+    for (auto const & table : physical_tables) table->ValidateSegmentCoverage(proposals);
 }
 
 template<typename ProcessPtr>
