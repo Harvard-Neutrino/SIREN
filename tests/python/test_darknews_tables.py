@@ -2,6 +2,7 @@
 
 import math
 import os
+import pickle
 import warnings
 from types import SimpleNamespace
 
@@ -282,6 +283,107 @@ def test_outdated_differential_table_is_not_used(tmp_path):
     assert len(restored.differential_cross_section_table) == 0
 
 
+def test_differential_table_without_the_current_version_is_not_used(tmp_path):
+    """A table that an earlier revision wrote, or added rows to, is not used.
+
+    Earlier revisions filled the table from DarkNews's diff_xsec_Q2 and saved
+    it without a version, as differential_cross_sections.npy or in a pickle. A
+    single energy row of theirs among current ones can pass the comparison of a
+    few entries, so the version decides: the table's own file and the pickled
+    state carry it, and an earlier revision writes neither.
+    """
+    module = _load("DarkNewsCrossSection", "siren_test_darknews_cross_section")
+    ups = _dipole_ups_case()
+    written = _cross_section(module, ups, interp_tolerance=0.2)
+    for energy in (0.25, 0.3, 0.35):
+        written.FillTableAtEnergy(energy, total=False)
+    table = written.differential_cross_section_table.copy()
+
+    def load(directory):
+        xs = _cross_section(module, ups, interp_tolerance=0.2)
+        xs.load_from_table(str(directory))
+        return xs
+
+    # Written and read by this revision: kept, without a warning.
+    current = tmp_path / "current"
+    current.mkdir()
+    written.save_to_table(str(current), total=False)
+    assert os.listdir(current) == [module.DIFFERENTIAL_TABLE_FILE]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert len(load(current).differential_cross_section_table) == len(table)
+
+    # The file of earlier revisions, here with the very same numbers: not read.
+    unversioned = tmp_path / "unversioned"
+    unversioned.mkdir()
+    np.save(unversioned / module.UNVERSIONED_DIFFERENTIAL_TABLE_FILE, table)
+    with pytest.warns(UserWarning, match="does not say which dsigma/dQ2 it holds"):
+        xs = load(unversioned)
+    assert len(xs.differential_cross_section_table) == 0
+    # This revision saves its own file next to it and leaves the other one
+    # alone, so an earlier revision sharing the directory never adds rows to
+    # this table.
+    xs.FillTableAtEnergy(0.3, total=False)
+    xs.save_to_table(str(unversioned), total=False)
+    assert sorted(os.listdir(unversioned)) == sorted(
+        [module.DIFFERENTIAL_TABLE_FILE, module.UNVERSIONED_DIFFERENTIAL_TABLE_FILE])
+    assert np.array_equal(np.load(unversioned / module.UNVERSIONED_DIFFERENTIAL_TABLE_FILE), table)
+
+    # Another version in the table's own file: dropped.
+    other = tmp_path / "other"
+    other.mkdir()
+    np.savez(other / module.DIFFERENTIAL_TABLE_FILE, table=table, version=module.DIFFERENTIAL_TABLE_VERSION + 1)
+    with pytest.warns(UserWarning, match="not the current version"):
+        assert len(load(other).differential_cross_section_table) == 0
+
+    # A restored pickle arrives as the saved state and is then configured. The
+    # state of this revision has the version; the state an earlier revision
+    # writes has the table without it.
+    assert written.get_representation()["differential_table_version"] == module.DIFFERENTIAL_TABLE_VERSION
+    restored = _cross_section(module, ups, interp_tolerance=0.2)
+    restored.differential_cross_section_table = table.copy()
+    del restored.differential_table_version
+    with pytest.warns(UserWarning, match="has no version"):
+        restored.configure()
+    assert len(restored.differential_cross_section_table) == 0
+
+
+def _proton_elastic_ups_case(helicity):
+    model = dn.model.ThreePortalModel(
+        m4=0.106, mzprime=0.030, Umu4=math.sqrt(2.0e-10), UD4=1.0, epsilon=8e-4, gD=2.0, HNLtype="dirac")
+    return dn.processes.UpscatteringProcess(
+        nu_projectile=dn.pdg.numu,
+        nu_upscattered=model.neutrino4,
+        nuclear_target=dn.nuclear_tools.NuclearTarget("Ar40"),
+        scattering_regime="p-el",
+        helicity=helicity,
+        TheoryModel=model,
+    )
+
+
+def test_differential_table_survives_a_pickle_round_trip():
+    """The pickle of this revision keeps its table: the version travels with it."""
+    module = _load("DarkNewsCrossSection", "siren_test_darknews_cross_section")
+    xs = module.PyDarkNewsCrossSection(_proton_elastic_ups_case("flipping"))
+    xs.FillTableAtEnergy(1.0, total=False)
+    rows = len(xs.differential_cross_section_table)
+    assert rows > 0
+
+    restored = pickle.loads(pickle.dumps(xs))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        restored.configure()
+    assert restored.differential_table_version == module.DIFFERENTIAL_TABLE_VERSION
+    assert len(restored.differential_cross_section_table) == rows
+
+    # What the pickle of an earlier revision restores: the table, no version.
+    earlier = pickle.loads(pickle.dumps(xs))
+    del earlier.differential_table_version
+    with pytest.warns(UserWarning, match="has no version"):
+        earlier.configure()
+    assert len(earlier.differential_cross_section_table) == 0
+
+
 @pytest.mark.parametrize("helicity,energy", [("conserving", 0.5), ("flipping", 1.0)])
 def test_differential_cross_section_integrates_to_the_total(helicity, energy):
     """dsigma/dQ2 is positive, and its integral over Q2 is DarkNews's total cross section.
@@ -292,16 +394,7 @@ def test_differential_cross_section_integrates_to_the_total(helicity, energy):
     0.5 GeV. The total comes from DarkNews's integrand, which has the correct u.
     """
     module = _load("DarkNewsCrossSection", "siren_test_darknews_cross_section")
-    model = dn.model.ThreePortalModel(
-        m4=0.106, mzprime=0.030, Umu4=math.sqrt(2.0e-10), UD4=1.0, epsilon=8e-4, gD=2.0, HNLtype="dirac")
-    ups = dn.processes.UpscatteringProcess(
-        nu_projectile=dn.pdg.numu,
-        nu_upscattered=model.neutrino4,
-        nuclear_target=dn.nuclear_tools.NuclearTarget("Ar40"),
-        scattering_regime="p-el",
-        helicity=helicity,
-        TheoryModel=model,
-    )
+    ups = _proton_elastic_ups_case(helicity)
     xs = module.PyDarkNewsCrossSection(ups, always_interpolate=False)
     target = xs.GetPossibleTargets()[0]
     record = siren.dataclasses.InteractionRecord()

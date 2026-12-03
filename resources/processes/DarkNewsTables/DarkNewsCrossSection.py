@@ -21,6 +21,20 @@ from DarkNews import amplitudes
 from DarkNews import phase_space
 
 
+# What a saved dsigma/dQ2 table holds. The version is written with the table,
+# in its file and in a pickle, and a table that does not carry the current one
+# is not used (see _drop_outdated_differential_table). Raise it whenever a
+# table filled by an earlier revision could differ from one filled now.
+#   no version: saved before tables carried one, filled from DarkNews's
+#               diff_xsec_Q2 or from _dxsec_dQ2; the table does not say which
+#   1: the DarkNews amplitude with u = 2 MA^2 + m_ups^2 - s - t (_dxsec_dQ2)
+DIFFERENTIAL_TABLE_VERSION = 1
+# A versioned table has its own file. Earlier revisions read and write only the
+# unversioned file, so they cannot add their rows to a current table.
+DIFFERENTIAL_TABLE_FILE = "differential_cross_section_table.npz"
+UNVERSIONED_DIFFERENTIAL_TABLE_FILE = "differential_cross_sections.npy"
+
+
 # dsigma/dQ2 is used as a sampling density, so it cannot be negative. Negative
 # and non-finite values count as zero wherever they enter: in filled tables, in
 # interpolated values and in direct evaluations. (DarkNews's diff_xsec_Q2
@@ -51,6 +65,7 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
         self.total_cross_section_table = np.empty((0, 2), dtype=float)
         # 3D table in E, z, dsigma/dQ2 where z = (Q2 - Q2min) / (Q2max - Q2min)
         self.differential_cross_section_table = np.empty((0, 3), dtype=float)
+        self.differential_table_version = DIFFERENTIAL_TABLE_VERSION
 
     # Number of cross sections computed by DarkNews itself instead of read from
     # the interpolation tables ("total", "differential"); each direct
@@ -81,29 +96,43 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
         total_xsec_file = os.path.join(table_dir, "total_cross_sections.npy")
         if os.path.exists(total_xsec_file):
             self.total_cross_section_table = np.load(total_xsec_file)
-        diff_xsec_file = os.path.join(table_dir, "differential_cross_sections.npy")
+        diff_xsec_file = os.path.join(table_dir, DIFFERENTIAL_TABLE_FILE)
+        unversioned_file = os.path.join(table_dir, UNVERSIONED_DIFFERENTIAL_TABLE_FILE)
         if os.path.exists(diff_xsec_file):
-            self.differential_cross_section_table = np.load(diff_xsec_file)
+            with np.load(diff_xsec_file) as saved:
+                self.differential_cross_section_table = saved["table"]
+                self.differential_table_version = int(saved["version"])
+        elif os.path.exists(unversioned_file):
+            warnings.warn(
+                "%s was written by an earlier version of SIREN and does not say "
+                "which dsigma/dQ2 it holds. It is not read; the table will be "
+                "filled again and saved as %s." % (unversioned_file, DIFFERENTIAL_TABLE_FILE)
+            )
 
         self.configure()
 
     def save_to_table(self, table_dir, total=True, diff=True):
+        # A table that has not been checked yet is checked before it is written
+        self._ensure_configured()
         if total:
             self._redefine_interpolation_objects(total=True)
             with open(os.path.join(table_dir, "total_cross_sections.npy"), "wb") as f:
                 np.save(f, self.total_cross_section_table)
         if diff:
             self._redefine_interpolation_objects(diff=True)
-            with open(
-                os.path.join(table_dir, "differential_cross_sections.npy"), "wb"
-            ) as f:
-                np.save(f, self.differential_cross_section_table)
+            with open(os.path.join(table_dir, DIFFERENTIAL_TABLE_FILE), "wb") as f:
+                np.savez(
+                    f,
+                    table=self.differential_cross_section_table,
+                    version=self.differential_table_version,
+                )
 
     # serialization method
     def get_representation(self):
         return {
             "total_cross_section_table": self.total_cross_section_table,
             "differential_cross_section_table": self.differential_cross_section_table,
+            "differential_table_version": getattr(self, "differential_table_version", None),
             "ups_case": self.ups_case,
             "tolerance": self.tolerance,
             "interp_tolerance": self.interp_tolerance,
@@ -138,14 +167,29 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
     # A table filled before _dxsec_dQ2 replaced DarkNews's diff_xsec_Q2 holds
     # that function's values (zero for the helicity-flipping channels), while
     # lookups outside the table are computed with _dxsec_dQ2: keeping it would
-    # put two different functions into one density. The two differ at every Q2
-    # (by 2e-4 or more for a dark photon), so comparing a few entries is
-    # enough. On a mismatch the table is dropped, and it is filled again like a
-    # new one: by FillInterpolationTables, which a lookup calls when it finds
-    # no table.
+    # put two different functions into one density.
+    #
+    # Two checks. The table must carry the current version: an earlier revision
+    # writes none, into a file or into a pickle, so a table it wrote, or added
+    # rows to, arrives here without one. And a few entries must agree with
+    # _dxsec_dQ2, which catches a table of the current version filled with
+    # other numbers (another DarkNews, another model in the same directory).
+    # A table that fails either is dropped, and it is filled again like a new
+    # one: by FillInterpolationTables, which a lookup calls when it finds no
+    # table.
     def _drop_outdated_differential_table(self):
         table = self.differential_cross_section_table
+        version = getattr(self, "differential_table_version", None)
+        self.differential_table_version = DIFFERENTIAL_TABLE_VERSION
         if len(table) == 0:
+            return
+        if version != DIFFERENTIAL_TABLE_VERSION:
+            warnings.warn(
+                "A stored DarkNews dsigma/dQ2 table has %s, not the current version %d. "
+                "It is not used and will be filled again."
+                % ("no version" if version is None else "version %s" % version, DIFFERENTIAL_TABLE_VERSION)
+            )
+            self.differential_cross_section_table = np.empty((0, 3), dtype=float)
             return
         record = dataclasses.InteractionRecord()
         for E, z, stored in table[np.linspace(0, len(table) - 1, 5).astype(int)]:
