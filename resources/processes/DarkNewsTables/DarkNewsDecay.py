@@ -209,11 +209,14 @@ def _dot(p, q):
 # the parents (-1/2 for a neutrino, +1/2 for an antineutrino, as DarkNews and
 # PrimaryNeutrinoHelicityDistribution assign it). Without a projectile the
 # parents are treated as unpolarized.
-def assign_helicity_cases(decays, projectile_type=None):
+def assign_helicity_cases(decays, projectile_type=None, *, signed_hnl=True):
     def final_state(decay):
         signature = decay.GetPossibleSignatures()[0]
         return (int(signature.primary_type), tuple(int(t) for t in signature.secondary_types))
 
+    for decay in decays:
+        decay.conjugate_hnl = (signed_hnl and projectile_type is not None
+                               and int(projectile_type) < 0 and decay.dec_case.HNLtype.lower() == "dirac")
     cases_per_final_state = collections.Counter(final_state(decay) for decay in decays)
     projectile_helicity = None
     if projectile_type is not None:
@@ -283,6 +286,7 @@ class PyDarkNewsDecay(DarkNewsDecay):
                 "total_width": self.total_width,
                 # getattr: objects pickled by earlier versions lack these
                 "helicity_siblings": getattr(self, "helicity_siblings", None),
+                "conjugate_hnl": getattr(self, "conjugate_hnl", False),
                 "projectile_helicity": getattr(self, "projectile_helicity", None),
                 "_helicity_state_width": getattr(self, "_helicity_state_width", None),
                }
@@ -291,33 +295,21 @@ class PyDarkNewsDecay(DarkNewsDecay):
         self.decay_norm = decay_norm
         self.decay_integrator = decay_integrator
 
+    def _neutrino_type(self, particle):
+        pdg = int(particle.pdgid)
+        return Particle.ParticleType(-pdg if getattr(self, "conjugate_hnl", False) else pdg)
+
     def GetPossibleSignatures(self):
         signature = dataclasses.InteractionSignature()
-        signature.primary_type = Particle.ParticleType(self.dec_case.nu_parent.pdgid)
+        signature.primary_type = self._neutrino_type(self.dec_case.nu_parent)
         signature.target_type = Particle.ParticleType.Decay
-        secondary_types = []
-        secondary_types.append(Particle.ParticleType(self.dec_case.nu_daughter.pdgid))
-        for secondary in self.dec_case.secondaries:
-            secondary_types.append(Particle.ParticleType(secondary.pdgid))
-        signature.secondary_types = secondary_types
+        signature.secondary_types = [self._neutrino_type(self.dec_case.nu_daughter)] + [
+            Particle.ParticleType(p.pdgid) for p in self.dec_case.secondaries
+        ]
         return [signature]
 
     def GetPossibleSignaturesFromParent(self, primary_type):
-        if Particle.ParticleType(self.dec_case.nu_parent.pdgid) == primary_type:
-            signature = dataclasses.InteractionSignature()
-            signature.primary_type = Particle.ParticleType(
-                self.dec_case.nu_parent.pdgid
-            )
-            signature.target_type = Particle.ParticleType.Decay
-            secondary_types = []
-            secondary_types.append(
-                Particle.ParticleType(self.dec_case.nu_daughter.pdgid)
-            )
-            for secondary in self.dec_case.secondaries:
-                secondary_types.append(Particle.ParticleType(secondary.pdgid))
-            signature.secondary_types = secondary_types
-            return [signature]
-        return []
+        return self.GetPossibleSignatures() if primary_type == self._neutrino_type(self.dec_case.nu_parent) else []
 
     def DifferentialDecayWidth(self, record):
         # Momentum variables of HNL necessary for calculating decay phase space
@@ -586,7 +578,7 @@ class PyDarkNewsDecay(DarkNewsDecay):
         else:
             print("Incorrect function call to TotalDecayWidthAllFinalStates!")
             exit(0)
-        if int(primary) != self.dec_case.nu_parent:
+        if primary != self._neutrino_type(self.dec_case.nu_parent):
             return 0
         return self.HelicityFraction(record) * self.HelicityStateWidth()
 

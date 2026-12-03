@@ -43,6 +43,7 @@ class PyDarkNewsInteractionCollection:
         param_file=None,
         use_pickles=True,
         projectile_type=None,
+        signed_hnl=True,
         **kwargs,
     ):
         # Defines a series of upscattering and decay objects
@@ -119,6 +120,7 @@ class PyDarkNewsInteractionCollection:
             else:
                 cross_section = PyDarkNewsCrossSection(ups_case, **xs_kwargs)
                 cross_section.load_from_table(case_dir)
+            cross_section.signed_hnl = signed_hnl
             cross_section.table_dir = case_dir
             self.cross_sections.append(cross_section)
 
@@ -136,7 +138,7 @@ class PyDarkNewsInteractionCollection:
             decay.table_dir = case_dir
             self.decays.append(decay)
         # A parent decays through the decay case of its own helicity
-        assign_helicity_cases(self.decays, projectile_type)
+        assign_helicity_cases(self.decays, projectile_type, signed_hnl=signed_hnl)
 
     # Save numpy arrays for total and differential cross sections
     # also pickles cross section/decay objects

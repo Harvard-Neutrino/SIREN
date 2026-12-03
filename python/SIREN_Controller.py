@@ -266,9 +266,7 @@ class SIREN_Controller:
         self.DN_min_decay_width = np.inf
         # Loop over available decays, group by parent type
         for decay in self.DN_processes.decays:
-            secondary_type = _dataclasses.Particle.ParticleType(
-                decay.dec_case.nu_parent.pdgid
-            )
+            secondary_type = decay.GetPossibleSignatures()[0].primary_type
             if secondary_type not in secondary_decays.keys():
                 secondary_decays[secondary_type] = []
             secondary_decays[secondary_type].append(decay)
@@ -342,15 +340,19 @@ class SIREN_Controller:
             table_dir=table_dir, **kwargs
         )
 
+        antiparticles = (_dataclasses.ParticleType.N4Bar, _dataclasses.ParticleType.N5Bar,
+                         _dataclasses.ParticleType.N6Bar)
+        if primary_type in antiparticles:
+            for decay in self.DN_processes.decays:
+                decay.conjugate_hnl = decay.dec_case.HNLtype.lower() == "dirac"
+
         # Initialize primary InteractionCollection
         # Loop over available cross sections and save those which match primary type
         primary_decays = []
         # Also keep track of the minimum decay width for defining the position distribution later
         self.DN_min_decay_width = np.inf
         for decay in self.DN_processes.decays:
-            if primary_type == _dataclasses.Particle.ParticleType(
-                decay.dec_case.nu_parent.pdgid
-            ):
+            if primary_type == decay.GetPossibleSignatures()[0].primary_type:
                 primary_decays.append(decay)
                 total_decay_width = decay.HelicityStateWidth()
                 if total_decay_width > 0 and total_decay_width < self.DN_min_decay_width:

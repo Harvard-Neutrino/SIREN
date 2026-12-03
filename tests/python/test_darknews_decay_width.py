@@ -513,20 +513,26 @@ VECTOR_MODEL = dict(m4=0.106, mzprime=0.030, Umu4=math.sqrt(2.0e-10), UD4=1.0,
                     epsilon=8e-4, gD=2.0, HNLtype="dirac", decay_product="e+e-")
 
 
-def test_controller_and_loader_share_the_decays(tmp_path):
+@pytest.mark.parametrize("beam,hnl", [(ParticleType.NuMu, ParticleType.N4), (ParticleType.NuMuBar, ParticleType.N4Bar)])
+def test_controller_and_loader_share_the_decays(tmp_path, beam, hnl):
     """SIREN_Controller.InputDarkNewsModel and load_processes give one decay length."""
     from siren.SIREN_Controller import SIREN_Controller
     try:
         controller = SIREN_Controller(1, experiment="CCM")
     except (AttributeError, TypeError, OSError) as exc:
         pytest.skip(f"Cannot create CCM controller: {exc}")
-    controller.InputDarkNewsModel(ParticleType.NuMu, str(tmp_path / "controller"), **VECTOR_MODEL)
+    model = dict(VECTOR_MODEL, nu_flavors=["nu_mu" if beam == ParticleType.NuMu else "nu_mu_bar"])
+    controller.InputDarkNewsModel(beam, str(tmp_path / "controller"), **model)
+    assert all(xs.GetPossibleSignatures()[0].secondary_types[0] == hnl
+               for xs in controller.DN_processes.cross_sections)
     from_controller = [d for d in controller.DN_processes.decays
-                       if ParticleType(d.dec_case.nu_parent.pdgid) == ParticleType.N4]
-    _, decays, _, _ = siren.resources.load_processes(
-        "DarkNewsTables", primary_type=ParticleType.NuMu, nuclear_targets=["Ar40"],
-        table_name=str(tmp_path / "loader"), **VECTOR_MODEL)
-    from_loader = decays[ParticleType.N4]
+                       if d.GetPossibleSignatures()[0].primary_type == hnl]
+    production, decays, _, _ = siren.resources.load_processes(
+        "DarkNewsTables", primary_type=beam, nuclear_targets=["Ar40"],
+        table_name=str(tmp_path / "loader"), **model)
+    assert production[beam]
+    assert all(xs.GetPossibleSignatures()[0].secondary_types[0] == hnl for xs in production[beam])
+    from_loader = decays[hnl]
 
     assert type(from_controller[0]) is type(from_loader[0])
     assert type(controller.DN_processes.cross_sections[0]).__name__ == "PyDarkNewsCrossSection"
@@ -534,8 +540,33 @@ def test_controller_and_loader_share_the_decays(tmp_path):
     lengths = []
     for cases in (from_controller, from_loader):
         record = _hnl_record(cases[0], helicity=+0.5)
-        lengths.append(siren.interactions.InteractionCollection(ParticleType.N4, list(cases)).TotalDecayLengthAllFinalStates(record))
+        lengths.append(siren.interactions.InteractionCollection(hnl, list(cases)).TotalDecayLengthAllFinalStates(record))
     assert lengths[0] == pytest.approx(lengths[1], rel=1e-12, abs=0)
     # 0.1790 mm at 1 GeV: c tau0 = 1.9083e-3 cm, as DarkNews's own generator reports
     assert lengths[0] == pytest.approx(1.79014e-4, rel=1e-4, abs=0)
     assert controller.DN_min_decay_width == pytest.approx(from_loader[0].HelicityStateWidth(), rel=1e-6, abs=0)
+
+
+@pytest.mark.parametrize("projectile,expected_parent,expected_daughter", [
+    (ParticleType.NuMu, ParticleType.N4, ParticleType.NuLight),
+    (ParticleType.NuMuBar, ParticleType.N4Bar, ParticleType.NuLightBar),
+])
+@pytest.mark.parametrize("helicity", [-0.5, 0.5, 0.0])
+def test_mixed_beams_keep_the_single_beam_lifetime(projectile, expected_parent, expected_daughter, helicity):
+    module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
+    nu = _helicity_pair(module, -0.5)
+    antinu = _helicity_pair(module, 0.5)
+    own = nu if projectile == ParticleType.NuMu else antinu
+    record = _hnl_record(own[-1], helicity)
+    assert record.signature.primary_type == expected_parent
+    assert record.signature.secondary_types[0] == expected_daughter
+    mixed = siren.interactions.InteractionCollection(expected_parent, [*nu.values(), *antinu.values()])
+    separate = siren.interactions.InteractionCollection(expected_parent, list(own.values()))
+    length = mixed.TotalDecayLengthAllFinalStates(record)
+    assert length > 0 and math.isfinite(length)
+    assert length == pytest.approx(separate.TotalDecayLengthAllFinalStates(record), rel=1e-14, abs=0)
+
+    module.assign_helicity_cases(list(own.values()), projectile, signed_hnl=False)
+    unsigned_record = _hnl_record(own[-1], helicity)
+    assert unsigned_record.signature.primary_type == ParticleType.N4
+    assert separate.TotalDecayLengthAllFinalStates(unsigned_record) == pytest.approx(length, rel=1e-14, abs=0)
