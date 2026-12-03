@@ -271,6 +271,10 @@ void PreparePhaseSpaceFinalState(
     } else if (auto cross_section =
             std::dynamic_pointer_cast<siren::interactions::CrossSection>(
                 selected_interaction)) {
+        record.target_mass = cross_section->KinematicTargetMass(record);
+        if (!std::isfinite(record.target_mass) || record.target_mass < 0) {
+            throw siren::utilities::ConfigurationError("Phase-space sampling requires a finite nonnegative target mass");
+        }
         secondary_masses = cross_section->SecondaryMasses(record);
         secondary_helicities = cross_section->SecondaryHelicities(record);
     } else {

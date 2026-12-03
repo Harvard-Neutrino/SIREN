@@ -30,6 +30,10 @@ double CrossSection::TotalCrossSectionAllFinalStates(siren::dataclasses::Interac
     return total_cross_section;
 }
 
+double CrossSection::KinematicTargetMass(dataclasses::InteractionRecord const & record) const {
+    return record.target_mass;
+}
+
 std::vector<double> CrossSection::SecondaryMasses(dataclasses::InteractionRecord const & record) const {
     return SecondaryMasses(record.signature.secondary_types);
 }
