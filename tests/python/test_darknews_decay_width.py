@@ -278,6 +278,34 @@ def test_angular_density_does_not_depend_on_the_mediator_lepton_coupling(mediato
     assert abs(densities[0][0] - densities[0][4]) > 0.1
 
 
+@pytest.mark.parametrize("mediator,coupled", [
+    ("vector", dict(deV=0.0, deA=1e-3)),
+    ("scalar", dict(deS=0.0, deP=1e-3)),
+])
+def test_visible_channel_is_closed_without_a_mediator_lepton_coupling(mediator, coupled):
+    """N -> nu X, X -> e+ e- has width zero when X does not couple to electrons; N keeps its width.
+
+    DarkNews takes the branching fraction of X into the lepton pair to be one,
+    and its decay case of the visible final state exists for any couplings.
+    Next to it, the axial-only (pseudoscalar-only) mediator, which has the same
+    parent width, keeps its visible width.
+    """
+    module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
+    widths = {}
+    for name, lepton_couplings in (("uncoupled", {key: 0.0 for key in coupled}), ("coupled", coupled)):
+        case = _on_shell_mediator_case(mediator, lepton_couplings)
+        assert case.vector_on_shell == (mediator == "vector") and case.scalar_on_shell == (mediator == "scalar")
+        decay = module.PyDarkNewsDecay(case)
+        module.assign_helicity_cases([decay], ParticleType.NuMu)
+        record = _two_body_record(decay, 0.0, 0.3)
+        widths[name] = (decay.TotalDecayWidthAllFinalStates(ParticleType.N4), decay.TotalDecayWidth(record),
+                        decay.DifferentialDecayWidth(record), decay.FinalStateProbability(record))
+    parent, visible, differential, probability = widths["uncoupled"]
+    assert parent > 0 and parent == widths["coupled"][0]
+    assert (visible, differential, probability) == (0.0, 0.0, 0.0)
+    assert widths["coupled"][1] == parent and widths["coupled"][3] > 0
+
+
 def _three_body_events(case, unit, energy, cos_parent, phi_parent):
     """Final states of N -> l- l+ nu from DarkNews's generator, and its integrand there.
 

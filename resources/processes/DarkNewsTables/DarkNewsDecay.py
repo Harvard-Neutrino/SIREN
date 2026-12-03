@@ -600,6 +600,18 @@ class PyDarkNewsDecay(DarkNewsDecay):
             )
         ):
             return 0
+        # N -> nu Z' (or h') with the mediator on shell is followed by its decay
+        # to the lepton pair of this signature. DarkNews takes that branching
+        # fraction to be one, but a mediator without a coupling to the leptons
+        # cannot decay to them at all: the visible final state then has width
+        # zero, while the parent keeps its width over all final states
+        # (TotalDecayWidthAllFinalStates), and so its lifetime.
+        dec = self.dec_case
+        if isinstance(dec, FermionDileptonDecay):
+            if dec.vector_on_shell and dec.scalar_off_shell and dec.Dv == 0 and dec.Da == 0:
+                return 0
+            if dec.vector_off_shell and dec.scalar_on_shell and dec.Ds == 0 and dec.Dp == 0:
+                return 0
         return self.HelicityFraction(record) * self.HelicityStateWidth()
 
     def DensityVariables(self):

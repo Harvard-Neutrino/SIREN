@@ -200,6 +200,56 @@ def test_tabulated_differential_near_threshold(helicity):
 
 
 @pytest.mark.parametrize("helicity", ["conserving", "flipping"])
+def test_differential_is_read_only_between_close_rows(helicity):
+    """dsigma/dQ2 is not interpolated between rows filled far apart; the final-state density integrates to one."""
+    module = _module()
+    ups = _coherent_ups_case(0.106, helicity)
+    xs = module.PyDarkNewsCrossSection(ups)
+    target = xs.GetPossibleTargets()[0]
+    for energy in (0.30, 0.85, 1.10):
+        xs.FillTableAtEnergy(energy)
+
+    # 0.55 GeV lies between rows at 0.30 and 0.85 GeV, both far outside
+    # interp_tolerance of it: computed
+    energy = 0.55
+    q2min, q2max = _two_body_q2_limits(energy, ups.m_ups, ups.MA)
+    for q2 in np.geomspace(q2min, q2max, 7)[1:-1]:
+        public = xs.DifferentialCrossSection(ParticleType.NuMu, target, energy, q2)
+        assert public == pytest.approx(xs._dxsec_dQ2(energy, q2), rel=1e-12, abs=0)
+
+    def density(log_q2):
+        q2 = math.exp(log_q2)
+        return q2 * xs.DifferentialCrossSection(ParticleType.NuMu, target, energy, q2)
+
+    integral, error = integrate.quad(density, math.log(q2min), math.log(q2max), epsabs=0, epsrel=1e-9, limit=200)
+    assert integral / xs.TotalCrossSection(ParticleType.NuMu, energy, target) == pytest.approx(1.0, rel=1e-6, abs=0)
+
+
+@pytest.mark.parametrize("helicity", ["conserving", "flipping"])
+def test_rows_at_or_below_threshold_are_not_kept(helicity):
+    """A closed channel stores no rows, and a row at threshold does not break the tables above it."""
+    module = _module()
+    ups = _coherent_ups_case(0.106, helicity)
+    xs = module.PyDarkNewsCrossSection(ups)
+    target = xs.GetPossibleTargets()[0]
+    threshold = ups.Ethreshold
+    assert xs.FillTableAtEnergy(0.99 * threshold) == 0
+    assert xs.FillTableAtEnergy(threshold) == 0
+    assert len(xs.total_cross_section_table) == 0 and len(xs.differential_cross_section_table) == 0
+
+    for energy in (1.10 * threshold, 1.12 * threshold, 1.14 * threshold):
+        xs.FillTableAtEnergy(energy)
+    # a zero row at threshold, as an earlier revision stored it, is left out
+    xs.total_cross_section_table = np.vstack(([threshold, 0.0], xs.total_cross_section_table))
+    xs._redefine_interpolation_objects(total=True)
+    assert np.all(xs.total_cross_section_table[:, 0] > threshold)
+    energy = 1.11 * threshold
+    assert xs.TotalCrossSection(ParticleType.NuMu, energy, target) == pytest.approx(
+        _reference_total(xs, energy), rel=1e-2, abs=0)
+    assert xs.direct_evaluation_counts()["total"] == 0
+
+
+@pytest.mark.parametrize("helicity", ["conserving", "flipping"])
 def test_requested_totals_are_read_only_between_close_rows(helicity):
     """Without always_interpolate the table holds the energies asked for; it is read only between close rows."""
     module = _module()

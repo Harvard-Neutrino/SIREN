@@ -266,7 +266,14 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
     # first row, at threshold, and the second, 2% above it, the tables are not
     # read at all: see _bracketing_rows.)
     def _redefine_interpolation_objects(self, total=False, diff=False):
+        # A row at or below threshold carries no information (the cross section
+        # is zero there) and has no sqrt(E - Ethreshold) to interpolate in.
+        # FillTableAtEnergy stores none, but a table may hold one (filled by an
+        # earlier revision, or edited by hand).
+        threshold = self.ups_case.Ethreshold
         if total:
+            table = self.total_cross_section_table
+            self.total_cross_section_table = table[table[:, 0] > threshold]
             if len(self.total_cross_section_table) <= 1:
                 return
             idxs = np.argsort(self.total_cross_section_table[:, 0])
@@ -278,6 +285,8 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
                 rise, self.total_cross_section_table[:, 1] / rise
             )
         if diff:
+            table = self.differential_cross_section_table
+            self.differential_cross_section_table = table[table[:, 0] > threshold]
             if len(self.differential_cross_section_table) <= 1:
                 return
             idxs = np.lexsort(
@@ -481,13 +490,22 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
 
     # Whether the dsigma/dQ2 table can be read at an energy and a z.
     #
-    # The two bracketing rows must not be too far apart above threshold, and
-    # both must reach down to z. Rows start at different z (FillTableAtEnergy,
-    # and tables saved by earlier versions), so below the neighbouring rows'
-    # lowest point a triangle of the triangulation spans distant rows and
-    # returns a finite but wrong value.
+    # As for the total, the two bracketing rows must lie within interp_tolerance
+    # of the energy, one on each side of it, and must not be too far apart above
+    # threshold. Rows filled one energy at a time (FillTableAtEnergy) can be far
+    # apart: between rows at 0.30 and 0.85 GeV, dsigma/dQ2 interpolated at
+    # 0.55 GeV integrates to 16 times the total.
+    #
+    # And both rows must reach down to z. Rows start at different z
+    # (FillTableAtEnergy, and tables saved by earlier versions), so below the
+    # neighbouring rows' lowest point a triangle of the triangulation spans
+    # distant rows and returns a finite but wrong value.
     def _rows_support(self, energy, z):
-        lower, upper, close_above_threshold = self._bracketing_rows(self._row_energies, energy)
+        rows = self._row_energies
+        lower, upper, close_above_threshold = self._bracketing_rows(rows, energy)
+        if not (energy - self.interp_tolerance * energy < rows[lower] <= energy <= rows[upper]
+                < energy + self.interp_tolerance * energy):
+            return False
         return close_above_threshold and z >= max(self._row_lowest_z[lower], self._row_lowest_z[upper])
 
     def FillTableAtEnergy(
@@ -496,6 +514,13 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
         num_added_points = 0
         new_total_points: List[Tuple[float, float]] = []
         new_diff_points: List[Tuple[float, float, float]] = []
+
+        # The channel is closed at or below its threshold: nothing to store.
+        # (A collection fills every channel at the same energies, and one that
+        # is open for coherent scattering can be below the proton-elastic
+        # threshold.)
+        if E <= self.ups_case.Ethreshold:
+            return 0
 
         if total:
             new_total_points.append((E, self._total_xsec(E)))
