@@ -73,9 +73,9 @@ def test_on_shell_vector_width(hnl_type, channels, m4, mzprime):
     assert case.vector_on_shell and case.scalar_off_shell
     width = module.PyDarkNewsDecay(case).HelicityStateWidth()
     expected = channels * _chiral_vector_width(abs(case.Dih) ** 2, case.m_parent, case.mzprime)
-    assert width == pytest.approx(expected, rel=1e-10)
+    assert width == pytest.approx(expected, rel=1e-10, abs=0)
     # DarkNews's analytic total_width() for this case lacks (m_N/m_V)^2.
-    assert float(np.real(case.total_width())) == pytest.approx(width * (mzprime / m4) ** 2, rel=1e-10)
+    assert float(np.real(case.total_width())) == pytest.approx(width * (mzprime / m4) ** 2, rel=1e-10, abs=0)
 
 
 def _helicity_pair(module, projectile_helicity=-0.5, case=None):
@@ -118,16 +118,16 @@ def test_parent_decays_through_its_own_helicity_case(h_upscattered, projectile_h
 
     for h_parent, decay in decays.items():
         expected = width if h_parent == h_upscattered else 0.0
-        assert decay.TotalDecayWidth(record) == pytest.approx(expected)
-        assert decay.TotalDecayWidthAllFinalStates(record) == pytest.approx(expected)
+        assert decay.TotalDecayWidth(record) == pytest.approx(expected, rel=1e-6, abs=0)
+        assert decay.TotalDecayWidthAllFinalStates(record) == pytest.approx(expected, rel=1e-6, abs=0)
 
     # The native sum over decays gives the decay length of one helicity case
     # (beta gamma c tau; SIREN's hbar c is rounded at the 1e-4 level).
     collection = siren.interactions.InteractionCollection(ParticleType.N4, list(decays.values()))
     length = collection.TotalDecayLengthAllFinalStates(record)
-    assert length == pytest.approx(decays[h_upscattered].TotalDecayLengthAllFinalStates(record), rel=1e-12)
+    assert length == pytest.approx(decays[h_upscattered].TotalDecayLengthAllFinalStates(record), rel=1e-12, abs=0)
     gamma_beta = math.sqrt(record.primary_momentum[0] ** 2 - record.primary_mass**2) / record.primary_mass
-    assert length == pytest.approx(gamma_beta * HBARC_GEV_M / width, rel=1e-3)
+    assert length == pytest.approx(gamma_beta * HBARC_GEV_M / width, rel=1e-3, abs=0)
 
 
 def test_untracked_helicity_is_treated_as_unpolarized():
@@ -135,8 +135,8 @@ def test_untracked_helicity_is_treated_as_unpolarized():
     decays = _helicity_pair(module)
     width = decays[-1].HelicityStateWidth()
     record = _hnl_record(decays[-1], helicity=0.0)
-    assert sum(d.TotalDecayWidthAllFinalStates(record) for d in decays.values()) == pytest.approx(width)
-    assert decays[+1].TotalDecayWidth(record) == pytest.approx(0.5 * width)
+    assert sum(d.TotalDecayWidthAllFinalStates(record) for d in decays.values()) == pytest.approx(width, rel=1e-6, abs=0)
+    assert decays[+1].TotalDecayWidth(record) == pytest.approx(0.5 * width, rel=1e-6, abs=0)
 
 
 def test_width_is_computed_once(monkeypatch):
@@ -167,7 +167,7 @@ def test_helicity_cases_survive_pickling():
         assert after.TotalDecayWidth(record) == before.TotalDecayWidth(record)
     length = siren.interactions.InteractionCollection(ParticleType.N4, decays).TotalDecayLengthAllFinalStates(record)
     assert siren.interactions.InteractionCollection(ParticleType.N4, restored).TotalDecayLengthAllFinalStates(
-        record) == pytest.approx(length, rel=1e-12)
+        record) == pytest.approx(length, rel=1e-12, abs=0)
 
 
 def _boost(p, beta):
@@ -222,7 +222,7 @@ def test_angular_density_integrates_to_one(case, helicity):
     decays = list(_helicity_pair(module, case=case).values())
     nodes, weights = np.polynomial.legendre.leggauss(12)
     total = sum(decay.TotalDecayWidthAllFinalStates(_hnl_record(decay, helicity)) for decay in decays)
-    assert total == pytest.approx(decays[0].HelicityStateWidth())
+    assert total == pytest.approx(decays[0].HelicityStateWidth(), rel=1e-6, abs=0)
     integral = 0.0
     for decay in decays:
         for cost, weight in zip(nodes, weights):
@@ -230,8 +230,8 @@ def test_angular_density_integrates_to_one(case, helicity):
             # the native FinalStateProbability: DifferentialDecayWidth / TotalDecayWidth
             integral += weight * decay.TotalDecayWidth(record) / total * decay.FinalStateProbability(record)
             assert decay.DifferentialDecayWidth(record) == pytest.approx(
-                decay.TotalDecayWidth(record) * decay.FinalStateProbability(record))
-    assert integral == pytest.approx(1.0, rel=1e-9)
+                decay.TotalDecayWidth(record) * decay.FinalStateProbability(record), rel=1e-6, abs=0)
+    assert integral == pytest.approx(1.0, rel=1e-9, abs=0)
 
 
 def test_unpolarized_without_a_projectile():
@@ -240,7 +240,39 @@ def test_unpolarized_without_a_projectile():
     width = decays[-1].HelicityStateWidth()
     for helicity in (-0.5, 0.0, +0.5):
         record = _hnl_record(decays[-1], helicity)
-        assert [d.TotalDecayWidth(record) for d in decays.values()] == pytest.approx([0.5 * width, 0.5 * width])
+        assert [d.TotalDecayWidth(record) for d in decays.values()] == pytest.approx([0.5 * width, 0.5 * width], rel=1e-6, abs=0)
+
+
+def _old_controller_decay(module, estimate):
+    """An off-shell decay holding what the controller class stored before it shared this class.
+
+    That class kept the VEGAS estimate of the decay integral in decay_dict and
+    DarkNews's adaptive sampler in decay_integrator.
+    """
+    vegas = pytest.importorskip("vegas")
+    case = _decay_case(-1, mzprime=0.300)
+    assert case.vector_off_shell and case.scalar_off_shell
+    decay = module.PyDarkNewsDecay(case)
+    decay.decay_dict = estimate
+    decay.decay_integrator = vegas.Integrator([[0.0, 1.0]])
+    decay.decay_norm = {"diff_decay_rate_0": 1.5e-24}
+    return decay
+
+
+def test_width_of_an_old_controller_pickle():
+    module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
+    decay = _old_controller_decay(module, {"diff_decay_rate_0": SimpleNamespace(mean=2.0)})
+    restored = pickle.loads(pickle.dumps(decay))
+    assert restored.HelicityStateWidth() == pytest.approx(3.0e-24, rel=1e-12, abs=0)
+    # and again, now that the width has been computed
+    assert pickle.loads(pickle.dumps(restored)).HelicityStateWidth() == pytest.approx(3.0e-24, rel=1e-12, abs=0)
+
+
+def test_width_is_recomputed_without_a_stored_estimate():
+    module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
+    decay = _old_controller_decay(module, None)
+    decay.dec_case.total_width = lambda: 4.0e-24
+    assert decay.HelicityStateWidth() == pytest.approx(4.0e-24, rel=1e-12, abs=0)
 
 
 VECTOR_MODEL = dict(m4=0.106, mzprime=0.030, Umu4=math.sqrt(2.0e-10), UD4=1.0,
@@ -269,7 +301,7 @@ def test_controller_and_loader_share_the_decays(tmp_path):
     for cases in (from_controller, from_loader):
         record = _hnl_record(cases[0], helicity=+0.5)
         lengths.append(siren.interactions.InteractionCollection(ParticleType.N4, list(cases)).TotalDecayLengthAllFinalStates(record))
-    assert lengths[0] == pytest.approx(lengths[1], rel=1e-12)
+    assert lengths[0] == pytest.approx(lengths[1], rel=1e-12, abs=0)
     # 0.1790 mm at 1 GeV: c tau0 = 1.9083e-3 cm, as DarkNews's own generator reports
-    assert lengths[0] == pytest.approx(1.79014e-4, rel=1e-4)
-    assert controller.DN_min_decay_width == pytest.approx(from_loader[0].HelicityStateWidth())
+    assert lengths[0] == pytest.approx(1.79014e-4, rel=1e-4, abs=0)
+    assert controller.DN_min_decay_width == pytest.approx(from_loader[0].HelicityStateWidth(), rel=1e-6, abs=0)

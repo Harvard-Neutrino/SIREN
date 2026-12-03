@@ -240,6 +240,9 @@ class PyDarkNewsDecay(DarkNewsDecay):
     # serialization method
     def get_representation(self):
         return {"decay_integrator": self.decay_integrator,
+                # only on objects restored from an old controller pickle
+                # (see _stored_decay_integral)
+                "decay_dict": getattr(self, "decay_dict", None),
                 "decay_norm": self.decay_norm,
                 "dec_case": self.dec_case,
                 "PS_samples": self.PS_samples,
@@ -418,11 +421,9 @@ class PyDarkNewsDecay(DarkNewsDecay):
             return float(np.real(np.sum(weights * diff)))
         if isinstance(dec, FermionDileptonDecay) and dec.vector_off_shell and dec.scalar_off_shell:
             # total width calculation requires evaluating an integral
-            if self.decay_integrator is not None and self.decay_norm is not None:
-                width = (
-                    self.decay_integrator["diff_decay_rate_0"].mean
-                    * self.decay_norm["diff_decay_rate_0"]
-                )
+            integral = self._stored_decay_integral()
+            if integral is not None and self.decay_norm is not None:
+                width = integral * self.decay_norm["diff_decay_rate_0"]
             else:
                 try:
                     width, dec_norm, dec_integrator = dec.total_width(
@@ -434,6 +435,19 @@ class PyDarkNewsDecay(DarkNewsDecay):
                     width = dec.total_width()
             return float(np.real(width))
         return float(np.real(dec.total_width()))
+
+    # The VEGAS estimate of the off-shell decay integral saved with this
+    # object, or None. SetIntegratorAndNorm keeps the estimate in
+    # decay_integrator. Controller pickles written before the controller and
+    # load_processes shared this class keep it in decay_dict, and hold DarkNews's
+    # adaptive sampler, which has no estimate to read, in decay_integrator.
+    def _stored_decay_integral(self):
+        for stored in (getattr(self, "decay_dict", None), self.decay_integrator):
+            try:
+                return stored["diff_decay_rate_0"].mean
+            except (TypeError, KeyError, AttributeError):
+                continue
+        return None
 
     # Fraction of the decays of the parent in `record` that this decay case
     # describes (see assign_helicity_cases): one for the case that matches the
