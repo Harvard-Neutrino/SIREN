@@ -88,6 +88,7 @@ def test_chunked_transform_preserves_spin_and_array_selection_weights(monkeypatc
     data = {k: np.repeat(v, 5) if isinstance(v, np.ndarray) else v
             for k, v in _one_row_data().items()}
     data["ptype"][1] = 321
+    data["nimpwt"] = data["nimpwt"].tolist()
     data["source_entry"] = np.arange(5)
     data["vx"] = 100.0 * np.arange(5)
     data["t0"] = 10.0 + np.arange(5)
