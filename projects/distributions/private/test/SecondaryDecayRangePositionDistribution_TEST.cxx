@@ -683,6 +683,43 @@ TEST(SecondaryDecayRangePositionDistribution,
     EXPECT_LT(secondary.GetLength(), 0.2);
 }
 
+TEST(SecondaryDecayRangePositionDistribution, GeneratedNormalizationSurvivesReweighting) {
+    auto detector = LayeredDetector();
+    std::vector<std::shared_ptr<siren::interactions::CrossSection>> xs{
+        std::make_shared<siren::interactions::DummyCrossSection>()};
+    auto parent = std::make_shared<siren::interactions::InteractionCollection>(ParticleType::NuMu, xs);
+    auto daughter = Decays(ParticleType::N4, 2.0);
+    siren::distributions::SecondaryDecayRangePositionDistribution distribution(
+        FiducialBox(), daughter, 1.0, 1.0, 20.0);
+    auto initial = ParentRecord();
+    siren::dataclasses::SecondaryDistributionRecord secondary(initial);
+    distribution.SampleVertex(std::make_shared<siren::utilities::SIREN_random>(1234),
+                              detector, parent, secondary);
+    InteractionRecord event;
+    secondary.Finalize(event);
+    ASSERT_TRUE(event.sampling_cache);
+    double density = distribution.GenerationProbability(detector, parent, event);
+    ASSERT_GT(density, 0.0);
+    std::stringstream stream;
+    { cereal::BinaryOutputArchive archive(stream); archive(event); }
+    auto restored = event;
+    { cereal::BinaryInputArchive archive(stream); archive(restored); }
+    EXPECT_FALSE(restored.sampling_cache);
+    EXPECT_EQ(density, distribution.GenerationProbability(detector, parent, restored));
+
+    auto changed_daughter = Decays(ParticleType::N4, 0.15);
+    siren::distributions::SecondaryDecayRangePositionDistribution changed(
+        FiducialBox(), changed_daughter, 1.0, 1.0, 20.0);
+    double changed_density = changed.GenerationProbability(detector, parent, restored);
+    EXPECT_NE(changed_density, density);
+    EXPECT_EQ(changed_density, changed.GenerationProbability(detector, parent, event));
+
+    event.primary_initial_position[0] += 0.5;
+    restored.primary_initial_position = event.primary_initial_position;
+    EXPECT_EQ(distribution.GenerationProbability(detector, parent, restored),
+              distribution.GenerationProbability(detector, parent, event));
+}
+
 TEST(SecondaryDecayRangePositionDistribution, SerializationRoundTrip) {
     std::vector<std::shared_ptr<siren::interactions::Decay>> decays{
         std::make_shared<siren::interactions::HNLDipoleDecay>(

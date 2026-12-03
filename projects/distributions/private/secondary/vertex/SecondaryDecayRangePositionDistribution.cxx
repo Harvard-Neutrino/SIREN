@@ -56,6 +56,7 @@ class ParentDepthInverse {
     detector::Path & path_;
     TransportParameters const & transport_;
     std::vector<Segment> segments_;
+    std::vector<double> profile_inputs_;
 
 public:
     ParentDepthInverse(detector::Path & path, TransportParameters const & transport)
@@ -83,8 +84,9 @@ public:
                 return true;
             }
             auto sector = model->GetSector(current->hierarchy);
-            if(!dynamic_cast<detector::ConstantDensityDistribution const *>(sector.density.get())) {
+            if(typeid(*sector.density) != typeid(detector::ConstantDensityDistribution)) {
                 segments_.clear();
+                profile_inputs_.clear();
                 return true;
             }
             auto fractions = model->GetMaterials().GetTargetParticleFraction(
@@ -99,14 +101,25 @@ public:
             double after = traversed + increment;
             if(!std::isfinite(after) || after < traversed || length < 0.0) {
                 segments_.clear();
+                profile_inputs_.clear();
                 return true;
             }
+            profile_inputs_.insert(profile_inputs_.end(), {
+                start, length, composition, sector.density->Evaluate(origin)
+            });
             if(after > traversed) {
                 segments_.push_back({start, length, traversed, after, composition, sector.density});
             }
             traversed = after;
             return end >= path_.GetDistance();
         }, hits);
+    }
+
+    bool AppendInputs(std::vector<double> & values) const {
+        if(profile_inputs_.empty()) return false;
+        values.push_back(static_cast<double>(profile_inputs_.size()));
+        values.insert(values.end(), profile_inputs_.begin(), profile_inputs_.end());
+        return true;
     }
 
     double Distance(double depth) const {
@@ -132,6 +145,10 @@ public:
     }
 };
 
+struct DecayRangeNormalization : dataclasses::SamplingCache {
+    std::vector<double> ray_inputs;
+    double log_normalization;
+};
 struct DepthSegment {
     double lower_depth;
     double upper_depth;
@@ -341,6 +358,8 @@ struct SecondaryDecayRangePositionDistribution::DensityContext {
     TransportParameters parent_transport;
     TransportParameters daughter_transport;
     std::vector<DepthSegment> segments;
+    std::shared_ptr<DecayRangeNormalization const> normalization;
+    bool HasSupport() const { return std::isfinite(log_normalization); }
     double log_normalization = -std::numeric_limits<double>::infinity();
     double log_envelope_normalization = -std::numeric_limits<double>::infinity();
 };
@@ -415,7 +434,7 @@ std::shared_ptr<SecondaryDecayRangePositionDistribution::DensityContext>
 SecondaryDecayRangePositionDistribution::BuildDensityContext(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
-    siren::dataclasses::InteractionRecord const & record) const {
+    siren::dataclasses::InteractionRecord const & record, bool sampling) const {
     auto context = std::make_shared<DensityContext>();
     context->origin = siren::math::Vector3D(record.primary_initial_position);
     context->direction = siren::math::Vector3D(
@@ -520,6 +539,52 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
             context->parent_transport.total_decay_length);
     };
     ParentDepthInverse parent_inverse(*context->path, context->parent_transport);
+    std::vector<double> ray_inputs;
+    if(context->daughter_transport.targets.empty()
+       && std::isfinite(context->daughter_transport.total_decay_length)
+       && parent_inverse.AppendInputs(ray_inputs)) {
+        auto append = [&](auto const & coordinates) {
+            ray_inputs.push_back(coordinates.GetX());
+            ray_inputs.push_back(coordinates.GetY());
+            ray_inputs.push_back(coordinates.GetZ());
+        };
+        auto const & intersections = context->path->GetIntersections();
+        append(intersections.position);
+        append(intersections.direction);
+        ray_inputs.push_back(static_cast<double>(intersections.intersections.size()));
+        for(auto const & hit : intersections.intersections) {
+            ray_inputs.push_back(hit.distance);
+            ray_inputs.push_back(hit.hierarchy);
+            ray_inputs.push_back(hit.entering);
+        }
+        ray_inputs.push_back(static_cast<double>(context->parent_transport.targets.size()));
+        for(auto target : context->parent_transport.targets) {
+            ray_inputs.push_back(static_cast<int>(target));
+        }
+        for(double xs : context->parent_transport.total_cross_sections) {
+            ray_inputs.push_back(xs);
+        }
+        append(context->path->GetGeoFirstPoint().get());
+        append(context->path->GetGeoDirection().get());
+        ray_inputs.push_back(context->path->GetDistance());
+        ray_inputs.push_back(context->support_lower);
+        ray_inputs.push_back(context->support_upper);
+        ray_inputs.push_back(context->daughter_transport.total_decay_length);
+        ray_inputs.push_back(total_parent_depth);
+        ray_inputs.push_back(static_cast<double>(natural_edges.size()));
+        ray_inputs.insert(ray_inputs.end(), natural_edges.begin(), natural_edges.end());
+        for(auto const & interval : context->fiducial_intervals) {
+            ray_inputs.push_back(interval.lower);
+            ray_inputs.push_back(interval.upper);
+        }
+        auto cached = std::dynamic_pointer_cast<DecayRangeNormalization const>(
+            record.sampling_cache);
+        if(!sampling && cached && cached->ray_inputs == ray_inputs) {
+            context->log_normalization = cached->log_normalization;
+            context->normalization = std::move(cached);
+            return context;
+        }
+    }
     auto distance_at_parent_depth = [&](double depth) {
         return context->support_lower + parent_inverse.Distance(depth);
     };
@@ -696,6 +761,12 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
        || !std::isfinite(context->log_normalization)
        || !std::isfinite(context->log_envelope_normalization)) {
         context->segments.clear();
+        context->log_normalization = -std::numeric_limits<double>::infinity();
+    } else if(sampling && !ray_inputs.empty()) {
+        auto cached = std::make_shared<DecayRangeNormalization>();
+        cached->ray_inputs = std::move(ray_inputs);
+        cached->log_normalization = context->log_normalization;
+        context->normalization = std::move(cached);
     }
     return context;
 }
@@ -705,7 +776,7 @@ void SecondaryDecayRangePositionDistribution::SampleVertex(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::SecondaryDistributionRecord & record) const {
-    auto context = BuildDensityContext(detector_model, interactions, record.record);
+    auto context = BuildDensityContext(detector_model, interactions, record.record, true);
     if(context->segments.empty()) {
         throw siren::utilities::InjectionFailure(
             siren::utilities::FailureReason::NoPathThroughVolume,
@@ -741,6 +812,7 @@ void SecondaryDecayRangePositionDistribution::SampleVertex(
         double log_acceptance_draw = std::log(rand->Uniform())
             + selected->log_maximum_success;
         if(log_acceptance_draw <= log_success) {
+            record.SetSamplingCache(context->normalization);
             record.SetLength(distance);
             return;
         }
@@ -758,7 +830,7 @@ double SecondaryDecayRangePositionDistribution::GenerationProbability(
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record) const {
     auto context = BuildDensityContext(detector_model, interactions, record);
-    if(context->segments.empty()) {
+    if(!context->HasSupport()) {
         return 0.0;
     }
 
@@ -810,7 +882,7 @@ SecondaryDecayRangePositionDistribution::InjectionBounds(
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record) const {
     auto context = BuildDensityContext(detector_model, interactions, record);
-    if(context->segments.empty()) {
+    if(!context->HasSupport()) {
         return {siren::math::Vector3D(), siren::math::Vector3D()};
     }
     return {

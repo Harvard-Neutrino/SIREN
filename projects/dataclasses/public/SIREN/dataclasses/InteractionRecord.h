@@ -8,6 +8,9 @@
 #include <cstdint>                                            // for uint32_t
 #include <stdexcept>                                          // for runtime...
 
+#include <memory>
+#include <utility>
+
 #include <cereal/cereal.hpp>
 #include <cereal/archives/json.hpp>
 #include <cereal/archives/binary.hpp>
@@ -303,6 +306,12 @@ public:
     void Finalize(InteractionRecord & record) const;
 };
 
+// Optional numerical work from a sampler. It is immutable after generation;
+// a weighter must validate its inputs or recompute it from the record.
+struct SamplingCache {
+    virtual ~SamplingCache() = default;
+};
+
 class InteractionRecord {
 public:
     InteractionSignature signature;
@@ -323,6 +332,9 @@ public:
     std::vector<double> secondary_helicities;
     std::vector<double> secondary_times;
     std::map<std::string, double> interaction_parameters;
+
+    // Transient numerical work. Archive readers rebuild this on demand.
+    std::shared_ptr<SamplingCache const> sampling_cache;
 
     bool operator==(InteractionRecord const & other) const;
     bool operator<(InteractionRecord const & other) const;
@@ -373,6 +385,7 @@ public:
     }
     template<typename Archive>
     void load(Archive & archive, std::uint32_t const version) {
+        sampling_cache.reset();
         if(version == 0) {
             archive(::cereal::make_nvp("InteractionSignature", signature));
             archive(::cereal::make_nvp("PrimaryID", primary_id));
@@ -433,6 +446,7 @@ public:
     std::array<double, 3> const & initial_position;
     double const & initial_time;
 private:
+    std::shared_ptr<SamplingCache const> sampling_cache_;
     bool length_set = false;
     mutable double length;
     bool interaction_time_set = false;
@@ -450,6 +464,9 @@ public:
 
     size_t GetSecondaryIndex() const;
 
+    void SetSamplingCache(std::shared_ptr<SamplingCache const> cache) {
+        sampling_cache_ = std::move(cache);
+    }
     void SetLength(double const & length);
     double const & GetLength() const;
 

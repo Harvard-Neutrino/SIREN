@@ -63,7 +63,7 @@ private:
     std::shared_ptr<DensityContext> BuildDensityContext(
         std::shared_ptr<siren::detector::DetectorModel const> detector_model,
         std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
-        siren::dataclasses::InteractionRecord const & record) const;
+        siren::dataclasses::InteractionRecord const & record, bool sampling = false) const;
     double LogDaughterSuccessProbability(
         DensityContext const & context, double distance) const;
 

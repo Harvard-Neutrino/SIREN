@@ -1193,6 +1193,7 @@ void SecondaryDistributionRecord::SetInteractionTime(double const & interaction_
 }
 
 void SecondaryDistributionRecord::Finalize(InteractionRecord & record) const {
+    record.sampling_cache = sampling_cache_;
     record.signature.primary_type = type;
     record.primary_id = id;
     record.primary_initial_position = initial_position;
