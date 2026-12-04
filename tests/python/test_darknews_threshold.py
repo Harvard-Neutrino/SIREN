@@ -258,6 +258,61 @@ def test_differential_is_read_from_a_row_at_its_energy(helicity):
     assert integral / _reference_total(xs, energy) == pytest.approx(1.0, rel=1e-3, abs=0)
 
 
+def _heavy_fermion_ups_case(helicity):
+    """numu -> N5 (1 GeV) on Ar40 through a 600 MeV Z'; at threshold Q2 is 1 GeV^2, in the dips of the form factor."""
+    model = dn.model.ThreePortalModel(m4=0.1, m5=1.0, mzprime=0.6, Umu4=0.001602, Umu5=0.0033912,
+                                      UD4=1.0, UD5=1.0, gD=1.0, epsilon=0.01, HNLtype="dirac")
+    # dn.pdg.neutrino5, which the model gives m5 (its own neutrino5 object carries m4)
+    ups = dn.processes.UpscatteringProcess(
+        nu_projectile=dn.pdg.numu, nu_upscattered=dn.pdg.neutrino5,
+        nuclear_target=dn.nuclear_tools.NuclearTarget("Ar40"), scattering_regime="coherent",
+        helicity=helicity, TheoryModel=model)
+    assert ups.m_ups == 1.0
+    return ups
+
+
+def _reference_total_with_dips(xs, energy):
+    """scipy's integral of dsigma/dQ2, with the dips of the form factor as break points."""
+    q2min, q2max = _two_body_q2_limits(energy, xs.ups_case.m_ups, xs.ups_case.MA)
+    grid = np.geomspace(q2min, q2max, 2001)
+    form_factor = np.asarray(xs.ups_case.target.F1_EM(grid))
+    dips = [grid[i] for i in range(1, len(grid) - 1)
+            if form_factor[i] < form_factor[i - 1] and form_factor[i] <= form_factor[i + 1]]
+    total, error = integrate.quad(lambda q2: xs._dxsec_dQ2(energy, q2), q2min, q2max, points=dips or None,
+                                  epsabs=0, epsrel=1e-10, limit=500)
+    return total
+
+
+@pytest.mark.parametrize("helicity", ["conserving", "flipping"])
+def test_tables_follow_the_form_factor_dips_of_a_heavy_fermion(helicity):
+    """For a 1 GeV fermion the tabulated total and dsigma/dQ2 stay within 1% of the amplitude's integral.
+
+    The energies are those where the tables were up to 43% (total) and 26%
+    (integrated dsigma/dQ2) off, from the second interval above threshold to
+    30% above it.
+    """
+    module = _module()
+    ups = _heavy_fermion_ups_case(helicity)
+    xs = module.PyDarkNewsCrossSection(ups)
+    target = xs.GetPossibleTargets()[0]
+    xs.FillInterpolationTables(Emax=1.4)
+    nodes, weights = np.polynomial.legendre.leggauss(8)
+    for energy in (1.044042036, 1.064922877, 1.086221334, 1.130104676, 1.152706770, 1.272681416):
+        reference = _reference_total_with_dips(xs, energy)
+        before = xs.direct_evaluation_counts()["total"]
+        assert xs.TotalCrossSection(ParticleType.NuMu, energy, target) == pytest.approx(reference, rel=1e-2, abs=0)
+        assert xs.direct_evaluation_counts()["total"] == before
+
+        q2min, q2max = _two_body_q2_limits(energy, ups.m_ups, ups.MA)
+        edges = np.linspace(math.log(q2min), math.log(q2max), 97)
+        integral = 0.0
+        for a, b in zip(edges[:-1], edges[1:]):
+            for x, w in zip(nodes, weights):
+                q2 = math.exp(0.5 * (b - a) * x + 0.5 * (a + b))
+                integral += 0.5 * (b - a) * w * q2 * xs.DifferentialCrossSection(ParticleType.NuMu, target, energy, q2)
+        assert integral == pytest.approx(reference, rel=1e-2, abs=0)
+
+
 @pytest.mark.parametrize("helicity", ["conserving", "flipping"])
 def test_rows_at_or_below_threshold_are_not_kept(helicity):
     """A closed channel stores no rows, and a row at threshold does not break the tables above it."""

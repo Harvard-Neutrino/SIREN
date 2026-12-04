@@ -89,7 +89,7 @@ def _dipole_ups_case():
 
     return SimpleNamespace(
         nuclear_target=SimpleNamespace(pdgid=1000180400, name="Ar40"),
-        target=SimpleNamespace(pdgid=1000180400, name="Ar40"),
+        target=SimpleNamespace(pdgid=1000180400, name="Ar40", is_nucleus=False),  # no form factor to divide out
         nu_projectile=_Particle(14),
         scattering_regime="coherent",
         Ethreshold=0.12,
@@ -396,7 +396,8 @@ def test_total_table_without_the_current_version_is_not_used(tmp_path):
     other = tmp_path / "other"
     other.mkdir()
     np.savez(other / module.TOTAL_TABLE_FILE, table=table, version=module.TABLE_VERSION - 1)
-    with pytest.warns(UserWarning, match="total cross-section table has version 1, not the current version"):
+    with pytest.warns(UserWarning, match="total cross-section table has version %d, not the current version"
+                      % (module.TABLE_VERSION - 1)):
         assert len(load(other).total_cross_section_table) == 0
 
     # The current version with other numbers (another model in the directory): dropped.

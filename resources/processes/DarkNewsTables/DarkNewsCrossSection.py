@@ -31,7 +31,12 @@ from DarkNews import amplitudes
 #      totals still without a version
 #   2: Q2 limits from _q2_limits, for z and for the total; the total is the
 #      integral of dsigma/dQ2 between them (_total_xsec)
-TABLE_VERSION = 2
+#   3: the total table also holds the rows that FillTableAtEnergy adds where an
+#      interval does not read its midpoint correctly (_refine_total_rows)
+TABLE_VERSION = 3
+# How closely the interpolated total must match the computed one at the
+# midpoint of an interval, relative to the larger of the two rows' totals.
+TOTAL_CHECK_TOLERANCE = 1e-3
 # A versioned table has its own file. Revisions from before the versions read
 # and write only the unversioned files, so they cannot add rows to a current
 # table. A revision with another version drops a table it finds in these files.
@@ -309,13 +314,21 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
                 self.differential_cross_section_table[:, 0], return_index=True
             )
             self._row_lowest_z = self.differential_cross_section_table[first_of_row, 1]
+            # dsigma/dQ2 without the coherent form factor squared, which is
+            # what is interpolated (see _form_factor_squared)
+            table = self.differential_cross_section_table
+            factor = np.empty(len(table))
+            for energy in self._row_energies:
+                in_row = table[:, 0] == energy
+                factor[in_row] = self._form_factor_squared(energy, table[in_row, 1])
+            self._differential_without_form_factor = table[:, 2] / factor
             # If we only have two energy points, don't try to construct interpolator
-            if len(np.unique(self.differential_cross_section_table[:, 0])) <= 2:
+            if len(self._row_energies) <= 2:
                 return
-            rise = np.sqrt(self.differential_cross_section_table[:, 0] - self.ups_case.Ethreshold)
+            rise = np.sqrt(table[:, 0] - self.ups_case.Ethreshold)
             self.differential_cross_section_interpolator = LinearNDInterpolator(
-                np.column_stack((rise, self.differential_cross_section_table[:, 1])),
-                self.differential_cross_section_table[:, 2],
+                np.column_stack((rise, table[:, 1])),
+                self._differential_without_form_factor,
                 rescale=True,
             )
 
@@ -326,6 +339,9 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
         return float(rise * self.total_cross_section_interpolator(rise))
 
     #
+    # dsigma/dQ2 is interpolated without the form factor of coherent scattering
+    # and multiplied by it afterwards (_form_factor_squared).
+    #
     # At the energy of a row, dsigma/dQ2 is read from that row alone, linearly
     # in z, so that the stored values come back at their own z. The
     # triangulation need not have the row's segments as edges: for rows filled
@@ -334,13 +350,35 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
     def _interpolated_differential(self, energy, z):
         row = np.searchsorted(self._row_energies, energy)
         if row < len(self._row_energies) and self._row_energies[row] == energy:
-            table = self.differential_cross_section_table
-            in_row = table[:, 0] == energy
-            return np.interp(z, table[in_row, 1], table[in_row, 2])
-        if self.differential_cross_section_interpolator is None:
+            in_row = self.differential_cross_section_table[:, 0] == energy
+            value = np.interp(z, self.differential_cross_section_table[in_row, 1],
+                              self._differential_without_form_factor[in_row])
+        elif self.differential_cross_section_interpolator is None:
             return np.nan  # two rows or fewer: computed instead
-        rise = np.sqrt(energy - self.ups_case.Ethreshold)
-        return self.differential_cross_section_interpolator([rise, z])
+        else:
+            rise = np.sqrt(energy - self.ups_case.Ethreshold)
+            value = self.differential_cross_section_interpolator([rise, z])
+        return value * self._form_factor_squared(energy, z)
+
+    # The factor of dsigma/dQ2 that the table does not interpolate: for
+    # coherent scattering, the square of the nuclear form factor F(Q2), at the
+    # Q2 of (energy, z); for scattering on a nucleon, one.
+    #
+    # On a nucleus every form factor of DarkNews's amplitude is the same
+    # F(Q2) (nuclear_tools.assign_form_factors) or zero, so dsigma/dQ2 is
+    # F(Q2)^2 times a function of E and Q2 without the dips of F. Where Q2 is
+    # large, as for heavy fermions (1 GeV^2 at threshold for a 1 GeV fermion on
+    # Ar40), dsigma/dQ2 itself falls by orders of magnitude into each dip, and
+    # neither the 4% steps of the z lattice nor those of the rows follow it:
+    # interpolated, it integrated to up to 24% off the total. A dip of F is
+    # not a zero (F > 0 throughout), and where F is zero the factor is one.
+    def _form_factor_squared(self, energy, z):
+        target = self.ups_case.target
+        if not target.is_nucleus:
+            return 1.0
+        Q2min, Q2max = self._q2_limits(energy)
+        factor = np.asarray(target.F1_EM(Q2min + np.asarray(z) * (Q2max - Q2min)), dtype=float) ** 2
+        return np.where(factor > 0, factor, 1.0)
 
     # Check whether we have close-enough entries in the intrepolation tables
     def _interpolation_flags(self, inputs, mode):
@@ -585,7 +623,45 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
             )
 
         self._redefine_interpolation_objects(total=total, diff=diff)
+        if new_total_points:
+            num_added_points += self._refine_total_rows(E)
         return num_added_points
+
+    # Adds rows to the total table next to the row at `energy` until each
+    # interval that the table is read in (_total_rows_support) gives the total
+    # at its midpoint to TOTAL_CHECK_TOLERANCE of the larger of its two rows.
+    # Returns the number of rows added.
+    #
+    # sigma / sqrt(E - Ethreshold) is smooth for most channels, but where the
+    # Q2 range lies in the dips of the coherent form factor it is not: for a
+    # 1 GeV fermion on Ar40, from threshold to 60% above it, rows 2% and 4%
+    # apart in energy were up to 17% off between them. Each check costs one
+    # computed total. Intervals narrower than 1e-4 of their energy are not
+    # divided further.
+    def _refine_total_rows(self, energy):
+        added = 0
+        unchecked = [energy]
+        while unchecked:
+            row_energy = unchecked.pop()
+            rows = self.total_cross_section_table[:, 0]
+            i = int(np.searchsorted(rows, row_energy))
+            for low, high in ((i - 1, i), (i, i + 1)):
+                if low < 0 or high >= len(rows) or rows[high] - rows[low] < 1e-4 * rows[high]:
+                    continue
+                middle = 0.5 * (rows[low] + rows[high])
+                if not self._total_rows_support(middle):
+                    continue
+                computed = self._total_xsec(middle)
+                scale = max(self.total_cross_section_table[low, 1], self.total_cross_section_table[high, 1], computed)
+                if abs(self._interpolated_total(middle) - computed) <= TOTAL_CHECK_TOLERANCE * scale:
+                    continue
+                self.total_cross_section_table = np.vstack((self.total_cross_section_table, [middle, computed]))
+                self._redefine_interpolation_objects(total=True)
+                added += 1
+                # the new row's intervals, and row_energy's with its new neighbour
+                unchecked += [row_energy, middle]
+                break
+        return added
 
     # Fills the total and differential cross section tables within interp_tolerance
     def FillInterpolationTables(self, total=True, diff=True, factor=0.8, Emax=None):
