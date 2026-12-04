@@ -226,6 +226,39 @@ def test_differential_is_read_only_between_close_rows(helicity):
 
 
 @pytest.mark.parametrize("helicity", ["conserving", "flipping"])
+def test_differential_is_read_from_a_row_at_its_energy(helicity):
+    """At the energy of a row filled far from the others, dsigma/dQ2 is that row's, not computed; it integrates to one."""
+    module = _module()
+    ups = _coherent_ups_case(0.106, helicity)
+    xs = module.PyDarkNewsCrossSection(ups)
+    target = xs.GetPossibleTargets()[0]
+    for energy in (0.30, 0.85, 1.10):
+        xs.FillTableAtEnergy(energy)
+    table = xs.differential_cross_section_table
+    for energy in (0.30, 0.85, 1.10):
+        row = table[table[:, 0] == energy]
+        q2min, q2max = xs._q2_limits(energy)
+        before = xs.direct_evaluation_counts()["differential"]
+        for z, stored in row[np.linspace(1, len(row) - 2, 64, dtype=int), 1:]:
+            value = xs.DifferentialCrossSection(ParticleType.NuMu, target, energy, q2min + z * (q2max - q2min))
+            assert value == pytest.approx(stored, rel=1e-9, abs=0)
+        assert xs.direct_evaluation_counts()["differential"] == before
+
+    # between the stored points, linear in z (integrated in log Q2 with 8-point
+    # Gauss-Legendre on 192 intervals: quad stalls on the kinks at the points)
+    energy = 0.85
+    q2min, q2max = _two_body_q2_limits(energy, ups.m_ups, ups.MA)
+    nodes, weights = np.polynomial.legendre.leggauss(8)
+    edges = np.linspace(math.log(q2min), math.log(q2max), 193)
+    integral = 0.0
+    for a, b in zip(edges[:-1], edges[1:]):
+        for x, w in zip(nodes, weights):
+            q2 = math.exp(0.5 * (b - a) * x + 0.5 * (a + b))
+            integral += 0.5 * (b - a) * w * q2 * xs.DifferentialCrossSection(ParticleType.NuMu, target, energy, q2)
+    assert integral / _reference_total(xs, energy) == pytest.approx(1.0, rel=1e-3, abs=0)
+
+
+@pytest.mark.parametrize("helicity", ["conserving", "flipping"])
 def test_rows_at_or_below_threshold_are_not_kept(helicity):
     """A closed channel stores no rows, and a row at threshold does not break the tables above it."""
     module = _module()

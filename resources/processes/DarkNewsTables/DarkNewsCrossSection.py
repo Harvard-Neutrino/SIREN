@@ -175,6 +175,12 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
         self.target_type = Particle.ParticleType(self.ups_case.nuclear_target.pdgid)
         if self.target_type == Particle.ParticleType.PPlus:
             self.target_type = Particle.ParticleType.HNucleus
+        # The outgoing recoil is the particle DarkNews scatters on: the nucleus
+        # for coherent scattering, a proton or a neutron for p-el and n-el
+        # (ups_case.target, whose mass TargetMass and SecondaryMasses give). The
+        # detector target above stays the nucleus, whose number density the
+        # interaction rate uses.
+        self.recoil_type = Particle.ParticleType(self.ups_case.target.pdgid)
 
         self._drop_outdated_tables()
 
@@ -319,7 +325,20 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
         rise = np.sqrt(energy - self.ups_case.Ethreshold)
         return float(rise * self.total_cross_section_interpolator(rise))
 
+    #
+    # At the energy of a row, dsigma/dQ2 is read from that row alone, linearly
+    # in z, so that the stored values come back at their own z. The
+    # triangulation need not have the row's segments as edges: for rows filled
+    # at 0.30, 0.85 and 1.10 GeV it is up to 8e-4 off at the stored points of
+    # the middle row.
     def _interpolated_differential(self, energy, z):
+        row = np.searchsorted(self._row_energies, energy)
+        if row < len(self._row_energies) and self._row_energies[row] == energy:
+            table = self.differential_cross_section_table
+            in_row = table[:, 0] == energy
+            return np.interp(z, table[in_row, 1], table[in_row, 2])
+        if self.differential_cross_section_interpolator is None:
+            return np.nan  # two rows or fewer: computed instead
         rise = np.sqrt(energy - self.ups_case.Ethreshold)
         return self.differential_cross_section_interpolator([rise, z])
 
@@ -466,9 +485,12 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
     # fermion on Ar40: an interpolated total is up to 7 times off). The lower
     # row has to be at least a quarter as far above threshold as the upper one,
     # which every later pair of rows of a filled table is.
+    #
+    # A row at the energy itself brackets it on both sides: it is read alone,
+    # whatever its neighbours are.
     def _bracketing_rows(self, row_energies, energy):
         upper = min(np.searchsorted(row_energies, energy), len(row_energies) - 1)
-        lower = max(upper - 1, 0)
+        lower = upper if row_energies[upper] == energy else max(upper - 1, 0)
         above_threshold = row_energies[[lower, upper]] - self.ups_case.Ethreshold
         return lower, upper, bool(above_threshold[0] >= 0.25 * above_threshold[1])
 
@@ -625,7 +647,7 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
         # assign the whole list: appending to signature.secondary_types changes a copy
         signature.secondary_types = [
             Particle.ParticleType(self.ups_case.nu_upscattered.pdgid),
-            Particle.ParticleType(self.ups_case.nuclear_target.pdgid),
+            self.recoil_type,
         ]
         return [signature]
 
@@ -642,9 +664,7 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
             secondary_types.append(
                 Particle.ParticleType(self.ups_case.nu_upscattered.pdgid)
             )
-            secondary_types.append(
-                Particle.ParticleType(self.ups_case.nuclear_target.pdgid)
-            )
+            secondary_types.append(self.recoil_type)
             signature.secondary_types = secondary_types
             return [signature]
         return []

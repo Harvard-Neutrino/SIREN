@@ -49,6 +49,7 @@ def _cross_section(h_upscattered, scale, projectile=14):
     module = _util.load_module("siren_test_darknews_cross_section_helicity", path)
     ups_case = SimpleNamespace(
         nuclear_target=SimpleNamespace(pdgid=1000180400, name="Ar40"),
+        target=SimpleNamespace(pdgid=1000180400, name="Ar40"),
         nu_projectile=_Particle(projectile),
         nu_upscattered=_Particle(int(ParticleType.N4)),
         scattering_regime="coherent",

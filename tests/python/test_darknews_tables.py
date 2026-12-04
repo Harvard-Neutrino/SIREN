@@ -89,6 +89,7 @@ def _dipole_ups_case():
 
     return SimpleNamespace(
         nuclear_target=SimpleNamespace(pdgid=1000180400, name="Ar40"),
+        target=SimpleNamespace(pdgid=1000180400, name="Ar40"),
         nu_projectile=_Particle(14),
         scattering_regime="coherent",
         Ethreshold=0.12,
@@ -477,3 +478,36 @@ def test_differential_cross_section_integrates_to_the_total(helicity, energy):
     assert integral == pytest.approx(total, rel=1e-2, abs=0)
     # and the total of this class, its own integral of the same density
     assert xs.TotalCrossSection(ParticleType.NuMu, energy, target) == pytest.approx(total, rel=2e-3, abs=0)
+
+
+@pytest.mark.parametrize("regime,recoil", [
+    ("coherent", ParticleType.Ar40Nucleus), ("p-el", ParticleType.PPlus), ("n-el", ParticleType.Neutron)])
+def test_recoil_is_the_particle_scattered_on(regime, recoil):
+    """The recoil of a finalized event is the nucleus, proton or neutron DarkNews scatters on; the target stays Ar40."""
+    module = _load("DarkNewsCrossSection", "siren_test_darknews_cross_section")
+    model = dn.model.ThreePortalModel(
+        m4=0.106, mzprime=0.030, Umu4=math.sqrt(2.0e-10), UD4=1.0, epsilon=8e-4, gD=2.0, HNLtype="dirac")
+    ups = dn.processes.UpscatteringProcess(
+        nu_projectile=dn.pdg.numu, nu_upscattered=model.neutrino4,
+        nuclear_target=dn.nuclear_tools.NuclearTarget("Ar40"), scattering_regime=regime,
+        helicity="flipping", TheoryModel=model)
+    xs = module.PyDarkNewsCrossSection(ups, always_interpolate=False)
+    assert xs.GetPossibleTargets() == [ParticleType.Ar40Nucleus]
+    signatures = xs.GetPossibleSignatures() + xs.GetPossibleSignaturesFromParents(
+        ParticleType.NuMu, ParticleType.Ar40Nucleus)
+    for signature in signatures:
+        assert signature.target_type == ParticleType.Ar40Nucleus
+        assert list(signature.secondary_types) == [ParticleType.N4, recoil]
+
+    record = siren.dataclasses.InteractionRecord()
+    record.signature = signatures[1]
+    record.primary_mass = 0.0
+    record.primary_momentum = [1.0, 0.0, 0.0, 1.0]
+    record.primary_helicity = -0.5
+    record.target_mass = xs.TargetMass(record.signature.target_type)
+    sampled = siren.dataclasses.CrossSectionDistributionRecord(record)
+    xs.SampleFinalState(sampled, siren.utilities.SIREN_random(234))
+    sampled.finalize(record)
+    assert record.signature.secondary_types[1] == recoil
+    momentum = np.array(record.secondary_momenta[1])
+    assert math.sqrt(momentum[0] ** 2 - momentum[1:] @ momentum[1:]) == pytest.approx(ups.MA, rel=1e-6, abs=0)

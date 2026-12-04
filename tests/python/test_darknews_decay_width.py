@@ -306,6 +306,41 @@ def test_visible_channel_is_closed_without_a_mediator_lepton_coupling(mediator, 
     assert widths["coupled"][1] == parent and widths["coupled"][3] > 0
 
 
+def _on_shell_case(mediator, mass):
+    """N4 -> nu X(-> e+ e-) with a Z' or h' of the given mass on shell."""
+    if mediator == "vector":
+        model = dn.model.GenericHNLModel(m4=0.106, mzprime=mass, d_mu4=1e-4, deV=1e-3, HNLtype="dirac")
+    else:
+        model = dn.model.GenericHNLModel(m4=0.106, mzprime=1.25, mhprime=mass, s_mu4=1e-4, deS=1e-3, HNLtype="dirac")
+    return dn.processes.FermionDileptonDecay(
+        nu_parent=dn.pdg.neutrino4, nu_daughter=dn.pdg.nulight, final_lepton1=dn.pdg.electron,
+        final_lepton2=-dn.pdg.electron, h_parent=-1, TheoryModel=model)
+
+
+@pytest.mark.parametrize("mediator", ["vector", "scalar"])
+def test_on_shell_density_is_zero_off_the_mediator_mass(mediator):
+    """A record whose e+ e- pair has another mass than the mediator has density zero; its own records keep theirs.
+
+    The own records include parents of 100 GeV, where the pair's mass squared
+    is computed from momenta 3000 times larger than the pair's mass.
+    """
+    module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
+    decays = {}
+    for mass in (0.030, 0.060):
+        decay = module.PyDarkNewsDecay(_on_shell_case(mediator, mass))
+        module.assign_helicity_cases([decay], ParticleType.NuMu)
+        decays[mass] = decay
+    for mass, other_mass in ((0.030, 0.060), (0.060, 0.030)):
+        decay, other = decays[mass], decays[other_mass]
+        for energy in (1.0, 100.0):
+            for cost in (-0.6, 0.5):
+                own = _two_body_record(decay, -0.5, cost, energy=energy)
+                assert decay.FinalStateProbability(own) > 0
+                foreign = _two_body_record(other, -0.5, cost, energy=energy)
+                assert decay.DifferentialDecayWidth(foreign) == 0
+                assert decay.FinalStateProbability(foreign) == 0
+
+
 def _three_body_events(case, unit, energy, cos_parent, phi_parent):
     """Final states of N -> l- l+ nu from DarkNews's generator, and its integrand there.
 

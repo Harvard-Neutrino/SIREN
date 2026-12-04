@@ -374,6 +374,16 @@ class PyDarkNewsDecay(DarkNewsDecay):
         # from the record here (_two_body_shape and _three_body_shape say why
         # dec_case.differential_width is not used).
         if self.DensityVariables() == "cost":
+            # On shell, the lepton pair has the mediator's mass. A record whose
+            # pair has another mass (one of a model with another mediator mass)
+            # is not a final state of this decay. The tolerance is that of the
+            # three-body variables: rounding under boosts moves the pair's mass
+            # squared by about 1e-15 E^2.
+            if isinstance(self.dec_case, FermionDileptonDecay):
+                dec = self.dec_case
+                mediator_mass = dec.mzprime if dec.vector_on_shell else dec.mhprime
+                if abs(_dot(boson, boson) - mediator_mass**2) > 1e-9 * PN[0] ** 2:
+                    return 0
             _, cos_boson = _rest_frame_energy_and_cosine(PN, self.dec_case.m_parent, boson)
             shape = self._two_body_shape(cos_boson)
         else:
