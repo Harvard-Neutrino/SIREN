@@ -345,6 +345,9 @@ class SIREN_Controller:
                 raise ValueError("A Majorana HNL uses the particle type, including for an antineutrino beam")
 
         kwargs["nuclear_targets"] = self.GetDetectorModelTargets()[1]
+        # Nothing upscatters here. Without a projectile the parent's origin is
+        # unknown and it is treated as unpolarized, whatever nu_flavors says.
+        kwargs.setdefault("projectile_type", None)
         self.DN_processes = PyDarkNewsInteractionCollection(table_dir=table_dir, **kwargs)
         if primary_type in antiparticles:
             if any(decay.dec_case.HNLtype.lower() != "dirac" for decay in self.DN_processes.decays):

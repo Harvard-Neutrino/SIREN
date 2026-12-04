@@ -572,15 +572,100 @@ def test_mixed_beams_keep_the_single_beam_lifetime(projectile, expected_parent, 
     assert separate.TotalDecayLengthAllFinalStates(unsigned_record) == pytest.approx(length, rel=1e-14, abs=0)
 
 
+def _collection(tmp_path, name, flavors, **settings):
+    """PyDarkNewsInteractionCollection of the vector model on argon, built directly."""
+    from siren.SIREN_DarkNews import PyDarkNewsInteractionCollection
+    return PyDarkNewsInteractionCollection(
+        str(tmp_path / name), nu_flavors=flavors, nuclear_targets=["Ar40"], **dict(VECTOR_MODEL, **settings))
+
+
+def _produced(collection):
+    return {xs.GetPossibleSignatures()[0].secondary_types[0] for xs in collection.cross_sections}
+
+
+def _decay_length(decays, record):
+    parent = record.signature.primary_type
+    return siren.interactions.InteractionCollection(parent, list(decays)).TotalDecayLengthAllFinalStates(record)
+
+
+NEUTRINO_BEAM = (ParticleType.NuMu, ParticleType.N4, -0.5)
+ANTINEUTRINO_BEAM = (ParticleType.NuMuBar, ParticleType.N4Bar, +0.5)
+
+
+@pytest.mark.parametrize("flavors,beams", [
+    (["nu_mu"], [NEUTRINO_BEAM]),
+    (["nu_mu_bar"], [ANTINEUTRINO_BEAM]),
+    (["nu_mu", "nu_mu_bar"], [NEUTRINO_BEAM, ANTINEUTRINO_BEAM]),
+    (["nu_e_bar", "nu_mu", "nu_mu_bar"], [NEUTRINO_BEAM, ANTINEUTRINO_BEAM]),
+], ids=["nu", "nubar", "nu+nubar", "three flavors"])
+def test_collection_decays_every_heavy_neutrino_it_makes(tmp_path, flavors, beams):
+    """Without projectile_type, the decays are those of the beams in nu_flavors:
+    an antineutrino beam's Dirac N4Bar decays, with the lifetime of N4."""
+    collection = _collection(tmp_path, "model", flavors)
+    assert _produced(collection) == {parent for _, parent, _ in beams}
+    assert len(collection.decays) == 2 * len(beams)  # the two helicity cases, per beam
+
+    for projectile, parent, projectile_helicity in beams:
+        decays = [d for d in collection.decays if d.GetPossibleSignatures()[0].primary_type == parent]
+        assert sorted(d.dec_case.h_parent for d in decays) == [-1, +1]
+        assert all(d.projectile_helicity == projectile_helicity for d in decays)
+        given = _collection(tmp_path, f"given-{parent.name}", flavors, projectile_type=projectile)
+        for helicity in (-0.5, +0.5, 0.0):
+            record = _hnl_record(decays[0], helicity)
+            length = _decay_length(collection.decays, record)
+            # 0.1790 mm at 1 GeV: c tau0 = 1.9083e-3 cm, as DarkNews's own generator reports
+            assert length == pytest.approx(1.79014e-4, rel=1e-4, abs=0)
+            assert length == pytest.approx(_decay_length(given.decays, record), rel=1e-12, abs=0)
+
+    # The decays of a case share its pickle; reopening the directory restores each beam's
+    collection.SaveCrossSectionTables(fill_tables_at_exit=False)
+    reopened = _collection(tmp_path, "model", flavors)
+    assert [d.GetPossibleSignatures() for d in reopened.decays] == [d.GetPossibleSignatures() for d in collection.decays]
+    assert [d.projectile_helicity for d in reopened.decays] == [d.projectile_helicity for d in collection.decays]
+
+
+@pytest.mark.parametrize("settings,channels", [(dict(HNLtype="majorana"), 2.0), (dict(signed_hnl=False), 1.0)],
+                         ids=["majorana", "unsigned dirac"])
+def test_one_parent_type_from_both_beams_has_one_set_of_decays(tmp_path, settings, channels):
+    """A Majorana N, or an unsigned Dirac one, is N4 from either beam. A set of
+    decays per beam would double its width, so one set serves both beams."""
+    mixed = _collection(tmp_path, "mixed", ["nu_mu", "nu_mu_bar"], **settings)
+    single = _collection(tmp_path, "single", ["nu_mu"], **settings)
+    assert _produced(mixed) == _produced(single) == {ParticleType.N4}
+    assert len(mixed.decays) == len(single.decays) == 2
+    # the record does not say which beam made the parent, so its helicity selects no case
+    assert all(d.projectile_helicity is None for d in mixed.decays)
+    assert all(d.projectile_helicity == -0.5 for d in single.decays)
+    for helicity in (-0.5, +0.5, 0.0):
+        record = _hnl_record(single.decays[0], helicity)
+        length = _decay_length(mixed.decays, record)
+        # a Majorana N also decays to nubar V, which halves the Dirac length
+        assert length == pytest.approx(1.79014e-4 / channels, rel=1e-4, abs=0)
+        assert length == pytest.approx(_decay_length(single.decays, record), rel=1e-12, abs=0)
+
+
+def test_collection_without_a_beam_is_unpolarized(tmp_path):
+    """projectile_type=None: parents of unknown origin, whatever nu_flavors holds."""
+    collection = _collection(tmp_path, "model", ["nu_mu_bar"], projectile_type=None)
+    assert len(collection.decays) == 2
+    for decay in collection.decays:
+        assert decay.projectile_helicity is None
+        assert decay.GetPossibleSignatures()[0].primary_type == ParticleType.N4
+
+
 @pytest.mark.parametrize("parent,projectile,expected", [
     (ParticleType.N4, None, None), (ParticleType.N4Bar, None, None),
+    (ParticleType.N4, "omitted", None), (ParticleType.N4Bar, "omitted", None),
     (ParticleType.N4, ParticleType.NuMu, -.5), (ParticleType.N4Bar, ParticleType.NuMuBar, .5),
 ])
 def test_decay_only_beam_and_identity(tmp_path, parent, projectile, expected):
     from siren.SIREN_Controller import SIREN_Controller
     controller = SIREN_Controller(1, experiment="CCM")
+    # nu_flavors plays no part in a decay-only setup: without a projectile the parent is unpolarized
+    beam = {} if projectile == "omitted" else dict(projectile_type=projectile)
     controller.InputDarkNewsDecay(parent, str(tmp_path / "decays"), **dict(
-        VECTOR_MODEL, HNLtype="dirac", projectile_type=projectile, nu_flavors=["nu_mu"]))
+        VECTOR_MODEL, HNLtype="dirac", nu_flavors=["nu_mu"], **beam))
+    assert len(controller.DN_processes.decays) == 2
     for decay in controller.DN_processes.decays:
         assert decay.projectile_helicity == expected
         assert decay.GetPossibleSignatures()[0].primary_type == parent
