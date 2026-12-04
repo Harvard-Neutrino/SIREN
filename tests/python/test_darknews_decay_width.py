@@ -570,3 +570,37 @@ def test_mixed_beams_keep_the_single_beam_lifetime(projectile, expected_parent, 
     unsigned_record = _hnl_record(own[-1], helicity)
     assert unsigned_record.signature.primary_type == ParticleType.N4
     assert separate.TotalDecayLengthAllFinalStates(unsigned_record) == pytest.approx(length, rel=1e-14, abs=0)
+
+
+@pytest.mark.parametrize("parent,projectile,expected", [
+    (ParticleType.N4, None, None), (ParticleType.N4Bar, None, None),
+    (ParticleType.N4, ParticleType.NuMu, -.5), (ParticleType.N4Bar, ParticleType.NuMuBar, .5),
+])
+def test_decay_only_beam_and_identity(tmp_path, parent, projectile, expected):
+    from siren.SIREN_Controller import SIREN_Controller
+    controller = SIREN_Controller(1, experiment="CCM")
+    controller.InputDarkNewsDecay(parent, str(tmp_path / "decays"), **dict(
+        VECTOR_MODEL, HNLtype="dirac", projectile_type=projectile, nu_flavors=["nu_mu"]))
+    for decay in controller.DN_processes.decays:
+        assert decay.projectile_helicity == expected
+        assert decay.GetPossibleSignatures()[0].primary_type == parent
+        restored = pickle.loads(pickle.dumps(decay))
+        assert restored.GetPossibleSignatures() == decay.GetPossibleSignatures()
+        assert restored.projectile_helicity == expected
+        assert restored.helicity_siblings == decay.helicity_siblings
+        record = _hnl_record(decay, expected if expected is not None else -.5)
+        fraction = .5 if expected is None else float(decay.dec_case.h_parent == -1)
+        assert restored.HelicityFraction(record) == fraction
+
+
+@pytest.mark.parametrize("mode,signed,projectile", [
+    ("majorana", True, None), ("dirac", False, None), ("dirac", True, ParticleType.NuMu),
+])
+def test_decay_only_incompatible_antiparent(tmp_path, mode, signed, projectile):
+    from siren.SIREN_Controller import SIREN_Controller
+    controller = SIREN_Controller(1, experiment="CCM")
+    with pytest.raises(ValueError, match="signed_hnl|Majorana|antineutrino"):
+        controller.InputDarkNewsDecay(ParticleType.N4Bar, str(tmp_path / "decays"), **dict(
+            VECTOR_MODEL, HNLtype=mode, signed_hnl=signed, projectile_type=projectile,
+            nu_flavors=["nu_mu"]))
+    assert not (tmp_path / "decays").exists()

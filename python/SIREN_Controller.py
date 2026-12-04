@@ -333,18 +333,24 @@ class SIREN_Controller:
         :param string table_dir: Directory for storing cross section and decay tables
         :param dict<str,val> kwargs: The dict of DarkNews model and cross section parameters
         """
-        # Add nuclear targets to the model arguments
-        kwargs["nuclear_targets"] = self.GetDetectorModelTargets()[1]
-        # Initialize DarkNews cross sections and decays
-        self.DN_processes = PyDarkNewsInteractionCollection(
-            table_dir=table_dir, **kwargs
-        )
-
         antiparticles = (_dataclasses.ParticleType.N4Bar, _dataclasses.ParticleType.N5Bar,
                          _dataclasses.ParticleType.N6Bar)
         if primary_type in antiparticles:
+            if not kwargs.get("signed_hnl", True):
+                raise ValueError("An HNL antiparticle requires signed_hnl=True")
+            projectile = kwargs.get("projectile_type")
+            if projectile is not None and int(projectile) >= 0:
+                raise ValueError("A Dirac HNL antiparticle requires an antineutrino projectile")
+            if str(kwargs.get("HNLtype", "")).lower() == "majorana":
+                raise ValueError("A Majorana HNL uses the particle type, including for an antineutrino beam")
+
+        kwargs["nuclear_targets"] = self.GetDetectorModelTargets()[1]
+        self.DN_processes = PyDarkNewsInteractionCollection(table_dir=table_dir, **kwargs)
+        if primary_type in antiparticles:
+            if any(decay.dec_case.HNLtype.lower() != "dirac" for decay in self.DN_processes.decays):
+                raise ValueError("A Majorana HNL uses the particle type, including for an antineutrino beam")
             for decay in self.DN_processes.decays:
-                decay.conjugate_hnl = decay.dec_case.HNLtype.lower() == "dirac"
+                decay.conjugate_hnl = True
 
         # Initialize primary InteractionCollection
         # Loop over available cross sections and save those which match primary type
@@ -357,6 +363,8 @@ class SIREN_Controller:
                 total_decay_width = decay.HelicityStateWidth()
                 if total_decay_width > 0 and total_decay_width < self.DN_min_decay_width:
                     self.DN_min_decay_width = total_decay_width
+        if not primary_decays:
+            raise ValueError(f"No configured DarkNews decay matches the requested parent {primary_type}")
         primary_interaction_collection = _interactions.InteractionCollection(
             primary_type, primary_decays
         )
