@@ -418,8 +418,9 @@ class PyDarkNewsDecay(DarkNewsDecay):
     # - a Majorana parent adds the charge-conjugate channel (vertex
     #   gamma^mu P_R), Q = P + m_N s with l- and l+ exchanged. For a massive
     #   daughter the interference of the two channels is left out, with a warning;
-    # - a parent made by an antineutrino decays, by CP, like the parent of the
-    #   same h_parent with l- and l+ exchanged. This matters only when cA != 0.
+    # - a parent made by an antineutrino, or an N-bar (_leptons_exchanged),
+    #   decays, by CP, like the parent of the same h_parent with l- and l+
+    #   exchanged. This matters only when cA != 0.
     #
     # The density of a final state is the Z' angular shape (_two_body_shape)
     # times the density of the l- direction given the Z', W / (4 pi <W>) per
@@ -440,8 +441,7 @@ class PyDarkNewsDecay(DarkNewsDecay):
         m = dec.m_parent
         at_rest = np.array([m, 0.0, 0.0, 0.0])
         spin = np.concatenate([[0.0], dec.h_parent * np.asarray(flight_axis, dtype=float)])
-        # made by an antineutrino: assign_helicity_cases sets projectile_helicity = +1/2
-        antiparticle = (getattr(self, "projectile_helicity", None) or 0) > 0
+        antiparticle = self._leptons_exchanged()
         channels = [(at_rest - m * spin, antiparticle)]
         if str(dec.HNLtype).lower() == "majorana":
             channels.append((at_rest + m * spin, not antiparticle))
@@ -699,7 +699,7 @@ class PyDarkNewsDecay(DarkNewsDecay):
     # decay-only N4Bar without a projectile, and a Majorana N from an
     # antineutrino beam. Any other parent is taken to be an N; an unpolarized
     # Majorana N of unknown origin decays the same way with either roles.
-    # The three-body density and sampler use this.
+    # The three-body decay and the on-shell Z' decay use this.
     def _leptons_exchanged(self):
         if getattr(self, "conjugate_hnl", False):
             return True

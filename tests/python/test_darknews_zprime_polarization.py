@@ -344,6 +344,27 @@ def test_density_is_proportional_to_spinor_matrix_element(case, helicity, at_res
     np.testing.assert_allclose(ratios, ratios.mean(), rtol=1e-9)
 
 
+@pytest.mark.parametrize("at_rest", [False, True], ids=["in flight", "at rest"])
+def test_decay_only_nbar_has_the_lepton_roles_of_an_nbar(at_rest):
+    """A decay-only N4Bar (no projectile) averages the two helicity cases, and CP
+    still exchanges its l- and l+: each case has the density it has for an N-bar
+    from an antineutrino beam, which the spinor test above checks."""
+    module = _load()
+    from_nubar = [module.PyDarkNewsDecay(_vector_case(h, axial=0.4)) for h in (-1, +1)]
+    module.assign_helicity_cases(from_nubar, ParticleType.NuMuBar)
+    decay_only = [module.PyDarkNewsDecay(_vector_case(h, axial=0.4)) for h in (-1, +1)]
+    module.assign_helicity_cases(decay_only, None)
+    for decay in decay_only:
+        decay.conjugate_hnl = True  # as InputDarkNewsDecay sets up a decay-only N4Bar
+    rng = np.random.default_rng(43 + at_rest)
+    for _ in range(12):
+        point = (rng.uniform(-0.95, 0.95), rng.uniform(0, 2 * np.pi), rng.uniform(-1, 1), rng.uniform(0, 2 * np.pi))
+        record = _record_at(from_nubar[0], 0.0, at_rest, *point)
+        for nubar, alone in zip(from_nubar, decay_only):
+            expected = nubar.DifferentialDecayWidth(record)
+            assert expected > 0 and alone.DifferentialDecayWidth(record) == pytest.approx(expected, rel=1e-12, abs=0)
+
+
 def _h_effective(beam, helicity):
     """h of the N whose decay the parent's mirrors: the N-bar of helicity lambda
     decays as the N of helicity -lambda (CP)."""
