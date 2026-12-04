@@ -48,6 +48,7 @@ def _cross_section(h_upscattered, scale, projectile=14):
         pytest.skip("DarkNewsCrossSection.py not present")
     module = _util.load_module("siren_test_darknews_cross_section_helicity", path)
     ups_case = SimpleNamespace(
+        TheoryModel=SimpleNamespace(HNLtype="dirac"),
         nuclear_target=SimpleNamespace(pdgid=1000180400, name="Ar40"),
         target=SimpleNamespace(pdgid=1000180400, name="Ar40", is_nucleus=False),  # no form factor to divide out
         nu_projectile=_Particle(projectile),
@@ -84,9 +85,36 @@ def _upscattering_record(cross_section, stored_helicity, beam_helicity=-0.5, ene
     return record
 
 
-def test_signature_lists_the_secondaries():
-    signature = _cross_section(-1, 1e-40).GetPossibleSignatures()[0]
-    assert list(signature.secondary_types) == [ParticleType.N4, ParticleType.Ar40Nucleus]
+@pytest.mark.parametrize("beam,hnl", [(14, ParticleType.N4), (-14, ParticleType.N4Bar)])
+def test_signature_lists_the_secondaries(beam, hnl):
+    xs = _cross_section(-1, 1e-40, beam)
+    signature = xs.GetPossibleSignatures()[0]
+    assert list(signature.secondary_types) == [hnl, ParticleType.Ar40Nucleus]
+    assert xs.GetPossibleSignaturesFromParents(ParticleType(beam), ParticleType.Ar40Nucleus) == [signature]
+    xs.ups_case.TheoryModel.HNLtype = "majorana"
+    assert xs.GetPossibleSignatures()[0].secondary_types[0] == ParticleType.N4
+
+
+def test_hydrogen_target_preserves_outgoing_proton():
+    xs = _cross_section(-1, 1e-40)
+    proton = SimpleNamespace(pdgid=2212, name="proton")
+    xs.ups_case.nuclear_target = proton
+    xs.ups_case.target = proton
+    signature = xs.GetPossibleSignatures()[0]
+    assert signature.target_type == ParticleType.HNucleus
+    assert list(signature.secondary_types) == [ParticleType.N4, ParticleType.PPlus]
+
+
+def test_unsigned_antineutrino_record_requires_legacy_model():
+    xs = _cross_section(-1, 1e-40, projectile=-14)
+    record = _upscattering_record(xs, stored_helicity=0.5, beam_helicity=0.5)
+    assert xs.DifferentialCrossSection(record) > 0
+    signature = record.signature
+    signature.secondary_types = [ParticleType.N4, ParticleType.Ar40Nucleus]
+    record.signature = signature
+    assert xs.DifferentialCrossSection(record) == 0
+    xs.signed_hnl = False
+    assert xs.DifferentialCrossSection(record) > 0
 
 
 # Physical helicity of the upscattered fermion, as DarkNews's event writer

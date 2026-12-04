@@ -17,6 +17,7 @@ import pickle
 
 # SIREN methods
 from siren import _util
+from siren.dataclasses import ParticleType
 from siren.DNModelContainer import ModelContainer
 
 # DarkNews methods
@@ -35,6 +36,10 @@ cross_section_kwarg_keys = ["tolerance",
                             "interp_tolerance",
                             "always_interpolate"]
 
+# Default of projectile_type: the heavy neutrinos that decay are the ones the
+# model's own nu_flavors make.
+MODEL_BEAMS = "nu_flavors"
+
 # Class containing all upscattering and decay modes available in DarkNews
 class PyDarkNewsInteractionCollection:
     def __init__(
@@ -42,13 +47,18 @@ class PyDarkNewsInteractionCollection:
         table_dir=None,
         param_file=None,
         use_pickles=True,
-        projectile_type=None,
+        projectile_type=MODEL_BEAMS,
+        signed_hnl=True,
         **kwargs,
     ):
         # Defines a series of upscattering and decay objects
         # Each derive from the respective SIREN classes
-        # projectile_type: the neutrino that upscatters, which fixes the
-        # helicity of the heavy neutrinos that decay (assign_helicity_cases)
+        # projectile_type: the neutrino whose upscattering makes the heavy
+        # neutrinos that decay. It fixes their helicity and, for a Dirac model,
+        # whether they are particles or antiparticles (assign_helicity_cases).
+        #   MODEL_BEAMS (default): every projectile in the model's nu_flavors
+        #   a ParticleType: that beam only
+        #   None: no beam, for parents of unknown origin (unpolarized particles)
 
         # Separate kwargs
         model_kwargs, xs_kwargs = {}, {}
@@ -119,24 +129,49 @@ class PyDarkNewsInteractionCollection:
             else:
                 cross_section = PyDarkNewsCrossSection(ups_case, **xs_kwargs)
                 cross_section.load_from_table(case_dir)
+            cross_section.signed_hnl = signed_hnl
             cross_section.table_dir = case_dir
             self.cross_sections.append(cross_section)
 
-        # One decay per decay case, pickled in its own sub-directory
+        # The beams whose heavy neutrinos decay here
+        if projectile_type != MODEL_BEAMS:
+            beams = [projectile_type]
+        else:
+            # A neutrino beam and an antineutrino beam, each if the model's
+            # nu_flavors has it. The flavor does not matter to the decays.
+            beams = []
+            for sign in (+1, -1):
+                of_sign = [p for p in self.models.projectiles if np.sign(int(p.pdgid)) == sign]
+                if of_sign:
+                    beams.append(ParticleType(int(of_sign[0].pdgid)))
+            dirac = self.models.bsm_model.HNLtype.lower() == "dirac"
+            if len(beams) == 2 and not (signed_hnl and dirac):
+                # A Majorana parent, or an unsigned one, has the same type from
+                # both beams, and its record does not say which beam made it.
+                # One set of decays then serves both, with the parent treated
+                # as unpolarized; a second set would double its width.
+                beams = [None]
+
+        # One decay per decay case and beam. The decays of a case share its
+        # sub-directory and pickle, which hold nothing that depends on the beam.
         self.decays = []
-        for dec_key, dec_case in self.models.dec_cases.items():
-            case_dir = os.path.join(self.table_dir, "Decay_" + "".join("%s_" % str(x) for x in dec_key))
-            pickle_file = os.path.join(case_dir, "dec_object.pkl")
-            if use_pickles and os.path.isfile(pickle_file):
-                with open(pickle_file, "rb") as f:
-                    decay = pickle.load(f)
-            else:
-                os.makedirs(case_dir, exist_ok=True)
-                decay = PyDarkNewsDecay(dec_case)
-            decay.table_dir = case_dir
-            self.decays.append(decay)
-        # A parent decays through the decay case of its own helicity
-        assign_helicity_cases(self.decays, projectile_type)
+        for beam in beams:
+            decays = []
+            for dec_key, dec_case in self.models.dec_cases.items():
+                case_dir = os.path.join(self.table_dir, "Decay_" + "".join("%s_" % str(x) for x in dec_key))
+                pickle_file = os.path.join(case_dir, "dec_object.pkl")
+                if use_pickles and os.path.isfile(pickle_file):
+                    with open(pickle_file, "rb") as f:
+                        decay = pickle.load(f)
+                else:
+                    os.makedirs(case_dir, exist_ok=True)
+                    decay = PyDarkNewsDecay(dec_case)
+                decay.table_dir = case_dir
+                decays.append(decay)
+            # A parent decays through the decay case of its own helicity, and
+            # a Dirac parent made by an antineutrino is the antiparticle
+            assign_helicity_cases(decays, beam, signed_hnl=signed_hnl)
+            self.decays.extend(decays)
 
     # Save numpy arrays for total and differential cross sections
     # also pickles cross section/decay objects

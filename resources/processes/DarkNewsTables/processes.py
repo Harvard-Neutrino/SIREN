@@ -396,6 +396,7 @@ def load_processes(
     interp_tolerance: float = 5e-2,
     always_interpolate: bool = True,
     table_name: Optional[str] = None,
+    signed_hnl: bool = True,
     **model_kwargs,
     # m4: Optional[float] = None,
     # mu_tr_mu4: Optional[float] = None,
@@ -421,6 +422,7 @@ def load_processes(
         interp_tolerance (float): Interpolation tolerance.
         always_interpolate (bool): Whether to always interpolate.
         table_name: Optional[str] = None,
+        signed_hnl: Use False only to reweight archived unsigned single-beam records.
         **model_kwargs: dictionary of DarkNews model arguments
 
     Returns:
@@ -460,6 +462,8 @@ def load_processes(
         table_dir=table_dir,
     )
 
+    for xs in cross_sections.values():
+        xs.signed_hnl = signed_hnl
     cross_sections = {k:xs for k,xs in cross_sections.items() if len([s for s in xs.GetPossibleSignatures() if s.primary_type == primary_type])>0}
 
     if fill_tables_at_start:
@@ -482,15 +486,13 @@ def load_processes(
             primary_ups_keys[primary_type].append(ups_key)
 
     # A parent decays through the decay case of its own helicity
-    DarkNewsDecay.assign_helicity_cases(list(decays.values()), primary_type)
+    DarkNewsDecay.assign_helicity_cases(list(decays.values()), primary_type, signed_hnl=signed_hnl)
 
     secondary_processes = collections.defaultdict(list)
     secondary_dec_keys = collections.defaultdict(list)
     # Loop over available decays, group by parent type
     for dec_key,decay in decays.items():
-        secondary_type = siren.dataclasses.Particle.ParticleType(
-            decay.dec_case.nu_parent.pdgid
-        )
+        secondary_type = decay.GetPossibleSignatures()[0].primary_type
         secondary_processes[secondary_type].append(decay)
         secondary_dec_keys[secondary_type].append(dec_key)
 
