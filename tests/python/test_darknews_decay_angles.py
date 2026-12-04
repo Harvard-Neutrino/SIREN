@@ -308,15 +308,18 @@ def test_three_body_decay_samples_on_installed_darknews(reuse_integrator, monkey
         sampler.assert_called_once_with()
 
 
-def _three_body_integrand(case, point):
-    """DarkNews's differential width at a point (t, u, c3, phi34) of the unit hypercube."""
+def _three_body_point(case, point):
+    """DarkNews's variables (t, u, c3) at a point (t, u, c3, phi34) of the unit
+    hypercube of its decay integrand, and its differential width there."""
     masses = (case.m_parent, case.mm, case.mp, case.m_daughter)
     t_min, t_max = dn.phase_space.three_body_tmin(*masses), dn.phase_space.three_body_tmax(*masses)
     t = t_min + (t_max - t_min) * point[0]
     u_min, u_max = dn.phase_space.three_body_umin(*masses, t), dn.phase_space.three_body_umax(*masses, t)
     u = u_min + (u_max - u_min) * point[1]
+    c3 = 2.0 * point[2] - 1.0
     v = sum(m * m for m in masses) - t - u
-    return float(dn.decay_rates.diff_gamma_Ni_to_Nj_ell_ell([t, u, v, 2.0 * point[2] - 1.0, 2.0 * math.pi * point[3]], case))
+    width = float(dn.decay_rates.diff_gamma_Ni_to_Nj_ell_ell([t, u, v, c3, 2.0 * math.pi * point[3]], case))
+    return np.array([t, u, c3]), width
 
 
 @pytest.mark.parametrize("at_rest", [False, True], ids=["in flight", "at rest"])
@@ -327,7 +330,11 @@ def test_three_body_momenta_are_those_of_the_point_drawn(beam, helicity, at_rest
     writes its momenta. The density of the record written is the integrand at
     that point, so the momenta are read back as the point that made them. A
     parent at rest has no direction of flight to build the decay about; its
-    daughters were NaN."""
+    daughters were NaN.
+
+    The integrand is that of an N made by a neutrino. A parent made by an
+    antineutrino decays as its CP image, which exchanges e- and e+, so its e+
+    is where the point has DarkNews's l-."""
     module = _load()
     decay = _selected_decay(module, lambda h: _vector_case(h, m4=0.15, mzprime=1.25), beam, helicity)
     assert decay.DensityVariables() == "t,u,c3,phi34"
@@ -347,9 +354,23 @@ def test_three_body_momenta_are_those_of_the_point_drawn(beam, helicity, at_rest
         np.testing.assert_allclose(momenta.sum(axis=0), record.primary_momentum, rtol=0, atol=1e-12)
         for kind, p in zip(record.signature.secondary_types, momenta):
             assert p[0] ** 2 - p[1:] @ p[1:] == pytest.approx(masses[kind] ** 2, abs=1e-12)
+        variables, width = _three_body_point(decay.dec_case, drawn[-1])
         # the selected case carries the parent's whole width, so this is the shape itself
-        assert decay.DifferentialDecayWidth(record) == pytest.approx(
-            _three_body_integrand(decay.dec_case, drawn[-1]), rel=1e-6, abs=0)
+        assert decay.DifferentialDecayWidth(record) == pytest.approx(width, rel=1e-6, abs=0)
+        # Read (t, u, c3) back from the momenta, with DarkNews's l- and l+ (the
+        # e+ and e- of a parent made by an antineutrino): t = (l- + l+)^2,
+        # u = (l- + nu)^2 and c3 the cosine of the l+ in the parent's rest
+        # frame, about its direction of flight.
+        by_type = dict(zip(record.signature.secondary_types, momenta))
+        l_minus, l_plus = by_type[ParticleType.EMinus], by_type[ParticleType.EPlus]
+        if beam == ParticleType.NuMuBar:
+            l_minus, l_plus = l_plus, l_minus
+        nu = by_type[ParticleType.NuLightBar if ParticleType.NuLightBar in by_type else ParticleType.NuLight]
+        pair, minus_nu = l_minus + l_plus, l_minus + nu
+        rest_plus = _boost(l_plus, -_parent_velocity(record))
+        read_back = [pair[0] ** 2 - pair[1:] @ pair[1:], minus_nu[0] ** 2 - minus_nu[1:] @ minus_nu[1:],
+                     rest_plus[1:] @ _parent_axis(record) / np.linalg.norm(rest_plus[1:])]
+        np.testing.assert_allclose(read_back, variables, rtol=0, atol=1e-9)
     assert len(drawn) == 50
 
 
