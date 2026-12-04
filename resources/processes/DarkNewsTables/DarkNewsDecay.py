@@ -417,13 +417,13 @@ class PyDarkNewsDecay(DarkNewsDecay):
     # where exchange swaps the roles of l- and l+:
     # - a Majorana parent adds the charge-conjugate channel (vertex
     #   gamma^mu P_R), Q = P + m_N s with l- and l+ exchanged. For a massive
-    #   daughter the two channels interfere. With the vertex
-    #   g gamma^mu (P_L - P_R) of a real coupling g, the convention of
-    #   DarkNews's Majorana width, the interference adds to W
-    #       2 m_N m_k [(cV^2 + cA^2) p1.p2 + (2 cV^2 - cA^2) m_l^2]
-    #       - 4 m_k cV cA [(P.p1)(s.p2) - (P.p2)(s.p1)],
-    #   with s the parent's physical spin four-vector. A complex coupling
-    #   leaves the interference out, with a warning;
+    #   daughter the two channels interfere. For gamma^mu (g P_L - g* P_R)
+    #   the common |g|^2 is already in the width. Re(g^2)/|g|^2 multiplies
+    #   the real-coupling interference (including its angular mean), while
+    #   Im(g^2)/|g|^2 multiplies 4 m_k cV cA det(P,s,p1,p2), with the
+    #   contravariant four-vectors as rows and s the parent's physical spin.
+    #   The determinant changes sign across the spin/decay plane and its
+    #   angular mean is zero.
     # - a parent made by an antineutrino, or an N-bar (_leptons_exchanged),
     #   decays, by CP, like the parent of the same h_parent with l- and l+
     #   exchanged. This matters only when cA != 0.
@@ -452,22 +452,16 @@ class PyDarkNewsDecay(DarkNewsDecay):
         interference = None
         if str(dec.HNLtype).lower() == "majorana":
             channels.append((at_rest + m * spin, not antiparticle))
-            if dec.m_daughter > 0:
-                vertex = complex(dec.Dih)
-                if abs(vertex.imag) <= 1e-12 * abs(vertex):
-                    # h_parent is the helicity of the N made by a neutrino that
-                    # decays the same way: opposite to the parent's own for a
-                    # parent made by an antineutrino
-                    physical_spin = -spin if antiparticle else spin
-                    interference = SimpleNamespace(parent=at_rest, spin=physical_spin, m_daughter=dec.m_daughter)
-                elif not getattr(self, "_warned_majorana_interference", False):
-                    self._warned_majorana_interference = True
-                    warnings.warn(
-                        "Majorana HNL decaying to a massive daughter through an on-shell Z' "
-                        "with a complex coupling: the l- l+ distribution omits the interference "
-                        "of the two charge channels (terms in m_parent * m_daughter)",
-                        RuntimeWarning,
-                    )
+            if dec.m_daughter > 0 and dec.Dih != 0:
+                phase = (dec.Dih / abs(dec.Dih)) ** 2
+                # At fixed on-shell q, p1.p2 = m_Z'^2 / 2 - m_l^2. The
+                # spin-independent term is also the angular mean.
+                constant = m * dec.m_daughter * phase.real * (
+                    (cv**2 + ca**2) * dec.mzprime**2 + 2 * (cv**2 - 2 * ca**2) * dec.mm**2)
+                spin_factor = 4 * dec.m_daughter * cv * ca
+                interference = SimpleNamespace(parent=at_rest, spin=-spin if antiparticle else spin,
+                                               constant=constant, even=spin_factor * phase.real,
+                                               odd=spin_factor * phase.imag)
         return SimpleNamespace(cv=cv, ca=ca, m_lepton=dec.mm, m_zprime=dec.mzprime, channels=channels,
                                interference=interference)
 
@@ -484,12 +478,13 @@ class PyDarkNewsDecay(DarkNewsDecay):
                 + (cv - ca) ** 2 * _dot(k, b) * _dot(Q, a)
                 + m_lepton**2 * (cv**2 * _dot(k, Q) - 2.0 * ca**2 * _dot(k, q) * _dot(Q, q) / m_zprime**2)
             )
-        if zprime.interference is not None:
-            P, s, m_daughter = zprime.interference.parent, zprime.interference.spin, zprime.interference.m_daughter
-            total += (
-                2.0 * P[0] * m_daughter * ((cv**2 + ca**2) * _dot(p1, p2) + (2.0 * cv**2 - ca**2) * m_lepton**2)
-                - 4.0 * m_daughter * cv * ca * (_dot(P, p1) * _dot(s, p2) - _dot(P, p2) * _dot(s, p1))
-            )
+        term = zprime.interference
+        if term is not None:
+            P, s = term.parent, term.spin
+            total += term.constant - term.even * (_dot(P, p1) * _dot(s, p2) - _dot(P, p2) * _dot(s, p1))
+            if term.odd:
+                # det(P,s,p1,p2) in the parent rest frame.
+                total += term.odd * P[0] * (s[1:] @ np.cross(p1[1:], p2[1:]))
         return total
 
     # The density of the l- direction per unit solid angle in the rest frame of
@@ -506,9 +501,7 @@ class PyDarkNewsDecay(DarkNewsDecay):
         c = (cv**2 * (m_zprime**2 + 2 * m_lepton**2) + ca**2 * (m_zprime**2 - 4 * m_lepton**2)) / 6.0
         mean = sum(c * (_dot(k, Q) + 2.0 * _dot(k, q) * _dot(Q, q) / m_zprime**2) for Q, _ in zprime.channels)
         if zprime.interference is not None:
-            # its spin term averages to zero, and p1.p2 = m_Z'^2 / 2 - m_l^2
-            mean += 2.0 * zprime.interference.parent[0] * zprime.interference.m_daughter * (
-                (cv**2 + ca**2) * m_zprime**2 / 2.0 + (cv**2 - 2.0 * ca**2) * m_lepton**2)
+            mean += zprime.interference.constant
         if not mean > 0:
             raise ValueError("Z' -> l- l+ density with a vanishing normalization")
         return w / (4.0 * np.pi * mean)
@@ -544,6 +537,20 @@ class PyDarkNewsDecay(DarkNewsDecay):
                 cost=cost, vertex_ij=dec.Tih, mi=dec.m_parent, mj=dec.m_daughter,
                 HNLtype=dec.HNLtype, h=dec.h_parent)
         if dec.vector_on_shell:
+            if str(dec.HNLtype).lower() == "majorana":
+                # DarkNews 0.4.8 multiplies a float array in place by g^2 + g*^2,
+                # which fails for complex g. The same isotropic rate separates
+                # into axial (Re g) and vector (Im g) terms. Factoring them also
+                # preserves the vector threshold suppression without cancellation.
+                r = dec.m_daughter / dec.m_parent
+                v = dec.mzprime / dec.m_parent
+                plus = (1 + r - v) * (1 + r + v)
+                minus = (1 - r - v) * (1 - r + v)
+                g = dec.Dih
+                strength = (g.real**2 * plus * ((1 - r)**2 + 2*v**2)
+                            + g.imag**2 * minus * ((1 + r)**2 + 2*v**2))
+                rate = dec.m_parent * np.sqrt(plus * minus) * strength / (32 * np.pi * v**2)
+                return np.full_like(cost, rate, dtype=float)
             return decay_rates.diff_gamma_Ni_to_Nj_V(
                 cost=-cost, vertex_ij=dec.Dih, mi=dec.m_parent, mj=dec.m_daughter,
                 mV=dec.mzprime, HNLtype=dec.HNLtype, h=dec.h_parent)
@@ -648,15 +655,7 @@ class PyDarkNewsDecay(DarkNewsDecay):
             # integrated differential rate). The integrand is at most linear in
             # cos(theta), so Gauss-Legendre quadrature is exact.
             cost, weights = np.polynomial.legendre.leggauss(8)
-            diff = decay_rates.diff_gamma_Ni_to_Nj_V(
-                cost=cost,
-                vertex_ij=dec.Dih,
-                mi=dec.m_parent,
-                mj=dec.m_daughter,
-                mV=dec.mzprime,
-                HNLtype=dec.HNLtype,
-                h=dec.h_parent,
-            )
+            diff = self._two_body_shape(cost)
             return float(np.real(np.sum(weights * diff)))
         if isinstance(dec, FermionDileptonDecay) and dec.vector_off_shell and dec.scalar_off_shell:
             # total width calculation requires evaluating an integral
@@ -908,13 +907,15 @@ class PyDarkNewsDecay(DarkNewsDecay):
             a0 += (c1 + c2) * k[0] * Q[0] * energy**2 + m_lepton**2 * (cv**2 * _dot(k, Q) - 2.0 * ca**2 * k[0] * Q[0])
             b += (c1 - c2) * energy * p * (k[0] * Q[1:] - Q[0] * k[1:])
             u += (c1 + c2) * Q[1:]
-        if zprime.interference is not None:
-            P = _boost(zprime.interference.parent, to_zprime_rest)
-            s = _boost(zprime.interference.spin, to_zprime_rest)
-            m_parent, m_daughter = zprime.interference.parent[0], zprime.interference.m_daughter
-            a0 += 2.0 * m_parent * m_daughter * (
-                (cv**2 + ca**2) * (energy**2 + p**2) + (2.0 * cv**2 - ca**2) * m_lepton**2)
-            b += -8.0 * m_daughter * cv * ca * energy * p * (P[0] * s[1:] - s[0] * P[1:])
+        term = zprime.interference
+        if term is not None:
+            P = _boost(term.parent, to_zprime_rest)
+            s = _boost(term.spin, to_zprime_rest)
+            a0 += term.constant
+            b -= 2 * energy * p * term.even * (P[0] * s[1:] - s[0] * P[1:])
+            if term.odd:
+                # In the Z' frame det(P,s,p1,p2) = -m_Z' p (P x s).n.
+                b -= m_zprime * p * term.odd * np.cross(P[1:], s[1:])
         bound = a0 + np.linalg.norm(b) + 0.5 * p**2 * (np.linalg.norm(k[1:]) * np.linalg.norm(u) - k[1:] @ u)
         if not bound > 0:
             raise ValueError("Z' -> l- l+ with a vanishing angular distribution")

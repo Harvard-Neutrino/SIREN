@@ -57,7 +57,7 @@ def _load():
 
 
 def _vector_case(h_parent, hnl_type="dirac", axial=None, lepton="electron", m4=M4, mzprime=M_ZPRIME,
-                 daughter_mass=None):
+                 daughter_mass=None, vertex=None):
     """N4 -> nu Z'(-> l- l+) with the Z' on shell; axial sets Da = axial * Dv.
     With daughter_mass, the decay is N5 -> N4 Z' instead: a parent of mass m4
     and a heavy daughter."""
@@ -67,6 +67,10 @@ def _vector_case(h_parent, hnl_type="dirac", axial=None, lepton="electron", m4=M
         model = dn.model.ThreePortalModel(m4=m4, mzprime=mzprime, Umu4=mixing, UD4=1.0,
                                           epsilon=8e-4, gD=2.0, HNLtype=hnl_type)
         parent, daughter = dn.pdg.neutrino4, dn.pdg.nulight
+    elif vertex is not None:
+        model = dn.model.GenericHNLModel(m4=daughter_mass, m5=m4, mzprime=mzprime, d_45=vertex,
+                                         deV=1e-3, deA=(axial or 0) * 1e-3, HNLtype=hnl_type)
+        parent, daughter = dn.pdg.neutrino5, dn.pdg.neutrino4
     else:
         model = dn.model.ThreePortalModel(m4=daughter_mass, m5=m4, mzprime=mzprime, Umu4=mixing, Umu5=mixing,
                                           UD4=math.sqrt(0.5), UD5=math.sqrt(0.5), epsilon=8e-4, gD=2.0,
@@ -254,7 +258,7 @@ def _spinor_msq(case, sz, k, p1, p2, antiparticle=False, coherent=True):
 
     The N vertex is ubar(k) gamma^mu P_L u(P). A Majorana N (case.HNLtype) adds
     the charge-conjugate channel, so that its vertex is
-    ubar(k) gamma^mu (P_L - P_R) u(P), for a real coupling. The two channels
+    ubar(k) gamma^mu (g P_L - g* P_R) u(P), with g = Dih. The two channels
     interfere only for a massive daughter (case.m_daughter); coherent=False
     leaves that interference out. antiparticle is the N-bar of a
     Dirac N, vertex vbar(P) gamma^mu P_L v(k), with sz its physical spin. The
@@ -266,10 +270,9 @@ def _spinor_msq(case, sz, k, p1, p2, antiparticle=False, coherent=True):
     m_daughter = case.m_daughter
     if str(case.HNLtype).lower() != "majorana":
         projectors = [_PL]
-    elif coherent:
-        projectors = [_PL - _PR]
     else:
-        projectors = [_PL, _PR]
+        left, right = case.Dih * _PL, -np.conj(case.Dih) * _PR
+        projectors = [left + right] if coherent else [left, right]
     eps = _polarizations(p1 + p2, case.mzprime)
     rest = np.zeros(2, complex)
     # a v spinor of physical spin up has the two-spinor of spin down
@@ -335,6 +338,10 @@ SPINOR_CASES = {
     # a heavy daughter, 0.10 GeV: the two charge channels of a Majorana N interfere
     "majorana nu V+A heavy daughter": (ParticleType.NuMu, dict(MAJORANA_HEAVY_DAUGHTER)),
     "majorana nubar V+A heavy daughter": (ParticleType.NuMuBar, dict(MAJORANA_HEAVY_DAUGHTER)),
+    "majorana imaginary": (ParticleType.NuMu, dict(MAJORANA_HEAVY_DAUGHTER, vertex=1j)),
+    "majorana mixed phase": (ParticleType.NuMu, dict(MAJORANA_HEAVY_DAUGHTER, vertex=0.6+0.8j)),
+    "majorana nubar mixed phase": (ParticleType.NuMuBar, dict(MAJORANA_HEAVY_DAUGHTER, vertex=0.6+0.8j)),
+    "majorana conjugate phase": (ParticleType.NuMu, dict(MAJORANA_HEAVY_DAUGHTER, vertex=0.6-0.8j)),
     # muons, whose mass terms are not small: m_mu / m_Z' = 0.42
     "dirac nubar V+A muons": (ParticleType.NuMuBar, {"axial": 0.4, "lepton": "muon", "m4": 0.5, "mzprime": 0.25}),
 }
@@ -581,6 +588,81 @@ def test_majorana_interference_has_the_sign_of_darknews_width():
     widths = {t: dn.decay_rates.gamma_Ni_to_Nj_V(1.0, case.m_parent, case.m_daughter, case.mzprime, HNLtype=t)
               for t in ("majorana", "dirac")}
     assert totals[True] / totals[False] == pytest.approx(widths["majorana"] / (2 * widths["dirac"]), rel=1e-10)
+
+
+@pytest.mark.parametrize("vertex", [1.0, 1j, 0.6+0.8j, 0.6-0.8j])
+def test_majorana_width_and_integrated_density(vertex):
+    """Normalize the angular integral to the independent two-body spinor width."""
+    module = _load()
+    case = _vector_case(+1, **MAJORANA_HEAVY_DAUGHTER, vertex=vertex)
+    decay = module.PyDarkNewsDecay(case)
+    module.assign_helicity_cases([decay], ParticleType.NuMu)
+    frame = np.eye(3)
+    k, p1, p2 = _rest_frame_momenta(case, frame, 0.4, 0.7, 0.2, 1.2)
+    q = p1 + p2
+    parent = _u(np.array([case.m_parent, 0, 0, 0]), case.m_parent, _ETA[0])
+    vertex_matrix = vertex * _PL - np.conj(vertex) * _PR
+    msq = sum(abs(_bar(_u(k, case.m_daughter, eta)) @ _slash(e) @ vertex_matrix @ parent)**2
+              for eta in _ETA for e in _polarizations(q, case.mzprime))
+    width = np.linalg.norm(q[1:]) * msq / (8 * np.pi * case.m_parent**2)
+    assert decay.HelicityStateWidth() == pytest.approx(width, rel=1e-12, abs=0)
+
+    nodes, weights = np.polynomial.legendre.leggauss(4)
+    integral = 0.0
+    for cx, wx in zip(nodes, weights):
+        for cs, ws in zip(nodes, weights):
+            for phi in np.arange(8) * np.pi/4:
+                record = _record_at(decay, +0.5, True, cx, 0.3, cs, phi)
+                integral += wx * ws * np.pi/4 * decay.DifferentialDecayWidth(record)
+    assert integral == pytest.approx(width, rel=1e-10, abs=0)
+
+
+@pytest.mark.parametrize("vertex", [0.6+0.8j, 0.6-0.8j])
+def test_complex_phase_sampled_azimuth(vertex):
+    """The out-of-plane moment changes sign under conjugation and vanishes if Im(g²) is lost."""
+    decay = _selected_decay(_load(), lambda h: _vector_case(h, **MAJORANA_HEAVY_DAUGHTER, vertex=vertex),
+                            ParticleType.NuMuBar, +0.5)
+    nodes, weights = np.polynomial.legendre.leggauss(4)
+    norm = moment = 0.0
+    for cx, wx in zip(nodes, weights):
+        for cs, ws in zip(nodes, weights):
+            for phi in np.arange(8) * np.pi/4:
+                k, p1, p2 = _rest_frame_momenta(decay.dec_case, np.eye(3), cx, 0.0, cs, phi)
+                weight = wx * ws * _spinor_msq(decay.dec_case, +0.5, k, p1, p2)
+                norm += weight
+                moment += weight * np.sqrt((1-cx**2) * (1-cs**2)) * np.sin(phi)
+    angles, _ = _sample(decay, +0.5, False, 3000, seed=234)
+    cx, cs, phi = angles.T
+    sampled = np.sqrt((1-cx**2) * (1-cs**2)) * np.sin(phi)
+    error = sampled.std() / np.sqrt(len(sampled))
+    assert abs(moment/norm) > 4*error
+    assert abs(sampled.mean() - moment/norm) < 4*error
+
+
+def test_complex_transition_through_resource_and_controller(tmp_path):
+    from siren.SIREN_DarkNews import PyDarkNewsInteractionCollection
+
+    args = dict(m4=0.1, m5=0.3, mzprime=0.12, d_mu5=1e-4, d_45=0.6+0.8j,
+                deV=1e-3, deA=4e-4, duV=1e-3, ddV=1e-3, HNLtype="majorana",
+                decay_product="e+e-", nuclear_targets=["Ar40"])
+    _, loaded, _, _ = siren.resources.load_processes(
+        "DarkNewsTables", primary_type=ParticleType.NuMu, table_name=str(tmp_path/"resource"), **args)
+    directory = str(tmp_path/"controller")
+    built = PyDarkNewsInteractionCollection(table_dir=directory, projectile_type=ParticleType.NuMu, **args)
+    built.SaveCrossSectionTables(fill_tables_at_exit=False)
+    reopened = PyDarkNewsInteractionCollection(table_dir=directory, projectile_type=ParticleType.NuMu, **args)
+    widths, densities = [], []
+    for decays in (loaded[ParticleType.N5], built.decays, reopened.decays):
+        decay = next(d for d in decays if d.dec_case.m_daughter == 0.1 and d.dec_case.h_parent == +1)
+        record = _record_at(decay, +0.5, False, 0.4, 0.1, -0.2, 0.7)
+        widths.append(decay.TotalDecayWidth(record))
+        densities.append(decay.FinalStateProbability(record))
+    for values in (widths, densities):
+        assert values[0] > 0
+        np.testing.assert_allclose(values, values[0], rtol=1e-12, atol=0)
+    args["d_45"] = args["d_45"].conjugate()
+    with pytest.raises(ValueError, match="different model"):
+        PyDarkNewsInteractionCollection(table_dir=directory, projectile_type=ParticleType.NuMu, **args)
 
 
 @pytest.mark.parametrize("beam", [ParticleType.NuMu, ParticleType.NuMuBar], ids=["nu", "nubar"])

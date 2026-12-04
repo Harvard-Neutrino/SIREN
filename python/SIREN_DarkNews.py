@@ -70,6 +70,14 @@ class PyDarkNewsInteractionCollection:
 
         # Get our model container with all ups_case and dec_case DarkNews objects
         self.models = ModelContainer(param_file, **model_kwargs)
+        # The manifest identifies the model whose tables may be reopened.
+        # Preserve both components of a transition coupling in JSON. A value
+        # with zero imaginary part still matches an existing real manifest.
+        manifest = {}
+        for key, value in self.models.model_args_dict.items():
+            if isinstance(value, (complex, np.complexfloating)):
+                value = float(value.real) if value.imag == 0 else {"real": float(value.real), "imag": float(value.imag)}
+            manifest[key] = value
         self.table_dir = table_dir
 
         # Default table_dir settings
@@ -104,7 +112,8 @@ class PyDarkNewsInteractionCollection:
                 os.path.join(self.table_dir, "model_parameters.json"),
             ) as f:
                 _model_args_dict = json.load(f)
-                assert self.models.model_args_dict == _model_args_dict
+                if manifest != _model_args_dict:
+                    raise ValueError("The DarkNews table directory belongs to a different model")
         else:
             # Write a file to the directory containing infomration on the parameters used to create the model
             if param_file is not None:
@@ -113,7 +122,7 @@ class PyDarkNewsInteractionCollection:
                 os.system(command)
             # Dump the model arguments
             with open(os.path.join(self.table_dir, "model_parameters.json"), "w") as f:
-                json.dump(self.models.model_args_dict, f)
+                json.dump(manifest, f)
 
         # One cross section per upscattering case. Its tables, and a pickle of
         # the whole object, live in a sub-directory named after the case.
