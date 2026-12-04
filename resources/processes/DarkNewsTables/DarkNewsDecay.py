@@ -55,6 +55,8 @@ def _flight_axis(four_momentum):
 
 def _two_body_rest_momenta(m0, m1, m2, direction):
     """Four-momenta of the decay m0 -> m1 m2 at rest, particle 1 along `direction`."""
+    if not (m0 > 0 and m1 >= 0 and m2 >= 0 and m0 >= m1 + m2):
+        raise ValueError("Two-body decay requires an open mass threshold")
     p = np.sqrt(max(0.0, (m0**2 - (m1 + m2) ** 2) * (m0**2 - (m1 - m2) ** 2))) / (2.0 * m0)
     e1 = (m0**2 + m1**2 - m2**2) / (2.0 * m0)
     e2 = (m0**2 + m2**2 - m1**2) / (2.0 * m0)
@@ -115,8 +117,7 @@ def get_decay_momenta_from_vegas_samples(vsamples, MC_case, decay_case, PN_LAB):
     Returns:
             dict: four-momenta of the parent, the charged leptons and the daughter.
 
-    Two-body decays are sampled by PyDarkNewsDecay._sample_two_body instead
-    (see the note on angular conventions above).
+    PyDarkNewsDecay._sample_two_body samples the two-body channels.
     """
     if not (type(decay_case) == proc.FermionDileptonDecay and decay_case.vector_off_shell and decay_case.scalar_off_shell):
         raise ValueError("get_decay_momenta_from_vegas_samples handles three-body decays only")
@@ -692,9 +693,13 @@ class PyDarkNewsDecay(DarkNewsDecay):
         parent = np.array(record.primary_momentum, dtype=float)
         to_lab = parent[1:] / dec.m_parent
 
-        forward, backward = self._two_body_shape(np.array([1.0, -1.0]))
-        if not forward + backward > 0:
-            raise ValueError("DarkNews decay with a vanishing angular distribution")
+        endpoints = np.asarray(self._two_body_shape(np.array([1.0, -1.0])))
+        scale = np.max(np.abs(endpoints))
+        tol = 64 * np.finfo(float).eps * scale
+        if (not np.all(np.isfinite(endpoints)) or np.any(np.abs(endpoints.imag) > tol)
+                or np.any(endpoints.real < -tol) or scale == 0):
+            raise ValueError("DarkNews decay requires finite, nonnegative angular rates")
+        forward, backward = np.maximum(0., endpoints.real) / scale
         cos_boson = _sample_linear_cosine((forward - backward) / (forward + backward), random.Uniform(0, 1))
         direction = _direction(_flight_axis(parent), cos_boson, random.Uniform(0, 2 * np.pi))
         boson, daughter = _two_body_rest_momenta(dec.m_parent, m_boson, dec.m_daughter, direction)

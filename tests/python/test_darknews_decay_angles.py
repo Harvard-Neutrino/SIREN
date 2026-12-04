@@ -47,12 +47,7 @@ PARENT_DIRECTION = np.array([0.48, -0.36, 0.80])
 
 def _load():
     path = os.path.join(DARKNEWS_DIR, "DarkNewsDecay.py")
-    if not os.path.isfile(path):
-        pytest.skip("DarkNewsDecay.py not present")
-    try:
-        return _util.load_module("siren_test_darknews_decay_angles", path)
-    except (ImportError, OSError, RuntimeError) as exc:
-        pytest.skip(f"could not load DarkNewsDecay: {exc}")
+    return _util.load_module("siren_test_darknews_decay_angles", path)
 
 
 def _dilepton(model, h_parent):
@@ -227,7 +222,8 @@ def test_sampled_angles_follow_the_density(kind, h_parent):
     assert abs(slope - _reference_slope(kind, h_parent)) < 4.0 * error, (slope, error)
 
 
-def test_three_body_decay_samples_on_installed_darknews():
+@pytest.mark.parametrize("reuse_integrator", [False, True])
+def test_three_body_decay_samples_on_installed_darknews(reuse_integrator, monkeypatch):
     """Off-shell mediators: DarkNews's SamplePS is called as released DarkNews accepts it."""
     module = _load()
     # m_Z' above m_N: N -> nu e+ e- through an off-shell Z'
@@ -235,6 +231,14 @@ def test_three_body_decay_samples_on_installed_darknews():
     module.assign_helicity_cases([decay], ParticleType.NuMu)
     assert decay.dec_case.vector_off_shell and decay.dec_case.scalar_off_shell
     assert decay.DensityVariables() == "t,u,c3,phi34"
+    if reuse_integrator:
+        import vegas
+        import pickle
+        trained = vegas.Integrator(4 * [[0., 1.]], uses_jac=True)
+        decay.decay_integrator = pickle.loads(pickle.dumps(trained))
+    from unittest.mock import Mock
+    sampler = Mock(wraps=decay.dec_case.SamplePS)
+    monkeypatch.setattr(decay.dec_case, "SamplePS", sampler)
     rng = siren.utilities.SIREN_random(7)
     for _ in range(20):
         record = _parent_record(decay, -1)
@@ -245,3 +249,13 @@ def test_three_body_decay_samples_on_installed_darknews():
         np.testing.assert_allclose(momenta.sum(axis=0), record.primary_momentum, rtol=0, atol=1e-9)
         assert decay.DifferentialDecayWidth(record) > 0
     assert decay.PS_samples.shape[0] == 4
+    if reuse_integrator:
+        sampler.assert_called_once_with(existing_integrator=decay.decay_integrator)
+    else:
+        sampler.assert_called_once_with()
+
+
+def test_two_body_rest_momenta_reject_closed_lepton_pair():
+    module = _load()
+    with pytest.raises(ValueError, match="threshold"):
+        module._two_body_rest_momenta(0.0008, 0.000511, 0.000511, np.array([0., 0., 1.]))
