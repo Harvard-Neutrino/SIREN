@@ -122,12 +122,18 @@ def get_decay_momenta_from_vegas_samples(vsamples, MC_case, decay_case, PN_LAB):
     if not (type(decay_case) == proc.FermionDileptonDecay and decay_case.vector_off_shell and decay_case.scalar_off_shell):
         raise ValueError("get_decay_momenta_from_vegas_samples handles three-body decays only")
 
-    # N boost parameters
-    boost_scattered_N = {
-        "EP_LAB": PN_LAB.T[0],
-        "costP_LAB": Cfv.get_cosTheta(PN_LAB),
-        "phiP_LAB": np.arctan2(PN_LAB.T[2], PN_LAB.T[1]),
-    }
+    # N boost parameters. A parent at rest has no direction of flight to take
+    # the angles of the boost from (they would be 0 / 0). Its decay stays in
+    # the rest frame, where DarkNews builds it about the z axis: the axis the
+    # density measures c3 from for such a parent (_rest_frame_energy_and_cosine).
+    if np.any(PN_LAB[:, 1:]):
+        boost_scattered_N = {
+            "EP_LAB": PN_LAB.T[0],
+            "costP_LAB": Cfv.get_cosTheta(PN_LAB),
+            "phiP_LAB": np.arctan2(PN_LAB.T[2], PN_LAB.T[1]),
+        }
+    else:
+        boost_scattered_N = False
     N_decay_samples = {
         "unit_t": vsamples[0],
         "unit_u": vsamples[1],
