@@ -20,7 +20,7 @@ siren = pytest.importorskip("siren")
 pytest.importorskip("DarkNews")
 
 
-def _load_darknews_resources(model_kwargs, experiment="CCM"):
+def _load_darknews_resources(model_kwargs, primary_type, experiment="CCM"):
     """Return (detector_model, primary_type, primary_processes,
     secondary_processes) for the CCM dipole model.
 
@@ -34,8 +34,6 @@ def _load_darknews_resources(model_kwargs, experiment="CCM"):
     from siren._util import get_processes_model_path
 
     detector_model = utilities.load_detector(experiment)
-    primary_type = siren.dataclasses.Particle.ParticleType.NuMu
-
     table_name = f"DarkNewsTables-v{siren.utilities.darknews_version()}/"
     table_name += "Dipole_M%2.2e_mu%2.2e" % (model_kwargs["m4"], model_kwargs["mu_tr_mu4"])
     table_dir = os.path.join(get_processes_model_path("DarkNewsTables"), table_name)
@@ -45,11 +43,12 @@ def _load_darknews_resources(model_kwargs, experiment="CCM"):
         "DarkNewsTables", primary_type=primary_type,
         detector_model=detector_model, table_name=table_name, **model_kwargs)
 
-    return detector_model, primary_type, primary_processes, secondary_processes
+    return detector_model, primary_processes, secondary_processes
 
 
-def _build_darknews_ccm(events_to_inject=2):
-    """Return (events, gen_times, weighter) for a tiny CCM dipole run.
+def _build_darknews_ccm(primary_type, events_to_inject=2):
+    """Return (events, gen_times, weighter) for a tiny CCM dipole run with the
+    given beam neutrino.
 
     Only DarkNews resource loading (tables/model) is skip-eligible; injector
     and weighter construction and event generation are expected to succeed and
@@ -61,12 +60,13 @@ def _build_darknews_ccm(events_to_inject=2):
     model_kwargs = {
         "m4": 0.0235, "mu_tr_mu4": 6e-7, "UD4": 0, "Umu4": 0, "epsilon": 0.0,
         "gD": 0.0, "decay_product": "photon", "noHC": True, "HNLtype": "dirac",
+        "nu_flavors": ["nu_mu" if int(primary_type) > 0 else "nu_mu_bar"],
     }
     experiment = "CCM"
 
     try:
-        detector_model, primary_type, primary_processes, secondary_processes = (
-            _load_darknews_resources(model_kwargs, experiment))
+        detector_model, primary_processes, secondary_processes = (
+            _load_darknews_resources(model_kwargs, primary_type, experiment))
     except (OSError, RuntimeError) as exc:
         pytest.skip(f"DarkNews tables/model unavailable: {exc}")
 
@@ -100,6 +100,9 @@ def _build_darknews_ccm(events_to_inject=2):
     injector.primary_injection_distributions = primary_injection_distributions
     injector.secondary_interactions = secondary_processes
     injector.secondary_injection_distributions = secondary_injection_distributions
+    # Decay the HNL; every other secondary ends its branch of the tree
+    injector.stopping_condition = (
+        lambda tree, datum, i: datum.record.signature.secondary_types[i] not in secondary_processes)
 
     events, gen_times = GenerateEvents(injector)
 
@@ -114,12 +117,23 @@ def _build_darknews_ccm(events_to_inject=2):
     return events, gen_times, weighter
 
 
-def test_darknews_hepmc3_roundtrip_reweight():
+# A Dirac HNL made by a neutrino is N4 (5914); one made by an antineutrino is the
+# antiparticle N4Bar (-5914).
+@pytest.mark.parametrize("beam,hnl", [("NuMu", "N4"), ("NuMuBar", "N4Bar")])
+def test_darknews_hepmc3_roundtrip_reweight(beam, hnl):
     from siren import hepmc3, _util
-    events, gen_times, weighter = _build_darknews_ccm(events_to_inject=2)
+    ParticleType = siren.dataclasses.Particle.ParticleType
+    hnl_type = getattr(ParticleType, hnl)
+    events, gen_times, weighter = _build_darknews_ccm(getattr(ParticleType, beam), events_to_inject=2)
 
     if len(events) == 0:
         pytest.skip("no DarkNews events generated")
+
+    def hnl_decays(trees):
+        return [record for tree in trees for datum in tree.tree for record in [datum.record]
+                if record.signature.primary_type == hnl_type]
+
+    assert hnl_decays(events), f"no {hnl} decay among the generated events"
 
     out = os.path.join(tempfile.mkdtemp(), "dn.hepmc3")
     try:
@@ -129,13 +143,20 @@ def test_darknews_hepmc3_roundtrip_reweight():
             pytest.skip("SIREN built without HepMC3 support")
         raise
 
-    # BSM particle-number declaration (G.R.11): N4 == 5914 must be present.
+    # BSM particle-number declaration (G.R.11): the HNL of this beam must be present.
     with open(out) as f:
         text = f.read()
-    assert "5914" in text
+    assert str(int(hnl_type)) in text
 
     loaded = _util.LoadEventsFromHepMC3(out)
     assert len(loaded) == len(events)
+
+    # The HNL keeps its sign and helicity through the file
+    written, read = hnl_decays(events), hnl_decays(loaded)
+    assert len(read) == len(written)
+    for before, after in zip(written, read):
+        assert after.signature.secondary_types == before.signature.secondary_types
+        assert after.primary_helicity == before.primary_helicity
 
     # Reweighting closure: the weight recomputed from the round-tripped tree must
     # match the weight of the original in-memory event.
