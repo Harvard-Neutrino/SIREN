@@ -115,7 +115,8 @@ def get_decay_momenta_from_vegas_samples(vsamples, MC_case, decay_case, PN_LAB):
             PN_LAB (np.ndarray): four-momentum of the decaying N in the lab frame: [E, pX, pY, pZ]
 
     Returns:
-            dict: four-momenta of the parent, the charged leptons and the daughter.
+            dict: four-momenta of the parent, the charged leptons and the daughter,
+            the leptons as in DarkNews's decay of an N made by a neutrino.
 
     PyDarkNewsDecay._sample_two_body samples the two-body channels.
     """
@@ -376,6 +377,10 @@ class PyDarkNewsDecay(DarkNewsDecay):
             _, cos_boson = _rest_frame_energy_and_cosine(PN, self.dec_case.m_parent, boson)
             shape = self._two_body_shape(cos_boson)
         else:
+            # For a parent made by an antineutrino, DarkNews's l- is the
+            # record's l+ and the reverse (_leptons_exchanged says why).
+            if self._leptons_exchanged():
+                Plepminus, Plepplus = Plepplus, Plepminus
             shape = self._three_body_shape(PN, Plepminus, Plepplus, Pnu)
         return width * float(np.real(shape)) / self._differential_width_integral()
 
@@ -437,6 +442,8 @@ class PyDarkNewsDecay(DarkNewsDecay):
     # branch of December 2026 has the first corrected, not the second).
     #
     # Momenta that lie outside the decay's phase space have density zero.
+    # lepton_minus and lepton_plus are DarkNews's l- and l+, those of an N made
+    # by a neutrino.
     def _three_body_shape(self, parent, lepton_minus, lepton_plus, daughter):
         dec = self.dec_case
         m1, m2, m3, m4 = dec.m_parent, dec.mm, dec.mp, dec.m_daughter
@@ -578,6 +585,22 @@ class PyDarkNewsDecay(DarkNewsDecay):
         # helicity). DarkNews builds the decay case of that fermion with
         # h_parent = h_upscattered, for a neutrino and an antineutrino beam alike.
         return 1.0 if np.isclose(-helicity / projectile_helicity, self.dec_case.h_parent) else 0.0
+
+    # True when the parent's l- and l+ play each other's roles in DarkNews's
+    # decay case. DarkNews's cases describe an N made by a neutrino. A parent
+    # made by an antineutrino decays through the case of the opposite helicity
+    # (HelicityFraction), and CP also exchanges its charged leptons: an N-bar
+    # of helicity h with l+ at momentum p and l- at q decays like an N of
+    # helicity -h with l- at p and l+ at q. That covers an N-bar, including a
+    # decay-only N4Bar without a projectile, and a Majorana N from an
+    # antineutrino beam. Any other parent is taken to be an N; an unpolarized
+    # Majorana N of unknown origin decays the same way with either roles.
+    # The three-body density and sampler use this.
+    def _leptons_exchanged(self):
+        if getattr(self, "conjugate_hnl", False):
+            return True
+        projectile_helicity = getattr(self, "projectile_helicity", None)
+        return projectile_helicity is not None and projectile_helicity > 0
 
     def TotalDecayWidthAllFinalStates(self, arg1):
         record = None
@@ -745,10 +768,15 @@ class PyDarkNewsDecay(DarkNewsDecay):
         )
         if not isinstance(self.dec_case, FermionDileptonDecay):
             return
+        # For a parent made by an antineutrino, the record's l- gets DarkNews's
+        # l+ and the reverse (_leptons_exchanged says why).
+        minus, plus = "P_decay_ell_minus", "P_decay_ell_plus"
+        if self._leptons_exchanged():
+            minus, plus = plus, minus
         index = _secondary_indices(record.signature.secondary_types)
         secondaries = record.get_secondary_particle_records()
-        for name, key, mass in (("lepton_minus", "P_decay_ell_minus", self.dec_case.mm),
-                                ("lepton_plus", "P_decay_ell_plus", self.dec_case.mp),
+        for name, key, mass in (("lepton_minus", minus, self.dec_case.mm),
+                                ("lepton_plus", plus, self.dec_case.mp),
                                 ("daughter", "P_decay_N_daughter", self.dec_case.m_daughter)):
             secondaries[index[name]].four_momentum = np.squeeze(four_momenta[key])
             secondaries[index[name]].mass = mass
