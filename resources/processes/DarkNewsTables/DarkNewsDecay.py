@@ -1,7 +1,9 @@
 import collections
 import os
 import warnings
+from types import SimpleNamespace
 import numpy as np
+import vegas as vg
 import pickle
 
 from siren import _util
@@ -23,142 +25,139 @@ from DarkNews import Cfourvec as Cfv
 from DarkNews import phase_space
 from DarkNews import decay_rates
 
+def _boost(p, gamma_beta):
+    """Four-vector p = (E, px, py, pz), given in the rest frame of a body, in the
+    frame where that body moves with gamma * beta = gamma_beta (P / m of a parent
+    takes its rest frame to the lab; -P / m takes the lab to its rest frame)."""
+    p = np.asarray(p, dtype=float)
+    gb = np.asarray(gamma_beta, dtype=float)
+    gamma = np.sqrt(1.0 + gb @ gb)
+    gb_p = gb @ p[1:]
+    return np.concatenate([[gamma * p[0] + gb_p], p[1:] + gb * (gb_p / (gamma + 1.0) + p[0])])
+
+
+def _direction(axis, cos_theta, phi):
+    """Unit vector at polar angle theta from `axis` and azimuth phi about it."""
+    axis = np.asarray(axis, dtype=float)
+    helper = np.array([1.0, 0.0, 0.0]) if abs(axis[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+    e1 = np.cross(axis, helper)
+    e1 /= np.linalg.norm(e1)
+    e2 = np.cross(axis, e1)
+    sin_theta = np.sqrt(max(0.0, 1.0 - cos_theta**2))
+    return sin_theta * np.cos(phi) * e1 + sin_theta * np.sin(phi) * e2 + cos_theta * axis
+
+
+def _flight_axis(four_momentum):
+    """Direction of flight; z for a particle at rest."""
+    p = np.asarray(four_momentum, dtype=float)[1:]
+    norm = np.linalg.norm(p)
+    return p / norm if norm > 0 else np.array([0.0, 0.0, 1.0])
+
+
+def _two_body_rest_momenta(m0, m1, m2, direction):
+    """Four-momenta of the decay m0 -> m1 m2 at rest, particle 1 along `direction`."""
+    if not (m0 > 0 and m1 >= 0 and m2 >= 0 and m0 >= m1 + m2):
+        raise ValueError("Two-body decay requires an open mass threshold")
+    p = np.sqrt(max(0.0, (m0**2 - (m1 + m2) ** 2) * (m0**2 - (m1 - m2) ** 2))) / (2.0 * m0)
+    e1 = (m0**2 + m1**2 - m2**2) / (2.0 * m0)
+    e2 = (m0**2 + m2**2 - m1**2) / (2.0 * m0)
+    return np.concatenate([[e1], p * direction]), np.concatenate([[e2], -p * direction])
+
+
+def _sample_linear_cosine(slope, u):
+    """cos(theta) with density (1 + slope cos) / 2 on [-1, 1], from u uniform in [0, 1]
+    (the inverse of the cumulative distribution, written to be exact as slope -> 0)."""
+    a = min(1.0, max(-1.0, slope))
+    c = 2.0 - a - 4.0 * u
+    return -c / (1.0 + np.sqrt(max(0.0, 1.0 - a * c)))
+
+
+_NEGATIVE_LEPTONS = (
+    dataclasses.Particle.ParticleType.EMinus,
+    dataclasses.Particle.ParticleType.MuMinus,
+    dataclasses.Particle.ParticleType.TauMinus,
+)
+_POSITIVE_LEPTONS = (
+    dataclasses.Particle.ParticleType.EPlus,
+    dataclasses.Particle.ParticleType.MuPlus,
+    dataclasses.Particle.ParticleType.TauPlus,
+)
+
+
+def _secondary_indices(secondary_types):
+    """Positions of the photon, the charged leptons and the daughter neutrino."""
+    index = {}
+    for i, kind in enumerate(secondary_types):
+        if kind == dataclasses.Particle.ParticleType.Gamma:
+            index["photon"] = i
+        elif kind in _NEGATIVE_LEPTONS:
+            index["lepton_minus"] = i
+        elif kind in _POSITIVE_LEPTONS:
+            index["lepton_plus"] = i
+        else:
+            index["daughter"] = i
+    if "daughter" not in index or not ("photon" in index or {"lepton_minus", "lepton_plus"} <= set(index)):
+        raise ValueError("Expected a neutrino and a photon or two charged leptons, found %s" % list(secondary_types))
+    return index
+
+
 def get_decay_momenta_from_vegas_samples(vsamples, MC_case, decay_case, PN_LAB):
     """
-    Construct the four momenta of all final state particles in the decay process from the
-    vegas weights.
+    Four-momenta of the three-body decay N -> l- l+ nu (both mediators off shell)
+    from a point of DarkNews's decay integrand in the unit hypercube.
 
     Args:
-            vsamples (np.ndarray): integration samples obtained from vegas
-                            as hypercube coordinates. Always in the interval [0,1].
+            vsamples (np.ndarray): (t, u, c3, phi34) of the point, each in [0, 1].
 
-            MC_case (DarkNews.process.dec_case): the decay class of DarkNews
+            MC_case: provides rng for the variables vsamples does not fix.
 
-            PN_LAB (np.ndarray): four-momentum of the upscattered N in the lab frame: [E, pX, pY, pZ]
+            decay_case (DarkNews.processes.FermionDileptonDecay): the decay.
+
+            PN_LAB (np.ndarray): four-momentum of the decaying N in the lab frame: [E, pX, pY, pZ]
 
     Returns:
-            dict: each key corresponds to a set of four momenta for a given particle involved,
-                    so the values are 2D np.ndarrays with each row a different event and each column a different
-                    four momentum component. Contains also the weights.
+            dict: four-momenta of the parent, the charged leptons and the daughter,
+            the leptons as in DarkNews's decay of an N made by a neutrino.
+
+    PyDarkNewsDecay._sample_two_body samples the two-body channels.
     """
+    if not (type(decay_case) == proc.FermionDileptonDecay and decay_case.vector_off_shell and decay_case.scalar_off_shell):
+        raise ValueError("get_decay_momenta_from_vegas_samples handles three-body decays only")
 
-    four_momenta = {}
-
-    # N boost parameters
-    boost_scattered_N = {
-        "EP_LAB": PN_LAB.T[0],
-        "costP_LAB": Cfv.get_cosTheta(PN_LAB),
-        "phiP_LAB": np.arctan2(PN_LAB.T[2], PN_LAB.T[1]),
-    }
-
-    #######################
-    # DECAY PROCESSES
-
-    if type(decay_case) == proc.FermionDileptonDecay:
-
-        mh = decay_case.m_parent
-        mf = decay_case.m_daughter
-        mm = decay_case.mm
-        mp = decay_case.mm
-
-        if decay_case.vector_on_shell or decay_case.scalar_on_shell:
-
-            if decay_case.vector_on_shell and decay_case.scalar_off_shell:
-                m_mediator = decay_case.mzprime
-            elif decay_case.vector_off_shell and decay_case.scalar_on_shell:
-                m_mediator = decay_case.mhprime
-            else:
-                raise NotImplementedError("Both mediators on-shell is not yet implemented.")
-
-            ########################
-            ### HNL decay
-            N_decay_samples = {"unit_cost": np.array(vsamples[0])}
-            # Ni (k1) --> Nj (k2)  Z' (k3)
-            masses_decay = {
-                "m1": mh,  # Ni
-                "m2": mf,  # Nj
-                "m3": m_mediator,  # Z'
-            }
-            # Phnl, Phnl_daughter, Pz'
-            P1LAB_decay, P2LAB_decay, P3LAB_decay = phase_space.two_body_decay(N_decay_samples, boost=boost_scattered_N, **masses_decay, rng=MC_case.rng)
-
-            # Z' boost parameters
-            boost_Z = {
-                "EP_LAB": P3LAB_decay.T[0],
-                "costP_LAB": Cfv.get_cosTheta(P3LAB_decay),
-                "phiP_LAB": np.arctan2(P3LAB_decay.T[2], P3LAB_decay.T[1]),
-            }
-
-            ########################
-            ### Z' decay
-            Z_decay_samples = {}  # all uniform
-            # Z'(k1) --> ell- (k2)  ell+ (k3)
-            masses_decay = {
-                "m1": m_mediator,  # Ni
-                "m2": mp,  # \ell+
-                "m3": mm,  # \ell-
-            }
-            # PZ', pe-, pe+
-            P1LAB_decayZ, P2LAB_decayZ, P3LAB_decayZ = phase_space.two_body_decay(Z_decay_samples, boost=boost_Z, **masses_decay, rng=MC_case.rng)
-
-            four_momenta["P_decay_N_parent"] = P1LAB_decay
-            four_momenta["P_decay_N_daughter"] = P2LAB_decay
-            four_momenta["P_decay_ell_minus"] = P2LAB_decayZ
-            four_momenta["P_decay_ell_plus"] = P3LAB_decayZ
-
-        elif decay_case.vector_off_shell and decay_case.scalar_off_shell:
-
-            ########################
-            # HNL decay
-            N_decay_samples = {
-                "unit_t": vsamples[0],
-                "unit_u": vsamples[1],
-                "unit_c3": vsamples[2],
-                "unit_phi34": vsamples[3],
-            }
-
-            # Ni (k1) --> ell-(k2)  ell+(k3)  Nj(k4)
-            masses_decay = {
-                "m1": mh,  # Ni
-                "m2": mm,  # ell-
-                "m3": mp,  # ell+
-                "m4": mf,
-            }  # Nj
-            # Phnl, pe-, pe+, pnu
-            (
-                P1LAB_decay,
-                P2LAB_decay,
-                P3LAB_decay,
-                P4LAB_decay,
-            ) = phase_space.three_body_decay(N_decay_samples, boost=boost_scattered_N, **masses_decay, rng=MC_case.rng)
-
-            four_momenta["P_decay_N_parent"] = P1LAB_decay
-            four_momenta["P_decay_ell_minus"] = P2LAB_decay
-            four_momenta["P_decay_ell_plus"] = P3LAB_decay
-            four_momenta["P_decay_N_daughter"] = P4LAB_decay
-
-    elif type(decay_case) == proc.FermionSinglePhotonDecay:
-
-        mh = decay_case.m_parent
-        mf = decay_case.m_daughter
-
-        ########################
-        ### HNL decay
-        N_decay_samples = {"unit_cost": np.array(vsamples[0])}
-        # Ni (k1) --> Nj (k2)  gamma (k3)
-        masses_decay = {
-            "m1": mh,  # Ni
-            "m2": mf,  # Nj
-            "m3": 0.0,  # gamma
+    # N boost parameters. A parent at rest has no direction of flight to take
+    # the angles of the boost from (they would be 0 / 0). Its decay stays in
+    # the rest frame, where DarkNews builds it about the z axis: the axis the
+    # density measures c3 from for such a parent (_rest_frame_energy_and_cosine).
+    if np.any(PN_LAB[:, 1:]):
+        boost_scattered_N = {
+            "EP_LAB": PN_LAB.T[0],
+            "costP_LAB": Cfv.get_cosTheta(PN_LAB),
+            "phiP_LAB": np.arctan2(PN_LAB.T[2], PN_LAB.T[1]),
         }
-        # Phnl, Phnl', Pgamma
-        P1LAB_decay, P2LAB_decay, P3LAB_decay = phase_space.two_body_decay(N_decay_samples, boost=boost_scattered_N, **masses_decay, rng=MC_case.rng)
-
-        four_momenta["P_decay_N_parent"] = P1LAB_decay
-        four_momenta["P_decay_N_daughter"] = P2LAB_decay
-        four_momenta["P_decay_photon"] = P3LAB_decay
-
-    return four_momenta
+    else:
+        boost_scattered_N = False
+    N_decay_samples = {
+        "unit_t": vsamples[0],
+        "unit_u": vsamples[1],
+        "unit_c3": vsamples[2],
+        "unit_phi34": vsamples[3],
+    }
+    # Ni (k1) --> ell-(k2)  ell+(k3)  Nj(k4)
+    masses_decay = {
+        "m1": decay_case.m_parent,  # Ni
+        "m2": decay_case.mm,  # ell-
+        "m3": decay_case.mp,  # ell+
+        "m4": decay_case.m_daughter,  # Nj
+    }
+    P1LAB_decay, P2LAB_decay, P3LAB_decay, P4LAB_decay = phase_space.three_body_decay(
+        N_decay_samples, boost=boost_scattered_N, **masses_decay, rng=MC_case.rng
+    )
+    return {
+        "P_decay_N_parent": P1LAB_decay,
+        "P_decay_ell_minus": P2LAB_decay,
+        "P_decay_ell_plus": P3LAB_decay,
+        "P_decay_N_daughter": P4LAB_decay,
+    }
 
 
 class _FakeMCInterface:
@@ -365,7 +364,7 @@ class PyDarkNewsDecay(DarkNewsDecay):
         # is a DarkNews rate function, evaluated on variables that are taken
         # from the record here (_two_body_shape and _three_body_shape say why
         # dec_case.differential_width is not used).
-        if self.DensityVariables() == "cost":
+        if self._two_body_boson_mass() is not None:
             # On shell, the lepton pair has the mediator's mass. A record whose
             # pair has another mass (one of a model with another mediator mass)
             # is not a final state of this decay. The tolerance is that of the
@@ -378,20 +377,166 @@ class PyDarkNewsDecay(DarkNewsDecay):
                     return 0
             _, cos_boson = _rest_frame_energy_and_cosine(PN, self.dec_case.m_parent, boson)
             shape = self._two_body_shape(cos_boson)
+            if isinstance(self.dec_case, FermionDileptonDecay) and self.dec_case.vector_on_shell:
+                # times the density of the l- direction given the Z' (below)
+                shape = shape * self._zprime_lepton_density(PN, Pnu, Plepminus, Plepplus)
         else:
+            # For a parent made by an antineutrino, DarkNews's l- is the
+            # record's l+ and the reverse (_leptons_exchanged says why).
+            if self._leptons_exchanged():
+                Plepminus, Plepplus = Plepplus, Plepminus
             shape = self._three_body_shape(PN, Plepminus, Plepplus, Pnu)
         return width * float(np.real(shape)) / self._differential_width_integral()
+
+    # Z' -> l- l+ after N -> nu Z' with the Z' on shell.
+    #
+    # The parent is polarized, so the Z' is too, and the Z' helicity is
+    # correlated with its direction: for m_Z' << m_N the Z' is mostly
+    # longitudinal, a fraction 1 / (1 + 2 r^2) with r = m_Z' / m_N. The pair is
+    # therefore not isotropic in the rest frame of the Z'. (DarkNews's own
+    # generator decays it isotropically.)
+    #
+    # For a narrow Z', the phase space of N -> nu l- l+ is flat in the Z'
+    # direction (in the parent's rest frame) and in the l- direction (in the Z'
+    # rest frame). Summed over final spins, |M|^2 = 8 W with
+    #
+    #     W = (cV + cA)^2 (k.p1)(Q.p2) + (cV - cA)^2 (k.p2)(Q.p1)
+    #         + m_l^2 [cV^2 (k.Q) - 2 cA^2 (k.q)(Q.q) / m_Z'^2]
+    #
+    # k is the daughter, p1 the l-, p2 the l+, q = p1 + p2, and cV, cA are
+    # DarkNews's Dv, Da. Q = P - m_N s stands for the polarized parent: P is its
+    # momentum and s = (0, h n) its spin four-vector in its rest frame, with n
+    # the direction of flight (z for a parent at rest) and h = h_parent. The
+    # vertices are ubar(k) gamma^mu P_L u(P) and ubar(p1) gamma^nu (cV - cA gamma^5) v(p2).
+    # W agrees with explicit Dirac spinors and polarization vectors
+    # (tests/python/test_darknews_zprime_polarization.py). DarkNews's three-body
+    # |M|^2 of the Z' diagram agrees too, except for the cA^2 m_l^2 term: its Z'
+    # propagator leaves out q q / m_Z'^2.
+    #
+    # Two cases add or change terms of W, written as channels (Q, exchange),
+    # where exchange swaps the roles of l- and l+:
+    # - a Majorana parent adds the charge-conjugate channel (vertex
+    #   gamma^mu P_R), Q = P + m_N s with l- and l+ exchanged. For a massive
+    #   daughter the two channels interfere. With the vertex
+    #   g gamma^mu (P_L - P_R) of a real coupling g, the convention of
+    #   DarkNews's Majorana width, the interference adds to W
+    #       2 m_N m_k [(cV^2 + cA^2) p1.p2 + (2 cV^2 - cA^2) m_l^2]
+    #       - 4 m_k cV cA [(P.p1)(s.p2) - (P.p2)(s.p1)],
+    #   with s the parent's physical spin four-vector. A complex coupling
+    #   leaves the interference out, with a warning;
+    # - a parent made by an antineutrino, or an N-bar (_leptons_exchanged),
+    #   decays, by CP, like the parent of the same h_parent with l- and l+
+    #   exchanged. This matters only when cA != 0.
+    #
+    # The density of a final state is the Z' angular shape (_two_body_shape)
+    # times the density of the l- direction given the Z', W / (4 pi <W>) per
+    # unit solid angle, where <W> is the mean of W over the l- direction. That
+    # factor integrates to one, so widths and the Z' angle are unchanged.
+    # _sample_zprime_leptons draws the l- direction from the same W.
+
+    # What W needs for this decay case: lepton couplings and masses, and the
+    # channels (Q, exchange) with Q in the parent's rest frame.
+    def _zprime_decay(self, flight_axis):
+        dec = self.dec_case
+        if not np.isclose(dec.mm, dec.mp):
+            raise NotImplementedError("Z' -> l- l+ with unequal lepton masses")
+        cv, ca = float(np.real(dec.Dv)), float(np.real(dec.Da))
+        if cv == 0 and ca == 0:
+            raise ValueError("DarkNews decay through an on-shell Z' that does not couple to the charged leptons")
+
+        m = dec.m_parent
+        at_rest = np.array([m, 0.0, 0.0, 0.0])
+        spin = np.concatenate([[0.0], dec.h_parent * np.asarray(flight_axis, dtype=float)])
+        antiparticle = self._leptons_exchanged()
+        channels = [(at_rest - m * spin, antiparticle)]
+        interference = None
+        if str(dec.HNLtype).lower() == "majorana":
+            channels.append((at_rest + m * spin, not antiparticle))
+            if dec.m_daughter > 0:
+                vertex = complex(dec.Dih)
+                if abs(vertex.imag) <= 1e-12 * abs(vertex):
+                    # h_parent is the helicity of the N made by a neutrino that
+                    # decays the same way: opposite to the parent's own for a
+                    # parent made by an antineutrino
+                    physical_spin = -spin if antiparticle else spin
+                    interference = SimpleNamespace(parent=at_rest, spin=physical_spin, m_daughter=dec.m_daughter)
+                elif not getattr(self, "_warned_majorana_interference", False):
+                    self._warned_majorana_interference = True
+                    warnings.warn(
+                        "Majorana HNL decaying to a massive daughter through an on-shell Z' "
+                        "with a complex coupling: the l- l+ distribution omits the interference "
+                        "of the two charge channels (terms in m_parent * m_daughter)",
+                        RuntimeWarning,
+                    )
+        return SimpleNamespace(cv=cv, ca=ca, m_lepton=dec.mm, m_zprime=dec.mzprime, channels=channels,
+                               interference=interference)
+
+    # W for the daughter k, the l- p1 and the l+ p2, all in the parent's rest frame.
+    @staticmethod
+    def _zprime_weight(zprime, k, p1, p2):
+        cv, ca, m_lepton, m_zprime = zprime.cv, zprime.ca, zprime.m_lepton, zprime.m_zprime
+        q = p1 + p2
+        total = 0.0
+        for Q, exchange in zprime.channels:
+            a, b = (p2, p1) if exchange else (p1, p2)
+            total += (
+                (cv + ca) ** 2 * _dot(k, a) * _dot(Q, b)
+                + (cv - ca) ** 2 * _dot(k, b) * _dot(Q, a)
+                + m_lepton**2 * (cv**2 * _dot(k, Q) - 2.0 * ca**2 * _dot(k, q) * _dot(Q, q) / m_zprime**2)
+            )
+        if zprime.interference is not None:
+            P, s, m_daughter = zprime.interference.parent, zprime.interference.spin, zprime.interference.m_daughter
+            total += (
+                2.0 * P[0] * m_daughter * ((cv**2 + ca**2) * _dot(p1, p2) + (2.0 * cv**2 - ca**2) * m_lepton**2)
+                - 4.0 * m_daughter * cv * ca * (_dot(P, p1) * _dot(s, p2) - _dot(P, p2) * _dot(s, p1))
+            )
+        return total
+
+    # The density of the l- direction per unit solid angle in the rest frame of
+    # the Z', given the Z' and the daughter: W / (4 pi <W>), from lab momenta.
+    def _zprime_lepton_density(self, parent, daughter, lepton_minus, lepton_plus):
+        to_rest = -parent[1:] / self.dec_case.m_parent
+        k, p1, p2 = (_boost(p, to_rest) for p in (daughter, lepton_minus, lepton_plus))
+        q = p1 + p2
+        zprime = self._zprime_decay(_flight_axis(parent))
+        w = self._zprime_weight(zprime, k, p1, p2)
+        # <W> = C [k.Q + 2 (k.q)(Q.q) / m_Z'^2] for each channel, with
+        # C = [cV^2 (m_Z'^2 + 2 m_l^2) + cA^2 (m_Z'^2 - 4 m_l^2)] / 6
+        cv, ca, m_lepton, m_zprime = zprime.cv, zprime.ca, zprime.m_lepton, zprime.m_zprime
+        c = (cv**2 * (m_zprime**2 + 2 * m_lepton**2) + ca**2 * (m_zprime**2 - 4 * m_lepton**2)) / 6.0
+        mean = sum(c * (_dot(k, Q) + 2.0 * _dot(k, q) * _dot(Q, q) / m_zprime**2) for Q, _ in zprime.channels)
+        if zprime.interference is not None:
+            # its spin term averages to zero, and p1.p2 = m_Z'^2 / 2 - m_l^2
+            mean += 2.0 * zprime.interference.parent[0] * zprime.interference.m_daughter * (
+                (cv**2 + ca**2) * m_zprime**2 / 2.0 + (cv**2 - 2.0 * ca**2) * m_lepton**2)
+        if not mean > 0:
+            raise ValueError("Z' -> l- l+ density with a vanishing normalization")
+        return w / (4.0 * np.pi * mean)
 
     # DarkNews's differential width of N -> nu X, X a photon or a Z' or h' on
     # shell, as a function of the cosine of the angle of X in the parent's rest
     # frame, measured from the parent's direction of flight. That is the angle
     # dec_case.differential_width passes to these functions.
     #
+    # The vector formula uses the daughter neutrino angle, opposite the boson.
     # dec_case.differential_width also multiplies the Z' and h' distributions by
     # Gamma(X -> l+ l-), computed from the vector coupling deV, or the scalar
     # coupling deS, alone. The factor does not depend on the angle, and it
     # vanishes for a mediator that couples to the leptons through deA only, so
     # it is left out here.
+    def _two_body_boson_mass(self):
+        dec = self.dec_case
+        if isinstance(dec, FermionSinglePhotonDecay):
+            return 0.0
+        if isinstance(dec, FermionDileptonDecay):
+            if dec.vector_on_shell and dec.scalar_on_shell:
+                raise NotImplementedError("DarkNews has no decay with both mediators on shell")
+            if dec.vector_on_shell:
+                return dec.mzprime
+            if dec.scalar_on_shell:
+                return dec.mhprime
+        return None
+
     def _two_body_shape(self, cost):
         dec = self.dec_case
         if isinstance(dec, FermionSinglePhotonDecay):
@@ -400,7 +545,7 @@ class PyDarkNewsDecay(DarkNewsDecay):
                 HNLtype=dec.HNLtype, h=dec.h_parent)
         if dec.vector_on_shell:
             return decay_rates.diff_gamma_Ni_to_Nj_V(
-                cost=cost, vertex_ij=dec.Dih, mi=dec.m_parent, mj=dec.m_daughter,
+                cost=-cost, vertex_ij=dec.Dih, mi=dec.m_parent, mj=dec.m_daughter,
                 mV=dec.mzprime, HNLtype=dec.HNLtype, h=dec.h_parent)
         return decay_rates.diff_gamma_Ni_to_Nj_S(
             cost=cost, vertex_ij=dec.Sih, mi=dec.m_parent, mj=dec.m_daughter,
@@ -426,6 +571,8 @@ class PyDarkNewsDecay(DarkNewsDecay):
     # branch of December 2026 has the first corrected, not the second).
     #
     # Momenta that lie outside the decay's phase space have density zero.
+    # lepton_minus and lepton_plus are DarkNews's l- and l+, those of an N made
+    # by a neutrino.
     def _three_body_shape(self, parent, lepton_minus, lepton_plus, daughter):
         dec = self.dec_case
         m1, m2, m3, m4 = dec.m_parent, dec.mm, dec.mp, dec.m_daughter
@@ -464,8 +611,9 @@ class PyDarkNewsDecay(DarkNewsDecay):
         integral = getattr(self, "_differential_integral", None)
         if integral is not None:
             return integral
-        if self.DensityVariables() == "cost":
-            # at most linear in cos(theta): the quadrature is exact
+        if self._two_body_boson_mass() is not None:
+            # at most linear in cos(theta): the quadrature is exact (the l-
+            # density of an on-shell Z' integrates to one by itself)
             cost, weights = np.polynomial.legendre.leggauss(8)
             integral = np.sum(weights * self._two_body_shape(cost))
         else:
@@ -568,6 +716,22 @@ class PyDarkNewsDecay(DarkNewsDecay):
         # h_parent = h_upscattered, for a neutrino and an antineutrino beam alike.
         return 1.0 if np.isclose(-helicity / projectile_helicity, self.dec_case.h_parent) else 0.0
 
+    # True when the parent's l- and l+ play each other's roles in DarkNews's
+    # decay case. DarkNews's cases describe an N made by a neutrino. A parent
+    # made by an antineutrino decays through the case of the opposite helicity
+    # (HelicityFraction), and CP also exchanges its charged leptons: an N-bar
+    # of helicity h with l+ at momentum p and l- at q decays like an N of
+    # helicity -h with l- at p and l+ at q. That covers an N-bar, including a
+    # decay-only N4Bar without a projectile, and a Majorana N from an
+    # antineutrino beam. Any other parent is taken to be an N; an unpolarized
+    # Majorana N of unknown origin decays the same way with either roles.
+    # The three-body decay and the on-shell Z' decay use this.
+    def _leptons_exchanged(self):
+        if getattr(self, "conjugate_hnl", False):
+            return True
+        projectile_helicity = getattr(self, "projectile_helicity", None)
+        return projectile_helicity is not None and projectile_helicity > 0
+
     def TotalDecayWidthAllFinalStates(self, arg1):
         record = None
         if isinstance(arg1, dataclasses.InteractionRecord):
@@ -623,9 +787,11 @@ class PyDarkNewsDecay(DarkNewsDecay):
             if self.dec_case.vector_on_shell and self.dec_case.scalar_on_shell:
                 print("Can't have both the scalar and vector on shell")
                 exit(0)
-            elif (self.dec_case.vector_on_shell and self.dec_case.scalar_off_shell) or (
-                self.dec_case.vector_off_shell and self.dec_case.scalar_on_shell
-            ):
+            elif self.dec_case.vector_on_shell and self.dec_case.scalar_off_shell:
+                # cos of the Z' angle in the parent's rest frame, and the l-
+                # direction in the rest frame of the Z'
+                return "cost,cost_lepton,phi_lepton"
+            elif self.dec_case.vector_off_shell and self.dec_case.scalar_on_shell:
                 return "cost"
             elif self.dec_case.vector_off_shell and self.dec_case.scalar_off_shell:
                 return "t,u,c3,phi34"
@@ -664,22 +830,118 @@ class PyDarkNewsDecay(DarkNewsDecay):
         return self.PS_samples[:, PSidx]
 
     def SampleRecordFromDarkNews(self, record, random):
-        # First, make sure we have PS samples and weights
+        if self._two_body_boson_mass() is not None:
+            self._sample_two_body(record, random)
+        else:
+            self._sample_three_body(record, random)
+        return record
+
+    # N -> nu X: the angle of X from the shape DifferentialDecayWidth uses (a
+    # two-body decay of a spin-1/2 parent is linear in cos(theta), so its two
+    # end points fix it), the azimuth about the parent's direction of flight
+    # uniform. Then Z' -> l- l+ from W given the Z' (_sample_zprime_leptons),
+    # or h' -> l- l+ isotropic in the rest frame of the h' (spin 0). Momenta
+    # are built in the parent's rest frame and boosted to the lab at the end.
+    def _sample_two_body(self, record, random):
+        dec = self.dec_case
+        m_boson = self._two_body_boson_mass()
+        parent = np.array(record.primary_momentum, dtype=float)
+        axis = _flight_axis(parent)
+        to_lab = parent[1:] / dec.m_parent
+
+        endpoints = np.asarray(self._two_body_shape(np.array([1.0, -1.0])))
+        scale = np.max(np.abs(endpoints))
+        tol = 64 * np.finfo(float).eps * scale
+        if (not np.all(np.isfinite(endpoints)) or np.any(np.abs(endpoints.imag) > tol)
+                or np.any(endpoints.real < -tol) or scale == 0):
+            raise ValueError("DarkNews decay requires finite, nonnegative angular rates")
+        forward, backward = np.maximum(0., endpoints.real) / scale
+        cos_boson = _sample_linear_cosine((forward - backward) / (forward + backward), random.Uniform(0, 1))
+        direction = _direction(axis, cos_boson, random.Uniform(0, 2 * np.pi))
+        boson, daughter = _two_body_rest_momenta(dec.m_parent, m_boson, dec.m_daughter, direction)
+
+        index = _secondary_indices(record.signature.secondary_types)
+        secondaries = record.get_secondary_particle_records()
+        secondaries[index["daughter"]].four_momentum = _boost(daughter, to_lab)
+        secondaries[index["daughter"]].mass = dec.m_daughter
+        if "photon" in index:
+            secondaries[index["photon"]].four_momentum = _boost(boson, to_lab)
+            secondaries[index["photon"]].mass = 0
+            return
+        if dec.vector_on_shell:
+            lepton_minus, lepton_plus = self._sample_zprime_leptons(boson, daughter, axis, random)
+        else:
+            lepton_direction = _direction(np.array([0.0, 0.0, 1.0]), random.Uniform(-1, 1), random.Uniform(0, 2 * np.pi))
+            lepton_minus, lepton_plus = _two_body_rest_momenta(m_boson, dec.mm, dec.mp, lepton_direction)
+            lepton_minus = _boost(lepton_minus, boson[1:] / m_boson)
+            lepton_plus = _boost(lepton_plus, boson[1:] / m_boson)
+        secondaries[index["lepton_minus"]].four_momentum = _boost(lepton_minus, to_lab)
+        secondaries[index["lepton_minus"]].mass = dec.mm
+        secondaries[index["lepton_plus"]].four_momentum = _boost(lepton_plus, to_lab)
+        secondaries[index["lepton_plus"]].mass = dec.mp
+
+    # Z' -> l- l+ given the Z' (boson) and the daughter, both in the parent's rest
+    # frame; returns l- and l+ in that frame. The l- direction n in the Z' rest
+    # frame is drawn by rejection: a uniform n is kept with probability
+    # W(n) / bound, with W the function the density uses (_zprime_weight).
+    #
+    # The bound: in the Z' rest frame, with l- = (E, p n) and l+ = (E, -p n), W
+    # is quadratic in n,
+    #     W(n) = a0 + b.n - p^2 (k.n)(u.n)      (k, u, b: 3-vectors),
+    # and -(k.n)(u.n) is at most (|k||u| - k.u) / 2 over unit vectors n, so
+    # W <= a0 + |b| + p^2 (|k||u| - k.u) / 2. The interference of a Majorana
+    # parent's two channels adds a constant to a0 and a term to b.
+    def _sample_zprime_leptons(self, boson, daughter, axis, random, max_tries=100000):
+        zprime = self._zprime_decay(axis)
+        cv, ca, m_lepton, m_zprime = zprime.cv, zprime.ca, zprime.m_lepton, zprime.m_zprime
+        energy = m_zprime / 2.0
+        p = np.sqrt(max(0.0, energy**2 - m_lepton**2))
+        to_zprime_rest = -boson[1:] / m_zprime
+
+        k = _boost(daughter, to_zprime_rest)
+        a0, b, u = 0.0, np.zeros(3), np.zeros(3)
+        for Q, exchange in zprime.channels:
+            Q = _boost(Q, to_zprime_rest)
+            c1, c2 = (cv + ca) ** 2, (cv - ca) ** 2  # the factors of (k.p1)(Q.p2) and (k.p2)(Q.p1)
+            if exchange:
+                c1, c2 = c2, c1
+            a0 += (c1 + c2) * k[0] * Q[0] * energy**2 + m_lepton**2 * (cv**2 * _dot(k, Q) - 2.0 * ca**2 * k[0] * Q[0])
+            b += (c1 - c2) * energy * p * (k[0] * Q[1:] - Q[0] * k[1:])
+            u += (c1 + c2) * Q[1:]
+        if zprime.interference is not None:
+            P = _boost(zprime.interference.parent, to_zprime_rest)
+            s = _boost(zprime.interference.spin, to_zprime_rest)
+            m_parent, m_daughter = zprime.interference.parent[0], zprime.interference.m_daughter
+            a0 += 2.0 * m_parent * m_daughter * (
+                (cv**2 + ca**2) * (energy**2 + p**2) + (2.0 * cv**2 - ca**2) * m_lepton**2)
+            b += -8.0 * m_daughter * cv * ca * energy * p * (P[0] * s[1:] - s[0] * P[1:])
+        bound = a0 + np.linalg.norm(b) + 0.5 * p**2 * (np.linalg.norm(k[1:]) * np.linalg.norm(u) - k[1:] @ u)
+        if not bound > 0:
+            raise ValueError("Z' -> l- l+ with a vanishing angular distribution")
+
+        for _ in range(max_tries):
+            n = _direction(np.array([0.0, 0.0, 1.0]), random.Uniform(-1, 1), random.Uniform(0, 2 * np.pi))
+            lepton_minus = _boost(np.concatenate([[energy], p * n]), boson[1:] / m_zprime)
+            lepton_plus = _boost(np.concatenate([[energy], -p * n]), boson[1:] / m_zprime)
+            w = self._zprime_weight(zprime, daughter, lepton_minus, lepton_plus)
+            if w > bound * (1.0 + 1e-9) or w < -1e-9 * bound:
+                raise RuntimeError("Z' -> l- l+: W = %g outside [0, %g]" % (w, bound))
+            if random.Uniform(0, bound) < w:
+                return lepton_minus, lepton_plus
+        raise RuntimeError("Z' -> l- l+: no direction accepted in %d tries" % max_tries)
+
+    # N -> l- l+ nu through off-shell mediators: a point of DarkNews's decay
+    # integrand, drawn from weighted VEGAS samples that are made once and kept.
+    def _sample_three_body(self, record, random):
         if self.PS_samples is None or self.PS_weights is None:
-            # We need to generate new PS samples
-            if self.decay_integrator is None or self.decay_norm is None:
-                # We need to initialize a new VEGAS integrator in DarkNews
-                (self.PS_samples, PS_weights_dict), dec_norm, dec_integrator = self.dec_case.SamplePS(
-                    return_norm=True, return_dec=True
-                )
-                self.PS_weights = PS_weights_dict["diff_decay_rate_0"]
-                self.SetIntegratorAndNorm(dec_norm, dec_integrator)
+            # Released DarkNews (0.4.8 included) returns only the samples and
+            # their weights: SamplePS takes no return_norm or return_dec.
+            if isinstance(self.decay_integrator, vg.Integrator):
+                self.PS_samples, PS_weights_dict = self.dec_case.SamplePS(existing_integrator=self.decay_integrator)
             else:
-                # We already have an integrator, we just need new PS samples
-                self.PS_samples, PS_weights_dict = self.dec_case.SamplePS(
-                    existing_integrator=self.decay_integrator
-                )
-                self.PS_weights = PS_weights_dict["diff_decay_rate_0"]
+                self.PS_samples, PS_weights_dict = self.dec_case.SamplePS()
+            self.PS_weights = PS_weights_dict["diff_decay_rate_0"]
+            self.PS_weights_CDF = None
 
         # Now we must sample an PS point on the hypercube
         PS = self.GetPSSample(random)
@@ -692,56 +954,17 @@ class PyDarkNewsDecay(DarkNewsDecay):
             self.dec_case,
             np.expand_dims(np.array(record.primary_momentum), 0),
         )
-
+        if not isinstance(self.dec_case, FermionDileptonDecay):
+            return
+        # For a parent made by an antineutrino, the record's l- gets DarkNews's
+        # l+ and the reverse (_leptons_exchanged says why).
+        minus, plus = "P_decay_ell_minus", "P_decay_ell_plus"
+        if self._leptons_exchanged():
+            minus, plus = plus, minus
+        index = _secondary_indices(record.signature.secondary_types)
         secondaries = record.get_secondary_particle_records()
-
-        if isinstance(self.dec_case, FermionSinglePhotonDecay):
-            gamma_idx = 0
-            for secondary in record.signature.secondary_types:
-                if secondary == dataclasses.Particle.ParticleType.Gamma:
-                    break
-                gamma_idx += 1
-            if gamma_idx >= len(record.signature.secondary_types):
-                print("No gamma found in the list of secondaries!")
-                exit(0)
-            nu_idx = 1 - gamma_idx
-            secondaries[gamma_idx].four_momentum = np.squeeze(four_momenta["P_decay_photon"])
-            secondaries[gamma_idx].mass = 0
-            secondaries[nu_idx].four_momentum = np.squeeze(four_momenta["P_decay_N_daughter"])
-            secondaries[nu_idx].mass = 0
-
-        elif isinstance(self.dec_case, FermionDileptonDecay):
-            lepminus_idx = -1
-            lepplus_idx = -1
-            nu_idx = -1
-            for idx, secondary in enumerate(record.signature.secondary_types):
-                if secondary in [
-                    dataclasses.Particle.ParticleType.EMinus,
-                    dataclasses.Particle.ParticleType.MuMinus,
-                    dataclasses.Particle.ParticleType.TauMinus,
-                ]:
-                    lepminus_idx = idx
-                elif secondary in [
-                    dataclasses.Particle.ParticleType.EPlus,
-                    dataclasses.Particle.ParticleType.MuPlus,
-                    dataclasses.Particle.ParticleType.TauPlus,
-                ]:
-                    lepplus_idx = idx
-                else:
-                    nu_idx = idx
-            if -1 in [lepminus_idx, lepplus_idx, nu_idx]:
-                print([lepminus_idx, lepplus_idx, nu_idx])
-                print(record.signature.secondary_types)
-                print("Couldn't find two leptons and a neutrino in the final state!")
-                exit(0)
-            secondaries[lepminus_idx].four_momentum = (
-                np.squeeze(four_momenta["P_decay_ell_minus"])
-            )
-            secondaries[lepplus_idx].four_momentum = (
-                np.squeeze(four_momenta["P_decay_ell_plus"])
-            )
-            secondaries[nu_idx].four_momentum = (
-                np.squeeze(four_momenta["P_decay_N_daughter"])
-            )
-        return record
-
+        for name, key, mass in (("lepton_minus", minus, self.dec_case.mm),
+                                ("lepton_plus", plus, self.dec_case.mp),
+                                ("daughter", "P_decay_N_daughter", self.dec_case.m_daughter)):
+            secondaries[index[name]].four_momentum = np.squeeze(four_momenta[key])
+            secondaries[index[name]].mass = mass
