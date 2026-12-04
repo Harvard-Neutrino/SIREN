@@ -97,7 +97,9 @@ def test_signature_lists_the_secondaries(beam, hnl):
 
 def test_hydrogen_target_preserves_outgoing_proton():
     xs = _cross_section(-1, 1e-40)
-    xs.ups_case.nuclear_target = SimpleNamespace(pdgid=2212, name="proton")
+    proton = SimpleNamespace(pdgid=2212, name="proton")
+    xs.ups_case.nuclear_target = proton
+    xs.ups_case.target = proton
     signature = xs.GetPossibleSignatures()[0]
     assert signature.target_type == ParticleType.HNucleus
     assert list(signature.secondary_types) == [ParticleType.N4, ParticleType.PPlus]
