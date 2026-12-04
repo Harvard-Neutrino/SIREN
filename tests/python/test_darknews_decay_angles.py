@@ -152,8 +152,9 @@ def _boson_cos(record, secondary_momenta):
     return float(np.dot(rest[1:], _parent_axis(record)) / np.linalg.norm(rest[1:]))
 
 
-def _record_at(decay, helicity, at_rest, cos_x, phi=1.1):
-    """The parent's decay with the boson at cos(theta) = cos_x in its rest frame."""
+def _record_at(decay, helicity, at_rest, cos_x, phi=1.1, lepton_direction=None):
+    """The parent's decay with the boson at cos(theta) = cos_x in its rest frame
+    (and e- along lepton_direction, default e1, in the rest frame of a Z' or h')."""
     record = _parent_record(decay, helicity, at_rest)
     case = decay.dec_case
     m_x = 0.0 if isinstance(case, dn.processes.FermionSinglePhotonDecay) else (
@@ -170,19 +171,37 @@ def _record_at(decay, helicity, at_rest, cos_x, phi=1.1):
     if m_x == 0:
         visible = {ParticleType.Gamma: _boost([p_star, *(p_star * direction)], beta)}
     else:
-        m_e = 0.000510998950
+        m_e = case.mm  # the decay's own lepton mass: W notices an off-shell pair
         p_e = math.sqrt(m_x**2 / 4.0 - m_e**2)
         x_velocity = p_star / math.sqrt(p_star**2 + m_x**2) * direction
-        visible = {ParticleType.EMinus: _boost(_boost([m_x / 2.0, *(p_e * e1)], x_velocity), beta),
-                   ParticleType.EPlus: _boost(_boost([m_x / 2.0, *(-p_e * e1)], x_velocity), beta)}
+        n = e1 if lepton_direction is None else np.asarray(lepton_direction, dtype=float)
+        visible = {ParticleType.EMinus: _boost(_boost([m_x / 2.0, *(p_e * n)], x_velocity), beta),
+                   ParticleType.EPlus: _boost(_boost([m_x / 2.0, *(-p_e * n)], x_velocity), beta)}
     record.secondary_momenta = [list(visible.get(t, nu)) for t in record.signature.secondary_types]
     return record
 
 
 def _density(decay, helicity, at_rest, cos_x):
-    record = _record_at(decay, helicity, at_rest, cos_x)
-    assert _boson_cos(record, record.secondary_momenta) == pytest.approx(cos_x, abs=1e-9)
-    return decay.FinalStateProbability(record)
+    """The density of the boson's cos(theta). For Z' -> e+ e- the density also
+    depends on the e- direction in the rest frame of the Z' (the Z' polarization
+    is followed; test_darknews_zprime_polarization.py tests that part), so it is
+    integrated over that direction: exactly, since it is quadratic in it."""
+    case = decay.dec_case
+    if not (isinstance(case, dn.processes.FermionDileptonDecay) and case.vector_on_shell):
+        record = _record_at(decay, helicity, at_rest, cos_x)
+        assert _boson_cos(record, record.secondary_momenta) == pytest.approx(cos_x, abs=1e-9)
+        return decay.FinalStateProbability(record)
+    nodes, weights = np.polynomial.legendre.leggauss(4)
+    phis = (np.arange(6) + 0.5) * 2.0 * np.pi / 6
+    total = 0.0
+    for c, w in zip(nodes, weights):
+        for phi_e in phis:
+            s = math.sqrt(1.0 - c**2)
+            record = _record_at(decay, helicity, at_rest, cos_x,
+                                lepton_direction=[s * math.cos(phi_e), s * math.sin(phi_e), c])
+            assert _boson_cos(record, record.secondary_momenta) == pytest.approx(cos_x, abs=1e-9)
+            total += w * (2.0 * np.pi / 6) * decay.FinalStateProbability(record)
+    return total
 
 
 @pytest.mark.parametrize("at_rest", [False, True], ids=["in flight", "at rest"])

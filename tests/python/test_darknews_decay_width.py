@@ -182,8 +182,9 @@ def _boost(p, beta):
     return np.array([gamma * (p[0] + bp), *(np.array(p[1:]) + ((gamma - 1.0) * bp / b2 + gamma * p[0]) * np.array(beta))])
 
 
-def _two_body_record(decay, helicity, cost, energy=1.0):
-    """N -> nu + X with X at cos(theta) = cost in the N rest frame; X is a photon, or a Z' or h' -> e+ e-."""
+def _two_body_record(decay, helicity, cost, energy=1.0, lepton_direction=(0.0, 1.0, 0.0)):
+    """N -> nu + X with X at cos(theta) = cost in the N rest frame; X is a photon, or a Z' or h' -> e+ e-
+    (e- along lepton_direction in the rest frame of X)."""
     record = _hnl_record(decay, helicity, energy)
     case = decay.dec_case
     m_parent = case.m_parent
@@ -198,13 +199,30 @@ def _two_body_record(decay, helicity, cost, energy=1.0):
     if m_x == 0:
         visible = {ParticleType.Gamma: _boost([p_star, *(p_star * direction)], to_lab)}
     else:
-        m_e = 0.000510998950
+        m_e = case.mm  # the decay's own lepton mass: W notices an off-shell pair
         p_e = math.sqrt(m_x**2 / 4.0 - m_e**2)
         x_velocity = p_star / math.sqrt(p_star**2 + m_x**2) * direction
-        visible = {ParticleType.EMinus: _boost(_boost([m_x / 2.0, 0.0, p_e, 0.0], x_velocity), to_lab),
-                   ParticleType.EPlus: _boost(_boost([m_x / 2.0, 0.0, -p_e, 0.0], x_velocity), to_lab)}
+        n = np.asarray(lepton_direction, dtype=float)
+        visible = {ParticleType.EMinus: _boost(_boost([m_x / 2.0, *(p_e * n)], x_velocity), to_lab),
+                   ParticleType.EPlus: _boost(_boost([m_x / 2.0, *(-p_e * n)], x_velocity), to_lab)}
     record.secondary_momenta = [list(visible.get(t, nu)) for t in record.signature.secondary_types]
     return record
+
+
+def _lepton_directions(decay):
+    """Directions of e- in the rest frame of X, with weights, that integrate the density over them.
+
+    For an on-shell Z' the density depends on the e- direction (the Z'
+    polarization is followed) and is quadratic in it, so 4 x 6 points integrate
+    it exactly. Otherwise it does not depend on it, and one point will do.
+    """
+    case = decay.dec_case
+    if not (hasattr(case, "vector_on_shell") and case.vector_on_shell):
+        return [((0.0, 1.0, 0.0), 1.0)]
+    nodes, weights = np.polynomial.legendre.leggauss(4)
+    phis = (np.arange(6) + 0.5) * 2.0 * np.pi / 6
+    return [((math.sqrt(1 - c**2) * math.cos(phi), math.sqrt(1 - c**2) * math.sin(phi), c), w * 2.0 * np.pi / 6)
+            for c, w in zip(nodes, weights) for phi in phis]
 
 
 def _photon_case(h_parent, hnl_type="dirac"):
@@ -221,7 +239,9 @@ def test_angular_density_integrates_to_one(case, helicity):
 
     It does not depend on Gamma(Z' -> e+ e-), which DarkNews's differential
     width carries as a factor, and an untracked helicity (0) shares it between
-    the cases instead of counting each in full.
+    the cases instead of counting each in full. For Z' -> e+ e- the density is
+    also one of the e- direction in the rest frame of the Z', and it is
+    integrated over that direction as well.
     """
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
     decays = list(_helicity_pair(module, case=case).values())
@@ -231,11 +251,13 @@ def test_angular_density_integrates_to_one(case, helicity):
     integral = 0.0
     for decay in decays:
         for cost, weight in zip(nodes, weights):
-            record = _two_body_record(decay, helicity, cost)
-            # the native FinalStateProbability: DifferentialDecayWidth / TotalDecayWidth
-            integral += weight * decay.TotalDecayWidth(record) / total * decay.FinalStateProbability(record)
-            assert decay.DifferentialDecayWidth(record) == pytest.approx(
-                decay.TotalDecayWidth(record) * decay.FinalStateProbability(record), rel=1e-6, abs=0)
+            for direction, lepton_weight in _lepton_directions(decay):
+                record = _two_body_record(decay, helicity, cost, lepton_direction=direction)
+                # the native FinalStateProbability: DifferentialDecayWidth / TotalDecayWidth
+                integral += (weight * lepton_weight * decay.TotalDecayWidth(record) / total
+                             * decay.FinalStateProbability(record))
+                assert decay.DifferentialDecayWidth(record) == pytest.approx(
+                    decay.TotalDecayWidth(record) * decay.FinalStateProbability(record), rel=1e-6, abs=0)
     assert integral == pytest.approx(1.0, rel=1e-9, abs=0)
 
 
@@ -261,7 +283,9 @@ def test_angular_density_does_not_depend_on_the_mediator_lepton_coupling(mediato
     DarkNews's differential width carries Gamma(X -> e+ e-), computed from deV
     alone for a Z' and from deS alone for an h'. That is zero for a purely
     axial or pseudoscalar coupling. The density of a distribution linear in
-    cos(theta) is 1/2 at cos(theta) = 0 whatever its slope.
+    cos(theta) is 1/2 at cos(theta) = 0 whatever its slope. (For a Z', a purely
+    vector and a purely axial coupling give e- directions that differ at order
+    m_e^2 / m_Z'^2, so here the density is integrated over the e- direction.)
     """
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
     densities = []
@@ -270,7 +294,9 @@ def test_angular_density_does_not_depend_on_the_mediator_lepton_coupling(mediato
         assert case.vector_on_shell == (mediator == "vector") and case.scalar_on_shell == (mediator == "scalar")
         decay = module.PyDarkNewsDecay(case)
         module.assign_helicity_cases([decay], ParticleType.NuMu)
-        densities.append([decay.FinalStateProbability(_two_body_record(decay, 0.0, cost))
+        densities.append([sum(weight * decay.FinalStateProbability(
+                                  _two_body_record(decay, 0.0, cost, lepton_direction=direction))
+                              for direction, weight in _lepton_directions(decay))
                           for cost in (-0.9, -0.3, 0.0, 0.4, 0.8)])
     assert densities[0][2] == pytest.approx(0.5, rel=1e-12, abs=0)
     assert densities[1] == pytest.approx(densities[0], rel=1e-12, abs=0)

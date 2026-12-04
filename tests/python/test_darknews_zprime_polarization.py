@@ -1,0 +1,532 @@
+"""N -> nu Z'(-> l- l+) with the Z' polarization followed: SIREN's density
+against an explicit-spinor |M|^2 and against helicity-amplitude predictions,
+and SIREN's sampled decays against the density.
+
+A polarized HNL makes a polarized Z'. For m_Z' << m_N the Z' is mostly
+longitudinal (a fraction F_L = 1 / (1 + 2 r^2), r = m_Z' / m_N), so l- goes as
+sin^2(theta*) about the Z' direction rather than isotropically. The Z' helicity
+is correlated with its direction, and its helicity 0 and transverse states
+interfere in the l- azimuth. SIREN's weights use the density for generation
+and for physics alike, so the sampler has to follow it; that is tested here
+directly. The density itself is tested against an amplitude built in this file
+from Dirac spinors and polarization vectors, which shares no code with
+DarkNewsDecay.py.
+
+As in test_darknews_decay_angles.py, the record carries the physical helicity
+of the parent and the decay case is the one SIREN picks for it from the beam
+that made the parent. An antineutrino beam makes the antiparticle; it decays,
+by CP, as the mirror image of the particle of opposite helicity, with l- and
+l+ exchanged. A parent at rest is polarized along z.
+"""
+
+import math
+import os
+
+import numpy as np
+import pytest
+
+siren = pytest.importorskip("siren")
+dn = pytest.importorskip("DarkNews")
+
+from siren import _util
+
+ParticleType = siren.dataclasses.Particle.ParticleType
+
+DARKNEWS_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    "resources",
+    "processes",
+    "DarkNewsTables",
+)
+
+# The benchmark: a 106 MeV Dirac HNL and a 30 MeV Z' that decays to e+ e-.
+M4 = 0.106
+M_ZPRIME = 0.030
+PARENT_ENERGY = 1.0
+# The parent flies off the z axis, so that the rest frame is not built along z.
+PARENT_DIRECTION = np.array([0.48, -0.36, 0.80])
+
+NEGATIVE = (ParticleType.EMinus, ParticleType.MuMinus)
+POSITIVE = (ParticleType.EPlus, ParticleType.MuPlus)
+
+
+# ----------------------------------------------------------------- decay cases
+def _load():
+    path = os.path.join(DARKNEWS_DIR, "DarkNewsDecay.py")
+    return _util.load_module("siren_test_darknews_zprime_polarization", path)
+
+
+def _vector_case(h_parent, hnl_type="dirac", axial=None, lepton="electron", m4=M4, mzprime=M_ZPRIME):
+    """N4 -> nu Z'(-> l- l+) with the Z' on shell; axial sets Da = axial * Dv."""
+    model = dn.model.ThreePortalModel(m4=m4, mzprime=mzprime, Umu4=math.sqrt(2.0e-10), UD4=1.0,
+                                      epsilon=8e-4, gD=2.0, HNLtype=hnl_type)
+    lepton = getattr(dn.pdg, lepton)
+    case = dn.processes.FermionDileptonDecay(
+        nu_parent=dn.pdg.neutrino4, nu_daughter=dn.pdg.nulight, final_lepton1=lepton,
+        final_lepton2=-lepton, h_parent=h_parent, TheoryModel=model)
+    assert case.vector_on_shell and case.scalar_off_shell
+    if axial is not None:
+        case.Da = axial * case.Dv
+    return case
+
+
+def _scalar_case(h_parent):
+    model = dn.model.GenericHNLModel(m4=M4, mhprime=M_ZPRIME, s_mu4=1e-3, deS=1e-5, HNLtype="dirac")
+    return dn.processes.FermionDileptonDecay(
+        nu_parent=dn.pdg.neutrino4, nu_daughter=dn.pdg.nulight, final_lepton1=dn.pdg.electron,
+        final_lepton2=-dn.pdg.electron, h_parent=h_parent, TheoryModel=model)
+
+
+def _photon_case(h_parent):
+    model = dn.model.GenericHNLModel(m4=M4, mu_tr_mu4=6e-7, HNLtype="dirac")
+    return dn.processes.FermionSinglePhotonDecay(
+        nu_parent=dn.pdg.neutrino4, nu_daughter=dn.pdg.nulight, h_parent=h_parent, TheoryModel=model)
+
+
+def _selected_decay(module, make_case, beam, helicity):
+    """The decay case SIREN uses for a parent of physical `helicity` made by `beam`."""
+    decays = [module.PyDarkNewsDecay(make_case(h)) for h in (-1, +1)]
+    module.assign_helicity_cases(decays, beam)
+    selected = [d for d in decays if d.TotalDecayWidthAllFinalStates(_parent_record(d, helicity, False)) > 0]
+    assert len(selected) == 1
+    return selected[0]
+
+
+# ------------------------------------------------------------------ kinematics
+def _boost(p, gamma_beta):
+    """p from the rest frame of a body to the frame where it has gamma * beta = gamma_beta."""
+    p = np.asarray(p, dtype=float)
+    gb = np.asarray(gamma_beta, dtype=float)
+    gamma = math.sqrt(1.0 + gb @ gb)
+    gbp = gb @ p[1:]
+    return np.concatenate([[gamma * p[0] + gbp], p[1:] + gb * (gbp / (gamma + 1.0) + p[0])])
+
+
+def _mdot(a, b):
+    return a[0] * b[0] - a[1:] @ b[1:]
+
+
+def _parent_record(decay, helicity, at_rest):
+    """An HNL of physical `helicity`, with PARENT_ENERGY along PARENT_DIRECTION or at rest."""
+    record = siren.dataclasses.InteractionRecord()
+    record.signature = decay.GetPossibleSignatures()[0]
+    m = decay.dec_case.m_parent
+    record.primary_mass = m
+    if at_rest:
+        record.primary_momentum = [m, 0.0, 0.0, 0.0]
+    else:
+        momentum = math.sqrt(PARENT_ENERGY**2 - m**2)
+        record.primary_momentum = [PARENT_ENERGY, *(momentum * PARENT_DIRECTION / np.linalg.norm(PARENT_DIRECTION))]
+    record.primary_helicity = helicity
+    return record
+
+
+def _parent_frame(record):
+    """Right-handed axes (e1, e2, n) with n the direction of flight; z for a parent at rest."""
+    p = np.array(record.primary_momentum[1:], dtype=float)
+    axis = p / np.linalg.norm(p) if np.linalg.norm(p) > 0 else np.array([0.0, 0.0, 1.0])
+    e1 = np.cross(axis, [1.0, 0.0, 0.0])
+    e1 /= np.linalg.norm(e1)
+    return e1, np.cross(axis, e1), axis
+
+
+def _helicity_axes(axis, boson_direction):
+    """The Z' helicity frame: z* along the Z', y* along axis x z*, x* = y* x z*."""
+    y = np.cross(axis, boson_direction)
+    y /= np.linalg.norm(y)
+    return np.cross(y, boson_direction), y, boson_direction
+
+
+def _rest_frame_momenta(case, frame, cos_x, phi_x, cos_s, phi_s):
+    """nu, l-, l+ in the parent's rest frame (lab orientation): the Z' at (cos_x, phi_x)
+    from the direction of flight; l- at (cos_s, phi_s) in the Z' helicity frame,
+    reached from the parent's rest frame by a boost along the Z'."""
+    e1, e2, axis = frame
+    m_parent, m_boson, m_lepton = case.m_parent, case.mzprime, case.mm
+    p = (m_parent**2 - m_boson**2) / (2.0 * m_parent)
+    sx = math.sqrt(1.0 - cos_x**2)
+    nx = sx * math.cos(phi_x) * e1 + sx * math.sin(phi_x) * e2 + cos_x * axis
+    q = np.array([math.sqrt(p**2 + m_boson**2), *(p * nx)])
+    k = np.array([p, *(-p * nx)])
+    xs, ys, zs = _helicity_axes(axis, nx)
+    ss = math.sqrt(1.0 - cos_s**2)
+    ns = ss * math.cos(phi_s) * xs + ss * math.sin(phi_s) * ys + cos_s * zs
+    pl = math.sqrt(m_boson**2 / 4.0 - m_lepton**2)
+    p1 = _boost([m_boson / 2.0, *(pl * ns)], q[1:] / m_boson)
+    p2 = _boost([m_boson / 2.0, *(-pl * ns)], q[1:] / m_boson)
+    return k, p1, p2
+
+
+def _record_at(decay, helicity, at_rest, cos_x, phi_x, cos_s, phi_s):
+    """A record of the parent's decay with the Z' and l- at the given angles (_rest_frame_momenta)."""
+    record = _parent_record(decay, helicity, at_rest)
+    k, p1, p2 = _rest_frame_momenta(decay.dec_case, _parent_frame(record), cos_x, phi_x, cos_s, phi_s)
+    to_lab = np.array(record.primary_momentum[1:]) / record.primary_mass
+    momenta = []
+    for kind in record.signature.secondary_types:
+        momenta.append(list(_boost(p1 if kind in NEGATIVE else p2 if kind in POSITIVE else k, to_lab)))
+    record.secondary_momenta = momenta
+    return record
+
+
+def _rest_frame_secondaries(record):
+    """(daughter, l-, l+) of a record, boosted to the parent's rest frame."""
+    to_rest = -np.array(record.primary_momentum[1:]) / record.primary_mass
+    found = {}
+    for kind, p in zip(record.signature.secondary_types, record.secondary_momenta):
+        name = "minus" if kind in NEGATIVE else "plus" if kind in POSITIVE else "daughter"
+        found[name] = _boost(np.array(p, dtype=float), to_rest)
+    return found["daughter"], found["minus"], found["plus"]
+
+
+def _angles(record):
+    """(cos_x, cos*, phi*) of a record, defined as in _rest_frame_momenta."""
+    _, p1, p2 = _rest_frame_secondaries(record)
+    q = p1 + p2
+    m_x = math.sqrt(_mdot(q, q))
+    axis = _parent_frame(record)[2]
+    nx = q[1:] / np.linalg.norm(q[1:])
+    xs, ys, zs = _helicity_axes(axis, nx)
+    n = _boost(p1, -q[1:] / m_x)[1:]
+    n /= np.linalg.norm(n)
+    return float(nx @ axis), float(n @ zs), float(math.atan2(n @ ys, n @ xs))
+
+
+# ------------------------------------------------- explicit-spinor reference |M|^2
+# Dirac representation, metric (+,-,-,-), the parent at rest with its spin
+# along z. Nothing here comes from SIREN or DarkNews.
+_I2, _Z2 = np.eye(2), np.zeros((2, 2))
+_SIG = [np.array([[0, 1], [1, 0]], complex), np.array([[0, -1j], [1j, 0]], complex),
+        np.array([[1, 0], [0, -1]], complex)]
+_G0 = np.block([[_I2, _Z2], [_Z2, -_I2]]).astype(complex)
+_GAMMA = [_G0] + [np.block([[_Z2, s], [-s, _Z2]]) for s in _SIG]
+_G5 = np.block([[_Z2, _I2], [_I2, _Z2]]).astype(complex)
+_PL, _PR = (np.eye(4) - _G5) / 2, (np.eye(4) + _G5) / 2
+_METRIC = np.diag([1.0, -1.0, -1.0, -1.0])
+_ETA = [np.array([1, 0], complex), np.array([0, 1], complex)]
+
+
+def _slash(k):
+    k_lower = _METRIC @ k
+    return sum(_GAMMA[mu] * k_lower[mu] for mu in range(4))
+
+
+def _bar(u):
+    return u.conj() @ _G0
+
+
+def _u(p4, m, eta):
+    """Dirac u(p) for the two-spinor eta (an orthonormal basis of eta sums to pslash + m)."""
+    sp = sum(_SIG[i] * p4[1 + i] for i in range(3))
+    return np.concatenate([math.sqrt(p4[0] + m) * eta, sp @ eta / math.sqrt(p4[0] + m)])
+
+
+def _v(p4, m, eta):
+    """Dirac v(p) (an orthonormal basis of eta sums to pslash - m)."""
+    sp = sum(_SIG[i] * p4[1 + i] for i in range(3))
+    return np.concatenate([sp @ eta / math.sqrt(p4[0] + m), math.sqrt(p4[0] + m) * eta])
+
+
+def _polarizations(q, m):
+    """Three polarization vectors of a massive vector: two transverse, one longitudinal."""
+    n = q[1:] / np.linalg.norm(q[1:])
+    t1 = np.cross(n, [0.3, -0.5, 0.8])
+    t1 /= np.linalg.norm(t1)
+    t2 = np.cross(n, t1)
+    long = np.concatenate([[np.linalg.norm(q[1:]) / m], q[0] / m * n])
+    return [np.concatenate([[0.0], t1]), np.concatenate([[0.0], t2]), long]
+
+
+def _spinor_msq(case, sz, k, p1, p2, antiparticle=False):
+    """|M|^2 summed over final spins for N(at rest, S_z = sz) -> nu(k) [Z' -> l-(p1) l+(p2)],
+    with the momenta in the frame where the parent's spin axis is z.
+
+    The N vertex is ubar(k) gamma^mu P_L u(P). A Majorana N (case.HNLtype) adds
+    the charge-conjugate channel, vertex ubar(k) gamma^mu P_R u(P); the two do
+    not interfere, since the daughter is massless. antiparticle is the N-bar of a
+    Dirac N, vertex vbar(P) gamma^mu P_L v(k), with sz its physical spin. The
+    lepton vertex is ubar(p1) gamma^nu (cV - cA gamma^5) v(p2), with cV, cA the
+    case's Dv, Da.
+    """
+    m_parent, m_lepton = case.m_parent, case.mm
+    cv, ca = float(np.real(case.Dv)), float(np.real(case.Da))
+    projectors = [_PL, _PR] if str(case.HNLtype).lower() == "majorana" else [_PL]
+    eps = _polarizations(p1 + p2, case.mzprime)
+    rest = np.zeros(2, complex)
+    # a v spinor of physical spin up has the two-spinor of spin down
+    rest[0 if (sz > 0) != antiparticle else 1] = 1.0
+    if antiparticle:
+        parent = np.concatenate([[0, 0], math.sqrt(2 * m_parent) * rest])
+    else:
+        parent = np.concatenate([math.sqrt(2 * m_parent) * rest, [0, 0]])
+    lepton_vertex = cv * np.eye(4) - ca * _G5
+    total = 0.0
+    for projector in projectors:
+        for eta_nu in _ETA:
+            if antiparticle:
+                nu_current = [_bar(parent) @ _slash(e) @ projector @ _v(k, 0.0, eta_nu) for e in eps]
+            else:
+                nu_current = [_bar(_u(k, 0.0, eta_nu)) @ _slash(e) @ projector @ parent for e in eps]
+            for eta1 in _ETA:
+                for eta2 in _ETA:
+                    ub1, v2 = _bar(_u(p1, m_lepton, eta1)), _v(p2, m_lepton, eta2)
+                    lepton_current = [ub1 @ _slash(e) @ lepton_vertex @ v2 for e in eps]
+                    total += abs(sum(a * b for a, b in zip(nu_current, lepton_current))) ** 2
+    return total
+
+
+def _rotate_to_z(p, frame):
+    """A four-vector from the lab orientation to the one where the direction of flight is z."""
+    e1, e2, axis = frame
+    return np.array([p[0], p[1:] @ e1, p[1:] @ e2, p[1:] @ axis])
+
+
+def test_reference_spinors_and_polarizations():
+    """The reference's own algebra: spin sums and the polarization sum."""
+    p4 = np.array([0.5, 0.1, -0.2, 0.3])
+    m = math.sqrt(_mdot(p4, p4))
+    u_sum = sum(np.outer(_u(p4, m, e), _bar(_u(p4, m, e))) for e in _ETA)
+    v_sum = sum(np.outer(_v(p4, m, e), _bar(_v(p4, m, e))) for e in _ETA)
+    np.testing.assert_allclose(u_sum, _slash(p4) + m * np.eye(4), atol=1e-14)
+    np.testing.assert_allclose(v_sum, _slash(p4) - m * np.eye(4), atol=1e-14)
+    eps = _polarizations(p4, m)
+    polarization_sum = sum(np.outer(e, e) for e in eps)
+    expected = -np.linalg.inv(_METRIC) + np.outer(p4, p4) / m**2
+    np.testing.assert_allclose(polarization_sum, expected, atol=1e-14)
+
+
+# --------------------------------------------------------------------- the tests
+def test_density_variables():
+    module = _load()
+    assert _selected_decay(module, _vector_case, ParticleType.NuMu, -0.5).DensityVariables() == "cost,cost_lepton,phi_lepton"
+    assert _selected_decay(module, _scalar_case, ParticleType.NuMu, -0.5).DensityVariables() == "cost"
+    assert _selected_decay(module, _photon_case, ParticleType.NuMu, -0.5).DensityVariables() == "cost"
+
+
+# name: (beam, options of _vector_case)
+SPINOR_CASES = {
+    "dirac nu": (ParticleType.NuMu, {}),
+    "dirac nu V+A": (ParticleType.NuMu, {"axial": 0.4}),
+    "dirac nubar V+A": (ParticleType.NuMuBar, {"axial": 0.4}),
+    "majorana nu V+A": (ParticleType.NuMu, {"hnl_type": "majorana", "axial": 0.4}),
+    "majorana nubar V+A": (ParticleType.NuMuBar, {"hnl_type": "majorana", "axial": 0.4}),
+    # muons, whose mass terms are not small: m_mu / m_Z' = 0.42
+    "dirac nubar V+A muons": (ParticleType.NuMuBar, {"axial": 0.4, "lepton": "muon", "m4": 0.5, "mzprime": 0.25}),
+}
+
+
+@pytest.mark.parametrize("at_rest", [False, True], ids=["in flight", "at rest"])
+@pytest.mark.parametrize("helicity", [-0.5, +0.5])
+@pytest.mark.parametrize("case", list(SPINOR_CASES))
+def test_density_is_proportional_to_spinor_matrix_element(case, helicity, at_rest):
+    """SIREN's density over (cos_x, l- direction) is the spinor |M|^2 of a parent of
+    physical spin `helicity` along its direction of flight, up to a constant.
+
+    The reference does not use h_parent: SIREN picks the decay case from the beam
+    and the stored helicity, and for an antineutrino beam applies CP. A Majorana
+    N has both charge channels and the same reference whichever beam made it.
+    """
+    beam, options = SPINOR_CASES[case]
+    module = _load()
+    decay = _selected_decay(module, lambda h: _vector_case(h, **options), beam, helicity)
+    antiparticle = options.get("hnl_type", "dirac") == "dirac" and beam == ParticleType.NuMuBar
+    rng = np.random.default_rng(31 + int(4 * helicity) + 10 * at_rest)
+    ratios = []
+    for _ in range(12):
+        point = (rng.uniform(-0.95, 0.95), rng.uniform(0, 2 * np.pi), rng.uniform(-1, 1), rng.uniform(0, 2 * np.pi))
+        record = _record_at(decay, helicity, at_rest, *point)
+        density = decay.FinalStateProbability(record)
+        frame = _parent_frame(record)
+        k, p1, p2 = (_rotate_to_z(p, frame) for p in _rest_frame_momenta(decay.dec_case, frame, *point))
+        ratios.append(density / _spinor_msq(decay.dec_case, helicity, k, p1, p2, antiparticle))
+    ratios = np.array(ratios)
+    assert np.all(ratios > 0)
+    np.testing.assert_allclose(ratios, ratios.mean(), rtol=1e-9)
+
+
+def _h_effective(beam, helicity):
+    """h of the N whose decay the parent's mirrors: the N-bar of helicity lambda
+    decays as the N of helicity -lambda (CP)."""
+    return 2.0 * helicity if beam == ParticleType.NuMu else -2.0 * helicity
+
+
+@pytest.mark.parametrize("at_rest", [False, True], ids=["in flight", "at rest"])
+@pytest.mark.parametrize("helicity", [-0.5, +0.5])
+@pytest.mark.parametrize("beam", [ParticleType.NuMu, ParticleType.NuMuBar], ids=["nu", "nubar"])
+def test_density_marginals_follow_helicity_amplitudes(beam, helicity, at_rest):
+    """Integrated over phi*, the density is that of the helicity amplitudes,
+
+        F_L (1 + h cos_x) / 2 * f_L(cos*) + F_T (1 - h cos_x) / 2 * f_T(cos*).
+
+    A left-handed neutrino allows the Z' helicities 0 (fraction F_L) and -1
+    (F_T = 1 - F_L); f_L ~ 1 - beta^2 cos*^2 and f_T ~ (2 - beta^2) + beta^2 cos*^2
+    are their normalized l- distributions, and h is h_parent of the N whose decay
+    this one is (_h_effective). Integrated over cos* as well, the Z' angle keeps
+    the (1 + a cos_x) / 2 of test_darknews_decay_angles.py. The Z' coupling to
+    electrons is made purely vector: the benchmark's axial coupling
+    (Da / Dv = 3.5e-8) would add a cos* asymmetry of that size.
+    """
+    module = _load()
+    decay = _selected_decay(module, lambda h: _vector_case(h, axial=0.0), beam, helicity)
+    h = _h_effective(beam, helicity)
+    beta2 = 1.0 - 4.0 * decay.dec_case.mm**2 / M_ZPRIME**2
+    f_long = lambda c: (1.0 - beta2 * c**2) / (2.0 - 2.0 * beta2 / 3.0)
+    f_trans = lambda c: ((2.0 - beta2) + beta2 * c**2) / (2.0 * (2.0 - beta2) + 2.0 * beta2 / 3.0)
+    r2 = (M_ZPRIME / M4) ** 2
+    f_l = 1.0 / (1.0 + 2.0 * r2)
+    # exact quadrature: the density is a polynomial of low degree in cos_x, cos* and
+    # in cos(phi*), sin(phi*)
+    nodes, weights = np.polynomial.legendre.leggauss(6)
+    dphi = 2 * np.pi / 8
+    phis = (np.arange(8) + 0.5) * dphi
+    total = 0.0
+    for cx, wx in zip(nodes, weights):
+        marginal_x = 0.0
+        for cs, ws in zip(nodes, weights):
+            over_phi = dphi * sum(decay.FinalStateProbability(_record_at(decay, helicity, at_rest, cx, 0.4, cs, ps))
+                                  for ps in phis)
+            expected = f_l * (1 + h * cx) / 2 * f_long(cs) + (1 - f_l) * (1 - h * cx) / 2 * f_trans(cs)
+            assert over_phi == pytest.approx(expected, rel=1e-9)
+            marginal_x += ws * over_phi
+        slope = h * (1 - 2 * r2) / (1 + 2 * r2)
+        assert marginal_x == pytest.approx((1 + slope * cx) / 2, rel=1e-9)
+        total += wx * marginal_x
+    assert total == pytest.approx(1.0, rel=1e-9)
+
+
+def _sample(decay, helicity, at_rest, count, seed):
+    """Decays drawn by SIREN, with conservation checks; their angles and records."""
+    rng = siren.utilities.SIREN_random(seed)
+    m_boson = decay.dec_case.mzprime
+    angles, records = [], []
+    for _ in range(count):
+        record = _parent_record(decay, helicity, at_rest)
+        sampled = siren.dataclasses.CrossSectionDistributionRecord(record)
+        decay.SampleFinalState(sampled, rng)
+        sampled.finalize(record)
+        momenta = np.array(record.secondary_momenta, dtype=float)
+        np.testing.assert_allclose(momenta.sum(axis=0), record.primary_momentum, rtol=0, atol=1e-12)
+        pair = momenta[[i for i, t in enumerate(record.signature.secondary_types)
+                        if t in NEGATIVE + POSITIVE]].sum(axis=0)
+        assert math.sqrt(_mdot(pair, pair)) == pytest.approx(m_boson, rel=1e-9)
+        angles.append(_angles(record))
+        records.append(record)
+    return np.array(angles), records
+
+
+SAMPLED_CASES = {
+    # (beam, axial / vector coupling, at rest)
+    "nu": (ParticleType.NuMu, None, False),
+    "nubar V+A": (ParticleType.NuMuBar, 0.4, False),
+    "nu at rest": (ParticleType.NuMu, None, True),
+}
+
+
+@pytest.mark.parametrize("helicity", [-0.5, +0.5])
+@pytest.mark.parametrize("case", list(SAMPLED_CASES))
+def test_sampled_leptons_follow_the_density(case, helicity):
+    """SIREN's sampled decays against the density it weights with: counts in
+    2 x 4 x 4 cells of (cos_x, cos*, phi*), and for a pure vector coupling two
+    moments against the helicity amplitudes. An isotropic Z' decay fails it.
+    The V+A coupling makes the distributions of l- and l+ differ, so the
+    antineutrino case also tests that the sampler exchanges them as the density does.
+    """
+    beam, axial, at_rest = SAMPLED_CASES[case]
+    module = _load()
+    decay = _selected_decay(module, lambda h: _vector_case(h, axial=axial), beam, helicity)
+    count = 4000
+    seed = 20261204 + int(4 * helicity) + 100 * list(SAMPLED_CASES).index(case)
+    angles, _ = _sample(decay, helicity, at_rest, count, seed)
+
+    edges_x = np.array([-1.0, 0.0, 1.0])
+    edges_s = np.linspace(-1.0, 1.0, 5)
+    edges_p = np.linspace(-np.pi, np.pi, 5)
+    nodes, weights = np.polynomial.legendre.leggauss(4)
+
+    def points(low, high):
+        half = 0.5 * (high - low)
+        return low + half * (nodes + 1.0), half * weights
+
+    # expected counts: the density integrated over each cell (4 Gauss-Legendre
+    # points per variable; the density does not depend on the Z' azimuth)
+    expected = np.zeros((2, 4, 4))
+    for i in range(2):
+        for j in range(4):
+            for l in range(4):
+                for cx, wx in zip(*points(edges_x[i], edges_x[i + 1])):
+                    for cs, ws in zip(*points(edges_s[j], edges_s[j + 1])):
+                        for ps, wp in zip(*points(edges_p[l], edges_p[l + 1])):
+                            record = _record_at(decay, helicity, at_rest, cx, 0.4, cs, ps)
+                            expected[i, j, l] += wx * ws * wp * decay.FinalStateProbability(record)
+    # the density is per unit cos_x (the Z' azimuth is uniform) and per unit
+    # solid angle of l-, so the cells add up to one
+    assert expected.sum() == pytest.approx(1.0, rel=1e-3)
+    expected *= count / expected.sum()
+    observed, _ = np.histogramdd(angles, bins=(edges_x, edges_s, edges_p))
+    chi2 = float(np.sum((observed - expected) ** 2 / expected))
+    assert chi2 < 61.10, (chi2, observed.ravel().tolist(), expected.round(1).ravel().tolist())  # p = 0.001, 31 dof
+
+    if axial is not None:
+        return
+    # The longitudinal share and the helicity interference, as moments, against
+    # the helicity amplitudes (pure vector coupling up to 3.5e-8)
+    h = _h_effective(beam, helicity)
+    p2 = (3 * angles[:, 1] ** 2 - 1) / 2
+    interference = 2 * angles[:, 1] * np.sqrt(1 - angles[:, 1] ** 2) * np.cos(angles[:, 2])
+    beta2 = 1.0 - 4.0 * decay.dec_case.mm**2 / M_ZPRIME**2
+    f_l = 1.0 / (1.0 + 2.0 * (M_ZPRIME / M4) ** 2)
+    p2_long = -beta2 * (4.0 / 15.0) / (2.0 - 2.0 * beta2 / 3.0)
+    p2_trans = beta2 * (4.0 / 15.0) / (2.0 * (2.0 - beta2) + 2.0 * beta2 / 3.0)
+    expected_p2 = f_l * p2_long + (1 - f_l) * p2_trans
+    assert abs(p2.mean() - expected_p2) < 4 * p2.std() / math.sqrt(count), (p2.mean(), expected_p2)
+    # <sin(2 theta*) cos(phi*)> has the sign of h (0.0765 h at this benchmark)
+    assert h * interference.mean() > 4 * interference.std() / math.sqrt(count)
+
+
+@pytest.mark.parametrize("helicity", [-0.5, +0.5])
+def test_lab_energy_sharing_closes_against_density(helicity):
+    """A lab observable: <|E(e-) - E(e+)|> / (E(e-) + E(e+)) of sampled decays against
+    its expectation under the density (uniform angles weighted by FinalStateProbability)."""
+    module = _load()
+    decay = _selected_decay(module, _vector_case, ParticleType.NuMu, helicity)
+    _, records = _sample(decay, helicity, False, 3000, seed=77 + int(4 * helicity))
+
+    def asymmetry(record):
+        e = {("minus" if t in NEGATIVE else "plus" if t in POSITIVE else "nu"): p[0]
+             for t, p in zip(record.signature.secondary_types, record.secondary_momenta)}
+        return abs(e["minus"] - e["plus"]) / (e["minus"] + e["plus"])
+
+    sampled = np.array([asymmetry(r) for r in records])
+    rng = np.random.default_rng(5 + int(4 * helicity))
+    values, weights = [], []
+    for _ in range(6000):
+        record = _record_at(decay, helicity, False, rng.uniform(-1, 1), rng.uniform(0, 2 * np.pi),
+                            rng.uniform(-1, 1), rng.uniform(-np.pi, np.pi))
+        values.append(asymmetry(record))
+        weights.append(decay.FinalStateProbability(record))
+    values, weights = np.array(values), np.array(weights)
+    expected = np.sum(weights * values) / np.sum(weights)
+    ess = weights.sum() ** 2 / np.sum(weights**2)
+    error = math.hypot(sampled.std() / math.sqrt(len(sampled)), values.std() / math.sqrt(ess))
+    assert abs(sampled.mean() - expected) < 4 * error, (sampled.mean(), expected, error)
+
+
+@pytest.mark.parametrize("helicity", [-0.5, +0.5])
+def test_scalar_leptons_are_isotropic(helicity):
+    """The h' has spin 0: l- is isotropic in its rest frame, for either parent helicity."""
+    module = _load()
+    decay = _selected_decay(module, _scalar_case, ParticleType.NuMu, helicity)
+    rng = siren.utilities.SIREN_random(11 + int(4 * helicity))
+    cosines = []
+    for _ in range(2000):
+        record = _parent_record(decay, helicity, False)
+        sampled = siren.dataclasses.CrossSectionDistributionRecord(record)
+        decay.SampleFinalState(sampled, rng)
+        sampled.finalize(record)
+        _, p1, p2 = _rest_frame_secondaries(record)
+        q = p1 + p2
+        n = _boost(p1, -q[1:] / math.sqrt(_mdot(q, q)))[1:]
+        cosines.append(float(n @ q[1:]) / (np.linalg.norm(n) * np.linalg.norm(q[1:])))
+    observed, _ = np.histogram(cosines, np.linspace(-1, 1, 11))
+    chi2 = float(np.sum((observed - 200.0) ** 2 / 200.0))
+    assert chi2 < 27.88, (chi2, observed.tolist())  # p = 0.001 at 9 dof

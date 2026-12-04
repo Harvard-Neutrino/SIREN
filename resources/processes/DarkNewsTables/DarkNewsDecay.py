@@ -1,6 +1,7 @@
 import collections
 import os
 import warnings
+from types import SimpleNamespace
 import numpy as np
 import vegas as vg
 import pickle
@@ -370,7 +371,7 @@ class PyDarkNewsDecay(DarkNewsDecay):
         # is a DarkNews rate function, evaluated on variables that are taken
         # from the record here (_two_body_shape and _three_body_shape say why
         # dec_case.differential_width is not used).
-        if self.DensityVariables() == "cost":
+        if self._two_body_boson_mass() is not None:
             # On shell, the lepton pair has the mediator's mass. A record whose
             # pair has another mass (one of a model with another mediator mass)
             # is not a final state of this decay. The tolerance is that of the
@@ -383,9 +384,111 @@ class PyDarkNewsDecay(DarkNewsDecay):
                     return 0
             _, cos_boson = _rest_frame_energy_and_cosine(PN, self.dec_case.m_parent, boson)
             shape = self._two_body_shape(cos_boson)
+            if isinstance(self.dec_case, FermionDileptonDecay) and self.dec_case.vector_on_shell:
+                # times the density of the l- direction given the Z' (below)
+                shape = shape * self._zprime_lepton_density(PN, Pnu, Plepminus, Plepplus)
         else:
             shape = self._three_body_shape(PN, Plepminus, Plepplus, Pnu)
         return width * float(np.real(shape)) / self._differential_width_integral()
+
+    # Z' -> l- l+ after N -> nu Z' with the Z' on shell.
+    #
+    # The parent is polarized, so the Z' is too, and the Z' helicity is
+    # correlated with its direction: for m_Z' << m_N the Z' is mostly
+    # longitudinal, a fraction 1 / (1 + 2 r^2) with r = m_Z' / m_N. The pair is
+    # therefore not isotropic in the rest frame of the Z'. (DarkNews's own
+    # generator decays it isotropically.)
+    #
+    # For a narrow Z', the phase space of N -> nu l- l+ is flat in the Z'
+    # direction (in the parent's rest frame) and in the l- direction (in the Z'
+    # rest frame). Summed over final spins, |M|^2 = 8 W with
+    #
+    #     W = (cV + cA)^2 (k.p1)(Q.p2) + (cV - cA)^2 (k.p2)(Q.p1)
+    #         + m_l^2 [cV^2 (k.Q) - 2 cA^2 (k.q)(Q.q) / m_Z'^2]
+    #
+    # k is the daughter, p1 the l-, p2 the l+, q = p1 + p2, and cV, cA are
+    # DarkNews's Dv, Da. Q = P - m_N s stands for the polarized parent: P is its
+    # momentum and s = (0, h n) its spin four-vector in its rest frame, with n
+    # the direction of flight (z for a parent at rest) and h = h_parent. The
+    # vertices are ubar(k) gamma^mu P_L u(P) and ubar(p1) gamma^nu (cV - cA gamma^5) v(p2).
+    # W agrees with explicit Dirac spinors and polarization vectors
+    # (tests/python/test_darknews_zprime_polarization.py). DarkNews's three-body
+    # |M|^2 of the Z' diagram agrees too, except for the cA^2 m_l^2 term: its Z'
+    # propagator leaves out q q / m_Z'^2.
+    #
+    # Two cases add or change terms of W, written as channels (Q, exchange),
+    # where exchange swaps the roles of l- and l+:
+    # - a Majorana parent adds the charge-conjugate channel (vertex
+    #   gamma^mu P_R), Q = P + m_N s with l- and l+ exchanged. For a massive
+    #   daughter the interference of the two channels is left out, with a warning;
+    # - a parent made by an antineutrino decays, by CP, like the parent of the
+    #   same h_parent with l- and l+ exchanged. This matters only when cA != 0.
+    #
+    # The density of a final state is the Z' angular shape (_two_body_shape)
+    # times the density of the l- direction given the Z', W / (4 pi <W>) per
+    # unit solid angle, where <W> is the mean of W over the l- direction. That
+    # factor integrates to one, so widths and the Z' angle are unchanged.
+    # _sample_zprime_leptons draws the l- direction from the same W.
+
+    # What W needs for this decay case: lepton couplings and masses, and the
+    # channels (Q, exchange) with Q in the parent's rest frame.
+    def _zprime_decay(self, flight_axis):
+        dec = self.dec_case
+        if not np.isclose(dec.mm, dec.mp):
+            raise NotImplementedError("Z' -> l- l+ with unequal lepton masses")
+        cv, ca = float(np.real(dec.Dv)), float(np.real(dec.Da))
+        if cv == 0 and ca == 0:
+            raise ValueError("DarkNews decay through an on-shell Z' that does not couple to the charged leptons")
+
+        m = dec.m_parent
+        at_rest = np.array([m, 0.0, 0.0, 0.0])
+        spin = np.concatenate([[0.0], dec.h_parent * np.asarray(flight_axis, dtype=float)])
+        # made by an antineutrino: assign_helicity_cases sets projectile_helicity = +1/2
+        antiparticle = (getattr(self, "projectile_helicity", None) or 0) > 0
+        channels = [(at_rest - m * spin, antiparticle)]
+        if str(dec.HNLtype).lower() == "majorana":
+            channels.append((at_rest + m * spin, not antiparticle))
+            if dec.m_daughter > 0 and not getattr(self, "_warned_majorana_interference", False):
+                self._warned_majorana_interference = True
+                warnings.warn(
+                    "Majorana HNL decaying to a massive daughter through an on-shell Z': "
+                    "the l- l+ distribution omits the interference of the two charge "
+                    "channels (terms in m_parent * m_daughter)",
+                    RuntimeWarning,
+                )
+        return SimpleNamespace(cv=cv, ca=ca, m_lepton=dec.mm, m_zprime=dec.mzprime, channels=channels)
+
+    # W for the daughter k, the l- p1 and the l+ p2, all in the parent's rest frame.
+    @staticmethod
+    def _zprime_weight(zprime, k, p1, p2):
+        cv, ca, m_lepton, m_zprime = zprime.cv, zprime.ca, zprime.m_lepton, zprime.m_zprime
+        q = p1 + p2
+        total = 0.0
+        for Q, exchange in zprime.channels:
+            a, b = (p2, p1) if exchange else (p1, p2)
+            total += (
+                (cv + ca) ** 2 * _dot(k, a) * _dot(Q, b)
+                + (cv - ca) ** 2 * _dot(k, b) * _dot(Q, a)
+                + m_lepton**2 * (cv**2 * _dot(k, Q) - 2.0 * ca**2 * _dot(k, q) * _dot(Q, q) / m_zprime**2)
+            )
+        return total
+
+    # The density of the l- direction per unit solid angle in the rest frame of
+    # the Z', given the Z' and the daughter: W / (4 pi <W>), from lab momenta.
+    def _zprime_lepton_density(self, parent, daughter, lepton_minus, lepton_plus):
+        to_rest = -parent[1:] / self.dec_case.m_parent
+        k, p1, p2 = (_boost(p, to_rest) for p in (daughter, lepton_minus, lepton_plus))
+        q = p1 + p2
+        zprime = self._zprime_decay(_flight_axis(parent))
+        w = self._zprime_weight(zprime, k, p1, p2)
+        # <W> = C [k.Q + 2 (k.q)(Q.q) / m_Z'^2] for each channel, with
+        # C = [cV^2 (m_Z'^2 + 2 m_l^2) + cA^2 (m_Z'^2 - 4 m_l^2)] / 6
+        cv, ca, m_lepton, m_zprime = zprime.cv, zprime.ca, zprime.m_lepton, zprime.m_zprime
+        c = (cv**2 * (m_zprime**2 + 2 * m_lepton**2) + ca**2 * (m_zprime**2 - 4 * m_lepton**2)) / 6.0
+        mean = sum(c * (_dot(k, Q) + 2.0 * _dot(k, q) * _dot(Q, q) / m_zprime**2) for Q, _ in zprime.channels)
+        if not mean > 0:
+            raise ValueError("Z' -> l- l+ density with a vanishing normalization")
+        return w / (4.0 * np.pi * mean)
 
     # DarkNews's differential width of N -> nu X, X a photon or a Z' or h' on
     # shell, as a function of the cosine of the angle of X in the parent's rest
@@ -483,8 +586,9 @@ class PyDarkNewsDecay(DarkNewsDecay):
         integral = getattr(self, "_differential_integral", None)
         if integral is not None:
             return integral
-        if self.DensityVariables() == "cost":
-            # at most linear in cos(theta): the quadrature is exact
+        if self._two_body_boson_mass() is not None:
+            # at most linear in cos(theta): the quadrature is exact (the l-
+            # density of an on-shell Z' integrates to one by itself)
             cost, weights = np.polynomial.legendre.leggauss(8)
             integral = np.sum(weights * self._two_body_shape(cost))
         else:
@@ -642,9 +746,11 @@ class PyDarkNewsDecay(DarkNewsDecay):
             if self.dec_case.vector_on_shell and self.dec_case.scalar_on_shell:
                 print("Can't have both the scalar and vector on shell")
                 exit(0)
-            elif (self.dec_case.vector_on_shell and self.dec_case.scalar_off_shell) or (
-                self.dec_case.vector_off_shell and self.dec_case.scalar_on_shell
-            ):
+            elif self.dec_case.vector_on_shell and self.dec_case.scalar_off_shell:
+                # cos of the Z' angle in the parent's rest frame, and the l-
+                # direction in the rest frame of the Z'
+                return "cost,cost_lepton,phi_lepton"
+            elif self.dec_case.vector_off_shell and self.dec_case.scalar_on_shell:
                 return "cost"
             elif self.dec_case.vector_off_shell and self.dec_case.scalar_off_shell:
                 return "t,u,c3,phi34"
@@ -692,11 +798,14 @@ class PyDarkNewsDecay(DarkNewsDecay):
     # N -> nu X: the angle of X from the shape DifferentialDecayWidth uses (a
     # two-body decay of a spin-1/2 parent is linear in cos(theta), so its two
     # end points fix it), the azimuth about the parent's direction of flight
-    # uniform; then X = Z' or h' -> l- l+ isotropic in the rest frame of X.
+    # uniform. Then Z' -> l- l+ from W given the Z' (_sample_zprime_leptons),
+    # or h' -> l- l+ isotropic in the rest frame of the h' (spin 0). Momenta
+    # are built in the parent's rest frame and boosted to the lab at the end.
     def _sample_two_body(self, record, random):
         dec = self.dec_case
         m_boson = self._two_body_boson_mass()
         parent = np.array(record.primary_momentum, dtype=float)
+        axis = _flight_axis(parent)
         to_lab = parent[1:] / dec.m_parent
 
         endpoints = np.asarray(self._two_body_shape(np.array([1.0, -1.0])))
@@ -707,25 +816,70 @@ class PyDarkNewsDecay(DarkNewsDecay):
             raise ValueError("DarkNews decay requires finite, nonnegative angular rates")
         forward, backward = np.maximum(0., endpoints.real) / scale
         cos_boson = _sample_linear_cosine((forward - backward) / (forward + backward), random.Uniform(0, 1))
-        direction = _direction(_flight_axis(parent), cos_boson, random.Uniform(0, 2 * np.pi))
+        direction = _direction(axis, cos_boson, random.Uniform(0, 2 * np.pi))
         boson, daughter = _two_body_rest_momenta(dec.m_parent, m_boson, dec.m_daughter, direction)
-        boson = _boost(boson, to_lab)
-        daughter = _boost(daughter, to_lab)
 
         index = _secondary_indices(record.signature.secondary_types)
         secondaries = record.get_secondary_particle_records()
-        secondaries[index["daughter"]].four_momentum = daughter
+        secondaries[index["daughter"]].four_momentum = _boost(daughter, to_lab)
         secondaries[index["daughter"]].mass = dec.m_daughter
         if "photon" in index:
-            secondaries[index["photon"]].four_momentum = boson
+            secondaries[index["photon"]].four_momentum = _boost(boson, to_lab)
             secondaries[index["photon"]].mass = 0
             return
-        lepton_direction = _direction(np.array([0.0, 0.0, 1.0]), random.Uniform(-1, 1), random.Uniform(0, 2 * np.pi))
-        lepton_minus, lepton_plus = _two_body_rest_momenta(m_boson, dec.mm, dec.mp, lepton_direction)
-        secondaries[index["lepton_minus"]].four_momentum = _boost(lepton_minus, boson[1:] / m_boson)
+        if dec.vector_on_shell:
+            lepton_minus, lepton_plus = self._sample_zprime_leptons(boson, daughter, axis, random)
+        else:
+            lepton_direction = _direction(np.array([0.0, 0.0, 1.0]), random.Uniform(-1, 1), random.Uniform(0, 2 * np.pi))
+            lepton_minus, lepton_plus = _two_body_rest_momenta(m_boson, dec.mm, dec.mp, lepton_direction)
+            lepton_minus = _boost(lepton_minus, boson[1:] / m_boson)
+            lepton_plus = _boost(lepton_plus, boson[1:] / m_boson)
+        secondaries[index["lepton_minus"]].four_momentum = _boost(lepton_minus, to_lab)
         secondaries[index["lepton_minus"]].mass = dec.mm
-        secondaries[index["lepton_plus"]].four_momentum = _boost(lepton_plus, boson[1:] / m_boson)
+        secondaries[index["lepton_plus"]].four_momentum = _boost(lepton_plus, to_lab)
         secondaries[index["lepton_plus"]].mass = dec.mp
+
+    # Z' -> l- l+ given the Z' (boson) and the daughter, both in the parent's rest
+    # frame; returns l- and l+ in that frame. The l- direction n in the Z' rest
+    # frame is drawn by rejection: a uniform n is kept with probability
+    # W(n) / bound, with W the function the density uses (_zprime_weight).
+    #
+    # The bound: in the Z' rest frame, with l- = (E, p n) and l+ = (E, -p n), W
+    # is quadratic in n,
+    #     W(n) = a0 + b.n - p^2 (k.n)(u.n)      (k, u, b: 3-vectors),
+    # and -(k.n)(u.n) is at most (|k||u| - k.u) / 2 over unit vectors n, so
+    # W <= a0 + |b| + p^2 (|k||u| - k.u) / 2.
+    def _sample_zprime_leptons(self, boson, daughter, axis, random, max_tries=100000):
+        zprime = self._zprime_decay(axis)
+        cv, ca, m_lepton, m_zprime = zprime.cv, zprime.ca, zprime.m_lepton, zprime.m_zprime
+        energy = m_zprime / 2.0
+        p = np.sqrt(max(0.0, energy**2 - m_lepton**2))
+        to_zprime_rest = -boson[1:] / m_zprime
+
+        k = _boost(daughter, to_zprime_rest)
+        a0, b, u = 0.0, np.zeros(3), np.zeros(3)
+        for Q, exchange in zprime.channels:
+            Q = _boost(Q, to_zprime_rest)
+            c1, c2 = (cv + ca) ** 2, (cv - ca) ** 2  # the factors of (k.p1)(Q.p2) and (k.p2)(Q.p1)
+            if exchange:
+                c1, c2 = c2, c1
+            a0 += (c1 + c2) * k[0] * Q[0] * energy**2 + m_lepton**2 * (cv**2 * _dot(k, Q) - 2.0 * ca**2 * k[0] * Q[0])
+            b += (c1 - c2) * energy * p * (k[0] * Q[1:] - Q[0] * k[1:])
+            u += (c1 + c2) * Q[1:]
+        bound = a0 + np.linalg.norm(b) + 0.5 * p**2 * (np.linalg.norm(k[1:]) * np.linalg.norm(u) - k[1:] @ u)
+        if not bound > 0:
+            raise ValueError("Z' -> l- l+ with a vanishing angular distribution")
+
+        for _ in range(max_tries):
+            n = _direction(np.array([0.0, 0.0, 1.0]), random.Uniform(-1, 1), random.Uniform(0, 2 * np.pi))
+            lepton_minus = _boost(np.concatenate([[energy], p * n]), boson[1:] / m_zprime)
+            lepton_plus = _boost(np.concatenate([[energy], -p * n]), boson[1:] / m_zprime)
+            w = self._zprime_weight(zprime, daughter, lepton_minus, lepton_plus)
+            if w > bound * (1.0 + 1e-9) or w < -1e-9 * bound:
+                raise RuntimeError("Z' -> l- l+: W = %g outside [0, %g]" % (w, bound))
+            if random.Uniform(0, bound) < w:
+                return lepton_minus, lepton_plus
+        raise RuntimeError("Z' -> l- l+: no direction accepted in %d tries" % max_tries)
 
     # N -> l- l+ nu through off-shell mediators: a point of DarkNews's decay
     # integrand, drawn from weighted VEGAS samples that are made once and kept.
