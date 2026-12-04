@@ -68,6 +68,7 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
 
         self.is_configured = False
         self.ups_case = ups_case
+        self.signed_hnl = True
         self.tolerance = tolerance
         self.interp_tolerance = interp_tolerance
         self.always_interpolate = always_interpolate
@@ -160,6 +161,7 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
             "differential_cross_section_table": self.differential_cross_section_table,
             "differential_table_version": getattr(self, "differential_table_version", None),
             "ups_case": self.ups_case,
+            "signed_hnl": getattr(self, "signed_hnl", False),
             "tolerance": self.tolerance,
             "interp_tolerance": self.interp_tolerance,
             "always_interpolate": self.always_interpolate,
@@ -713,37 +715,26 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
         self._ensure_configured()
         return [self.target_type]
 
+    def _hnl_type(self):
+        case = self.ups_case
+        pdg = int(case.nu_upscattered.pdgid)
+        if (getattr(self, "signed_hnl", False) and case.nu_projectile.pdgid < 0
+                and case.TheoryModel.HNLtype.lower() == "dirac"):
+            pdg = -abs(pdg)
+        return Particle.ParticleType(pdg)
+
     def GetPossibleSignatures(self):
         self._ensure_configured()
         signature = dataclasses.InteractionSignature()
-        signature.primary_type = Particle.ParticleType(
-            self.ups_case.nu_projectile.pdgid
-        )
+        signature.primary_type = Particle.ParticleType(self.ups_case.nu_projectile.pdgid)
         signature.target_type = self.target_type
-        # assign the whole list: appending to signature.secondary_types changes a copy
-        signature.secondary_types = [
-            Particle.ParticleType(self.ups_case.nu_upscattered.pdgid),
-            self.recoil_type,
-        ]
+        signature.secondary_types = [self._hnl_type(), self.recoil_type]
         return [signature]
 
     def GetPossibleSignaturesFromParents(self, primary_type, target_type):
-        if (
-            Particle.ParticleType(self.ups_case.nu_projectile.pdgid) == primary_type
-        ) and ((self.target_type == target_type)):
-            signature = dataclasses.InteractionSignature()
-            signature.primary_type = Particle.ParticleType(
-                self.ups_case.nu_projectile.pdgid
-            )
-            signature.target_type = self.target_type
-            secondary_types = []
-            secondary_types.append(
-                Particle.ParticleType(self.ups_case.nu_upscattered.pdgid)
-            )
-            secondary_types.append(self.recoil_type)
-            signature.secondary_types = secondary_types
-            return [signature]
-        return []
+        signatures = self.GetPossibleSignatures()
+        sig = signatures[0]
+        return signatures if (sig.primary_type, sig.target_type) == (primary_type, target_type) else []
 
     def DifferentialCrossSection(self, arg1, target=None, energy=None, Q2=None):
         if type(arg1) == dataclasses.InteractionRecord:
@@ -753,6 +744,9 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
             # density of that final state under the other case is zero, so the
             # weight follows the case that the decay of this fermion uses. A
             # record without a stored helicity is not conditioned.
+            secondaries = interaction.signature.secondary_types
+            if secondaries and secondaries[0] != self._hnl_type():
+                return 0
             helicities = interaction.secondary_helicities
             if len(helicities) > 0 and helicities[0] != 0:
                 if not np.isclose(helicities[0], self._upscattered_helicity()):
