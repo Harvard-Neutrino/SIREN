@@ -145,11 +145,16 @@ class PyDarkNewsInteractionCollection:
                 if of_sign:
                     beams.append(ParticleType(int(of_sign[0].pdgid)))
             dirac = self.models.bsm_model.HNLtype.lower() == "dirac"
-            if len(beams) == 2 and not (signed_hnl and dirac):
-                # A Majorana parent, or an unsigned one, has the same type from
-                # both beams, and its record does not say which beam made it.
-                # One set of decays then serves both, with the parent treated
-                # as unpolarized; a second set would double its width.
+            if len(beams) == 2 and not dirac:
+                # A Majorana parent is its own antiparticle: its decay follows
+                # from its helicity alone, whichever beam made it. One set of
+                # decays, read as for the neutrino beam, serves both beams; a
+                # second set would double its width.
+                beams = beams[:1]
+            elif len(beams) == 2 and not signed_hnl:
+                # An unsigned Dirac parent has the same type from both beams,
+                # and its record does not say which beam made it. One set of
+                # decays serves both, with the parent treated as unpolarized.
                 beams = [None]
 
         # One decay per decay case and beam. The decays of a case share its

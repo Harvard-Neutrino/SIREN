@@ -27,16 +27,20 @@ unless `projectile_type` names one. With neutrinos and antineutrinos in
 each read with the helicity its own beam gives the parent.
 
 A Majorana HNL has the same type from both beams, and so does a Dirac HNL with
-`signed_hnl=False`. Its record does not say which beam made it. Give its
-secondary vertex one set of decays only: the decays of two single-beam setups
-in one `InteractionCollection` double the width and halve the decay length.
-A collection built with both beams makes that one set and treats the parent as
-unpolarized. The lifetime does not depend on the helicity, and neither do the
-two-body decay angles of a Majorana HNL. Its three-body decay is then the
-average of the two helicity cases, which does not depend on which lepton is
-which. An unsigned Dirac HNL from both beams decays as an unpolarized `N4`, so
-its antiparticles get the lepton roles of an `N4`; `signed_hnl=True` gives them
-their own type and roles.
+`signed_hnl=False`. Give its secondary vertex one set of decays only: the
+decays of two single-beam setups in one `InteractionCollection` double the
+width and halve the decay length.
+
+- A Majorana HNL is its own antiparticle, so its decay follows from its
+  helicity alone. The decays built for a neutrino beam and those built for an
+  antineutrino beam describe the same decay of the same parent; either set
+  serves both beams. A collection built with both beams makes one set and
+  reads the parent's recorded helicity, as a single-beam collection does.
+- An unsigned Dirac HNL from both beams is a particle or an antiparticle, and
+  its record does not say which. A collection built with both beams makes one
+  set and treats the parent as an unpolarized `N4`, so its antiparticles get
+  the lepton roles of an `N4`; `signed_hnl=True` gives them their own type
+  and roles.
 
 Reopening a table directory assigns the beam identity requested by the loader.
 A standalone pickled interaction retains the beam identity and helicity it had when saved.
@@ -64,8 +68,9 @@ polarization instead: the lepton pair is drawn from, and weighted with,
   m_Z' / m_N and on the boost.
 - An HNL made by an antineutrino decays, by CP, like the HNL of the opposite
   helicity with l- and l+ exchanged. A Majorana HNL has both charge
-  channels; for a massive daughter their interference is left out, with a
-  warning.
+  channels. For a massive daughter the two interfere; the interference is
+  included for a real coupling, in the convention of DarkNews's Majorana
+  width, and left out with a warning for a complex one.
 - The h' has spin 0 and decays isotropically. The photon of N -> nu gamma has no
   second decay.
 

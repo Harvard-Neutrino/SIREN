@@ -793,13 +793,11 @@ def test_collection_decays_every_heavy_neutrino_it_makes(tmp_path, flavors, beam
     assert [d.projectile_helicity for d in reopened.decays] == [d.projectile_helicity for d in collection.decays]
 
 
-@pytest.mark.parametrize("settings,channels", [(dict(HNLtype="majorana"), 2.0), (dict(signed_hnl=False), 1.0)],
-                         ids=["majorana", "unsigned dirac"])
-def test_one_parent_type_from_both_beams_has_one_set_of_decays(tmp_path, settings, channels):
-    """A Majorana N, or an unsigned Dirac one, is N4 from either beam. A set of
-    decays per beam would double its width, so one set serves both beams."""
-    mixed = _collection(tmp_path, "mixed", ["nu_mu", "nu_mu_bar"], **settings)
-    single = _collection(tmp_path, "single", ["nu_mu"], **settings)
+def test_unsigned_dirac_parent_from_both_beams_has_one_unpolarized_set(tmp_path):
+    """An unsigned Dirac N is N4 from either beam. A set of decays per beam would
+    double its width, so one set serves both beams."""
+    mixed = _collection(tmp_path, "mixed", ["nu_mu", "nu_mu_bar"], signed_hnl=False)
+    single = _collection(tmp_path, "single", ["nu_mu"], signed_hnl=False)
     assert _produced(mixed) == _produced(single) == {ParticleType.N4}
     assert len(mixed.decays) == len(single.decays) == 2
     # the record does not say which beam made the parent, so its helicity selects no case
@@ -808,9 +806,57 @@ def test_one_parent_type_from_both_beams_has_one_set_of_decays(tmp_path, setting
     for helicity in (-0.5, +0.5, 0.0):
         record = _hnl_record(single.decays[0], helicity)
         length = _decay_length(mixed.decays, record)
-        # a Majorana N also decays to nubar V, which halves the Dirac length
-        assert length == pytest.approx(1.79014e-4 / channels, rel=1e-4, abs=0)
+        assert length == pytest.approx(1.79014e-4, rel=1e-4, abs=0)
         assert length == pytest.approx(_decay_length(single.decays, record), rel=1e-12, abs=0)
+
+
+# On-shell Z' (two-body, then Z' -> e- e+) and off-shell Z and Z' (three-body).
+# Each three-body decay case integrates its own width, to about a percent.
+MAJORANA_MODELS = {
+    "on-shell Z'": (dict(HNLtype="majorana"), 1e-12),
+    "off-shell": (dict(HNLtype="majorana", m4=0.15, mzprime=1.25), 3e-2),
+}
+
+
+@pytest.mark.parametrize("model", list(MAJORANA_MODELS))
+def test_majorana_parent_from_both_beams_decays_by_its_helicity(tmp_path, model):
+    """A Majorana N is N4 from either beam, and its decay follows from its helicity
+    alone. A collection with both beams has one set of decays, and that set gives
+    every final state the density of the decays built for either beam alone."""
+    settings, width_tolerance = MAJORANA_MODELS[model]
+    mixed = _collection(tmp_path, "mixed", ["nu_mu", "nu_mu_bar"], **settings)
+    alone = {beam: _collection(tmp_path, beam, [beam], **settings) for beam in ("nu_mu", "nu_mu_bar")}
+    assert _produced(mixed) == {ParticleType.N4}
+    assert len(mixed.decays) == 2
+    assert all(d.projectile_helicity == -0.5 for d in mixed.decays)
+
+    rng = siren.utilities.SIREN_random(1204)
+    for helicity in (-0.5, +0.5):
+        parent = _hnl_record(mixed.decays[0], helicity)
+        length = _decay_length(mixed.decays, parent)
+        selected = {}
+        for name, collection in dict(alone, mixed=mixed).items():
+            assert _produced(collection) == {ParticleType.N4}
+            assert _decay_length(collection.decays, parent) == pytest.approx(length, rel=width_tolerance, abs=0)
+            # the parent decays through one helicity case, with the full width
+            cases = [d for d in collection.decays if d.HelicityFraction(parent) == 1.0]
+            assert len(cases) == 1 and len(collection.decays) == 2
+            selected[name] = cases[0]
+        # final states drawn for either beam have the same density in all three
+        for name in alone:
+            for _ in range(20):
+                record = _hnl_record(selected[name], helicity)
+                sampled = siren.dataclasses.CrossSectionDistributionRecord(record)
+                selected[name].SampleFinalState(sampled, rng)
+                sampled.finalize(record)
+                expected = selected[name].DifferentialDecayWidth(record)
+                assert expected > 0
+                for other in selected.values():
+                    assert other.DifferentialDecayWidth(record) == pytest.approx(expected, rel=1e-9, abs=0)
+
+    # a parent without a recorded helicity is unpolarized
+    unpolarized = _hnl_record(mixed.decays[0], 0.0)
+    assert [d.HelicityFraction(unpolarized) for d in mixed.decays] == [0.5, 0.5]
 
 
 def test_collection_without_a_beam_is_unpolarized(tmp_path):
