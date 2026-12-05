@@ -78,18 +78,25 @@ polarization instead: the lepton pair is drawn from, and weighted with,
   second decay.
 - A massive daughter (N5 -> N4 Z') is given its helicity, for its own decay.
   The helicity is the physical one along its direction of flight in the lab,
-  drawn with the share |M|^2 gives it at the sampled directions of the parent
-  spin and the daughter, summed over the Z' polarizations. Its correlation
-  with the directions of the two leptons is not kept. The density of a record
-  that stores this helicity is the density of that helicity; a record without
-  one (any record made before this was added) keeps the density summed over
-  the two. With an h' or a photon, and in the three-body decay through
-  off-shell mediators, a massive daughter gets no helicity and decays as an
-  unpolarized particle.
+  drawn with the share |M|^2 of the whole decay N5 -> N4 Z'(-> l- l+) gives
+  it at the sampled directions of the parent spin, the daughter and the two
+  leptons. A cut on the leptons therefore changes the helicity mix of the
+  daughters it keeps. The density of a record that stores this helicity is
+  the density of that helicity; a record without one (any record made before
+  this was added) keeps the density summed over the two. Only the helicity is
+  kept: the coherence between the daughter's two helicities (a spin
+  transverse to its direction of flight) is not, so the daughter's own decay
+  is azimuthally symmetric about its direction of flight. With an h' or a
+  photon, and in the three-body decay through off-shell mediators, a massive
+  daughter gets no helicity and decays as an unpolarized particle.
 
 Samples made before this change have isotropic Z' decays.
 
 A record belongs to a decay only if its parent and its daughter have the
 decay's masses and, with a mediator on shell, its lepton pair has the
 mediator's mass. Any other record has density zero, so two models that differ
-in one of these masses do not weight each other's events.
+in one of these masses do not weight each other's events. A mass squared is
+compared within 1e-12 E_parent E of the particle, a few thousand times the
+rounding of generated momenta: 1 and 2 MeV daughters stay distinct for parents
+up to about 1.7 TeV. Momenta stored with less than double precision, or
+smeared, have density zero.
