@@ -286,57 +286,50 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
         threshold = self.ups_case.Ethreshold
         if total:
             table = self.total_cross_section_table
-            self.total_cross_section_table = table[table[:, 0] > threshold]
-            if len(self.total_cross_section_table) <= 1:
-                return
-            idxs = np.argsort(self.total_cross_section_table[:, 0])
-            self.total_cross_section_table = self.total_cross_section_table[idxs]
+            table = table[table[:, 0] > threshold]
+            table = table[np.argsort(table[:, 0])]
+            self.total_cross_section_table = table
             # sigma / sqrt(E - Ethreshold) varies slowly with the energy, and
-            # that is what is interpolated (_interpolated_total)
-            rise = np.sqrt(self.total_cross_section_table[:, 0] - self.ups_case.Ethreshold)
-            self.total_cross_section_interpolator = PchipInterpolator(
-                rise, self.total_cross_section_table[:, 1] / rise
-            )
+            # that is what is interpolated (_interpolated_total). A single row
+            # is read as stored.
+            if len(table) > 1:
+                rise = np.sqrt(table[:, 0] - threshold)
+                self.total_cross_section_interpolator = PchipInterpolator(rise, table[:, 1] / rise)
         if diff:
             table = self.differential_cross_section_table
-            self.differential_cross_section_table = table[table[:, 0] > threshold]
-            if len(self.differential_cross_section_table) <= 1:
-                return
-            idxs = np.lexsort(
-                (
-                    self.differential_cross_section_table[:, 1],
-                    self.differential_cross_section_table[:, 0],
-                )
-            )
-            self.differential_cross_section_table = (
-                self.differential_cross_section_table[idxs]
-            )
-            # Energy and lowest z of each row (the table is sorted by E, then z)
-            self._row_energies, first_of_row = np.unique(
-                self.differential_cross_section_table[:, 0], return_index=True
-            )
-            self._row_lowest_z = self.differential_cross_section_table[first_of_row, 1]
+            table = table[table[:, 0] > threshold]
+            table = table[np.lexsort((table[:, 1], table[:, 0]))]  # by E, then z
+            self.differential_cross_section_table = table
+            # Energy, lowest z and highest z of each row
+            self._row_energies, first_of_row = np.unique(table[:, 0], return_index=True)
+            self._row_lowest_z = table[first_of_row, 1]
+            self._row_highest_z = np.maximum.reduceat(table[:, 1], first_of_row)
             # dsigma/dQ2 without the coherent form factor squared, which is
             # what is interpolated (see _form_factor_squared)
-            table = self.differential_cross_section_table
             factor = np.empty(len(table))
             for energy in self._row_energies:
                 in_row = table[:, 0] == energy
                 factor[in_row] = self._form_factor_squared(energy, table[in_row, 1])
             self._differential_without_form_factor = table[:, 2] / factor
-            # If we only have two energy points, don't try to construct interpolator
-            if len(self._row_energies) <= 2:
-                return
-            rise = np.sqrt(table[:, 0] - self.ups_case.Ethreshold)
-            self.differential_cross_section_interpolator = LinearNDInterpolator(
-                np.column_stack((rise, table[:, 1])),
-                self._differential_without_form_factor,
-                rescale=True,
-            )
+            # The (E, z) interpolator needs three rows; a row at the energy
+            # itself is read alone (_interpolated_differential).
+            if len(self._row_energies) > 2:
+                rise = np.sqrt(table[:, 0] - threshold)
+                self.differential_cross_section_interpolator = LinearNDInterpolator(
+                    np.column_stack((rise, table[:, 1])),
+                    self._differential_without_form_factor,
+                    rescale=True,
+                )
 
     # The tabulated cross sections at an energy above threshold (see
     # _redefine_interpolation_objects for the variables)
     def _interpolated_total(self, energy):
+        # A row at the energy itself is read as stored (a single row has no
+        # interpolator).
+        table = self.total_cross_section_table
+        at_energy = table[:, 0] == energy
+        if np.any(at_energy):
+            return float(table[at_energy, 1][0])
         rise = np.sqrt(energy - self.ups_case.Ethreshold)
         return float(rise * self.total_cross_section_interpolator(rise))
 
@@ -445,9 +438,12 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
             exit(0)
 
         if self.always_interpolate:
-            # check if energy is within table range
-
-            if interpolator is None or inputs[0] > interp_table[-1, 0]:
+            # Fill the table up to the energy if it does not reach it. A row at
+            # the energy itself is read whatever else the table holds: filling
+            # around a single prefilled row would first compute every row of
+            # the energy grid below it.
+            at_row = bool(np.any(interp_table[:, 0] == inputs[0]))
+            if not at_row and (interpolator is None or inputs[0] > interp_table[-1, 0]):
                 print(
                     "Requested interpolation at %2.2f GeV. Either this is above the table boundary or the interpolator doesn't yet exist. Filling %s table"
                     % (inputs[0], mode)
@@ -462,7 +458,7 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
                     interpolator = self.total_cross_section_interpolator
                 elif mode == "differential":
                     interpolator = self.differential_cross_section_interpolator
-            elif inputs[0] < interp_table[0, 0]:
+            elif not at_row and inputs[0] < interp_table[0, 0]:
                 print(
                     "Requested interpolation at %2.2f GeV below table boundary. Requring calculation"
                     % inputs[0]
@@ -562,13 +558,23 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
     # (FillTableAtEnergy, and tables saved by earlier versions), so below the
     # neighbouring rows' lowest point a triangle of the triangulation spans
     # distant rows and returns a finite but wrong value.
+    #
+    # Nor may z lie above the highest point of either row. FillTableAtEnergy
+    # stops before z = 1, and a row read alone would hold its last value up to
+    # Q2max, where dsigma/dQ2 of coherent helicity-conserving scattering falls
+    # steeply: at 0.115 GeV and z = 0.9999 (last point at z = 0.990) that
+    # value is 91 times the amplitude. Above that point dsigma/dQ2 is computed.
     def _rows_support(self, energy, z):
         rows = self._row_energies
+        if len(rows) == 0:
+            return False
         lower, upper, close_above_threshold = self._bracketing_rows(rows, energy)
         if not (energy - self.interp_tolerance * energy < rows[lower] <= energy <= rows[upper]
                 < energy + self.interp_tolerance * energy):
             return False
-        return close_above_threshold and z >= max(self._row_lowest_z[lower], self._row_lowest_z[upper])
+        lowest_z = max(self._row_lowest_z[lower], self._row_lowest_z[upper])
+        highest_z = min(self._row_highest_z[lower], self._row_highest_z[upper])
+        return close_above_threshold and lowest_z <= z <= highest_z
 
     def FillTableAtEnergy(
         self, E: float, total: bool = True, diff: bool = True, factor: float = 0.8
@@ -946,12 +952,18 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
         self._count_direct_evaluation("total")
         xsec = self._total_xsec(energy)
         if not self.always_interpolate:
-            # this mode tabulates the energies that are asked for; the other
-            # keeps to the rows of FillInterpolationTables
+            # This mode tabulates the energies that are asked for; the other
+            # keeps to the rows of FillInterpolationTables. A row added here is
+            # checked against its neighbours, as in FillTableAtEnergy
+            # (_refine_total_rows). Where the Q2 range of a heavy fermion moves
+            # through the dips of the coherent form factor, unchecked rows 2%
+            # apart are read up to 43% low between them, here and in every
+            # reader of the saved table.
             self.total_cross_section_table = np.vstack(
                 (self.total_cross_section_table, [[energy, xsec]])
             )
             self._redefine_interpolation_objects(total=True)
+            self._refine_total_rows(energy)
         return xsec
 
     def InteractionThreshold(self, interaction):

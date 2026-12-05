@@ -258,6 +258,69 @@ def test_differential_is_read_from_a_row_at_its_energy(helicity):
     assert integral / _reference_total(xs, energy) == pytest.approx(1.0, rel=1e-3, abs=0)
 
 
+@pytest.mark.parametrize("helicity", ["conserving", "flipping"])
+def test_a_single_prefilled_row_is_read_without_filling_the_grid(helicity):
+    """With one row filled at an energy, a lookup at that energy reads the row:
+    it neither computes the cross section nor fills the energy grid below it."""
+    module = _module()
+    ups = _coherent_ups_case(0.106, helicity)
+    xs = module.PyDarkNewsCrossSection(ups)
+    target = xs.GetPossibleTargets()[0]
+    energy = 0.30
+    xs.FillTableAtEnergy(energy)
+    differential_points = len(xs.differential_cross_section_table)
+    total_rows = len(xs.total_cross_section_table)
+    assert total_rows == 1
+
+    row = xs.differential_cross_section_table
+    q2min, q2max = xs._q2_limits(energy)
+    for z, stored in row[[1, 150, len(row) - 2], 1:]:
+        value = xs.DifferentialCrossSection(ParticleType.NuMu, target, energy, q2min + z * (q2max - q2min))
+        assert value == pytest.approx(stored, rel=1e-9, abs=0)
+    assert xs.TotalCrossSection(ParticleType.NuMu, energy, target) == xs.total_cross_section_table[0, 1]
+
+    assert len(xs.differential_cross_section_table) == differential_points
+    assert len(np.unique(xs.differential_cross_section_table[:, 0])) == 1
+    assert len(xs.total_cross_section_table) == total_rows
+    assert xs.direct_evaluation_counts() == {"total": 0, "differential": 0, "invalid": 0}
+
+
+@pytest.mark.parametrize("helicity", ["conserving", "flipping"])
+def test_differential_above_the_last_stored_z_is_computed(helicity):
+    """Above the last z of a row, up to Q2max, dsigma/dQ2 is the amplitude's, not the row's last value.
+
+    Rows stop before z = 1. In the conserving channel at 0.115 GeV the last
+    point is at z = 0.990, and holding its value above it would give 91 times
+    the amplitude at z = 0.9999.
+    """
+    module = _module()
+    ups = _coherent_ups_case(0.106, helicity)
+    xs = module.PyDarkNewsCrossSection(ups)
+    target = xs.GetPossibleTargets()[0]
+    for energy in (0.115, 0.120, 0.300):
+        xs.FillTableAtEnergy(energy)
+    table = xs.differential_cross_section_table
+    for energy in (0.115, 0.120, 0.300):
+        last_z = table[table[:, 0] == energy, 1].max()
+        assert last_z < 1
+        q2min, q2max = _two_body_q2_limits(energy, ups.m_ups, ups.MA)
+        before = xs.direct_evaluation_counts()["differential"]
+        zs = last_z + (1 - last_z) * np.array([1e-3, 0.5, 0.99])
+        for z in zs:
+            q2 = q2min + z * (q2max - q2min)
+            value = xs.DifferentialCrossSection(ParticleType.NuMu, target, energy, q2)
+            assert value == pytest.approx(module._as_density(xs._dxsec_dQ2(energy, q2)), rel=1e-12, abs=0)
+        assert xs.direct_evaluation_counts()["differential"] == before + len(zs)
+
+        # the interval above the last point integrates to the amplitude's integral
+        low, high = q2min + last_z * (q2max - q2min), q2max
+        nodes, weights = np.polynomial.legendre.leggauss(32)
+        q2 = 0.5 * (high - low) * nodes + 0.5 * (high + low)
+        public = sum(w * xs.DifferentialCrossSection(ParticleType.NuMu, target, energy, x) for x, w in zip(q2, weights))
+        reference, _ = integrate.quad(lambda x: xs._dxsec_dQ2(energy, x), low, high, epsabs=0, epsrel=1e-10)
+        assert 0.5 * (high - low) * public == pytest.approx(reference, rel=1e-6, abs=0)
+
+
 def _heavy_fermion_ups_case(helicity):
     """numu -> N5 (1 GeV) on Ar40 through a 600 MeV Z'; at threshold Q2 is 1 GeV^2, in the dips of the form factor."""
     model = dn.model.ThreePortalModel(m4=0.1, m5=1.0, mzprime=0.6, Umu4=0.001602, Umu5=0.0033912,
@@ -311,6 +374,35 @@ def test_tables_follow_the_form_factor_dips_of_a_heavy_fermion(helicity):
                 q2 = math.exp(0.5 * (b - a) * x + 0.5 * (a + b))
                 integral += 0.5 * (b - a) * w * q2 * xs.DifferentialCrossSection(ParticleType.NuMu, target, energy, q2)
         assert integral == pytest.approx(reference, rel=1e-2, abs=0)
+
+
+@pytest.mark.parametrize("helicity", ["conserving", "flipping"])
+def test_requested_totals_follow_the_form_factor_dips_and_are_saved_so(helicity, tmp_path):
+    """Totals asked for one energy at a time are checked between rows like filled ones.
+
+    Without always_interpolate each requested energy becomes a row. Asked for
+    2% apart above the threshold of a 1 GeV fermion, unchecked rows would read
+    the total at 1.044 GeV 43% low, here and in a cross section that loads the
+    saved table.
+    """
+    module = _module()
+    ups = _heavy_fermion_ups_case(helicity)
+    xs = module.PyDarkNewsCrossSection(ups, always_interpolate=False)
+    target = xs.GetPossibleTargets()[0]
+    for k in range(7):
+        energy = ups.Ethreshold * (1 + 1e-6) * 1.02**k
+        assert xs.TotalCrossSection(ParticleType.NuMu, energy, target) == pytest.approx(
+            _reference_total_with_dips(xs, energy), rel=1e-6, abs=0)
+    # saved before the energies below are asked for (each would become a row)
+    xs.save_to_table(str(tmp_path), total=True, diff=False)
+    loaded = module.PyDarkNewsCrossSection(ups)
+    loaded.load_from_table(str(tmp_path))
+    energies = (1.044042036, 1.064922877, 1.086221334, 1.130104676)
+    for energy in energies:
+        reference = _reference_total_with_dips(xs, energy)
+        assert loaded.TotalCrossSection(ParticleType.NuMu, energy, target) == pytest.approx(reference, rel=1e-2, abs=0)
+        assert xs.TotalCrossSection(ParticleType.NuMu, energy, target) == pytest.approx(reference, rel=1e-2, abs=0)
+    assert loaded.direct_evaluation_counts()["total"] == 0
 
 
 @pytest.mark.parametrize("helicity", ["conserving", "flipping"])
