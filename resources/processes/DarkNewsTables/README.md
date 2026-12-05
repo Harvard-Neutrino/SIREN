@@ -68,9 +68,12 @@ polarization instead: the lepton pair is drawn from, and weighted with,
   m_Z' / m_N and on the boost.
 - An HNL made by an antineutrino decays, by CP, like the HNL of the opposite
   helicity with l- and l+ exchanged. A Majorana HNL has both charge
-  channels. For a massive daughter the two interfere; the interference is
-  included for a real coupling, in the convention of DarkNews's Majorana
-  width, and left out with a warning for a complex one.
+  channels. For a massive daughter their amplitudes are combined with the
+  vertex `γ^μ (g P_L − g* P_R)`, where g is the daughter–parent coupling Dih.
+  Re(g²) contributes to the width and the angular distribution. Im(g²)
+  gives a signed lepton azimuthal asymmetry for a polarized parent with
+  both vector and axial lepton couplings. It integrates to zero in the
+  width. Generation and weighting use the same distribution.
 - The h' has spin 0 and decays isotropically. The photon of N -> nu gamma has no
   second decay.
 

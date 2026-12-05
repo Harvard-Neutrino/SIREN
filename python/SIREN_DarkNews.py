@@ -93,6 +93,21 @@ class PyDarkNewsInteractionCollection:
                 print("Directory '%s' cannot be created" % self.table_dir)
                 exit(0)
 
+        # The model arguments as model_parameters.json holds them: that file
+        # says which model the tables of a directory belong to. JSON has no
+        # complex numbers, so a complex argument (a transition coupling with a
+        # phase) is written as {"real": ..., "imag": ...}, and as a plain
+        # number when its imaginary part is zero, which is what directories
+        # written for a real coupling hold.
+        manifest = {}
+        for key, value in self.models.model_args_dict.items():
+            if isinstance(value, (complex, np.complexfloating)):
+                if value.imag == 0:
+                    value = float(value.real)
+                else:
+                    value = {"real": float(value.real), "imag": float(value.imag)}
+            manifest[key] = value
+
         if table_dir_exists:
             # Ensure that the model requested matches the model file already in the dictionary
             if param_file is not None:
@@ -104,7 +119,8 @@ class PyDarkNewsInteractionCollection:
                 os.path.join(self.table_dir, "model_parameters.json"),
             ) as f:
                 _model_args_dict = json.load(f)
-                assert self.models.model_args_dict == _model_args_dict
+                if manifest != _model_args_dict:
+                    raise ValueError("The DarkNews table directory belongs to a different model")
         else:
             # Write a file to the directory containing infomration on the parameters used to create the model
             if param_file is not None:
@@ -113,7 +129,7 @@ class PyDarkNewsInteractionCollection:
                 os.system(command)
             # Dump the model arguments
             with open(os.path.join(self.table_dir, "model_parameters.json"), "w") as f:
-                json.dump(self.models.model_args_dict, f)
+                json.dump(manifest, f)
 
         # One cross section per upscattering case. Its tables, and a pickle of
         # the whole object, live in a sub-directory named after the case.
