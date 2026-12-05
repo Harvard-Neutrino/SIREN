@@ -76,5 +76,20 @@ polarization instead: the lepton pair is drawn from, and weighted with,
   width. Generation and weighting use the same distribution.
 - The h' has spin 0 and decays isotropically. The photon of N -> nu gamma has no
   second decay.
+- A massive daughter (N5 -> N4 Z') is given its helicity, for its own decay.
+  The helicity is the physical one along its direction of flight in the lab,
+  drawn with the share |M|^2 gives it at the sampled directions of the parent
+  spin and the daughter, summed over the Z' polarizations. Its correlation
+  with the directions of the two leptons is not kept. The density of a record
+  that stores this helicity is the density of that helicity; a record without
+  one (any record made before this was added) keeps the density summed over
+  the two. With an h' or a photon, and in the three-body decay through
+  off-shell mediators, a massive daughter gets no helicity and decays as an
+  unpolarized particle.
 
 Samples made before this change have isotropic Z' decays.
+
+A record belongs to a decay only if its parent and its daughter have the
+decay's masses and, with a mediator on shell, its lepton pair has the
+mediator's mass. Any other record has density zero, so two models that differ
+in one of these masses do not weight each other's events.

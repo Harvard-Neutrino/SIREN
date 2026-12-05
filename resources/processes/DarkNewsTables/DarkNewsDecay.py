@@ -325,6 +325,8 @@ class PyDarkNewsDecay(DarkNewsDecay):
                 exit(0)
 
             boson = np.array(record.secondary_momenta[gamma_idx], dtype=float)
+            # the daughter is the other of the two secondaries
+            Pnu = np.array(record.secondary_momenta[1 - gamma_idx], dtype=float)
 
         elif isinstance(self.dec_case, FermionDileptonDecay):
             lepminus_idx = -1
@@ -358,6 +360,16 @@ class PyDarkNewsDecay(DarkNewsDecay):
         width = self.TotalDecayWidth(record)
         if width == 0:
             return 0
+        # The parent and the daughter are on their mass shells. A record in
+        # which one of them has another mass (one of a model with other
+        # masses) is not a decay of this parent to this final state. The
+        # tolerance is that of the three-body variables: rounding under boosts
+        # moves a mass squared by about 1e-15 E^2.
+        tolerance = 1e-9 * PN[0] ** 2
+        if abs(_dot(PN, PN) - self.dec_case.m_parent**2) > tolerance:
+            return 0
+        if abs(_dot(Pnu, Pnu) - self.dec_case.m_daughter**2) > tolerance:
+            return 0
         # Only the shape is taken from DarkNews, so that the differential width
         # integrates to TotalDecayWidth and the final-state density to one,
         # whatever share of the parents this helicity case describes. The shape
@@ -367,19 +379,24 @@ class PyDarkNewsDecay(DarkNewsDecay):
         if self._two_body_boson_mass() is not None:
             # On shell, the lepton pair has the mediator's mass. A record whose
             # pair has another mass (one of a model with another mediator mass)
-            # is not a final state of this decay. The tolerance is that of the
-            # three-body variables: rounding under boosts moves the pair's mass
-            # squared by about 1e-15 E^2.
+            # is not a final state of this decay either.
             if isinstance(self.dec_case, FermionDileptonDecay):
                 dec = self.dec_case
                 mediator_mass = dec.mzprime if dec.vector_on_shell else dec.mhprime
-                if abs(_dot(boson, boson) - mediator_mass**2) > 1e-9 * PN[0] ** 2:
+                if abs(_dot(boson, boson) - mediator_mass**2) > tolerance:
                     return 0
             _, cos_boson = _rest_frame_energy_and_cosine(PN, self.dec_case.m_parent, boson)
             shape = self._two_body_shape(cos_boson)
             if isinstance(self.dec_case, FermionDileptonDecay) and self.dec_case.vector_on_shell:
                 # times the density of the l- direction given the Z' (below)
                 shape = shape * self._zprime_lepton_density(PN, Pnu, Plepminus, Plepplus)
+                # A massive daughter sampled here carries its helicity, and the
+                # density is then the one of that helicity. A record without a
+                # stored helicity is not conditioned.
+                helicities = record.secondary_helicities
+                if self.dec_case.m_daughter > 0 and len(helicities) > 0 and helicities[nu_idx] != 0:
+                    sign = +1 if helicities[nu_idx] > 0 else -1
+                    shape = shape * self._daughter_helicity_probability(PN, Pnu, sign)
         else:
             # For a parent made by an antineutrino, DarkNews's l- is the
             # record's l+ and the reverse (_leptons_exchanged says why).
@@ -433,6 +450,25 @@ class PyDarkNewsDecay(DarkNewsDecay):
     #   decays, by CP, like the parent of the same h_parent with l- and l+
     #   exchanged. This matters only when cA != 0.
     #
+    # A massive daughter N' decays in turn, and how depends on its helicity.
+    # Summed over the Z' polarizations, the rate of N -> N' Z' to an N' with
+    # the spin four-vector s_k is proportional to
+    #
+    #     [K.Q + 2 (K.q)(Q.q) / m_Z'^2] / 2      for each channel (Q, exchange),
+    #
+    # with K = k - m_k s_k, or K = k + m_k s_k for a channel with the leptons
+    # exchanged, plus, for the interference of a Majorana parent's channels,
+    #
+    #     Re(g^2)/|g|^2 { 3 m_N m_k + (s.s_k) [2 (P.q)(k.q) / m_Z'^2 - k.P]
+    #                     - (k.s)(P.s_k) (m_N^2 + m_k^2) / m_Z'^2 }
+    #     + Im(g^2)/|g|^2 det(k, s_k, P, s) (m_N^2 - m_k^2) / m_Z'^2.
+    #
+    # The two helicities of the N' (s_k and -s_k) add up to <W> / C of the
+    # l- density below. _daughter_helicity_probability is the share of one of
+    # them, and the sampler stores a helicity drawn with it. This follows the
+    # helicity of the N' with its direction; its correlation with the
+    # directions of the two leptons is not kept.
+    #
     # The density of a final state is the Z' angular shape (_two_body_shape)
     # times the density of the l- direction given the Z', W / (4 pi <W>) per
     # unit solid angle, where <W> is the mean of W over the l- direction. That
@@ -479,6 +515,7 @@ class PyDarkNewsDecay(DarkNewsDecay):
                         (cv**2 + ca**2) * dec.mzprime**2 + 2 * (cv**2 - 2 * ca**2) * dec.mm**2),
                     in_plane=phase.real * spin_coefficient,
                     out_of_plane=phase.imag * spin_coefficient,
+                    phase=phase,
                 )
         return SimpleNamespace(cv=cv, ca=ca, m_lepton=dec.mm, m_zprime=dec.mzprime, channels=channels,
                                interference=interference)
@@ -522,6 +559,40 @@ class PyDarkNewsDecay(DarkNewsDecay):
         if not mean > 0:
             raise ValueError("Z' -> l- l+ density with a vanishing normalization")
         return w / (4.0 * np.pi * mean)
+
+    # Probability that the massive daughter N' of N -> N' Z' (Z' on shell) has
+    # the helicity `helicity` (+1 or -1), given the lab momenta of the N and
+    # the N' (the formula is in the comment above _zprime_decay). The helicity
+    # is the physical one of the N' or N'-bar along its direction of flight in
+    # the lab, which is what the decay of the N' reads from its record.
+    def _daughter_helicity_probability(self, parent, daughter, helicity):
+        dec = self.dec_case
+        m, m_k, m_zprime = dec.m_parent, dec.m_daughter, dec.mzprime
+        zprime = self._zprime_decay(_flight_axis(parent))
+        to_rest = -parent[1:] / m
+        P = np.array([m, 0.0, 0.0, 0.0])
+        k = _boost(daughter, to_rest)
+        q = P - k
+        # the spin four-vector of positive helicity, (|k|, E k^) / m_k in the lab
+        lab_spin = np.concatenate([[np.linalg.norm(daughter[1:])], daughter[0] * _flight_axis(daughter)]) / m_k
+        s_k = _boost(lab_spin, to_rest)
+
+        rates = {}
+        for sign in (+1, -1):
+            rate = 0.0
+            for Q, exchange in zprime.channels:
+                K = k + sign * m_k * s_k if exchange else k - sign * m_k * s_k
+                rate += 0.5 * (_dot(K, Q) + 2.0 * _dot(K, q) * _dot(Q, q) / m_zprime**2)
+            term = zprime.interference
+            if term is not None:
+                s = term.spin
+                rate += term.phase.real * (
+                    3.0 * m * m_k
+                    + sign * _dot(s, s_k) * (2.0 * _dot(P, q) * _dot(k, q) / m_zprime**2 - _dot(k, P))
+                    - sign * _dot(k, s) * _dot(P, s_k) * (m**2 + m_k**2) / m_zprime**2)
+                rate += term.phase.imag * sign * np.linalg.det([k, s_k, P, s]) * (m**2 - m_k**2) / m_zprime**2
+            rates[sign] = max(rate, 0.0)  # a rate of zero can come out as a rounding error below it
+        return rates[helicity] / (rates[+1] + rates[-1])
 
     # DarkNews's differential width of N -> nu X, X a photon or a Z' or h' on
     # shell, as a function of the cosine of the angle of X in the parent's rest
@@ -865,6 +936,8 @@ class PyDarkNewsDecay(DarkNewsDecay):
     # uniform. Then Z' -> l- l+ from W given the Z' (_sample_zprime_leptons),
     # or h' -> l- l+ isotropic in the rest frame of the h' (spin 0). Momenta
     # are built in the parent's rest frame and boosted to the lab at the end.
+    # A massive daughter of N -> N' Z' is given its helicity
+    # (_daughter_helicity_probability); with an h' or a photon it is not.
     def _sample_two_body(self, record, random):
         dec = self.dec_case
         m_boson = self._two_body_boson_mass()
@@ -902,6 +975,11 @@ class PyDarkNewsDecay(DarkNewsDecay):
         secondaries[index["lepton_minus"]].mass = dec.mm
         secondaries[index["lepton_plus"]].four_momentum = _boost(lepton_plus, to_lab)
         secondaries[index["lepton_plus"]].mass = dec.mp
+        if dec.vector_on_shell and dec.m_daughter > 0:
+            # the helicity of the massive daughter, for its own decay, drawn
+            # after the momenta (one more random number per decay)
+            negative = self._daughter_helicity_probability(parent, _boost(daughter, to_lab), -1)
+            secondaries[index["daughter"]].helicity = -0.5 if random.Uniform(0, 1) < negative else 0.5
 
     # Z' -> l- l+ given the Z' (boson) and the daughter, both in the parent's rest
     # frame; returns l- and l+ in that frame. The l- direction n in the Z' rest

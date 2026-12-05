@@ -367,6 +367,57 @@ def test_on_shell_density_is_zero_off_the_mediator_mass(mediator):
                 assert decay.FinalStateProbability(foreign) == 0
 
 
+def _heavy_daughter_case(kind, parent_mass, daughter_mass):
+    """N5 -> N4 X with the given masses of N5 and N4. X is a Z' or an h' of
+    0.12 GeV on shell (-> e+ e-), a photon, or an e+ e- pair through a Z' of
+    1.25 GeV off shell."""
+    if kind == "photon":
+        model = dn.model.GenericHNLModel(m4=daughter_mass, m5=parent_mass, mu_tr_45=6e-7, HNLtype="dirac")
+        return dn.processes.FermionSinglePhotonDecay(
+            nu_parent=dn.pdg.neutrino5, nu_daughter=dn.pdg.neutrino4, h_parent=+1, TheoryModel=model)
+    if kind == "vector":
+        # the model of the review that found this: a Majorana pair with a complex coupling
+        model = dn.model.GenericHNLModel(m4=daughter_mass, m5=parent_mass, mzprime=0.120, d_45=0.6 + 0.8j,
+                                         deV=1e-3, deA=4e-4, HNLtype="majorana")
+    elif kind == "scalar":
+        model = dn.model.GenericHNLModel(m4=daughter_mass, m5=parent_mass, mzprime=1.25, mhprime=0.120, s_45=1.0,
+                                         deS=1e-3, HNLtype="dirac")
+    else:
+        model = dn.model.GenericHNLModel(m4=daughter_mass, m5=parent_mass, mzprime=1.25, d_45=1.0, deV=1e-3,
+                                         HNLtype="dirac")
+    return dn.processes.FermionDileptonDecay(
+        nu_parent=dn.pdg.neutrino5, nu_daughter=dn.pdg.neutrino4, final_lepton1=dn.pdg.electron,
+        final_lepton2=-dn.pdg.electron, h_parent=+1, TheoryModel=model)
+
+
+@pytest.mark.parametrize("masses", [((0.300, 0.100), (0.300, 0.150)), ((0.300, 0.100), (0.350, 0.100))],
+                         ids=["daughter", "parent"])
+@pytest.mark.parametrize("kind", ["vector", "scalar", "photon", "off shell"])
+def test_density_is_zero_off_the_parent_or_daughter_mass(kind, masses):
+    """A record whose parent or heavy daughter has another mass than the decay's has density zero; its own records keep theirs.
+
+    Two models that differ only in the mass of the N4 (0.10 and 0.15 GeV), or
+    only in the mass of the N5 (0.30 and 0.35 GeV), each decay an N5 of 1 GeV
+    and of 100 GeV, and each weights both records.
+    """
+    module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
+    for energy in (1.0, 100.0):
+        decays, records = [], []
+        for parent_mass, daughter_mass in masses:
+            decay = module.PyDarkNewsDecay(_heavy_daughter_case(kind, parent_mass, daughter_mass))
+            module.assign_helicity_cases([decay], ParticleType.NuMu)
+            record = _hnl_record(decay, +0.5, energy)
+            sampled = siren.dataclasses.CrossSectionDistributionRecord(record)
+            decay.SampleFinalState(sampled, siren.utilities.SIREN_random(234))
+            sampled.finalize(record)
+            decays.append(decay)
+            records.append(record)
+        for own, other in ((0, 1), (1, 0)):
+            assert decays[own].FinalStateProbability(records[own]) > 0
+            assert decays[own].DifferentialDecayWidth(records[other]) == 0
+            assert decays[own].FinalStateProbability(records[other]) == 0
+
+
 def _three_body_events(case, unit, energy, cos_parent, phi_parent):
     """Final states of N -> l- l+ nu from DarkNews's generator, and its integrand there.
 

@@ -687,6 +687,185 @@ def test_complex_transition_through_resource_and_controller(tmp_path):
         PyDarkNewsInteractionCollection(table_dir=directory, projectile_type=ParticleType.NuMu, **args)
 
 
+# ------------------------------------------- the helicity of a massive daughter
+def _eta_along(direction):
+    """The two-spinor of spin up along `direction`."""
+    sigma = sum(_SIG[i] * direction[i] for i in range(3))
+    return np.linalg.eigh(sigma)[1][:, 1]
+
+
+def _daughter_helicity_rates(case, parent, daughter, parent_helicity, antiparticle):
+    """|M|^2 of N -> N' Z' for the helicities (-1, +1) of the N', summed over the
+    Z' polarizations, with explicit spinors in the lab.
+
+    `parent` and `daughter` are lab momenta; the helicities are spins along the
+    directions of flight in the lab (z for a parent at rest). The vertex is the
+    one of _spinor_msq: gamma^mu P_L for a Dirac N, gamma^mu (g P_L - g* P_R)
+    for a Majorana N, and vbar(P) gamma^mu P_L v(k) for the N-bar of a Dirac N.
+    """
+    def direction(p):
+        return p[1:] / np.linalg.norm(p[1:]) if np.linalg.norm(p[1:]) > 0 else np.array([0.0, 0.0, 1.0])
+
+    parent_spin = np.sign(parent_helicity) * direction(parent)
+    if str(case.HNLtype).lower() == "majorana":
+        vertex = case.Dih * _PL - np.conj(case.Dih) * _PR
+    else:
+        vertex = _PL
+    rates = []
+    for sign in (-1, +1):
+        daughter_spin = sign * direction(daughter)
+        rate = 0.0
+        for eps in _polarizations(parent - daughter, case.mzprime):
+            if antiparticle:
+                # a v spinor of physical spin along n has the two-spinor of spin along -n
+                amplitude = (_bar(_v(parent, case.m_parent, _eta_along(-parent_spin))) @ _slash(eps) @ vertex
+                             @ _v(daughter, case.m_daughter, _eta_along(-daughter_spin)))
+            else:
+                amplitude = (_bar(_u(daughter, case.m_daughter, _eta_along(daughter_spin))) @ _slash(eps) @ vertex
+                             @ _u(parent, case.m_parent, _eta_along(parent_spin)))
+            rate += abs(amplitude) ** 2
+        rates.append(rate)
+    return np.array(rates)
+
+
+def _daughter_index(record):
+    return next(i for i, kind in enumerate(record.signature.secondary_types) if kind not in NEGATIVE + POSITIVE)
+
+
+DIRAC_HEAVY_DAUGHTER = {"hnl_type": "dirac", "axial": 0.4, "m4": 0.30, "mzprime": 0.12, "daughter_mass": 0.10}
+HEAVY_DAUGHTER_CASES = {
+    "dirac nu": (ParticleType.NuMu, DIRAC_HEAVY_DAUGHTER),
+    "dirac nubar": (ParticleType.NuMuBar, DIRAC_HEAVY_DAUGHTER),
+    "majorana nu": (ParticleType.NuMu, MAJORANA_HEAVY_DAUGHTER),
+    "majorana nubar": (ParticleType.NuMuBar, MAJORANA_HEAVY_DAUGHTER),
+    "majorana nu mixed phase": (ParticleType.NuMu, dict(MAJORANA_HEAVY_DAUGHTER, vertex=0.6+0.8j)),
+    "majorana nubar mixed phase": (ParticleType.NuMuBar, dict(MAJORANA_HEAVY_DAUGHTER, vertex=0.6+0.8j)),
+    "majorana nu imaginary": (ParticleType.NuMu, dict(MAJORANA_HEAVY_DAUGHTER, vertex=1j)),
+}
+
+
+@pytest.mark.parametrize("at_rest", [False, True], ids=["in flight", "at rest"])
+@pytest.mark.parametrize("helicity", [-0.5, +0.5])
+@pytest.mark.parametrize("case", list(HEAVY_DAUGHTER_CASES))
+def test_density_with_a_daughter_helicity_is_its_spinor_share(case, helicity, at_rest):
+    """The density of a record that stores the helicity of the massive daughter
+    is the density without it times the share of that helicity, and the share
+    is the one of explicit spinors. The two helicities add up to the density
+    without a helicity, so records made before the helicity was stored keep
+    their weights."""
+    beam, options = HEAVY_DAUGHTER_CASES[case]
+    decay = _selected_decay(_load(), lambda h: _vector_case(h, **options), beam, helicity)
+    antiparticle = options["hnl_type"] == "dirac" and beam == ParticleType.NuMuBar
+    rng = np.random.default_rng(57 + int(4 * helicity) + 10 * at_rest)
+    for _ in range(8):
+        point = (rng.uniform(-0.95, 0.95), rng.uniform(0, 2 * np.pi), rng.uniform(-1, 1), rng.uniform(0, 2 * np.pi))
+        record = _record_at(decay, helicity, at_rest, *point)
+        index = _daughter_index(record)
+        expected = _daughter_helicity_rates(
+            decay.dec_case, np.array(record.primary_momentum), np.array(record.secondary_momenta[index]),
+            helicity, antiparticle)
+        expected /= expected.sum()
+        unconditioned = decay.FinalStateProbability(record)
+        shares = []
+        for stored in (-0.5, +0.5):
+            helicities = [0.0] * len(record.signature.secondary_types)
+            helicities[index] = stored
+            record.secondary_helicities = helicities
+            shares.append(decay.FinalStateProbability(record) / unconditioned)
+        assert sum(shares) == pytest.approx(1.0, rel=1e-12)
+        np.testing.assert_allclose(shares, expected, rtol=1e-9, atol=1e-12)
+
+
+@pytest.mark.parametrize("case", ["dirac nubar", "majorana nu mixed phase"])
+def test_sampled_daughter_helicity_follows_its_share(case):
+    """Sampled decays store the helicity of the massive daughter, with the
+    probability the density gives it at the sampled momenta."""
+    beam, options = HEAVY_DAUGHTER_CASES[case]
+    decay = _selected_decay(_load(), lambda h: _vector_case(h, **options), beam, +0.5)
+    _, records = _sample(decay, +0.5, False, 2000, seed=311)
+    stored, positive_share = [], []
+    for record in records:
+        index = _daughter_index(record)
+        helicities = list(record.secondary_helicities)
+        stored.append(helicities[index])
+        assert stored[-1] in (-0.5, +0.5)
+        # the share of the stored helicity: the density with it over the density without
+        with_helicity = decay.FinalStateProbability(record)
+        helicities[index] = 0.0
+        record.secondary_helicities = helicities
+        share = with_helicity / decay.FinalStateProbability(record)
+        positive_share.append(share if stored[-1] > 0 else 1 - share)
+    stored, positive_share = np.array(stored), np.array(positive_share)
+    # both helicities are common enough for the comparison to mean something
+    assert 0.05 < positive_share.mean() < 0.95
+    error = math.sqrt(np.sum(positive_share * (1 - positive_share))) / len(stored)
+    assert abs(np.mean(stored > 0) - positive_share.mean()) < 4 * error
+
+
+def test_cascade_second_decay_follows_the_daughter_helicity(tmp_path):
+    """N5 -> N4 Z' followed by N4 -> nu Z': the Z' of the second decay follows the
+    helicity that the first decay gives the N4.
+
+    A Dirac N5 (0.3 GeV) at rest with spin +z decays to an N4 (0.1 GeV) and a
+    Z' (0.03 GeV). Explicit spinors give the N4 negative helicity in 99.72 % of
+    the decays. An N4 of helicity h emits its Z' with the angular distribution
+    (1 + h a cos) / 2 about its direction of flight, a = (1 - 2 r^2) / (1 + 2 r^2)
+    with r = m_Z' / m_N4, so the mean cosine is h a / 3: -0.2303 for this
+    mixture, and zero for an N4 of unknown helicity.
+    """
+    N4, N5 = ParticleType.N4, ParticleType.N5
+    _, decays, _, _ = siren.resources.load_processes(
+        "DarkNewsTables", primary_type=ParticleType.NuMu, table_name=str(tmp_path / "tables"),
+        HNLtype="dirac", m6=0.800, m5=0.300, m4=0.100, mzprime=0.030, d_45=1.0, d_mu4=1e-4, d_mu5=1e-4,
+        deV=1e-3, duV=1e-3, ddV=1e-3, deA=4e-4, decay_product="e+e-", nuclear_targets=["Ar40"])
+    first = next(d for d in decays[N5] if d.dec_case.m_daughter == 0.100 and d.dec_case.h_parent == +1)
+
+    # the reference share of negative helicity, from spinors, by quadrature over the N4 direction
+    momentum = math.sqrt((0.3**2 - (0.1 + 0.03) ** 2) * (0.3**2 - (0.1 - 0.03) ** 2)) / (2 * 0.3)
+    rates = np.zeros(2)
+    for cos, weight in zip(*np.polynomial.legendre.leggauss(12)):
+        daughter = np.array([math.hypot(momentum, 0.1), momentum * math.sqrt(1 - cos**2), 0.0, momentum * cos])
+        rates += weight * _daughter_helicity_rates(first.dec_case, np.array([0.3, 0.0, 0.0, 0.0]), daughter, +0.5, False)
+    share = rates[0] / rates.sum()
+    assert share == pytest.approx(0.99717639, abs=1e-8)
+
+    count = 3000
+    stored, cosines = [], []
+    for seed in range(count):
+        record = _parent_record(first, +0.5, True)
+        sampled = siren.dataclasses.CrossSectionDistributionRecord(record)
+        first.SampleFinalState(sampled, siren.utilities.SIREN_random(1000 + seed))
+        sampled.finalize(record)
+        index = [int(kind) for kind in record.signature.secondary_types].index(int(N4))
+        stored.append(record.secondary_helicities[index])
+
+        # the N4 decays through the case that its stored helicity selects
+        second_record = siren.dataclasses.InteractionRecord()
+        second_record.primary_mass = 0.100
+        second_record.primary_momentum = record.secondary_momenta[index]
+        second_record.primary_helicity = record.secondary_helicities[index]
+        widths = []
+        for second in decays[N4]:
+            second_record.signature = second.GetPossibleSignatures()[0]
+            widths.append(second.TotalDecayWidthAllFinalStates(second_record))
+        assert sorted(widths)[0] == 0 and sorted(widths)[-1] > 0
+        second = decays[N4][int(np.argmax(widths))]
+        second_record.signature = second.GetPossibleSignatures()[0]
+        sampled = siren.dataclasses.CrossSectionDistributionRecord(second_record)
+        second.SampleFinalState(sampled, siren.utilities.SIREN_random(500000 + seed))
+        sampled.finalize(second_record)
+        cosines.append(_angles(second_record)[0])
+    stored, cosines = np.array(stored), np.array(cosines)
+
+    assert abs(np.mean(stored < 0) - share) < 4 * math.sqrt(share * (1 - share) / count)
+    asymmetry = (1 - 2 * 0.3**2) / (1 + 2 * 0.3**2)  # r = 0.03 / 0.1
+    expected = (1 - 2 * share) * asymmetry / 3
+    assert expected == pytest.approx(-0.23033, abs=1e-5)
+    error = cosines.std() / math.sqrt(count)
+    assert abs(expected) > 10 * error
+    assert abs(cosines.mean() - expected) < 4 * error
+
+
 @pytest.mark.parametrize("beam", [ParticleType.NuMu, ParticleType.NuMuBar], ids=["nu", "nubar"])
 @pytest.mark.parametrize("helicity", [-0.5, +0.5])
 def test_majorana_heavy_daughter_sampling_follows_the_density(helicity, beam, recwarn):
