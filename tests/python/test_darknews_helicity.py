@@ -26,8 +26,8 @@ DARKNEWS_DIR = os.path.join(
     "processes",
     "DarkNewsTables",
 )
-M_UPS = 0.1  # GeV
-M_TARGET = 37.2155  # GeV
+M_UPS = 0.1  # GeV, the upscattered fermion
+M_TARGET = 37.2155  # GeV, Ar40
 
 
 class _Particle:
@@ -43,6 +43,9 @@ class _Particle:
 
 
 def _cross_section(h_upscattered, scale, projectile=14):
+    """PyDarkNewsCrossSection of a stand-in DarkNews case: `projectile` (PDG code)
+    + Ar40 -> N4 + Ar40, coherent, in the helicity case h_upscattered, with
+    dsigma/dQ2 = scale / (1 + Q2 / 0.01 GeV^2)^2 and sigma = scale * E."""
     path = os.path.join(DARKNEWS_DIR, "DarkNewsCrossSection.py")
     if not os.path.isfile(path):
         pytest.skip("DarkNewsCrossSection.py not present")
@@ -68,7 +71,8 @@ def _cross_section(h_upscattered, scale, projectile=14):
 
 
 def _upscattering_record(cross_section, stored_helicity, beam_helicity=-0.5, energy=0.3, q2=1e-3):
-    """nu + target (at rest) -> fermion + target at momentum transfer q2."""
+    """nu + target (at rest) -> fermion + target at momentum transfer q2 (GeV^2),
+    with stored_helicity on the fermion (0: none stored)."""
     e3 = energy - q2 / (2.0 * M_TARGET)
     p3 = math.sqrt(e3**2 - M_UPS**2)
     cos = (energy * e3 - 0.5 * (q2 + M_UPS**2)) / (energy * p3)
@@ -87,6 +91,8 @@ def _upscattering_record(cross_section, stored_helicity, beam_helicity=-0.5, ene
 
 @pytest.mark.parametrize("beam,hnl", [(14, ParticleType.N4), (-14, ParticleType.N4Bar)])
 def test_signature_lists_the_secondaries(beam, hnl):
+    """The secondaries are the HNL the beam makes (N4 from a neutrino, N4Bar from
+    an antineutrino, N4 from either for a Majorana HNL) and the recoiling nucleus."""
     xs = _cross_section(-1, 1e-40, beam)
     signature = xs.GetPossibleSignatures()[0]
     assert list(signature.secondary_types) == [hnl, ParticleType.Ar40Nucleus]
@@ -96,6 +102,7 @@ def test_signature_lists_the_secondaries(beam, hnl):
 
 
 def test_hydrogen_target_preserves_outgoing_proton():
+    """On hydrogen the target is the H nucleus and the recoil a proton."""
     xs = _cross_section(-1, 1e-40)
     proton = SimpleNamespace(pdgid=2212, name="proton")
     xs.ups_case.nuclear_target = proton
@@ -106,6 +113,9 @@ def test_hydrogen_target_preserves_outgoing_proton():
 
 
 def test_unsigned_antineutrino_record_requires_legacy_model():
+    """An antineutrino record whose HNL is N4 has density zero for a cross section
+    that makes N4Bar, and is accepted with signed_hnl=False, the convention in
+    which the HNL is N4 from either beam."""
     xs = _cross_section(-1, 1e-40, projectile=-14)
     record = _upscattering_record(xs, stored_helicity=0.5, beam_helicity=0.5)
     assert xs.DifferentialCrossSection(record) > 0
@@ -146,6 +156,7 @@ def test_production_density_follows_the_stored_case(projectile, beam_record_has_
     """A record labelled with the physical helicity gets the density of the case that made it."""
     conserving, flipping = _cross_section(-1, 1e-40, projectile), _cross_section(+1, 5.5e-39, projectile)
     q2 = 1e-3
+    # dsigma/dQ2 of each case at q2, by h_upscattered
     density = {-1: 1e-40 / (1.0 + q2 / 0.01) ** 2, +1: 5.5e-39 / (1.0 + q2 / 0.01) ** 2}
     beam_helicity = (-0.5 if projectile > 0 else +0.5) if beam_record_has_helicity else 0.0
     for sampled, other in ((conserving, flipping), (flipping, conserving)):

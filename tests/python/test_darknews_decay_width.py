@@ -33,10 +33,11 @@ DARKNEWS_DIR = os.path.join(
     "DarkNewsTables",
 )
 
-HBARC_GEV_M = 1.973269804e-16
+HBARC_GEV_M = 1.973269804e-16  # hbar c in GeV m
 
 
 def _load(name, module_name):
+    """`name`.py of the source tree as a module; skips if it is absent or does not load."""
     path = os.path.join(DARKNEWS_DIR, f"{name}.py")
     if not os.path.isfile(path):
         pytest.skip(f"{name}.py not present")
@@ -46,7 +47,10 @@ def _load(name, module_name):
         pytest.skip(f"could not load {name}: {exc}")
 
 
+# ------------------------------------------- on-shell width and helicity cases
 def _decay_case(h_parent, hnl_type="dirac", m4=0.106, mzprime=0.030):
+    """DarkNews's N4 -> nu e- e+ for h_parent in the three-portal benchmark
+    (masses in GeV); the default masses put the Z' on shell."""
     model = dn.model.ThreePortalModel(
         m4=m4, mzprime=mzprime, Umu4=math.sqrt(2.0e-10), UD4=1.0, epsilon=8e-4, gD=2.0, HNLtype=hnl_type
     )
@@ -61,6 +65,7 @@ def _decay_case(h_parent, hnl_type="dirac", m4=0.106, mzprime=0.030):
 
 
 def _chiral_vector_width(g2, m_parent, m_vector):
+    """Gamma(N -> nu V) of the module docstring, with g^2 = g2."""
     r2 = (m_vector / m_parent) ** 2
     return g2 * m_parent**3 / (32.0 * math.pi * m_vector**2) * (1.0 - r2) ** 2 * (1.0 + 2.0 * r2)
 
@@ -68,6 +73,7 @@ def _chiral_vector_width(g2, m_parent, m_vector):
 @pytest.mark.parametrize("hnl_type,channels", [("dirac", 1.0), ("majorana", 2.0)])
 @pytest.mark.parametrize("m4,mzprime", [(0.106, 0.030), (0.42, 0.030), (0.15, 0.12)])
 def test_on_shell_vector_width(hnl_type, channels, m4, mzprime):
+    """The width of one helicity case is Gamma(N -> nu V), with g = Dih, times the number of charge channels."""
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
     case = _decay_case(-1, hnl_type, m4, mzprime)
     assert case.vector_on_shell and case.scalar_off_shell
@@ -79,9 +85,11 @@ def test_on_shell_vector_width(hnl_type, channels, m4, mzprime):
 
 
 def _helicity_pair(module, projectile_helicity=-0.5, case=None):
+    """{h_parent: decay} for the two helicity cases of `case` (default _decay_case),
+    set up as every entry point sets them up for parents made by the beam of
+    projectile_helicity: -1/2 a nu_mu, +1/2 a nu_mu-bar, None unknown."""
     case = case or _decay_case
     decays = {h: module.PyDarkNewsDecay(case(h)) for h in (-1, +1)}
-    # as every entry point sets them up
     projectile = None if projectile_helicity is None else (
         ParticleType.NuMu if projectile_helicity < 0 else ParticleType.NuMuBar)
     module.assign_helicity_cases(list(decays.values()), projectile)
@@ -89,6 +97,7 @@ def _helicity_pair(module, projectile_helicity=-0.5, case=None):
 
 
 def _hnl_record(decay, helicity, energy=1.0):
+    """The parent of `decay` with physical `helicity` (0: none stored) and `energy` GeV, along z."""
     record = siren.dataclasses.InteractionRecord()
     record.signature = decay.GetPossibleSignatures()[0]
     record.primary_mass = decay.dec_case.m_parent
@@ -99,7 +108,8 @@ def _hnl_record(decay, helicity, energy=1.0):
 
 
 def _upscattered_helicity(h_upscattered, projectile_helicity):
-    """HNL helicity as PyDarkNewsCrossSection.SecondaryHelicities stores it."""
+    """HNL helicity as PyDarkNewsCrossSection.SecondaryHelicities stores it, for the
+    upscattering case h_upscattered and the beam of projectile_helicity (as in _helicity_pair)."""
     xs_module = _load("DarkNewsCrossSection", "siren_test_darknews_cross_section_width")
     projectile = SimpleNamespace(pdgid=14 if projectile_helicity < 0 else -14)
     xs = xs_module.PyDarkNewsCrossSection(SimpleNamespace(h_upscattered=h_upscattered, nu_projectile=projectile))
@@ -110,6 +120,8 @@ def _upscattered_helicity(h_upscattered, projectile_helicity):
 @pytest.mark.parametrize("projectile_helicity", [-0.5, 0.5])
 @pytest.mark.parametrize("h_upscattered", [-1, +1])
 def test_parent_decays_through_its_own_helicity_case(h_upscattered, projectile_helicity):
+    """An upscattered HNL decays through the helicity case that matches it, with the
+    full width, and its native decay length is beta gamma c tau of that width."""
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
     decays = _helicity_pair(module, projectile_helicity)
     width = decays[-1].HelicityStateWidth()
@@ -133,6 +145,7 @@ def test_parent_decays_through_its_own_helicity_case(h_upscattered, projectile_h
 
 
 def test_untracked_helicity_is_treated_as_unpolarized():
+    """A parent without a stored helicity (0) gets half of each case's width."""
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
     decays = _helicity_pair(module)
     width = decays[-1].HelicityStateWidth()
@@ -141,7 +154,18 @@ def test_untracked_helicity_is_treated_as_unpolarized():
     assert decays[+1].TotalDecayWidth(record) == pytest.approx(0.5 * width, rel=1e-6, abs=0)
 
 
+def test_unpolarized_without_a_projectile():
+    """Without a beam to relate the stored helicity to h_parent, every parent gets half of each case's width."""
+    module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
+    decays = _helicity_pair(module, projectile_helicity=None)
+    width = decays[-1].HelicityStateWidth()
+    for helicity in (-0.5, 0.0, +0.5):
+        record = _hnl_record(decays[-1], helicity)
+        assert [d.TotalDecayWidth(record) for d in decays.values()] == pytest.approx([0.5 * width, 0.5 * width], rel=1e-6, abs=0)
+
+
 def test_width_is_computed_once(monkeypatch):
+    """The width of a decay case is computed once, however often it is asked for."""
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
     decay = _helicity_pair(module)[-1]
     calls = []
@@ -160,6 +184,7 @@ def test_width_is_computed_once(monkeypatch):
 
 
 def test_helicity_cases_survive_pickling():
+    """The helicity cases keep their set-up and widths through a pickle."""
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
     decays = list(_helicity_pair(module).values())
     record = _hnl_record(decays[0], helicity=-0.5)  # helicity conserving from a neutrino
@@ -172,6 +197,35 @@ def test_helicity_cases_survive_pickling():
         record) == pytest.approx(length, rel=1e-12, abs=0)
 
 
+@pytest.mark.parametrize("projectile,expected_parent,expected_daughter", [
+    (ParticleType.NuMu, ParticleType.N4, ParticleType.NuLight),
+    (ParticleType.NuMuBar, ParticleType.N4Bar, ParticleType.NuLightBar),
+])
+@pytest.mark.parametrize("helicity", [-0.5, 0.5, 0.0])
+def test_mixed_beams_keep_the_single_beam_lifetime(projectile, expected_parent, expected_daughter, helicity):
+    """Decays of both beams in one collection give a parent the decay length of its
+    own beam's decays. With signed_hnl=False the parent is recorded as N4 and
+    keeps that length."""
+    module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
+    nu = _helicity_pair(module, -0.5)
+    antinu = _helicity_pair(module, 0.5)
+    own = nu if projectile == ParticleType.NuMu else antinu
+    record = _hnl_record(own[-1], helicity)
+    assert record.signature.primary_type == expected_parent
+    assert record.signature.secondary_types[0] == expected_daughter
+    mixed = siren.interactions.InteractionCollection(expected_parent, [*nu.values(), *antinu.values()])
+    separate = siren.interactions.InteractionCollection(expected_parent, list(own.values()))
+    length = mixed.TotalDecayLengthAllFinalStates(record)
+    assert length > 0 and math.isfinite(length)
+    assert length == pytest.approx(separate.TotalDecayLengthAllFinalStates(record), rel=1e-14, abs=0)
+
+    module.assign_helicity_cases(list(own.values()), projectile, signed_hnl=False)
+    unsigned_record = _hnl_record(own[-1], helicity)
+    assert unsigned_record.signature.primary_type == ParticleType.N4
+    assert separate.TotalDecayLengthAllFinalStates(unsigned_record) == pytest.approx(length, rel=1e-14, abs=0)
+
+
+# -------------------------------------------------------- two-body densities
 def _boost(p, beta):
     """Boost the four-vector p = (E, px, py, pz) by the velocity beta."""
     b2 = float(np.dot(beta, beta))
@@ -189,7 +243,7 @@ def _two_body_record(decay, helicity, cost, energy=1.0, lepton_direction=(0.0, 1
     case = decay.dec_case
     m_parent = case.m_parent
     if not hasattr(case, "vector_on_shell"):
-        m_x = 0.0
+        m_x = 0.0  # a photon
     else:
         m_x = case.mzprime if case.vector_on_shell else case.mhprime
     p_star = (m_parent**2 - m_x**2) / (2.0 * m_parent)
@@ -199,7 +253,9 @@ def _two_body_record(decay, helicity, cost, energy=1.0, lepton_direction=(0.0, 1
     if m_x == 0:
         visible = {ParticleType.Gamma: _boost([p_star, *(p_star * direction)], to_lab)}
     else:
-        m_e = case.mm  # the decay's own lepton mass: W notices an off-shell pair
+        # the decay's own lepton mass, so that the pair has the mediator's mass
+        # (the density is zero off it)
+        m_e = case.mm
         p_e = math.sqrt(m_x**2 / 4.0 - m_e**2)
         x_velocity = p_star / math.sqrt(p_star**2 + m_x**2) * direction
         n = np.asarray(lepton_direction, dtype=float)
@@ -226,6 +282,7 @@ def _lepton_directions(decay):
 
 
 def _photon_case(h_parent, hnl_type="dirac"):
+    """DarkNews's N4 (106 MeV) -> nu gamma through a transition magnetic moment."""
     model = dn.model.GenericHNLModel(m4=0.106, mu_tr_mu4=6e-7, HNLtype=hnl_type)
     return dn.processes.FermionSinglePhotonDecay(
         nu_parent=dn.pdg.neutrino4, nu_daughter=dn.pdg.nulight, h_parent=h_parent, TheoryModel=model)
@@ -261,13 +318,14 @@ def test_angular_density_integrates_to_one(case, helicity):
     assert integral == pytest.approx(1.0, rel=1e-9, abs=0)
 
 
-def _on_shell_mediator_case(mediator, lepton_couplings):
-    """N4 -> nu X with X a 30 MeV Z' or h' on shell, which then goes to e+ e- through the given couplings."""
+def _on_shell_mediator_case(mediator, lepton_couplings, mass=0.030):
+    """N4 (106 MeV) -> nu X with X a Z' or h' of `mass` GeV on shell, which then
+    goes to e+ e- through the given couplings."""
     if mediator == "vector":
-        model = dn.model.GenericHNLModel(m4=0.106, mzprime=0.030, d_mu4=1e-4, HNLtype="dirac", **lepton_couplings)
+        model = dn.model.GenericHNLModel(m4=0.106, mzprime=mass, d_mu4=1e-4, HNLtype="dirac", **lepton_couplings)
     else:
         model = dn.model.GenericHNLModel(
-            m4=0.106, mzprime=1.25, mhprime=0.030, s_mu4=1e-4, HNLtype="dirac", **lepton_couplings)
+            m4=0.106, mzprime=1.25, mhprime=mass, s_mu4=1e-4, HNLtype="dirac", **lepton_couplings)
     return dn.processes.FermionDileptonDecay(
         nu_parent=dn.pdg.neutrino4, nu_daughter=dn.pdg.nulight, final_lepton1=dn.pdg.electron,
         final_lepton2=-dn.pdg.electron, h_parent=-1, TheoryModel=model)
@@ -324,23 +382,16 @@ def test_visible_channel_is_closed_without_a_mediator_lepton_coupling(mediator, 
         decay = module.PyDarkNewsDecay(case)
         module.assign_helicity_cases([decay], ParticleType.NuMu)
         record = _two_body_record(decay, 0.0, 0.3)
-        widths[name] = (decay.TotalDecayWidthAllFinalStates(ParticleType.N4), decay.TotalDecayWidth(record),
-                        decay.DifferentialDecayWidth(record), decay.FinalStateProbability(record))
-    parent, visible, differential, probability = widths["uncoupled"]
-    assert parent > 0 and parent == widths["coupled"][0]
-    assert (visible, differential, probability) == (0.0, 0.0, 0.0)
-    assert widths["coupled"][1] == parent and widths["coupled"][3] > 0
-
-
-def _on_shell_case(mediator, mass):
-    """N4 -> nu X(-> e+ e-) with a Z' or h' of the given mass on shell."""
-    if mediator == "vector":
-        model = dn.model.GenericHNLModel(m4=0.106, mzprime=mass, d_mu4=1e-4, deV=1e-3, HNLtype="dirac")
-    else:
-        model = dn.model.GenericHNLModel(m4=0.106, mzprime=1.25, mhprime=mass, s_mu4=1e-4, deS=1e-3, HNLtype="dirac")
-    return dn.processes.FermionDileptonDecay(
-        nu_parent=dn.pdg.neutrino4, nu_daughter=dn.pdg.nulight, final_lepton1=dn.pdg.electron,
-        final_lepton2=-dn.pdg.electron, h_parent=-1, TheoryModel=model)
+        widths[name] = {"parent": decay.TotalDecayWidthAllFinalStates(ParticleType.N4),
+                        "visible": decay.TotalDecayWidth(record),
+                        "differential": decay.DifferentialDecayWidth(record),
+                        "probability": decay.FinalStateProbability(record)}
+    uncoupled_widths, coupled_widths = widths["uncoupled"], widths["coupled"]
+    parent = uncoupled_widths["parent"]
+    assert parent > 0 and parent == coupled_widths["parent"]
+    assert (uncoupled_widths["visible"], uncoupled_widths["differential"],
+            uncoupled_widths["probability"]) == (0.0, 0.0, 0.0)
+    assert coupled_widths["visible"] == parent and coupled_widths["probability"] > 0
 
 
 # Pairs of mediator masses and the parent energies at which their records are
@@ -364,9 +415,10 @@ def test_on_shell_density_is_zero_off_the_mediator_mass(mediator, masses, energi
     pair's mass.
     """
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
+    lepton_couplings = {"vector": dict(deV=1e-3), "scalar": dict(deS=1e-3)}[mediator]
     decays = {}
     for mass in masses:
-        decay = module.PyDarkNewsDecay(_on_shell_case(mediator, mass))
+        decay = module.PyDarkNewsDecay(_on_shell_mediator_case(mediator, lepton_couplings, mass))
         module.assign_helicity_cases([decay], ParticleType.NuMu)
         decays[mass] = decay
     for mass, other_mass in (masses, masses[::-1]):
@@ -389,13 +441,13 @@ def _heavy_daughter_case(kind, parent_mass, daughter_mass):
         return dn.processes.FermionSinglePhotonDecay(
             nu_parent=dn.pdg.neutrino5, nu_daughter=dn.pdg.neutrino4, h_parent=+1, TheoryModel=model)
     if kind == "vector":
-        # the model of the review that found this: a Majorana pair with a complex coupling
+        # a Majorana pair with a complex coupling, whose two charge channels interfere
         model = dn.model.GenericHNLModel(m4=daughter_mass, m5=parent_mass, mzprime=0.120, d_45=0.6 + 0.8j,
                                          deV=1e-3, deA=4e-4, HNLtype="majorana")
     elif kind == "scalar":
         model = dn.model.GenericHNLModel(m4=daughter_mass, m5=parent_mass, mzprime=1.25, mhprime=0.120, s_45=1.0,
                                          deS=1e-3, HNLtype="dirac")
-    else:
+    else:  # "off shell"
         model = dn.model.GenericHNLModel(m4=daughter_mass, m5=parent_mass, mzprime=1.25, d_45=1.0, deV=1e-3,
                                          HNLtype="dirac")
     return dn.processes.FermionDileptonDecay(
@@ -436,6 +488,7 @@ def test_density_is_zero_off_the_parent_or_daughter_mass(kind, masses, energies)
             assert decays[own].FinalStateProbability(records[other]) == 0
 
 
+# ------------------------------------------- three-body decays (off-shell Z')
 def _three_body_events(case, unit, energy, cos_parent, phi_parent):
     """Final states of N -> l- l+ nu from DarkNews's generator, and its integrand there.
 
@@ -460,6 +513,7 @@ def _three_body_events(case, unit, energy, cos_parent, phi_parent):
 
 
 def _three_body_record(decay, parent, lepton_minus, lepton_plus, daughter, helicity=0.0):
+    """The record of N -> e- e+ nu with these lab four-momenta, the parent of physical `helicity`."""
     record = siren.dataclasses.InteractionRecord()
     record.signature = decay.GetPossibleSignatures()[0]
     record.primary_mass = decay.dec_case.m_parent
@@ -471,6 +525,7 @@ def _three_body_record(decay, parent, lepton_minus, lepton_plus, daughter, helic
 
 
 def _off_shell_decay(module, h_parent=-1, hnl_type="dirac"):
+    """N4 (106 MeV) -> nu e- e+ through a 300 MeV Z' off shell, for parents from a nu_mu beam."""
     case = _decay_case(h_parent, hnl_type, mzprime=0.300)
     assert case.vector_off_shell and case.scalar_off_shell
     decay = module.PyDarkNewsDecay(case)
@@ -515,6 +570,8 @@ def test_off_shell_density_at_the_edge_of_phase_space(energy):
     decay._helicity_state_width = 1.0
 
     def densities(distance):
+        """SIREN's density and DarkNews's integrand at points `distance` from the
+        faces of the unit hypercube, where the generator makes momenta."""
         ends = (distance, 1.0 - distance)
         unit = np.array([(t, u, c3, phi34) for t in ends + (0.4,) for u in ends + (0.6,)
                          for c3 in ends + (0.3,) for phi34 in (0.0, 0.37, 0.5)])
@@ -536,6 +593,7 @@ def test_off_shell_density_at_the_edge_of_phase_space(energy):
 
 
 def test_off_shell_density_is_zero_outside_phase_space():
+    """A record whose e- e+ pair is heavier than the parent has density zero."""
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
     decay = _off_shell_decay(module)
     decay._helicity_state_width = 1.0
@@ -558,20 +616,12 @@ def test_off_shell_density_integrates_to_one():
                         for i in range(len(unit))])
     assert np.all(np.isfinite(density)) and np.all(density >= 0)
     # 4096 Sobol points and the VEGAS estimate of the width are each good to a
-    # few parts in a thousand; DarkNews's differential_width was 7% high on
-    # the points where it was finite
+    # few parts in a thousand; DarkNews's own differential_width is 7% high on
+    # the points where it is finite
     assert np.mean(density * volume) == pytest.approx(1.0, rel=0.01, abs=0)
 
 
-def test_unpolarized_without_a_projectile():
-    module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
-    decays = _helicity_pair(module, projectile_helicity=None)
-    width = decays[-1].HelicityStateWidth()
-    for helicity in (-0.5, 0.0, +0.5):
-        record = _hnl_record(decays[-1], helicity)
-        assert [d.TotalDecayWidth(record) for d in decays.values()] == pytest.approx([0.5 * width, 0.5 * width], rel=1e-6, abs=0)
-
-
+# ------------------------------------- explicit-spinor reference of the three-body density
 # Dirac matrices (Dirac representation, metric +,-,-,-) for the reference amplitude.
 _PAULI = (np.array([[0, 1], [1, 0]], complex), np.array([[0, -1j], [1j, 0]]), np.array([[1, 0], [0, -1]], complex))
 _GAMMA = [np.diag([1, 1, -1, -1]).astype(complex)] + [np.block([[np.zeros((2, 2)), s], [-s, np.zeros((2, 2))]]) for s in _PAULI]
@@ -674,7 +724,7 @@ def test_three_body_density_is_the_amplitude_of_the_parent(hnl_type, projectile,
     A parent made by an antineutrino decays through DarkNews's case of an N of
     the opposite helicity, and CP also exchanges e- and e+. Without the
     exchange, the density of an N-bar, and that of a polarized Majorana N from
-    an antineutrino beam, was off by factors 0.90 to 1.11 here (Z' and Z
+    an antineutrino beam, would be off by factors 0.90 to 1.11 here (Z' and Z
     interfere). A parent of unknown origin, or without a recorded helicity, is
     unpolarized.
     """
@@ -715,11 +765,13 @@ def test_majorana_three_body_density_does_not_depend_on_the_beam(helicity, at_re
         assert nu > 0 and nubar == pytest.approx(nu, rel=1e-10, abs=0)
 
 
+# ---------------------------------------- pickles of the older controller decay class
 def _old_controller_decay(module, estimate):
-    """An off-shell decay holding what the controller class stored before it shared this class.
-
-    That class kept the VEGAS estimate of the decay integral in decay_dict and
-    DarkNews's adaptive sampler in decay_integrator.
+    """An off-shell decay with the attributes that a pickle of the older
+    SIREN_DarkNews controller decay class carries: the VEGAS estimate of the
+    decay integral in decay_dict (`estimate`, None for none), DarkNews's
+    adaptive sampler in decay_integrator and the integral's normalization
+    (1.5e-24 GeV) in decay_norm.
     """
     vegas = pytest.importorskip("vegas")
     case = _decay_case(-1, mzprime=0.300)
@@ -732,6 +784,7 @@ def _old_controller_decay(module, estimate):
 
 
 def test_width_of_an_old_controller_pickle():
+    """The width is the stored estimate times the normalization: 2.0 x 1.5e-24 GeV."""
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
     decay = _old_controller_decay(module, {"diff_decay_rate_0": SimpleNamespace(mean=2.0)})
     restored = pickle.loads(pickle.dumps(decay))
@@ -741,12 +794,16 @@ def test_width_of_an_old_controller_pickle():
 
 
 def test_width_is_recomputed_without_a_stored_estimate():
+    """Without a stored estimate the width is DarkNews's total_width(), here a stand-in of 4e-24 GeV."""
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
     decay = _old_controller_decay(module, None)
     decay.dec_case.total_width = lambda: 4.0e-24
     assert decay.HelicityStateWidth() == pytest.approx(4.0e-24, rel=1e-12, abs=0)
 
 
+# ------------------------------------- entry points: controller, loader, collections
+# The three-portal benchmark of _decay_case as entry-point settings: an N4 of
+# 106 MeV decaying to nu Z' (30 MeV, on shell) -> nu e+ e-.
 VECTOR_MODEL = dict(m4=0.106, mzprime=0.030, Umu4=math.sqrt(2.0e-10), UD4=1.0,
                     epsilon=8e-4, gD=2.0, HNLtype="dirac", decay_product="e+e-")
 
@@ -785,31 +842,6 @@ def test_controller_and_loader_share_the_decays(tmp_path, beam, hnl):
     assert controller.DN_min_decay_width == pytest.approx(from_loader[0].HelicityStateWidth(), rel=1e-6, abs=0)
 
 
-@pytest.mark.parametrize("projectile,expected_parent,expected_daughter", [
-    (ParticleType.NuMu, ParticleType.N4, ParticleType.NuLight),
-    (ParticleType.NuMuBar, ParticleType.N4Bar, ParticleType.NuLightBar),
-])
-@pytest.mark.parametrize("helicity", [-0.5, 0.5, 0.0])
-def test_mixed_beams_keep_the_single_beam_lifetime(projectile, expected_parent, expected_daughter, helicity):
-    module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
-    nu = _helicity_pair(module, -0.5)
-    antinu = _helicity_pair(module, 0.5)
-    own = nu if projectile == ParticleType.NuMu else antinu
-    record = _hnl_record(own[-1], helicity)
-    assert record.signature.primary_type == expected_parent
-    assert record.signature.secondary_types[0] == expected_daughter
-    mixed = siren.interactions.InteractionCollection(expected_parent, [*nu.values(), *antinu.values()])
-    separate = siren.interactions.InteractionCollection(expected_parent, list(own.values()))
-    length = mixed.TotalDecayLengthAllFinalStates(record)
-    assert length > 0 and math.isfinite(length)
-    assert length == pytest.approx(separate.TotalDecayLengthAllFinalStates(record), rel=1e-14, abs=0)
-
-    module.assign_helicity_cases(list(own.values()), projectile, signed_hnl=False)
-    unsigned_record = _hnl_record(own[-1], helicity)
-    assert unsigned_record.signature.primary_type == ParticleType.N4
-    assert separate.TotalDecayLengthAllFinalStates(unsigned_record) == pytest.approx(length, rel=1e-14, abs=0)
-
-
 def _collection(tmp_path, name, flavors, **settings):
     """PyDarkNewsInteractionCollection of the vector model on argon, built directly."""
     from siren.SIREN_DarkNews import PyDarkNewsInteractionCollection
@@ -818,14 +850,17 @@ def _collection(tmp_path, name, flavors, **settings):
 
 
 def _produced(collection):
+    """The HNL types that the collection's cross sections make."""
     return {xs.GetPossibleSignatures()[0].secondary_types[0] for xs in collection.cross_sections}
 
 
 def _decay_length(decays, record):
+    """Decay length (m) of the record's parent, from these decays together."""
     parent = record.signature.primary_type
     return siren.interactions.InteractionCollection(parent, list(decays)).TotalDecayLengthAllFinalStates(record)
 
 
+# (beam, the HNL it makes, the beam's helicity)
 NEUTRINO_BEAM = (ParticleType.NuMu, ParticleType.N4, -0.5)
 ANTINEUTRINO_BEAM = (ParticleType.NuMuBar, ParticleType.N4Bar, +0.5)
 
@@ -879,8 +914,9 @@ def test_unsigned_dirac_parent_from_both_beams_has_one_unpolarized_set(tmp_path)
         assert length == pytest.approx(_decay_length(single.decays, record), rel=1e-12, abs=0)
 
 
-# On-shell Z' (two-body, then Z' -> e- e+) and off-shell Z and Z' (three-body).
-# Each three-body decay case integrates its own width, to about a percent.
+# name: (settings, relative tolerance of decay lengths between collections), for
+# an on-shell Z' (two-body, then Z' -> e- e+) and off-shell Z and Z' (three-body).
+# Each three-body decay case integrates its own width by VEGAS, to about a percent.
 MAJORANA_MODELS = {
     "on-shell Z'": (dict(HNLtype="majorana"), 1e-12),
     "off-shell": (dict(HNLtype="majorana", m4=0.15, mzprime=1.25), 3e-2),
@@ -943,6 +979,9 @@ def test_collection_without_a_beam_is_unpolarized(tmp_path):
     (ParticleType.N4, ParticleType.NuMu, -.5), (ParticleType.N4Bar, ParticleType.NuMuBar, .5),
 ])
 def test_decay_only_beam_and_identity(tmp_path, parent, projectile, expected):
+    """InputDarkNewsDecay sets up the two helicity cases of the given parent, polarized
+    by the given projectile (expected: its helicity) and unpolarized without one; the
+    set-up survives a pickle. A parent with the beam's helicity decays through h_parent = -1."""
     from siren.SIREN_Controller import SIREN_Controller
     controller = SIREN_Controller(1, experiment="CCM")
     # nu_flavors plays no part in a decay-only setup: without a projectile the parent is unpolarized
@@ -966,6 +1005,8 @@ def test_decay_only_beam_and_identity(tmp_path, parent, projectile, expected):
     ("majorana", True, None), ("dirac", False, None), ("dirac", True, ParticleType.NuMu),
 ])
 def test_decay_only_incompatible_antiparent(tmp_path, mode, signed, projectile):
+    """A decay-only N4Bar is refused for a Majorana HNL, with signed_hnl=False and
+    with a neutrino projectile, before a table directory is written."""
     from siren.SIREN_Controller import SIREN_Controller
     controller = SIREN_Controller(1, experiment="CCM")
     with pytest.raises(ValueError, match="signed_hnl|Majorana|antineutrino"):

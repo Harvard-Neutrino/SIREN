@@ -35,11 +35,12 @@ DARKNEWS_DIR = os.path.join(
     "DarkNewsTables",
 )
 
-M_AR40 = 37.21554066538719
-M_PROTON = 0.93827208816
+M_AR40 = 37.21554066538719  # GeV
+M_PROTON = 0.93827208816  # GeV
 
 
 def _module():
+    """DarkNewsCrossSection.py of the source tree as a module; skips if it is absent or does not load."""
     path = os.path.join(DARKNEWS_DIR, "DarkNewsCrossSection.py")
     if not os.path.isfile(path):
         pytest.skip("DarkNewsCrossSection.py not present")
@@ -61,15 +62,13 @@ def _two_body_q2_limits(energy, m, M):
     return float(2 * p1 * (e3 - p3) - m * m), float(2 * p1 * (e3 + p3) - m * m)
 
 
-def _threshold(m, M):
-    return m + m * m / (2.0 * M)
-
-
 @pytest.mark.parametrize("m,M", [(0.020, M_AR40), (0.106, M_AR40), (0.0005, M_AR40), (0.106, M_PROTON), (0.42, M_PROTON)])
 @pytest.mark.parametrize("above_threshold", [1e-5, 1e-3, 0.01, 0.5, 10.0, 200.0])
 def test_q2_limits_are_the_two_body_limits(m, M, above_threshold):
+    """Q2Min and Q2Max are the two-body limits, at E - Ethreshold from 1e-5 to 200 times Ethreshold."""
     xs = _module().PyDarkNewsCrossSection(SimpleNamespace(m_ups=m, MA=M))
-    energy = _threshold(m, M) * (1.0 + above_threshold)
+    threshold = m + m * m / (2.0 * M)
+    energy = threshold * (1.0 + above_threshold)
     record = siren.dataclasses.InteractionRecord()
     record.primary_momentum = [energy, 0.0, 0.0, energy]
     q2min, q2max = _two_body_q2_limits(energy, m, M)
@@ -82,6 +81,8 @@ def test_q2_limits_are_the_two_body_limits(m, M, above_threshold):
 
 
 def _coherent_ups_case(m4, helicity, mzprime=0.030):
+    """DarkNews's coherent nu_mu Ar40 -> N4 Ar40 in the three-portal benchmark, for
+    N4 and Z' masses in GeV and the "conserving" or "flipping" helicity case."""
     model = dn.model.ThreePortalModel(
         m4=m4, mzprime=mzprime, Umu4=math.sqrt(2.0e-10), UD4=1.0, epsilon=8e-4, gD=2.0, HNLtype="dirac")
     return dn.processes.UpscatteringProcess(
@@ -350,9 +351,9 @@ def _reference_total_with_dips(xs, energy):
 def test_tables_follow_the_form_factor_dips_of_a_heavy_fermion(helicity):
     """For a 1 GeV fermion the tabulated total and dsigma/dQ2 stay within 1% of the amplitude's integral.
 
-    The energies are those where the tables were up to 43% (total) and 26%
-    (integrated dsigma/dQ2) off, from the second interval above threshold to
-    30% above it.
+    The energies run from the second interval above threshold to 30% above it.
+    There, tables that do not follow the dips are off by up to 43% (total) and
+    26% (integrated dsigma/dQ2).
     """
     module = _module()
     ups = _heavy_fermion_ups_case(helicity)
@@ -419,7 +420,7 @@ def test_rows_at_or_below_threshold_are_not_kept(helicity):
 
     for energy in (1.10 * threshold, 1.12 * threshold, 1.14 * threshold):
         xs.FillTableAtEnergy(energy)
-    # a zero row at threshold, as an earlier revision stored it, is left out
+    # a zero row at threshold, which a saved table may hold, is left out
     xs.total_cross_section_table = np.vstack(([threshold, 0.0], xs.total_cross_section_table))
     xs._redefine_interpolation_objects(total=True)
     assert np.all(xs.total_cross_section_table[:, 0] > threshold)

@@ -40,39 +40,46 @@ DARKNEWS_DIR = os.path.join(
 )
 
 # The benchmark: a 106 MeV Dirac HNL and a 30 MeV Z' that decays to e+ e-.
-M4 = 0.106
-M_ZPRIME = 0.030
-PARENT_ENERGY = 1.0
+M4 = 0.106  # GeV
+M_ZPRIME = 0.030  # GeV
+PARENT_ENERGY = 1.0  # GeV
 # The parent flies off the z axis, so that the rest frame is not built along z.
 PARENT_DIRECTION = np.array([0.48, -0.36, 0.80])
 
+# The charged leptons l- and l+ of the decays, e or mu
 NEGATIVE = (ParticleType.EMinus, ParticleType.MuMinus)
 POSITIVE = (ParticleType.EPlus, ParticleType.MuPlus)
 
 
 # ----------------------------------------------------------------- decay cases
 def _load():
+    """DarkNewsDecay.py of the source tree, as a module."""
     path = os.path.join(DARKNEWS_DIR, "DarkNewsDecay.py")
     return _util.load_module("siren_test_darknews_zprime_polarization", path)
 
 
-def _vector_case(h_parent, hnl_type="dirac", axial=None, lepton="electron", m4=M4, mzprime=M_ZPRIME,
+def _vector_case(h_parent, hnl_type="dirac", axial=None, lepton="electron", parent_mass=M4, mzprime=M_ZPRIME,
                  daughter_mass=None, vertex=None):
-    """N4 -> nu Z'(-> l- l+) with the Z' on shell; axial sets Da = axial * Dv.
-    With daughter_mass, the decay is N5 -> N4 Z' instead: a parent of mass m4
-    and a heavy daughter."""
+    """DarkNews's decay N -> nu Z'(-> l- l+), the Z' on shell, for h_parent (masses in GeV).
+
+    Without daughter_mass: N4 -> nu Z' in the three-portal benchmark. With
+    daughter_mass: N5 -> N4 Z', the N4 of daughter_mass, through the
+    three-portal mixings, or through the transition coupling d_45 = vertex
+    (which may be complex) when vertex is given. axial sets the Z' lepton
+    couplings to Da = axial * Dv; lepton is "electron" or "muon".
+    """
     mixing = math.sqrt(2.0e-10)
     lepton = getattr(dn.pdg, lepton)
     if daughter_mass is None:
-        model = dn.model.ThreePortalModel(m4=m4, mzprime=mzprime, Umu4=mixing, UD4=1.0,
+        model = dn.model.ThreePortalModel(m4=parent_mass, mzprime=mzprime, Umu4=mixing, UD4=1.0,
                                           epsilon=8e-4, gD=2.0, HNLtype=hnl_type)
         parent, daughter = dn.pdg.neutrino4, dn.pdg.nulight
     elif vertex is not None:
-        model = dn.model.GenericHNLModel(m4=daughter_mass, m5=m4, mzprime=mzprime, d_45=vertex,
+        model = dn.model.GenericHNLModel(m4=daughter_mass, m5=parent_mass, mzprime=mzprime, d_45=vertex,
                                          deV=1e-3, deA=(axial or 0) * 1e-3, HNLtype=hnl_type)
         parent, daughter = dn.pdg.neutrino5, dn.pdg.neutrino4
     else:
-        model = dn.model.ThreePortalModel(m4=daughter_mass, m5=m4, mzprime=mzprime, Umu4=mixing, Umu5=mixing,
+        model = dn.model.ThreePortalModel(m4=daughter_mass, m5=parent_mass, mzprime=mzprime, Umu4=mixing, Umu5=mixing,
                                           UD4=math.sqrt(0.5), UD5=math.sqrt(0.5), epsilon=8e-4, gD=2.0,
                                           HNLtype=hnl_type)
         parent, daughter = dn.pdg.neutrino5, dn.pdg.neutrino4
@@ -86,6 +93,7 @@ def _vector_case(h_parent, hnl_type="dirac", axial=None, lepton="electron", m4=M
 
 
 def _scalar_case(h_parent):
+    """N4 -> nu h'(-> e+ e-), the h' on shell."""
     model = dn.model.GenericHNLModel(m4=M4, mhprime=M_ZPRIME, s_mu4=1e-3, deS=1e-5, HNLtype="dirac")
     return dn.processes.FermionDileptonDecay(
         nu_parent=dn.pdg.neutrino4, nu_daughter=dn.pdg.nulight, final_lepton1=dn.pdg.electron,
@@ -93,9 +101,25 @@ def _scalar_case(h_parent):
 
 
 def _photon_case(h_parent):
+    """N4 -> nu gamma through a transition magnetic moment."""
     model = dn.model.GenericHNLModel(m4=M4, mu_tr_mu4=6e-7, HNLtype="dirac")
     return dn.processes.FermionSinglePhotonDecay(
         nu_parent=dn.pdg.neutrino4, nu_daughter=dn.pdg.nulight, h_parent=h_parent, TheoryModel=model)
+
+
+def _parent_record(decay, helicity, at_rest):
+    """An HNL of physical `helicity`, with PARENT_ENERGY along PARENT_DIRECTION or at rest."""
+    record = siren.dataclasses.InteractionRecord()
+    record.signature = decay.GetPossibleSignatures()[0]
+    m = decay.dec_case.m_parent
+    record.primary_mass = m
+    if at_rest:
+        record.primary_momentum = [m, 0.0, 0.0, 0.0]
+    else:
+        momentum = math.sqrt(PARENT_ENERGY**2 - m**2)
+        record.primary_momentum = [PARENT_ENERGY, *(momentum * PARENT_DIRECTION / np.linalg.norm(PARENT_DIRECTION))]
+    record.primary_helicity = helicity
+    return record
 
 
 def _selected_decay(module, make_case, beam, helicity):
@@ -118,22 +142,8 @@ def _boost(p, gamma_beta):
 
 
 def _mdot(a, b):
+    """Minkowski product of four-vectors, metric (+,-,-,-)."""
     return a[0] * b[0] - a[1:] @ b[1:]
-
-
-def _parent_record(decay, helicity, at_rest):
-    """An HNL of physical `helicity`, with PARENT_ENERGY along PARENT_DIRECTION or at rest."""
-    record = siren.dataclasses.InteractionRecord()
-    record.signature = decay.GetPossibleSignatures()[0]
-    m = decay.dec_case.m_parent
-    record.primary_mass = m
-    if at_rest:
-        record.primary_momentum = [m, 0.0, 0.0, 0.0]
-    else:
-        momentum = math.sqrt(PARENT_ENERGY**2 - m**2)
-        record.primary_momentum = [PARENT_ENERGY, *(momentum * PARENT_DIRECTION / np.linalg.norm(PARENT_DIRECTION))]
-    record.primary_helicity = helicity
-    return record
 
 
 def _parent_frame(record):
@@ -222,11 +232,13 @@ _ETA = [np.array([1, 0], complex), np.array([0, 1], complex)]
 
 
 def _slash(k):
+    """gamma^mu k_mu."""
     k_lower = _METRIC @ k
     return sum(_GAMMA[mu] * k_lower[mu] for mu in range(4))
 
 
 def _bar(u):
+    """The Dirac adjoint u^dagger gamma^0."""
     return u.conj() @ _G0
 
 
@@ -319,6 +331,8 @@ def test_reference_spinors_and_polarizations():
 
 # --------------------------------------------------------------------- the tests
 def test_density_variables():
+    """An on-shell Z' has a density in its angle and the l- direction (its
+    polarization is followed); an h' or a photon in the boson angle alone."""
     module = _load()
     assert _selected_decay(module, _vector_case, ParticleType.NuMu, -0.5).DensityVariables() == "cost,cost_lepton,phi_lepton"
     assert _selected_decay(module, _scalar_case, ParticleType.NuMu, -0.5).DensityVariables() == "cost"
@@ -326,7 +340,8 @@ def test_density_variables():
 
 
 # N5 (0.30 GeV) -> N4 (0.10 GeV) Z' (0.12 GeV), Majorana
-MAJORANA_HEAVY_DAUGHTER = {"hnl_type": "majorana", "axial": 0.4, "m4": 0.30, "mzprime": 0.12, "daughter_mass": 0.10}
+MAJORANA_HEAVY_DAUGHTER = {"hnl_type": "majorana", "axial": 0.4, "parent_mass": 0.30, "mzprime": 0.12,
+                           "daughter_mass": 0.10}
 
 # name: (beam, options of _vector_case)
 SPINOR_CASES = {
@@ -343,7 +358,8 @@ SPINOR_CASES = {
     "majorana nubar mixed phase": (ParticleType.NuMuBar, dict(MAJORANA_HEAVY_DAUGHTER, vertex=0.6+0.8j)),
     "majorana conjugate phase": (ParticleType.NuMu, dict(MAJORANA_HEAVY_DAUGHTER, vertex=0.6-0.8j)),
     # muons, whose mass terms are not small: m_mu / m_Z' = 0.42
-    "dirac nubar V+A muons": (ParticleType.NuMuBar, {"axial": 0.4, "lepton": "muon", "m4": 0.5, "mzprime": 0.25}),
+    "dirac nubar V+A muons": (ParticleType.NuMuBar, {"axial": 0.4, "lepton": "muon", "parent_mass": 0.5,
+                                                      "mzprime": 0.25}),
 }
 
 
@@ -688,51 +704,8 @@ def test_complex_transition_through_resource_and_controller(tmp_path):
 
 
 # ------------------------------------------- the helicity of a massive daughter
-def _eta_along(direction):
-    """The two-spinor of spin up along `direction`."""
-    sigma = sum(_SIG[i] * direction[i] for i in range(3))
-    return np.linalg.eigh(sigma)[1][:, 1]
-
-
-def _daughter_helicity_rates(case, parent, daughter, parent_helicity, antiparticle):
-    """|M|^2 of N -> N' Z' for the helicities (-1, +1) of the N', summed over the
-    Z' polarizations, with explicit spinors in the lab.
-
-    `parent` and `daughter` are lab momenta; the helicities are spins along the
-    directions of flight in the lab (z for a parent at rest). The vertex is the
-    one of _spinor_msq: gamma^mu P_L for a Dirac N, gamma^mu (g P_L - g* P_R)
-    for a Majorana N, and vbar(P) gamma^mu P_L v(k) for the N-bar of a Dirac N.
-    """
-    def direction(p):
-        return p[1:] / np.linalg.norm(p[1:]) if np.linalg.norm(p[1:]) > 0 else np.array([0.0, 0.0, 1.0])
-
-    parent_spin = np.sign(parent_helicity) * direction(parent)
-    if str(case.HNLtype).lower() == "majorana":
-        vertex = case.Dih * _PL - np.conj(case.Dih) * _PR
-    else:
-        vertex = _PL
-    rates = []
-    for sign in (-1, +1):
-        daughter_spin = sign * direction(daughter)
-        rate = 0.0
-        for eps in _polarizations(parent - daughter, case.mzprime):
-            if antiparticle:
-                # a v spinor of physical spin along n has the two-spinor of spin along -n
-                amplitude = (_bar(_v(parent, case.m_parent, _eta_along(-parent_spin))) @ _slash(eps) @ vertex
-                             @ _v(daughter, case.m_daughter, _eta_along(-daughter_spin)))
-            else:
-                amplitude = (_bar(_u(daughter, case.m_daughter, _eta_along(daughter_spin))) @ _slash(eps) @ vertex
-                             @ _u(parent, case.m_parent, _eta_along(parent_spin)))
-            rate += abs(amplitude) ** 2
-        rates.append(rate)
-    return np.array(rates)
-
-
-def _daughter_index(record):
-    return next(i for i, kind in enumerate(record.signature.secondary_types) if kind not in NEGATIVE + POSITIVE)
-
-
-DIRAC_HEAVY_DAUGHTER = {"hnl_type": "dirac", "axial": 0.4, "m4": 0.30, "mzprime": 0.12, "daughter_mass": 0.10}
+# name: (beam, options of _vector_case); N5 (0.30 GeV) -> N4 (0.10 GeV) Z' (0.12 GeV)
+DIRAC_HEAVY_DAUGHTER = {"hnl_type": "dirac", "axial": 0.4, "parent_mass": 0.30, "mzprime": 0.12, "daughter_mass": 0.10}
 HEAVY_DAUGHTER_CASES = {
     "dirac nu": (ParticleType.NuMu, DIRAC_HEAVY_DAUGHTER),
     "dirac nubar": (ParticleType.NuMuBar, DIRAC_HEAVY_DAUGHTER),
@@ -744,19 +717,43 @@ HEAVY_DAUGHTER_CASES = {
 }
 
 
+def _eta_along(direction):
+    """The two-spinor of spin up along `direction`."""
+    sigma = sum(_SIG[i] * direction[i] for i in range(3))
+    return np.linalg.eigh(sigma)[1][:, 1]
+
+
+def _flight_direction(p):
+    """Direction of flight of a four-momentum; z for a body at rest (SIREN's convention)."""
+    return p[1:] / np.linalg.norm(p[1:]) if np.linalg.norm(p[1:]) > 0 else np.array([0.0, 0.0, 1.0])
+
+
+def _daughter_index(record):
+    """Index of the massive daughter among the secondaries (the one that is not a charged lepton)."""
+    return next(i for i, kind in enumerate(record.signature.secondary_types) if kind not in NEGATIVE + POSITIVE)
+
+
+def _with_daughter_helicity(record, helicity):
+    """The record with `helicity` stored on its massive daughter (0 on the leptons)."""
+    helicities = [0.0] * len(record.signature.secondary_types)
+    helicities[_daughter_index(record)] = helicity
+    record.secondary_helicities = helicities
+    return record
+
+
 def _daughter_helicity_rates_given_leptons(case, parent, daughter, lepton_minus, lepton_plus, parent_helicity,
                                            antiparticle):
     """|M|^2 of N -> N' Z'(-> l- l+) for the helicities (-1, +1) of the N', summed
     over the lepton spins, with explicit spinors in the lab. The Z' joins the
     two vertices coherently (summed over its polarizations in the amplitude).
 
-    The N vertex is the one of _daughter_helicity_rates, the lepton vertex the
-    one of _spinor_msq.
+    The momenta are lab momenta; the helicities are spins along the directions
+    of flight in the lab (z for a parent at rest). The N vertex is gamma^mu P_L
+    for a Dirac N, gamma^mu (g P_L - g* P_R) for a Majorana N, and
+    vbar(P) gamma^mu P_L v(k) for the N-bar of a Dirac N; the lepton vertex is
+    the one of _spinor_msq.
     """
-    def direction(p):
-        return p[1:] / np.linalg.norm(p[1:]) if np.linalg.norm(p[1:]) > 0 else np.array([0.0, 0.0, 1.0])
-
-    parent_spin = np.sign(parent_helicity) * direction(parent)
+    parent_spin = np.sign(parent_helicity) * _flight_direction(parent)
     if str(case.HNLtype).lower() == "majorana":
         vertex = case.Dih * _PL - np.conj(case.Dih) * _PR
     else:
@@ -771,8 +768,9 @@ def _daughter_helicity_rates_given_leptons(case, parent, daughter, lepton_minus,
             lepton_currents.append([ub1 @ _slash(e) @ lepton_vertex @ v2 for e in eps])
     rates = []
     for sign in (-1, +1):
-        daughter_spin = sign * direction(daughter)
+        daughter_spin = sign * _flight_direction(daughter)
         if antiparticle:
+            # a v spinor of physical spin along n has the two-spinor of spin along -n
             left = _bar(_v(parent, case.m_parent, _eta_along(-parent_spin)))
             right = _v(daughter, case.m_daughter, _eta_along(-daughter_spin))
         else:
@@ -783,13 +781,6 @@ def _daughter_helicity_rates_given_leptons(case, parent, daughter, lepton_minus,
     return np.array(rates)
 
 
-def _with_daughter_helicity(record, helicity):
-    helicities = [0.0] * len(record.signature.secondary_types)
-    helicities[_daughter_index(record)] = helicity
-    record.secondary_helicities = helicities
-    return record
-
-
 @pytest.mark.parametrize("at_rest", [False, True], ids=["in flight", "at rest"])
 @pytest.mark.parametrize("helicity", [-0.5, +0.5])
 @pytest.mark.parametrize("case", list(HEAVY_DAUGHTER_CASES))
@@ -798,8 +789,8 @@ def test_density_with_a_daughter_helicity_is_its_spinor_share(case, helicity, at
     is the density without it times the share of that helicity given the
     directions of the two leptons, and the share is the one of the explicit
     spinors of the whole decay, Z' -> l- l+ included. The two helicities add
-    up to the density without a helicity, so records made before the helicity
-    was stored keep their weights."""
+    up to the density without a helicity, so a record that stores none keeps
+    the density summed over the daughter's helicity."""
     beam, options = HEAVY_DAUGHTER_CASES[case]
     decay = _selected_decay(_load(), lambda h: _vector_case(h, **options), beam, helicity)
     antiparticle = options["hnl_type"] == "dirac" and beam == ParticleType.NuMuBar
@@ -819,6 +810,33 @@ def test_density_with_a_daughter_helicity_is_its_spinor_share(case, helicity, at
                   for stored in (-0.5, +0.5)]
         assert sum(shares) == pytest.approx(1.0, rel=1e-12)
         np.testing.assert_allclose(shares, expected, rtol=1e-9, atol=1e-12)
+
+
+def _daughter_helicity_rates(case, parent, daughter, parent_helicity, antiparticle):
+    """|M|^2 of N -> N' Z' for the helicities (-1, +1) of the N', summed over the
+    Z' polarizations, with explicit spinors in the lab: the two-body decay
+    alone, with the conventions and N vertex of _daughter_helicity_rates_given_leptons.
+    """
+    parent_spin = np.sign(parent_helicity) * _flight_direction(parent)
+    if str(case.HNLtype).lower() == "majorana":
+        vertex = case.Dih * _PL - np.conj(case.Dih) * _PR
+    else:
+        vertex = _PL
+    rates = []
+    for sign in (-1, +1):
+        daughter_spin = sign * _flight_direction(daughter)
+        rate = 0.0
+        for eps in _polarizations(parent - daughter, case.mzprime):
+            if antiparticle:
+                # a v spinor of physical spin along n has the two-spinor of spin along -n
+                amplitude = (_bar(_v(parent, case.m_parent, _eta_along(-parent_spin))) @ _slash(eps) @ vertex
+                             @ _v(daughter, case.m_daughter, _eta_along(-daughter_spin)))
+            else:
+                amplitude = (_bar(_u(daughter, case.m_daughter, _eta_along(daughter_spin))) @ _slash(eps) @ vertex
+                             @ _u(parent, case.m_parent, _eta_along(parent_spin)))
+            rate += abs(amplitude) ** 2
+        rates.append(rate)
+    return np.array(rates)
 
 
 @pytest.mark.parametrize("at_rest", [False, True], ids=["in flight", "at rest"])
@@ -961,8 +979,9 @@ def test_cascade_second_decay_follows_the_daughter_helicity(tmp_path):
 @pytest.mark.parametrize("beam", [ParticleType.NuMu, ParticleType.NuMuBar], ids=["nu", "nubar"])
 @pytest.mark.parametrize("helicity", [-0.5, +0.5])
 def test_majorana_heavy_daughter_sampling_follows_the_density(helicity, beam, recwarn):
-    """Sampled decays of a Majorana N to a heavy daughter: the mean of cos* and of the
-    forward-backward sign of l- against their expectations under the density."""
+    """Sampled decays of a Majorana N to a heavy daughter: the means of cos* and
+    cos*^2 of l- against their expectations under the density, which includes
+    the interference of the two charge channels."""
     module = _load()
     decay = _selected_decay(module, lambda h: _vector_case(h, **MAJORANA_HEAVY_DAUGHTER), beam, helicity)
     angles, records = _sample(decay, helicity, False, 3000, seed=91 + int(4 * helicity))
@@ -977,6 +996,7 @@ def test_majorana_heavy_daughter_sampling_follows_the_density(helicity, beam, re
         expected = np.sum(weights * uniform) / np.sum(weights)
         error = math.hypot(sampled.std() / math.sqrt(len(sampled)), uniform.std() / math.sqrt(ess))
         assert abs(sampled.mean() - expected) < 4 * error, (sampled.mean(), expected, error)
+    # and no warning that the interference of the two charge channels is left out
     assert not [w for w in recwarn if "interference" in str(w.message)]
 
 

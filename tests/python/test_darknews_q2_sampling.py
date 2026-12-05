@@ -24,12 +24,13 @@ HNL_MASS = 0.1  # GeV
 LAMBDA2 = 0.1  # GeV^2, dipole scale of the test cross section
 
 
-def _q2_bounds(energy, m3, mass):
-    """Physical Q2 range of nu(massless) + target(at rest) -> m3 + target."""
-    s = mass**2 + 2.0 * mass * energy
+def _q2_bounds(energy, m3, m_target):
+    """Physical (Q2min, Q2max) of nu(massless) + target(at rest) -> m3 + target,
+    from the centre-of-momentum momenta."""
+    s = m_target**2 + 2.0 * m_target * energy
     root_s = math.sqrt(s)
-    p1 = (s - mass**2) / (2.0 * root_s)
-    e3 = (s + m3**2 - mass**2) / (2.0 * root_s)
+    p1 = (s - m_target**2) / (2.0 * root_s)
+    e3 = (s + m3**2 - m_target**2) / (2.0 * root_s)
     p3 = math.sqrt(e3**2 - m3**2)
     return 2.0 * (p1 * e3 - p1 * p3) - m3**2, 2.0 * (p1 * e3 + p1 * p3) - m3**2
 
@@ -70,13 +71,23 @@ class DipoleUpscattering(siren.interactions.DarkNewsCrossSection):
 
 
 def _dipole_cdf(q2, lo, hi):
+    """CDF at q2 of the dipole dsigma/dQ2 of DipoleUpscattering restricted to [lo, hi]."""
     def primitive(x):
         return LAMBDA2 * (1.0 - 1.0 / (1.0 + x / LAMBDA2))
 
     return (primitive(q2) - primitive(lo)) / (primitive(hi) - primitive(lo))
 
 
+def _ks_distance(cdf):
+    """Kolmogorov-Smirnov distance between sorted draws and the analytic CDF,
+    given that CDF at the draws. Below 1.95 / sqrt(n) at a significance of 0.001."""
+    n = len(cdf)
+    return max(np.max(np.arange(1, n + 1) / n - cdf), np.max(cdf - np.arange(0, n) / n))
+
+
 def _sample_q2(xs, energy, n, seed):
+    """Q2 (GeV^2) of n final states that the native sampler of `xs` draws for a
+    nu_mu of `energy` GeV on a proton at rest."""
     signature = siren.dataclasses.InteractionSignature()
     signature.primary_type = ParticleType.NuMu
     signature.target_type = ParticleType.PPlus
@@ -101,6 +112,7 @@ def _sample_q2(xs, energy, n, seed):
 
 @pytest.mark.parametrize("energy", [0.8, 3.0])
 def test_sampled_q2_follows_dsigma_dq2(energy):
+    """The draws follow the dipole dsigma/dQ2, in their distribution and in their mean log10 Q2."""
     xs = DipoleUpscattering()
     n = 3000
     q2 = np.sort(_sample_q2(xs, energy, n, seed=20261130 + int(10 * energy)))
@@ -108,11 +120,7 @@ def test_sampled_q2_follows_dsigma_dq2(energy):
     assert np.all(q2 > lo * 0.999) and np.all(q2 < hi * 1.001)
 
     # Kolmogorov-Smirnov distance to the analytic CDF of dsigma/dQ2.
-    cdf = _dipole_cdf(q2, lo, hi)
-    ecdf_hi = np.arange(1, n + 1) / n
-    ecdf_lo = np.arange(0, n) / n
-    distance = max(np.max(ecdf_hi - cdf), np.max(cdf - ecdf_lo))
-    # 1.95/sqrt(n) is the KS critical value at a significance of 0.001.
+    distance = _ks_distance(_dipole_cdf(q2, lo, hi))
     assert distance < 1.95 / math.sqrt(n), f"KS distance {distance:.4f}"
 
     # The draws without the Jacobian follow (dsigma/dQ2)/Q2, whose mean log10 Q2
@@ -143,8 +151,8 @@ def test_negative_density_is_never_sampled():
     _, hi = xs._bounds(energy)
     assert q2[0] >= xs.CUT
 
-    cdf = _dipole_cdf(q2, xs.CUT, hi)
-    distance = max(np.max(np.arange(1, n + 1) / n - cdf), np.max(cdf - np.arange(0, n) / n))
+    # the draws follow the dipole restricted to Q2 >= CUT
+    distance = _ks_distance(_dipole_cdf(q2, xs.CUT, hi))
     assert distance < 1.95 / math.sqrt(n), f"KS distance {distance:.4f}"
 
 
@@ -162,18 +170,19 @@ class NarrowWindow(DipoleUpscattering):
 def test_small_support_is_sampled_without_bias():
     """Every draw has a positive density, and the draws follow it inside the window.
 
-    Most proposals miss the window. They are drawn again instead of being
-    accepted (which returned events at zero density) or counted as steps of
-    the chain (which would leave it near its starting point, uniform in log Q2).
+    Most proposals miss the window, and the sampler draws them again.
+    Accepting them would return events at zero density; counting them as steps
+    of the chain would leave it near its starting point, uniform in log Q2.
     """
     xs = NarrowWindow()
     energy, n = 3.0, 600
     q2 = np.sort(_sample_q2(xs, energy, n, seed=20261202))
     assert q2[0] >= xs.LOW and q2[-1] <= xs.HIGH
 
+    # CDF of Q2^POWER on [LOW, HIGH]
     power = xs.POWER + 1
     cdf = (q2**power - xs.LOW**power) / (xs.HIGH**power - xs.LOW**power)
-    distance = max(np.max(np.arange(1, n + 1) / n - cdf), np.max(cdf - np.arange(0, n) / n))
+    distance = _ks_distance(cdf)
     assert distance < 1.95 / math.sqrt(n), f"KS distance {distance:.4f}"
 
 
@@ -243,6 +252,7 @@ class _HydrogenChannel:
         return 0.0
 
 
+# NarrowWindow and Sliver as channels an Injector can use
 class NarrowWindowChannel(_HydrogenChannel, NarrowWindow):
     pass
 

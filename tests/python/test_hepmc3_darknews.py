@@ -3,7 +3,8 @@ back, and reweighted -- the event weights must survive the HepMC3 round trip.
 
 This exercises the reweighting-critical surfaces (interaction_parameters map,
 helicities, momenta, geometry) for a real BSM model, plus the G.R.11 BSM
-particle-number declaration (N4 == 5914).
+particle-number declaration (N4 = 5914 from a neutrino beam, N4Bar = -5914 from
+an antineutrino beam).
 
 Requires the DarkNews package and its cross-section tables, so it SKIPS cleanly
 when DarkNews is unavailable or its tables/model fail to load (OSError or
@@ -21,8 +22,8 @@ pytest.importorskip("DarkNews")
 
 
 def _load_darknews_resources(model_kwargs, primary_type, experiment="CCM"):
-    """Return (detector_model, primary_type, primary_processes,
-    secondary_processes) for the CCM dipole model.
+    """Return (detector_model, primary_processes, secondary_processes) for the
+    CCM dipole model with the beam neutrino primary_type.
 
     This is the legitimately-optional part: it needs the DarkNews cross
     section/decay tables, which may require network access or a data cache
@@ -57,6 +58,7 @@ def _build_darknews_ccm(primary_type, events_to_inject=2):
     import numpy as np
     from siren._util import GenerateEvents
 
+    # nu_flavors is the beam's, so that an antineutrino beam makes the N4Bar
     model_kwargs = {
         "m4": 0.0235, "mu_tr_mu4": 6e-7, "UD4": 0, "Umu4": 0, "epsilon": 0.0,
         "gD": 0.0, "decay_product": "photon", "noHC": True, "HNLtype": "dirac",
@@ -100,7 +102,8 @@ def _build_darknews_ccm(primary_type, events_to_inject=2):
     injector.primary_injection_distributions = primary_injection_distributions
     injector.secondary_interactions = secondary_processes
     injector.secondary_injection_distributions = secondary_injection_distributions
-    # Decay the HNL; every other secondary ends its branch of the tree
+    # Decay the HNL (the only parent with an entry in secondary_processes); every
+    # other secondary ends its branch of the tree
     injector.stopping_condition = (
         lambda tree, datum, i: datum.record.signature.secondary_types[i] not in secondary_processes)
 
@@ -130,8 +133,9 @@ def test_darknews_hepmc3_roundtrip_reweight(beam, hnl):
         pytest.skip("no DarkNews events generated")
 
     def hnl_decays(trees):
-        return [record for tree in trees for datum in tree.tree for record in [datum.record]
-                if record.signature.primary_type == hnl_type]
+        """The records of the HNL's decays in a list of interaction trees."""
+        return [datum.record for tree in trees for datum in tree.tree
+                if datum.record.signature.primary_type == hnl_type]
 
     assert hnl_decays(events), f"no {hnl} decay among the generated events"
 
@@ -151,7 +155,8 @@ def test_darknews_hepmc3_roundtrip_reweight(beam, hnl):
     loaded = _util.LoadEventsFromHepMC3(out)
     assert len(loaded) == len(events)
 
-    # The HNL keeps its sign and helicity through the file
+    # The HNL keeps its sign (its decays are found by it), its decay products and
+    # its helicity through the file
     written, read = hnl_decays(events), hnl_decays(loaded)
     assert len(read) == len(written)
     for before, after in zip(written, read):

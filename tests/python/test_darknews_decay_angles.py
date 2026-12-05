@@ -27,6 +27,8 @@ sampled angles against the density is tested here directly.
 
 import math
 import os
+import pickle
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -45,36 +47,43 @@ DARKNEWS_DIR = os.path.join(
     "DarkNewsTables",
 )
 
-M4 = 0.106
-M_MEDIATOR = 0.030
+M4 = 0.106  # GeV, the HNL
+M_MEDIATOR = 0.030  # GeV, the Z' or h'
 # The parent flies off the z axis, so that the rest frame is not built along z.
-PARENT_ENERGY = 1.0
+PARENT_ENERGY = 1.0  # GeV
 PARENT_DIRECTION = np.array([0.48, -0.36, 0.80])
 
 
 def _load():
+    """DarkNewsDecay.py of the source tree, as a module."""
     path = os.path.join(DARKNEWS_DIR, "DarkNewsDecay.py")
     return _util.load_module("siren_test_darknews_decay_angles", path)
 
 
+# DarkNews decay cases of a Dirac N4 for its h_parent (-1 or +1): the three
+# bosons X of the module docstring.
 def _dilepton(model, h_parent):
+    """N4 -> nu e- e+ in `model`."""
     return dn.processes.FermionDileptonDecay(
         nu_parent=dn.pdg.neutrino4, nu_daughter=dn.pdg.nulight, final_lepton1=dn.pdg.electron,
         final_lepton2=-dn.pdg.electron, h_parent=h_parent, TheoryModel=model)
 
 
 def _vector_case(h_parent, m4=M4, mzprime=M_MEDIATOR):
+    """N4 -> nu Z'(-> e+ e-) in the three-portal benchmark; the Z' is on shell for the default masses (GeV)."""
     model = dn.model.ThreePortalModel(m4=m4, mzprime=mzprime, Umu4=math.sqrt(2.0e-10), UD4=1.0,
                                       epsilon=8e-4, gD=2.0, HNLtype="dirac")
     return _dilepton(model, h_parent)
 
 
 def _scalar_case(h_parent):
+    """N4 -> nu h'(-> e+ e-), the h' on shell."""
     model = dn.model.GenericHNLModel(m4=M4, mhprime=M_MEDIATOR, s_mu4=1e-3, deS=1e-5, HNLtype="dirac")
     return _dilepton(model, h_parent)
 
 
 def _photon_case(h_parent):
+    """N4 -> nu gamma through a transition magnetic moment."""
     model = dn.model.GenericHNLModel(m4=M4, mu_tr_mu4=6e-7, HNLtype="dirac")
     return dn.processes.FermionSinglePhotonDecay(
         nu_parent=dn.pdg.neutrino4, nu_daughter=dn.pdg.nulight, h_parent=h_parent, TheoryModel=model)
@@ -97,6 +106,21 @@ def _reference_slope(kind, beam, helicity):
     return {"scalar": +h, "photon": -h}[kind]
 
 
+def _parent_record(decay, helicity, at_rest=False):
+    """An HNL of physical `helicity`, with PARENT_ENERGY along PARENT_DIRECTION or at rest."""
+    record = siren.dataclasses.InteractionRecord()
+    record.signature = decay.GetPossibleSignatures()[0]
+    record.primary_mass = decay.dec_case.m_parent
+    if at_rest:
+        record.primary_momentum = [record.primary_mass, 0.0, 0.0, 0.0]
+    else:
+        momentum = math.sqrt(PARENT_ENERGY**2 - record.primary_mass**2)
+        axis = PARENT_DIRECTION / np.linalg.norm(PARENT_DIRECTION)
+        record.primary_momentum = [PARENT_ENERGY, *(momentum * axis)]
+    record.primary_helicity = helicity
+    return record
+
+
 def _selected_decay(module, case, beam, helicity):
     """The decay case SIREN uses for a parent of physical `helicity` made by `beam`."""
     decays = [module.PyDarkNewsDecay(case(h)) for h in (-1, +1)]
@@ -116,22 +140,8 @@ def _boost(p, beta):
     return np.array([gamma * (p[0] + bp), *(np.array(p[1:]) + ((gamma - 1.0) * bp / b2 + gamma * p[0]) * np.array(beta))])
 
 
-def _parent_record(decay, helicity, at_rest=False):
-    """An HNL of physical `helicity`, with PARENT_ENERGY along PARENT_DIRECTION or at rest."""
-    record = siren.dataclasses.InteractionRecord()
-    record.signature = decay.GetPossibleSignatures()[0]
-    record.primary_mass = decay.dec_case.m_parent
-    if at_rest:
-        record.primary_momentum = [record.primary_mass, 0.0, 0.0, 0.0]
-    else:
-        momentum = math.sqrt(PARENT_ENERGY**2 - record.primary_mass**2)
-        axis = PARENT_DIRECTION / np.linalg.norm(PARENT_DIRECTION)
-        record.primary_momentum = [PARENT_ENERGY, *(momentum * axis)]
-    record.primary_helicity = helicity
-    return record
-
-
 def _parent_velocity(record):
+    """Lab velocity of the parent, in units of c."""
     return np.array(record.primary_momentum[1:]) / record.primary_momentum[0]
 
 
@@ -171,7 +181,9 @@ def _record_at(decay, helicity, at_rest, cos_x, phi=1.1, lepton_direction=None):
     if m_x == 0:
         visible = {ParticleType.Gamma: _boost([p_star, *(p_star * direction)], beta)}
     else:
-        m_e = case.mm  # the decay's own lepton mass: W notices an off-shell pair
+        # the decay's own lepton mass, so that the pair has the mediator's mass
+        # (the density is zero off it)
+        m_e = case.mm
         p_e = math.sqrt(m_x**2 / 4.0 - m_e**2)
         x_velocity = p_star / math.sqrt(p_star**2 + m_x**2) * direction
         n = e1 if lepton_direction is None else np.asarray(lepton_direction, dtype=float)
@@ -249,8 +261,8 @@ def _sample(decay, helicity, at_rest, count, seed):
                          ids=["nu", "nubar", "nu at rest"])
 @pytest.mark.parametrize("kind", ["vector", "scalar", "photon"])
 def test_sampled_angles_follow_the_density(kind, beam, at_rest, helicity):
-    """A fresh decay draw on the installed DarkNews; the sampled boson angles close
-    against the density SIREN weights with (Linear SG-60: they were its mirror image)."""
+    """Boson angles that SIREN draws with the installed DarkNews close against the
+    density SIREN weights with, and their mean gives the reference slope."""
     decay = _selected_decay(_load(), CASES[kind], beam, helicity)
     count = 4000
     seed = 20261202 + int(20 * helicity) + len(kind) + 100 * BEAMS.index(beam) + 1000 * at_rest
@@ -277,7 +289,9 @@ def test_sampled_angles_follow_the_density(kind, beam, at_rest, helicity):
 
 @pytest.mark.parametrize("reuse_integrator", [False, True])
 def test_three_body_decay_samples_on_installed_darknews(reuse_integrator, monkeypatch):
-    """Off-shell mediators: DarkNews's SamplePS is called as released DarkNews accepts it."""
+    """Off-shell mediators: SIREN calls DarkNews's SamplePS once, with arguments
+    the released DarkNews accepts (existing_integrator only when SIREN holds a
+    trained VEGAS integrator, as after unpickling), and samples valid decays."""
     module = _load()
     # m_Z' above m_N: N -> nu e+ e- through an off-shell Z'
     decay = module.PyDarkNewsDecay(_vector_case(-1, m4=0.15, mzprime=1.25))
@@ -286,10 +300,8 @@ def test_three_body_decay_samples_on_installed_darknews(reuse_integrator, monkey
     assert decay.DensityVariables() == "t,u,c3,phi34"
     if reuse_integrator:
         import vegas
-        import pickle
         trained = vegas.Integrator(4 * [[0., 1.]], uses_jac=True)
         decay.decay_integrator = pickle.loads(pickle.dumps(trained))
-    from unittest.mock import Mock
     sampler = Mock(wraps=decay.dec_case.SamplePS)
     monkeypatch.setattr(decay.dec_case, "SamplePS", sampler)
     rng = siren.utilities.SIREN_random(7)
@@ -301,6 +313,7 @@ def test_three_body_decay_samples_on_installed_darknews(reuse_integrator, monkey
         momenta = np.array(record.secondary_momenta, dtype=float)
         np.testing.assert_allclose(momenta.sum(axis=0), record.primary_momentum, rtol=0, atol=1e-9)
         assert decay.DifferentialDecayWidth(record) > 0
+    # the points DarkNews drew, one row per variable (t, u, c3, phi34)
     assert decay.PS_samples.shape[0] == 4
     if reuse_integrator:
         sampler.assert_called_once_with(existing_integrator=decay.decay_integrator)
@@ -329,8 +342,8 @@ def test_three_body_momenta_are_those_of_the_point_drawn(beam, helicity, at_rest
     """Off-shell mediators: SIREN draws a point of DarkNews's decay integrand and
     writes its momenta. The density of the record written is the integrand at
     that point, so the momenta are read back as the point that made them. A
-    parent at rest has no direction of flight to build the decay about; its
-    daughters were NaN.
+    parent at rest has no direction of flight; its decay is built about z and
+    its daughters must be finite.
 
     The integrand is that of an N made by a neutrino. A parent made by an
     antineutrino decays as its CP image, which exchanges e- and e+, so its e+
@@ -375,6 +388,8 @@ def test_three_body_momenta_are_those_of_the_point_drawn(beam, helicity, at_rest
 
 
 def test_two_body_rest_momenta_reject_closed_lepton_pair():
+    """The two-body momenta of a closed channel are refused: a 0.8 MeV mediator
+    cannot decay to e+ e- (2 m_e = 1.022 MeV)."""
     module = _load()
     with pytest.raises(ValueError, match="threshold"):
         module._two_body_rest_momenta(0.0008, 0.000511, 0.000511, np.array([0., 0., 1.]))
