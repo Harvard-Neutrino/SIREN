@@ -237,7 +237,9 @@ class SIREN_Controller:
         """
         # Add nuclear targets to the model arguments
         kwargs["nuclear_targets"] = self.GetDetectorModelTargets()[1]
-        # Initialize DarkNews cross sections and decays
+        # Initialize DarkNews cross sections and decays. The decays are those
+        # of the heavy neutrinos that primary_type makes, which fixes their
+        # helicity and, for a Dirac model, whether they are antiparticles.
         self.DN_processes = PyDarkNewsInteractionCollection(
             table_dir=table_dir, projectile_type=primary_type, **kwargs
         )
@@ -266,6 +268,7 @@ class SIREN_Controller:
         self.DN_min_decay_width = np.inf
         # Loop over available decays, group by parent type
         for decay in self.DN_processes.decays:
+            # the parent type, N4Bar for an antiparticle
             secondary_type = decay.GetPossibleSignatures()[0].primary_type
             if secondary_type not in secondary_decays.keys():
                 secondary_decays[secondary_type] = []
@@ -333,6 +336,10 @@ class SIREN_Controller:
         :param string table_dir: Directory for storing cross section and decay tables
         :param dict<str,val> kwargs: The dict of DarkNews model and cross section parameters
         """
+        # An HNL antiparticle (N4Bar, ...) exists only for a Dirac HNL with
+        # signed types, made by an antineutrino. The arguments are checked
+        # before any table is written; the model's own HNLtype, which may come
+        # from param_file, is checked once the model is built.
         antiparticles = (_dataclasses.ParticleType.N4Bar, _dataclasses.ParticleType.N5Bar,
                          _dataclasses.ParticleType.N6Bar)
         if primary_type in antiparticles:
@@ -352,6 +359,8 @@ class SIREN_Controller:
         if primary_type in antiparticles:
             if any(decay.dec_case.HNLtype.lower() != "dirac" for decay in self.DN_processes.decays):
                 raise ValueError("A Majorana HNL uses the particle type, including for an antineutrino beam")
+            # The decays then describe the antiparticle: antiparticle types for
+            # the parent and a heavy daughter, l- and l+ exchanged.
             for decay in self.DN_processes.decays:
                 decay.conjugate_hnl = True
 

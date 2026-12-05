@@ -422,7 +422,8 @@ def load_processes(
         interp_tolerance (float): Interpolation tolerance.
         always_interpolate (bool): Whether to always interpolate.
         table_name: Optional[str] = None,
-        signed_hnl: Use False only to reweight archived unsigned single-beam records.
+        signed_hnl (bool): Whether a Dirac HNL made by an antineutrino has the antiparticle type (N4Bar, ...).
+            Use False only to reweight archived single-beam records written with unsigned types.
         **model_kwargs: dictionary of DarkNews model arguments
 
     Returns:
@@ -462,6 +463,7 @@ def load_processes(
         table_dir=table_dir,
     )
 
+    # The type of the HNL each cross section makes (PyDarkNewsCrossSection._hnl_type)
     for xs in cross_sections.values():
         xs.signed_hnl = signed_hnl
     cross_sections = {k:xs for k,xs in cross_sections.items() if len([s for s in xs.GetPossibleSignatures() if s.primary_type == primary_type])>0}
@@ -485,7 +487,8 @@ def load_processes(
             primary_processes[primary_type].append(cross_section)
             primary_ups_keys[primary_type].append(ups_key)
 
-    # A parent decays through the decay case of its own helicity
+    # A parent decays through the decay case of its own helicity, and with
+    # signed_hnl a Dirac parent made by an antineutrino is the antiparticle
     DarkNewsDecay.assign_helicity_cases(list(decays.values()), primary_type, signed_hnl=signed_hnl)
 
     secondary_processes = collections.defaultdict(list)

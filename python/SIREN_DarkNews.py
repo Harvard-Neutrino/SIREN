@@ -32,6 +32,8 @@ assign_helicity_cases = _darknews_tables.DarkNewsDecay.assign_helicity_cases
 
 resources_dir = _util.resource_package_dir()
 
+# Keyword arguments that go to every PyDarkNewsCrossSection; the others are
+# DarkNews model arguments.
 cross_section_kwarg_keys = ["tolerance",
                             "interp_tolerance",
                             "always_interpolate"]
@@ -40,7 +42,8 @@ cross_section_kwarg_keys = ["tolerance",
 # model's own nu_flavors make.
 MODEL_BEAMS = "nu_flavors"
 
-# Class containing all upscattering and decay modes available in DarkNews
+# Every upscattering and decay case of a DarkNews model, as SIREN cross
+# sections (PyDarkNewsCrossSection) and decays (PyDarkNewsDecay)
 class PyDarkNewsInteractionCollection:
     def __init__(
         self,
@@ -51,16 +54,25 @@ class PyDarkNewsInteractionCollection:
         signed_hnl=True,
         **kwargs,
     ):
-        # Defines a series of upscattering and decay objects
-        # Each derive from the respective SIREN classes
-        # projectile_type: the neutrino whose upscattering makes the heavy
-        # neutrinos that decay. It fixes their helicity and, for a Dirac model,
-        # whether they are particles or antiparticles (assign_helicity_cases).
-        #   MODEL_BEAMS (default): every projectile in the model's nu_flavors
-        #   a ParticleType: that beam only
-        #   None: no beam, for parents of unknown origin (unpolarized particles)
-
-        # Separate kwargs
+        """
+        :param str table_dir: directory of the tables and pickles; by default a
+            new directory under resources named after the current time. A
+            directory written for another model is refused.
+        :param str param_file: DarkNews parameter file of the model, copied
+            into a new table_dir
+        :param bool use_pickles: reuse the objects pickled in table_dir
+        :param projectile_type: the neutrino whose upscattering makes the heavy
+            neutrinos that decay. It fixes their helicity and, for a Dirac
+            model, whether they are particles or antiparticles
+            (assign_helicity_cases).
+              MODEL_BEAMS (default): every projectile in the model's nu_flavors
+              a ParticleType: that beam only
+              None: no beam, for parents of unknown origin (unpolarized)
+        :param bool signed_hnl: a Dirac heavy neutrino made by an antineutrino
+            has the antiparticle type (N4Bar, ...)
+        :param kwargs: cross-section settings (cross_section_kwarg_keys) and
+            DarkNews model arguments
+        """
         model_kwargs, xs_kwargs = {}, {}
         for kw,dat in kwargs.items():
             if kw in cross_section_kwarg_keys:
@@ -81,15 +93,11 @@ class PyDarkNewsInteractionCollection:
                 datetime.datetime.now().strftime("%Y_%m_%d__%H:%M"),
             )
 
-        # Make the table directory where will we store cross section integrators
-        table_dir_exists = False
-        if os.path.exists(self.table_dir):
-            # print("Directory '%s' already exists"%self.table_dir)
-            table_dir_exists = True
-        else:
+        table_dir_exists = os.path.exists(self.table_dir)
+        if not table_dir_exists:
             try:
                 os.makedirs(self.table_dir, exist_ok=False)
-            except OSError as error:
+            except OSError:
                 print("Directory '%s' cannot be created" % self.table_dir)
                 exit(0)
 
@@ -109,12 +117,10 @@ class PyDarkNewsInteractionCollection:
             manifest[key] = value
 
         if table_dir_exists:
-            # Ensure that the model requested matches the model file already in the dictionary
+            # The directory must belong to the requested model
             if param_file is not None:
-                # ensure the param filename already exists
                 param_filename = ntpath.basename(param_file)  # should be OS-independent
                 assert os.path.isfile(os.path.join(self.table_dir, param_filename))
-            # Make sure the model arguments agree
             with open(
                 os.path.join(self.table_dir, "model_parameters.json"),
             ) as f:
@@ -122,12 +128,10 @@ class PyDarkNewsInteractionCollection:
                 if manifest != _model_args_dict:
                     raise ValueError("The DarkNews table directory belongs to a different model")
         else:
-            # Write a file to the directory containing infomration on the parameters used to create the model
+            # Record the model in the new directory
             if param_file is not None:
-                # Copy the param_file to the folder
                 command = "scp " + param_file + " " + self.table_dir
                 os.system(command)
-            # Dump the model arguments
             with open(os.path.join(self.table_dir, "model_parameters.json"), "w") as f:
                 json.dump(manifest, f)
 
@@ -149,7 +153,8 @@ class PyDarkNewsInteractionCollection:
             cross_section.table_dir = case_dir
             self.cross_sections.append(cross_section)
 
-        # The beams whose heavy neutrinos decay here
+        # The projectile of each set of decays: a ParticleType, or None for
+        # parents of unknown origin, which are treated as unpolarized
         if projectile_type != MODEL_BEAMS:
             beams = [projectile_type]
         else:
@@ -190,12 +195,14 @@ class PyDarkNewsInteractionCollection:
                 decay.table_dir = case_dir
                 decays.append(decay)
             # A parent decays through the decay case of its own helicity, and
-            # a Dirac parent made by an antineutrino is the antiparticle
+            # with signed_hnl a Dirac parent made by an antineutrino is the
+            # antiparticle
             assign_helicity_cases(decays, beam, signed_hnl=signed_hnl)
             self.decays.extend(decays)
 
-    # Save numpy arrays for total and differential cross sections
-    # also pickles cross section/decay objects
+    # Saves the tables of every cross section, filled first up to the highest
+    # energy they hold unless fill_tables_at_exit is False, and pickles every
+    # cross section and decay into its sub-directory
     def SaveCrossSectionTables(self, fill_tables_at_exit=True):
         if not fill_tables_at_exit:
             print(
@@ -213,14 +220,15 @@ class PyDarkNewsInteractionCollection:
             with open(os.path.join(decay.table_dir,"dec_object.pkl"),"wb") as f:
                 pickle.dump(decay,f)
 
-    # Fill every cross section table
+    # Fills every cross section table up to Emax (by default the highest
+    # energy each table holds)
     def FillCrossSectionTables(self, Emax=None):
         for cross_section in self.cross_sections:
             print("Filling cross section table at %s" % cross_section.table_dir)
             num = cross_section.FillInterpolationTables(Emax=Emax)
             print("Added %d points" % num)
 
-    # Fill every cross section table
+    # Adds a row at energy E to every cross section table that does not hold it
     def FillCrossSectionTablesAtEnergy(self, E):
         for cross_section in self.cross_sections:
             E_existing_total = np.unique(cross_section.total_cross_section_table[:, 0])

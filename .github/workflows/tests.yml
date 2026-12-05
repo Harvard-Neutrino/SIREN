@@ -85,9 +85,8 @@ jobs:
         env:
           # apt-installed gsl/cfitsio from /usr, plus the from-source HepMC3 3.3.1 prefix
           CMAKE_PREFIX_PATH: /usr:${{ env.HEPMC3_PREFIX }}
-        # The DarkNews extra installs DarkNews itself, which the DarkNews table,
-        # decay-width and helicity tests need (they are importorskip-guarded and
-        # skip without it).
+        # The DarkNews extra installs DarkNews, which the DarkNews tests need
+        # (without it they skip, through importorskip).
         run: pip install -v ".[DarkNews]" --config-settings=cmake.define.SIREN_REQUIRE_HEPMC3=ON
 
       - name: Build native library and test executables

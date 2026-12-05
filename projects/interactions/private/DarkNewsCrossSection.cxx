@@ -208,10 +208,11 @@ void DarkNewsCrossSection::SampleFinalState(dataclasses::CrossSectionDistributio
     // dsigma/dQ2, so a small support does not shorten the burn-in.
     const size_t burnin = 40; // converges to the correct distribution over multiple samplings.
                               // big number means more accurate, but slower
-    // All proposals of one draw, the starting point included. When the density
-    // is positive everywhere a draw uses burnin + 2 of them. A draw that runs
-    // out of proposals fails: before the first positive density there is no
-    // event to return, and before the last step the chain has not converged.
+    // The most proposals one draw may use, the starting point included: 100
+    // times the burnin + 2 it uses when the density is positive everywhere. A
+    // draw that runs out of proposals fails: before the first positive density
+    // there is no event to return, and before the last step the chain has not
+    // converged.
     //
     // That failure is a std::runtime_error and not an InjectionFailure.
     // Injector::GenerateEvent takes an InjectionFailure to mean that the
@@ -221,6 +222,7 @@ void DarkNewsCrossSection::SampleFinalState(dataclasses::CrossSectionDistributio
     // in this sampler, and it has to reach the caller of the generator.
     const size_t max_proposals = 100 * (burnin + 2);
 
+    // Start at the first physical proposal with a positive density
     cross_section = Density(kin_vars[1]);
     size_t proposals = 1;
     while(cross_section == 0 && proposals < max_proposals) {
