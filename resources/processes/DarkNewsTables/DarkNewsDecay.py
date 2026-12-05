@@ -417,13 +417,18 @@ class PyDarkNewsDecay(DarkNewsDecay):
     # where exchange swaps the roles of l- and l+:
     # - a Majorana parent adds the charge-conjugate channel (vertex
     #   gamma^mu P_R), Q = P + m_N s with l- and l+ exchanged. For a massive
-    #   daughter the two channels interfere. For gamma^mu (g P_L - g* P_R)
-    #   the common |g|^2 is already in the width. Re(g^2)/|g|^2 multiplies
-    #   the real-coupling interference (including its angular mean), while
-    #   Im(g^2)/|g|^2 multiplies 4 m_k cV cA det(P,s,p1,p2), with the
-    #   contravariant four-vectors as rows and s the parent's physical spin.
-    #   The determinant changes sign across the spin/decay plane and its
-    #   angular mean is zero.
+    #   daughter the two channels interfere. With the vertex
+    #   gamma^mu (g P_L - g* P_R), where g is DarkNews's Dih (a real g is the
+    #   convention of DarkNews's Majorana width), |M|^2 = 8 |g|^2 W and the
+    #   interference adds to W
+    #       Re(g^2)/|g|^2 { 2 m_N m_k [(cV^2 + cA^2) p1.p2 + (2 cV^2 - cA^2) m_l^2]
+    #                       - 4 m_k cV cA [(P.p1)(s.p2) - (P.p2)(s.p1)] }
+    #       + Im(g^2)/|g|^2 4 m_k cV cA det(P, s, p1, p2),
+    #   with s the parent's physical spin four-vector. det is the determinant
+    #   with the four contravariant vectors as rows, m_N s.(p1 x p2) in the
+    #   parent's rest frame. It changes sign when the lepton pair is
+    #   reflected in the plane of the spin and the Z' direction, so the last
+    #   term gives an asymmetry about that plane and adds nothing to the width;
     # - a parent made by an antineutrino, or an N-bar (_leptons_exchanged),
     #   decays, by CP, like the parent of the same h_parent with l- and l+
     #   exchanged. This matters only when cA != 0.
@@ -453,15 +458,28 @@ class PyDarkNewsDecay(DarkNewsDecay):
         if str(dec.HNLtype).lower() == "majorana":
             channels.append((at_rest + m * spin, not antiparticle))
             if dec.m_daughter > 0 and dec.Dih != 0:
-                phase = (dec.Dih / abs(dec.Dih)) ** 2
-                # At fixed on-shell q, p1.p2 = m_Z'^2 / 2 - m_l^2. The
-                # spin-independent term is also the angular mean.
-                constant = m * dec.m_daughter * phase.real * (
-                    (cv**2 + ca**2) * dec.mzprime**2 + 2 * (cv**2 - 2 * ca**2) * dec.mm**2)
-                spin_factor = 4 * dec.m_daughter * cv * ca
-                interference = SimpleNamespace(parent=at_rest, spin=-spin if antiparticle else spin,
-                                               constant=constant, even=spin_factor * phase.real,
-                                               odd=spin_factor * phase.imag)
+                # The interference of the two channels (formula above), as
+                #     constant - in_plane [(P.p1)(s.p2) - (P.p2)(s.p1)]
+                #     + out_of_plane det(P, s, p1, p2).
+                # The first term does not depend on the directions, because
+                # p1.p2 = m_Z'^2 / 2 - m_l^2 for an on-shell Z'. The other two
+                # multiply the components of the spin in the plane of the two
+                # leptons and normal to it (in the parent's rest frame), and
+                # average to zero over the l- direction.
+                phase = (dec.Dih / abs(dec.Dih)) ** 2  # g^2 / |g|^2
+                spin_coefficient = 4 * dec.m_daughter * cv * ca
+                interference = SimpleNamespace(
+                    parent=at_rest,
+                    # the parent's physical spin. h_parent is the helicity of
+                    # the N made by a neutrino that decays the same way:
+                    # opposite to the parent's own for a parent made by an
+                    # antineutrino
+                    spin=-spin if antiparticle else spin,
+                    constant=m * dec.m_daughter * phase.real * (
+                        (cv**2 + ca**2) * dec.mzprime**2 + 2 * (cv**2 - 2 * ca**2) * dec.mm**2),
+                    in_plane=phase.real * spin_coefficient,
+                    out_of_plane=phase.imag * spin_coefficient,
+                )
         return SimpleNamespace(cv=cv, ca=ca, m_lepton=dec.mm, m_zprime=dec.mzprime, channels=channels,
                                interference=interference)
 
@@ -481,10 +499,9 @@ class PyDarkNewsDecay(DarkNewsDecay):
         term = zprime.interference
         if term is not None:
             P, s = term.parent, term.spin
-            total += term.constant - term.even * (_dot(P, p1) * _dot(s, p2) - _dot(P, p2) * _dot(s, p1))
-            if term.odd:
-                # det(P,s,p1,p2) in the parent rest frame.
-                total += term.odd * P[0] * (s[1:] @ np.cross(p1[1:], p2[1:]))
+            total += term.constant - term.in_plane * (_dot(P, p1) * _dot(s, p2) - _dot(P, p2) * _dot(s, p1))
+            # det(P, s, p1, p2) in the parent's rest frame, where P = (m_N, 0)
+            total += term.out_of_plane * P[0] * (s[1:] @ np.cross(p1[1:], p2[1:]))
         return total
 
     # The density of the l- direction per unit solid angle in the rest frame of
@@ -538,18 +555,25 @@ class PyDarkNewsDecay(DarkNewsDecay):
                 HNLtype=dec.HNLtype, h=dec.h_parent)
         if dec.vector_on_shell:
             if str(dec.HNLtype).lower() == "majorana":
-                # DarkNews 0.4.8 multiplies a float array in place by g^2 + g*^2,
-                # which fails for complex g. The same isotropic rate separates
-                # into axial (Re g) and vector (Im g) terms. Factoring them also
-                # preserves the vector threshold suppression without cancellation.
+                # Isotropic. This is DarkNews's diff_gamma_Ni_to_Nj_V,
+                #     m_N sqrt(lambda) / (32 pi v^2)
+                #     * [6 r v^2 Re(g^2) + |g|^2 (r^4 + (v^2 - 2) r^2 - 2 v^4 + v^2 + 1)]
+                # with g = Dih, r = m_k / m_N, v = m_Z' / m_N and
+                # lambda = plus * minus. DarkNews 0.4.8's function raises for a
+                # complex g (it multiplies a float array in place by a complex
+                # number), so the bracket is written here in real numbers, as
+                # the sum of the rates of the axial part of the vertex, Re(g),
+                # and of its vector part, Im(g). Neither term is negative, and
+                # the second vanishes at threshold (minus = 0) without a
+                # cancellation between terms.
                 r = dec.m_daughter / dec.m_parent
                 v = dec.mzprime / dec.m_parent
                 plus = (1 + r - v) * (1 + r + v)
                 minus = (1 - r - v) * (1 - r + v)
                 g = dec.Dih
-                strength = (g.real**2 * plus * ((1 - r)**2 + 2*v**2)
-                            + g.imag**2 * minus * ((1 + r)**2 + 2*v**2))
-                rate = dec.m_parent * np.sqrt(plus * minus) * strength / (32 * np.pi * v**2)
+                bracket = (g.real**2 * plus * ((1 - r)**2 + 2*v**2)
+                           + g.imag**2 * minus * ((1 + r)**2 + 2*v**2))
+                rate = dec.m_parent * np.sqrt(plus * minus) * bracket / (32 * np.pi * v**2)
                 return np.full_like(cost, rate, dtype=float)
             return decay_rates.diff_gamma_Ni_to_Nj_V(
                 cost=-cost, vertex_ij=dec.Dih, mi=dec.m_parent, mj=dec.m_daughter,
@@ -912,10 +936,9 @@ class PyDarkNewsDecay(DarkNewsDecay):
             P = _boost(term.parent, to_zprime_rest)
             s = _boost(term.spin, to_zprime_rest)
             a0 += term.constant
-            b -= 2 * energy * p * term.even * (P[0] * s[1:] - s[0] * P[1:])
-            if term.odd:
-                # In the Z' frame det(P,s,p1,p2) = -m_Z' p (P x s).n.
-                b -= m_zprime * p * term.odd * np.cross(P[1:], s[1:])
+            b -= 2 * energy * p * term.in_plane * (P[0] * s[1:] - s[0] * P[1:])
+            # in the Z' rest frame det(P, s, p1, p2) = -m_Z' p (P x s).n
+            b -= m_zprime * p * term.out_of_plane * np.cross(P[1:], s[1:])
         bound = a0 + np.linalg.norm(b) + 0.5 * p**2 * (np.linalg.norm(k[1:]) * np.linalg.norm(u) - k[1:] @ u)
         if not bound > 0:
             raise ValueError("Z' -> l- l+ with a vanishing angular distribution")

@@ -70,14 +70,6 @@ class PyDarkNewsInteractionCollection:
 
         # Get our model container with all ups_case and dec_case DarkNews objects
         self.models = ModelContainer(param_file, **model_kwargs)
-        # The manifest identifies the model whose tables may be reopened.
-        # Preserve both components of a transition coupling in JSON. A value
-        # with zero imaginary part still matches an existing real manifest.
-        manifest = {}
-        for key, value in self.models.model_args_dict.items():
-            if isinstance(value, (complex, np.complexfloating)):
-                value = float(value.real) if value.imag == 0 else {"real": float(value.real), "imag": float(value.imag)}
-            manifest[key] = value
         self.table_dir = table_dir
 
         # Default table_dir settings
@@ -100,6 +92,21 @@ class PyDarkNewsInteractionCollection:
             except OSError as error:
                 print("Directory '%s' cannot be created" % self.table_dir)
                 exit(0)
+
+        # The model arguments as model_parameters.json holds them: that file
+        # says which model the tables of a directory belong to. JSON has no
+        # complex numbers, so a complex argument (a transition coupling with a
+        # phase) is written as {"real": ..., "imag": ...}, and as a plain
+        # number when its imaginary part is zero, which is what directories
+        # written for a real coupling hold.
+        manifest = {}
+        for key, value in self.models.model_args_dict.items():
+            if isinstance(value, (complex, np.complexfloating)):
+                if value.imag == 0:
+                    value = float(value.real)
+                else:
+                    value = {"real": float(value.real), "imag": float(value.imag)}
+            manifest[key] = value
 
         if table_dir_exists:
             # Ensure that the model requested matches the model file already in the dictionary

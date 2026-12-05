@@ -592,13 +592,18 @@ def test_majorana_interference_has_the_sign_of_darknews_width():
 
 @pytest.mark.parametrize("vertex", [1.0, 1j, 0.6+0.8j, 0.6-0.8j])
 def test_majorana_width_and_integrated_density(vertex):
-    """Normalize the angular integral to the independent two-body spinor width."""
+    """The width of a Majorana N -> N' Z' with the coupling g = vertex is the
+    one of explicit spinors with the vertex gamma^mu (g P_L - g* P_R), and the
+    density of N -> N' l- l+ integrates to it."""
     module = _load()
     case = _vector_case(+1, **MAJORANA_HEAVY_DAUGHTER, vertex=vertex)
     decay = module.PyDarkNewsDecay(case)
     module.assign_helicity_cases([decay], ParticleType.NuMu)
-    frame = np.eye(3)
-    k, p1, p2 = _rest_frame_momenta(case, frame, 0.4, 0.7, 0.2, 1.2)
+
+    # The reference width: |q| sum |M|^2 / (8 pi m_N^2) for a parent at rest
+    # with spin up, summed over the daughter's spin and the Z' polarization.
+    # The decay is isotropic, so one direction of the Z' is enough.
+    k, p1, p2 = _rest_frame_momenta(case, np.eye(3), 0.4, 0.7, 0.2, 1.2)
     q = p1 + p2
     parent = _u(np.array([case.m_parent, 0, 0, 0]), case.m_parent, _ETA[0])
     vertex_matrix = vertex * _PL - np.conj(vertex) * _PR
@@ -607,6 +612,9 @@ def test_majorana_width_and_integrated_density(vertex):
     width = np.linalg.norm(q[1:]) * msq / (8 * np.pi * case.m_parent**2)
     assert decay.HelicityStateWidth() == pytest.approx(width, rel=1e-12, abs=0)
 
+    # The density over the Z' direction (cos_x; its azimuth is 0.3) and the l-
+    # direction in the Z' frame (cos_s, phi). It is a polynomial of low degree
+    # in the two direction vectors, which these rules integrate exactly.
     nodes, weights = np.polynomial.legendre.leggauss(4)
     integral = 0.0
     for cx, wx in zip(nodes, weights):
@@ -619,9 +627,14 @@ def test_majorana_width_and_integrated_density(vertex):
 
 @pytest.mark.parametrize("vertex", [0.6+0.8j, 0.6-0.8j])
 def test_complex_phase_sampled_azimuth(vertex):
-    """The out-of-plane moment changes sign under conjugation and vanishes if Im(g²) is lost."""
+    """Sampled decays have the asymmetry that Im(g^2) gives the l- about the
+    plane of the parent's spin and the Z'. The moment is the mean of
+    sin(theta_x) sin(theta_s) sin(phi_s), in the angles of _rest_frame_momenta.
+    Explicit spinors give it opposite signs for g and g*, and it would be zero
+    without the Im(g^2) term."""
     decay = _selected_decay(_load(), lambda h: _vector_case(h, **MAJORANA_HEAVY_DAUGHTER, vertex=vertex),
                             ParticleType.NuMuBar, +0.5)
+    # the moment of the spinor |M|^2, by quadrature over the two directions
     nodes, weights = np.polynomial.legendre.leggauss(4)
     norm = moment = 0.0
     for cx, wx in zip(nodes, weights):
@@ -631,15 +644,24 @@ def test_complex_phase_sampled_azimuth(vertex):
                 weight = wx * ws * _spinor_msq(decay.dec_case, +0.5, k, p1, p2)
                 norm += weight
                 moment += weight * np.sqrt((1-cx**2) * (1-cs**2)) * np.sin(phi)
+    expected = moment / norm
+    # for this beam and spin the moment has the sign of -Im(g^2): -0.0483 and +0.0483
+    assert expected * vertex.imag < 0
+
     angles, _ = _sample(decay, +0.5, False, 3000, seed=234)
     cx, cs, phi = angles.T
     sampled = np.sqrt((1-cx**2) * (1-cs**2)) * np.sin(phi)
     error = sampled.std() / np.sqrt(len(sampled))
-    assert abs(moment/norm) > 4*error
-    assert abs(sampled.mean() - moment/norm) < 4*error
+    # the sample resolves the moment, and agrees with it
+    assert abs(expected) > 4*error
+    assert abs(sampled.mean() - expected) < 4*error
 
 
 def test_complex_transition_through_resource_and_controller(tmp_path):
+    """A model with a complex transition coupling d_45 gives the same width and
+    final-state density from the resource loader, from a collection that
+    writes a table directory, and from one that reopens it. The directory
+    refuses the model with the conjugate coupling."""
     from siren.SIREN_DarkNews import PyDarkNewsInteractionCollection
 
     args = dict(m4=0.1, m5=0.3, mzprime=0.12, d_mu5=1e-4, d_45=0.6+0.8j,
