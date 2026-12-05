@@ -744,15 +744,62 @@ HEAVY_DAUGHTER_CASES = {
 }
 
 
+def _daughter_helicity_rates_given_leptons(case, parent, daughter, lepton_minus, lepton_plus, parent_helicity,
+                                           antiparticle):
+    """|M|^2 of N -> N' Z'(-> l- l+) for the helicities (-1, +1) of the N', summed
+    over the lepton spins, with explicit spinors in the lab. The Z' joins the
+    two vertices coherently (summed over its polarizations in the amplitude).
+
+    The N vertex is the one of _daughter_helicity_rates, the lepton vertex the
+    one of _spinor_msq.
+    """
+    def direction(p):
+        return p[1:] / np.linalg.norm(p[1:]) if np.linalg.norm(p[1:]) > 0 else np.array([0.0, 0.0, 1.0])
+
+    parent_spin = np.sign(parent_helicity) * direction(parent)
+    if str(case.HNLtype).lower() == "majorana":
+        vertex = case.Dih * _PL - np.conj(case.Dih) * _PR
+    else:
+        vertex = _PL
+    cv, ca = float(np.real(case.Dv)), float(np.real(case.Da))
+    lepton_vertex = cv * np.eye(4) - ca * _G5
+    eps = _polarizations(lepton_minus + lepton_plus, case.mzprime)
+    lepton_currents = []
+    for eta1 in _ETA:
+        for eta2 in _ETA:
+            ub1, v2 = _bar(_u(lepton_minus, case.mm, eta1)), _v(lepton_plus, case.mp, eta2)
+            lepton_currents.append([ub1 @ _slash(e) @ lepton_vertex @ v2 for e in eps])
+    rates = []
+    for sign in (-1, +1):
+        daughter_spin = sign * direction(daughter)
+        if antiparticle:
+            left = _bar(_v(parent, case.m_parent, _eta_along(-parent_spin)))
+            right = _v(daughter, case.m_daughter, _eta_along(-daughter_spin))
+        else:
+            left = _bar(_u(daughter, case.m_daughter, _eta_along(daughter_spin)))
+            right = _u(parent, case.m_parent, _eta_along(parent_spin))
+        nu_current = [left @ _slash(e) @ vertex @ right for e in eps]
+        rates.append(sum(abs(np.dot(nu_current, lepton)) ** 2 for lepton in lepton_currents))
+    return np.array(rates)
+
+
+def _with_daughter_helicity(record, helicity):
+    helicities = [0.0] * len(record.signature.secondary_types)
+    helicities[_daughter_index(record)] = helicity
+    record.secondary_helicities = helicities
+    return record
+
+
 @pytest.mark.parametrize("at_rest", [False, True], ids=["in flight", "at rest"])
 @pytest.mark.parametrize("helicity", [-0.5, +0.5])
 @pytest.mark.parametrize("case", list(HEAVY_DAUGHTER_CASES))
 def test_density_with_a_daughter_helicity_is_its_spinor_share(case, helicity, at_rest):
     """The density of a record that stores the helicity of the massive daughter
-    is the density without it times the share of that helicity, and the share
-    is the one of explicit spinors. The two helicities add up to the density
-    without a helicity, so records made before the helicity was stored keep
-    their weights."""
+    is the density without it times the share of that helicity given the
+    directions of the two leptons, and the share is the one of the explicit
+    spinors of the whole decay, Z' -> l- l+ included. The two helicities add
+    up to the density without a helicity, so records made before the helicity
+    was stored keep their weights."""
     beam, options = HEAVY_DAUGHTER_CASES[case]
     decay = _selected_decay(_load(), lambda h: _vector_case(h, **options), beam, helicity)
     antiparticle = options["hnl_type"] == "dirac" and beam == ParticleType.NuMuBar
@@ -760,20 +807,65 @@ def test_density_with_a_daughter_helicity_is_its_spinor_share(case, helicity, at
     for _ in range(8):
         point = (rng.uniform(-0.95, 0.95), rng.uniform(0, 2 * np.pi), rng.uniform(-1, 1), rng.uniform(0, 2 * np.pi))
         record = _record_at(decay, helicity, at_rest, *point)
-        index = _daughter_index(record)
-        expected = _daughter_helicity_rates(
-            decay.dec_case, np.array(record.primary_momentum), np.array(record.secondary_momenta[index]),
-            helicity, antiparticle)
+        momenta = {kind: np.array(p) for kind, p in zip(record.signature.secondary_types, record.secondary_momenta)}
+        lepton_minus = next(p for kind, p in momenta.items() if kind in NEGATIVE)
+        lepton_plus = next(p for kind, p in momenta.items() if kind in POSITIVE)
+        expected = _daughter_helicity_rates_given_leptons(
+            decay.dec_case, np.array(record.primary_momentum), np.array(record.secondary_momenta[_daughter_index(record)]),
+            lepton_minus, lepton_plus, helicity, antiparticle)
         expected /= expected.sum()
         unconditioned = decay.FinalStateProbability(record)
-        shares = []
-        for stored in (-0.5, +0.5):
-            helicities = [0.0] * len(record.signature.secondary_types)
-            helicities[index] = stored
-            record.secondary_helicities = helicities
-            shares.append(decay.FinalStateProbability(record) / unconditioned)
+        shares = [decay.FinalStateProbability(_with_daughter_helicity(record, stored)) / unconditioned
+                  for stored in (-0.5, +0.5)]
         assert sum(shares) == pytest.approx(1.0, rel=1e-12)
         np.testing.assert_allclose(shares, expected, rtol=1e-9, atol=1e-12)
+
+
+@pytest.mark.parametrize("at_rest", [False, True], ids=["in flight", "at rest"])
+@pytest.mark.parametrize("case", list(HEAVY_DAUGHTER_CASES))
+def test_daughter_helicity_over_all_lepton_directions_is_the_two_body_share(case, at_rest):
+    """Integrated over the l- direction, the density with a stored daughter
+    helicity gives that helicity the share of N -> N' Z' summed over the Z'
+    polarizations; restricted to backward electrons it gives another one.
+
+    The density is quadratic in the l- direction, so 4 Gauss-Legendre nodes in
+    cos(theta*) and 6 azimuths integrate it exactly. For a Dirac N of 300 MeV
+    at 1 GeV, an N' of 100 MeV and a Z' of 120 MeV, the negative helicity has a
+    share of 0.787 over all directions and 0.636 in the backward bin
+    (-1 < cos(theta*) < -0.8).
+    """
+    beam, options = HEAVY_DAUGHTER_CASES[case]
+    decay = _selected_decay(_load(), lambda h: _vector_case(h, **options), beam, +0.5)
+    antiparticle = options["hnl_type"] == "dirac" and beam == ParticleType.NuMuBar
+    nodes, weights = np.polynomial.legendre.leggauss(4)
+    phis = 2 * np.pi * np.arange(6) / 6 + 0.1
+
+    def integrals(low, high, cos_x, phi_x):
+        totals = np.zeros(3)  # negative, positive, none
+        for x, w in zip(nodes, weights):
+            cos_s = 0.5 * (high - low) * x + 0.5 * (high + low)
+            for phi_s in phis:
+                record = _record_at(decay, +0.5, at_rest, cos_x, phi_x, cos_s, phi_s)
+                totals += w * np.array([decay.FinalStateProbability(_with_daughter_helicity(record, h))
+                                        for h in (-0.5, +0.5, 0.0)])
+        return totals
+
+    rng = np.random.default_rng(71 + at_rest)
+    for _ in range(3):
+        cos_x, phi_x = rng.uniform(-0.95, 0.95), rng.uniform(0, 2 * np.pi)
+        record = _record_at(decay, +0.5, at_rest, cos_x, phi_x, 0.0, 0.0)
+        expected = _daughter_helicity_rates(decay.dec_case, np.array(record.primary_momentum),
+                                            np.array(record.secondary_momenta[_daughter_index(record)]),
+                                            +0.5, antiparticle)
+        negative, positive, total = integrals(-1.0, 1.0, cos_x, phi_x)
+        assert negative + positive == pytest.approx(total, rel=1e-12)
+        np.testing.assert_allclose([negative / total, positive / total], expected / expected.sum(), rtol=1e-9)
+
+    if case == "dirac nu" and not at_rest:
+        negative, positive, total = integrals(-1.0, 1.0, 0.3, 0.4)
+        assert negative / total == pytest.approx(0.786778, abs=1e-6)
+        negative, positive, total = integrals(-1.0, -0.8, 0.3, 0.4)
+        assert negative / total == pytest.approx(0.636496, abs=1e-6)
 
 
 @pytest.mark.parametrize("case", ["dirac nubar", "majorana nu mixed phase"])

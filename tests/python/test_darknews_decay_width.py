@@ -343,22 +343,35 @@ def _on_shell_case(mediator, mass):
         final_lepton2=-dn.pdg.electron, h_parent=-1, TheoryModel=model)
 
 
+# Pairs of mediator masses and the parent energies at which their records are
+# compared. The light pairs are a few per cent apart: a tolerance of 1e-9 E^2
+# in the mass squared would give a 2.00 and a 2.05 MeV mediator each other's
+# density from 15 GeV on, and a 2 and a 3 MeV one at 75 GeV.
+MEDIATOR_MASS_PAIRS = [
+    ((0.030, 0.060), (1.0, 100.0)),
+    ((0.002, 0.00205), (1.0, 15.0, 100.0)),
+    ((0.002, 0.003), (75.0, 1000.0)),
+]
+
+
+@pytest.mark.parametrize("masses,energies", MEDIATOR_MASS_PAIRS, ids=["30-60 MeV", "2.00-2.05 MeV", "2-3 MeV"])
 @pytest.mark.parametrize("mediator", ["vector", "scalar"])
-def test_on_shell_density_is_zero_off_the_mediator_mass(mediator):
+def test_on_shell_density_is_zero_off_the_mediator_mass(mediator, masses, energies):
     """A record whose e+ e- pair has another mass than the mediator has density zero; its own records keep theirs.
 
-    The own records include parents of 100 GeV, where the pair's mass squared
-    is computed from momenta 3000 times larger than the pair's mass.
+    The own records include parents of 100 GeV and 1 TeV, where the pair's
+    mass squared is computed from momenta up to 5e5 times larger than the
+    pair's mass.
     """
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
     decays = {}
-    for mass in (0.030, 0.060):
+    for mass in masses:
         decay = module.PyDarkNewsDecay(_on_shell_case(mediator, mass))
         module.assign_helicity_cases([decay], ParticleType.NuMu)
         decays[mass] = decay
-    for mass, other_mass in ((0.030, 0.060), (0.060, 0.030)):
+    for mass, other_mass in (masses, masses[::-1]):
         decay, other = decays[mass], decays[other_mass]
-        for energy in (1.0, 100.0):
+        for energy in energies:
             for cost in (-0.6, 0.5):
                 own = _two_body_record(decay, -0.5, cost, energy=energy)
                 assert decay.FinalStateProbability(own) > 0
@@ -390,18 +403,23 @@ def _heavy_daughter_case(kind, parent_mass, daughter_mass):
         final_lepton2=-dn.pdg.electron, h_parent=+1, TheoryModel=model)
 
 
-@pytest.mark.parametrize("masses", [((0.300, 0.100), (0.300, 0.150)), ((0.300, 0.100), (0.350, 0.100))],
-                         ids=["daughter", "parent"])
+@pytest.mark.parametrize("masses,energies", [
+    (((0.300, 0.100), (0.300, 0.150)), (1.0, 100.0)),
+    (((0.300, 0.100), (0.350, 0.100)), (1.0, 100.0)),
+    # a light daughter: with a tolerance of 1e-9 E^2 in the mass squared, 1 and
+    # 2 MeV daughters would weight each other's records at 60 GeV
+    (((0.300, 0.001), (0.300, 0.002)), (1.0, 60.0, 1000.0)),
+], ids=["daughter", "parent", "light daughter"])
 @pytest.mark.parametrize("kind", ["vector", "scalar", "photon", "off shell"])
-def test_density_is_zero_off_the_parent_or_daughter_mass(kind, masses):
+def test_density_is_zero_off_the_parent_or_daughter_mass(kind, masses, energies):
     """A record whose parent or heavy daughter has another mass than the decay's has density zero; its own records keep theirs.
 
-    Two models that differ only in the mass of the N4 (0.10 and 0.15 GeV), or
-    only in the mass of the N5 (0.30 and 0.35 GeV), each decay an N5 of 1 GeV
-    and of 100 GeV, and each weights both records.
+    Two models that differ only in the mass of the N4 (0.10 and 0.15 GeV, or
+    1 and 2 MeV), or only in the mass of the N5 (0.30 and 0.35 GeV), each
+    decay an N5 of 1 GeV and up to 1 TeV, and each weights both records.
     """
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
-    for energy in (1.0, 100.0):
+    for energy in energies:
         decays, records = [], []
         for parent_mass, daughter_mass in masses:
             decay = module.PyDarkNewsDecay(_heavy_daughter_case(kind, parent_mass, daughter_mass))
