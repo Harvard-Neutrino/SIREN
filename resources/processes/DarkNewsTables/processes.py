@@ -396,6 +396,7 @@ def load_processes(
     interp_tolerance: float = 5e-2,
     always_interpolate: bool = True,
     table_name: Optional[str] = None,
+    signed_hnl: bool = True,
     **model_kwargs,
     # m4: Optional[float] = None,
     # mu_tr_mu4: Optional[float] = None,
@@ -421,6 +422,8 @@ def load_processes(
         interp_tolerance (float): Interpolation tolerance.
         always_interpolate (bool): Whether to always interpolate.
         table_name: Optional[str] = None,
+        signed_hnl (bool): Whether a Dirac HNL made by an antineutrino has the antiparticle type (N4Bar, ...).
+            Use False only to reweight archived single-beam records written with unsigned types.
         **model_kwargs: dictionary of DarkNews model arguments
 
     Returns:
@@ -460,6 +463,9 @@ def load_processes(
         table_dir=table_dir,
     )
 
+    # The type of the HNL each cross section makes (PyDarkNewsCrossSection._hnl_type)
+    for xs in cross_sections.values():
+        xs.signed_hnl = signed_hnl
     cross_sections = {k:xs for k,xs in cross_sections.items() if len([s for s in xs.GetPossibleSignatures() if s.primary_type == primary_type])>0}
 
     if fill_tables_at_start:
@@ -468,7 +474,7 @@ def load_processes(
                 "WARNING: Cannot fill cross section tables without specifying a maximum energy"
             )
         else:
-            for cross_section in cross_sections:
+            for cross_section in cross_sections.values():
                 cross_section.FillInterpolationTables(Emax=Emax)
 
     primary_processes = collections.defaultdict(list)
@@ -481,13 +487,15 @@ def load_processes(
             primary_processes[primary_type].append(cross_section)
             primary_ups_keys[primary_type].append(ups_key)
 
+    # A parent decays through the decay case of its own helicity, and with
+    # signed_hnl a Dirac parent made by an antineutrino is the antiparticle
+    DarkNewsDecay.assign_helicity_cases(list(decays.values()), primary_type, signed_hnl=signed_hnl)
+
     secondary_processes = collections.defaultdict(list)
     secondary_dec_keys = collections.defaultdict(list)
     # Loop over available decays, group by parent type
     for dec_key,decay in decays.items():
-        secondary_type = siren.dataclasses.Particle.ParticleType(
-            decay.dec_case.nu_parent.pdgid
-        )
+        secondary_type = decay.GetPossibleSignatures()[0].primary_type
         secondary_processes[secondary_type].append(decay)
         secondary_dec_keys[secondary_type].append(dec_key)
 

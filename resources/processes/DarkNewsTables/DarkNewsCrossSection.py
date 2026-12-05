@@ -1,6 +1,6 @@
 import os
+import warnings
 import numpy as np
-import functools
 from scipy.interpolate import LinearNDInterpolator, PchipInterpolator
 from typing import List, Tuple
 
@@ -16,79 +16,85 @@ from siren import dataclasses
 from siren.dataclasses import Particle
 
 # DarkNews methods
-from DarkNews import phase_space
+from DarkNews import amplitudes
 
 
-# A class representing a single ups_case DarkNews class
-# Only handles methods concerning the upscattering part
+# What the saved tables hold. Each table is saved with its version, in its file
+# and in a pickle, and a table that does not carry the current version is not
+# used (_drop_outdated_tables). Raise it whenever a code change changes the
+# numbers a table holds.
+#   no version: saved before tables carried a version. dsigma/dQ2 from
+#               DarkNews's diff_xsec_Q2 or from _dxsec_dQ2 (the table does not
+#               say which); totals from DarkNews's total_xsec
+#   1: dsigma/dQ2 from _dxsec_dQ2, at z between DarkNews's Q2 limits; the
+#      totals still without a version
+#   2: Q2 limits from _q2_limits, for z and for the total; the total is the
+#      integral of dsigma/dQ2 between them (_total_xsec)
+#   3: the total table also holds the rows that FillTableAtEnergy adds where an
+#      interval does not read its midpoint correctly (_refine_total_rows)
+TABLE_VERSION = 3
+# How closely the interpolated total must match the computed one at the
+# midpoint of an interval, relative to the larger of the two rows' totals.
+TOTAL_CHECK_TOLERANCE = 1e-3
+# Versioned tables are saved in .npz files, with their version. SIREN versions
+# from before table versions read and write only the unversioned .npy files,
+# so they cannot add rows to a versioned table. A SIREN with another
+# TABLE_VERSION drops a table it finds in the .npz files.
+TOTAL_TABLE_FILE = "total_cross_section_table.npz"
+DIFFERENTIAL_TABLE_FILE = "differential_cross_section_table.npz"
+UNVERSIONED_TOTAL_TABLE_FILE = "total_cross_sections.npy"
+UNVERSIONED_DIFFERENTIAL_TABLE_FILE = "differential_cross_sections.npy"
+
+
+# dsigma/dQ2 is used as a sampling density, so it cannot be negative. Negative
+# and non-finite values count as zero wherever they enter: in filled tables, in
+# interpolated values and in direct evaluations. (DarkNews's own diff_xsec_Q2
+# is negative over much of the Q2 range for some channels; _dxsec_dQ2 says why
+# it is not used.)
+def _as_density(value):
+    return value if 0 < value < np.inf else 0.0
+
+
+# The cross section of one DarkNews upscattering case, projectile + target ->
+# upscattered fermion + recoil, for SIREN: the total cross section, and
+# dsigma/dQ2 for sampling and weighting Q2. Both come from DarkNews's amplitude
+# (_dxsec_dQ2, _total_xsec) and are kept in interpolation tables, which are
+# filled as energies are asked for and can be saved between runs. The decay of
+# the upscattered fermion is PyDarkNewsDecay.
 class PyDarkNewsCrossSection(DarkNewsCrossSection):
     def __init__(
         self,
         ups_case,  # DarkNews UpscatteringProcess instance
-        tolerance=1e-6,  # supposed to represent machine epsilon
-        interp_tolerance=5e-2,  # relative interpolation tolerance
+        tolerance=1e-6,  # small relative offset: lowest z of a row, first table energy, match to a stored point
+        interp_tolerance=5e-2,  # relative interpolation tolerance; also sets the steps of the tables
         always_interpolate=True,  # bool whether to always interpolate the total/differential cross section
     ):
         DarkNewsCrossSection.__init__(self)  # C++ constructor
 
         self.is_configured = False
         self.ups_case = ups_case
+        # A Dirac fermion made by an antineutrino gets the antiparticle type
+        # (N4Bar, ...); False gives it the particle type (see _hnl_type).
+        self.signed_hnl = True
         self.tolerance = tolerance
         self.interp_tolerance = interp_tolerance
         self.always_interpolate = always_interpolate
 
-        # 2D table in E, sigma
+        # Rows (E in GeV, sigma in cm^2)
         self.total_cross_section_table = np.empty((0, 2), dtype=float)
-        # 3D table in E, z, dsigma/dQ2 where z = (Q2 - Q2min) / (Q2max - Q2min)
+        # Rows (E in GeV, z, dsigma/dQ2 in cm^2/GeV^2), with
+        # z = (Q2 - Q2min) / (Q2max - Q2min) between the limits of _q2_limits
         self.differential_cross_section_table = np.empty((0, 3), dtype=float)
+        # The TABLE_VERSION of what each table holds. A loaded table brings its
+        # own (None if it has none) until _drop_outdated_tables checks it.
+        self.total_table_version = TABLE_VERSION
+        self.differential_table_version = TABLE_VERSION
 
-    def load_from_table(self, table_dir):
-        # Make the table directory where will we store cross section tables
-        if not os.path.exists(table_dir):
-            try:
-                os.makedirs(table_dir, exist_ok=False)
-            except OSError as error:
-                raise RuntimeError("Directory '%s' cannot be created" % table_dir)
-
-        # Look in table dir and check whether total/differential xsec tables exist
-        total_xsec_file = os.path.join(table_dir, "total_cross_sections.npy")
-        if os.path.exists(total_xsec_file):
-            self.total_cross_section_table = np.load(total_xsec_file)
-        diff_xsec_file = os.path.join(table_dir, "differential_cross_sections.npy")
-        if os.path.exists(diff_xsec_file):
-            self.differential_cross_section_table = np.load(diff_xsec_file)
-
-        self.configure()
-
-    def save_to_table(self, table_dir, total=True, diff=True):
-        if total:
-            self._redefine_interpolation_objects(total=True)
-            with open(os.path.join(table_dir, "total_cross_sections.npy"), "wb") as f:
-                np.save(f, self.total_cross_section_table)
-        if diff:
-            self._redefine_interpolation_objects(diff=True)
-            with open(
-                os.path.join(table_dir, "differential_cross_sections.npy"), "wb"
-            ) as f:
-                np.save(f, self.differential_cross_section_table)
-
-    # serialization method
-    def get_representation(self):
-        return {
-            "total_cross_section_table": self.total_cross_section_table,
-            "differential_cross_section_table": self.differential_cross_section_table,
-            "ups_case": self.ups_case,
-            "tolerance": self.tolerance,
-            "interp_tolerance": self.interp_tolerance,
-            "always_interpolate": self.always_interpolate,
-            "is_configured": False,
-        }
-
-    # Configure function to set up member variables
-    # assumes we have defined the following:
-    #   ups_case, total_cross_section_table, differential_cross_section_table,
-    #   tolerance, interp_tolerance, always_interpolate
-    #   kwargs argument can be used to set any of these
+    # Sets the state that is not pickled (particle types, interpolators) and
+    # drops stored tables that this code would not fill the same way. Keyword
+    # arguments overwrite attributes first: the controller passes the
+    # cross-section settings this way when it reopens a pickle. An unpickled
+    # object is configured on first use (_ensure_configured).
     def configure(self, **kwargs):
         for k, v in kwargs.items():
             self.__setattr__(k, v)
@@ -98,6 +104,14 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
         self.target_type = Particle.ParticleType(self.ups_case.nuclear_target.pdgid)
         if self.target_type == Particle.ParticleType.PPlus:
             self.target_type = Particle.ParticleType.HNucleus
+        # The outgoing recoil is the particle DarkNews scatters on: the nucleus
+        # for coherent scattering, a proton or a neutron for p-el and n-el
+        # (ups_case.target, whose mass TargetMass and SecondaryMasses give). The
+        # detector target above stays the nucleus, whose number density the
+        # interaction rate uses.
+        self.recoil_type = Particle.ParticleType(self.ups_case.target.pdgid)
+
+        self._drop_outdated_tables()
 
         # Initialize interpolation objects
         self.total_cross_section_interpolator = None
@@ -105,87 +119,294 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
         self._redefine_interpolation_objects(total=True, diff=True)
         self.is_configured = True
 
-    # Sorts and redefines scipy interpolation objects
-    def _redefine_interpolation_objects(self, total=False, diff=False):
-        if total:
-            if len(self.total_cross_section_table) <= 1:
-                return
-            idxs = np.argsort(self.total_cross_section_table[:, 0])
-            self.total_cross_section_table = self.total_cross_section_table[idxs]
-            self.total_cross_section_interpolator = PchipInterpolator(
-                self.total_cross_section_table[:, 0],
-                self.total_cross_section_table[:, 1],
-            )
-        if diff:
-            if len(self.differential_cross_section_table) <= 1:
-                return
-            idxs = np.lexsort(
-                (
-                    self.differential_cross_section_table[:, 1],
-                    self.differential_cross_section_table[:, 0],
-                )
-            )
-            self.differential_cross_section_table = (
-                self.differential_cross_section_table[idxs]
-            )
-            # If we only have two energy points, don't try to construct interpolator
-            if len(np.unique(self.differential_cross_section_table[:, 0])) <= 2:
-                return
-            self.differential_cross_section_interpolator = LinearNDInterpolator(
-                self.differential_cross_section_table[:, :2],
-                self.differential_cross_section_table[:, 2],
-                rescale=True,
-            )
+    def _ensure_configured(self):
+        if not self.is_configured:
+            self.configure()
 
-    # Check whether we have close-enough entries in the intrepolation tables
-    def _interpolation_flags(self, inputs, mode):
-        #
-        # returns UseSinglePoint,Interpolate,closest_idx
-        # UseSinglePoint: whether to use a single point in table
-        # Interpolate: whether to interpolate bewteen different points
-        # closest_idx: index of closest point in table (for UseSinglePoint)
+    # ------------------------------------------- the cross section from DarkNews
 
-        # Determine which table we are using
-        if mode == "total":
-            interp_table = self.total_cross_section_table
-        elif mode == "differential":
-            interp_table = self.differential_cross_section_table
+    # Limits of Q2 = -t for a massless projectile of energy E on the target of
+    # mass M at rest, producing a fermion of mass m. In the centre-of-momentum
+    # frame the projectile has the momentum p = M E / sqrt(s), and the fermion
+    #
+    #     E3 = (2 M E + m^2) / (2 sqrt(s)),
+    #     p3 = sqrt((2 M (E - m) - m^2) (2 M (E + m) - m^2)) / (2 sqrt(s)),
+    #
+    # so that Q2max = 2 p (E3 + p3) - m^2 and Q2min = 2 p (E3 - p3) - m^2. The
+    # product of the two is m^4 M^2 / s, which gives Q2min without the
+    # cancellation between its terms.
+    #
+    # Used instead of DarkNews's phase_space.upscattering_Q2min and
+    # upscattering_Q2max. For m < 1e-3 sqrt(s), DarkNews's Q2min is
+    # m^4 / (4 E^2), the leading term for m << E. On a nucleus that covers every
+    # fermion lighter than a thousandth of the nucleus (37 MeV on Ar40) at all
+    # energies, down to threshold, where E is about m: there the true limit is
+    # up to 4 times higher, DarkNews's total includes the range in between, and
+    # it comes out many times too large for the helicity-conserving channels
+    # and negative for the flipping ones. Above that mass DarkNews evaluates
+    # these limits in closed form and agrees with them to 1e-8, except that its
+    # Q2min loses digits where m is just above 1e-3 sqrt(s) (1e-4 for 106 MeV on
+    # Ar40 at 100 GeV).
+    def _q2_limits(self, energy):
+        m, M = self.ups_case.m_ups, self.ups_case.MA
+        s = M**2 + 2 * M * energy
+        above_threshold = max(2 * M * (energy - m) - m**2, 0.0)
+        Q2max = M * energy / s * (
+            2 * M * energy + m**2 + np.sqrt(above_threshold * (2 * M * (energy + m) - m**2))
+        ) - m**2
+        return m**4 * M**2 / (s * Q2max), Q2max
+
+    # dsigma/dQ2 in cm^2/GeV^2 from the DarkNews amplitude, for a massless
+    # projectile of this energy on the target at rest, at one Q2 or an array.
+    #
+    # Used instead of ups_case.diff_xsec_Q2, which in the DarkNews releases up
+    # to 0.4.10 builds the Mandelstam variable u with m_ups where m_ups^2
+    # belongs (corrected on the DarkNews main branch in December 2026, not yet
+    # in a release). DarkNews's integrand, which gives total_xsec and
+    # DarkNews's own events, uses s + t + u = 2 MA^2 + m_ups^2, as here. With
+    # the other u the helicity-flipping dsigma/dQ2 is negative over most or all
+    # of the Q2 range and the proton-elastic one is up to several per cent low;
+    # with this u the integral of dsigma/dQ2 over Q2 equals total_xsec for every
+    # channel, wherever DarkNews's Q2 limits are right (see _q2_limits).
+    def _dxsec_dQ2(self, energy, Q2):
+        ups = self.ups_case
+        s = ups.MA**2 + 2 * energy * ups.MA
+        t = -Q2
+        u = 2 * ups.MA**2 + ups.m_ups**2 - s - t
+        dxsec = amplitudes.upscattering_dxsec_dQ2([s, t, u], process=ups, diagrams=["total"])
+        dxsec = np.squeeze(dxsec) * ups.target_multiplicity
+        return float(dxsec) if np.ndim(dxsec) == 0 else dxsec
+
+    # Total cross section in cm^2: the integral of dsigma/dQ2, counted as it is
+    # sampled (see _as_density), between the limits of _q2_limits. Gauss-Legendre
+    # quadrature with 8 points in log(Q2), on panels at most an eighth of an
+    # e-fold wide. Up to 20 GeV the result agrees with adaptive integration,
+    # and with panels half as wide, to better than 1e-5 (in most channels to
+    # 1e-8). Far above that the amplitude of the helicity-suppressed channel
+    # (flipping for a vector mediator, conserving for a dipole) is a small
+    # difference of large terms and loses its digits, and the integral is no
+    # better than the amplitude: 1e-3 at 100 GeV and tens of per cent at 1 TeV,
+    # where that channel is a 1e-8 part of the cross section or less.
+    #
+    # Used instead of ups_case.total_xsec, DarkNews's VEGAS (adaptive Monte
+    # Carlo) estimate of the same integral between its own Q2 limits. Where
+    # those limits are right the two agree within the scatter of the estimate,
+    # a few parts in 1e5. (DarkNews also stops at Q2 = 4 GeV^2 for coherent and
+    # 25 GeV^2 for nucleon-elastic scattering; up to 20 GeV what lies beyond is
+    # below 1e-6 of the total.)
+    def _total_xsec(self, energy):
+        Q2min, Q2max = self._q2_limits(energy)
+        if not Q2max > Q2min > 0:
+            return 0.0
+        log_range = np.log(Q2max / Q2min)
+        edges = np.log(Q2min) + log_range * np.linspace(0, 1, 1 + int(np.ceil(log_range / 0.125)))
+        half_widths = 0.5 * np.diff(edges)[:, None]
+        nodes, weights = np.polynomial.legendre.leggauss(8)
+        Q2 = np.exp(0.5 * (edges[:-1] + edges[1:])[:, None] + half_widths * nodes)
+        density = np.asarray(self._dxsec_dQ2(energy, Q2.ravel()), dtype=float).reshape(Q2.shape)
+        density = np.where((density > 0) & (density < np.inf), density, 0.0)
+        return float(np.sum(half_widths * weights * Q2 * density))
+
+    # ------------------------------------------- what SIREN calls
+
+    def TotalCrossSection(self, arg1, energy=None, target=None):
+        # Handle overloaded arguments
+        if type(arg1) == dataclasses.InteractionRecord:
+            primary = arg1.signature.primary_type
+            energy = arg1.primary_momentum[0]
+            target = arg1.signature.target_type
+        elif energy is not None and target is not None:
+            primary = arg1
         else:
-            print("Invalid interpolation table mode %s" % mode)
+            print("Incorrect function call to TotalCrossSection!")
             exit(0)
+        if int(primary) != self.ups_case.nu_projectile:
+            return 0
+        interaction = dataclasses.InteractionRecord()
+        interaction.signature.primary_type = primary
+        interaction.signature.target_type = target
+        interaction.primary_momentum[0] = energy
+        if energy <= self.InteractionThreshold(interaction):
+            # at threshold the Q2 range is a single point
+            return 0
 
-        # first check if we have saved table points already
-        if len(interp_table) == 0:
-            return False, False, -1
+        # Check if we can interpolate
+        val = self._query_interpolation_table([energy], mode="total")
+        if val >= 0:
+            # we have recovered the cross section from the interpolation table
+            return val
 
-        # bools to keep track of whether to use a single point or interpolate
-        UseSinglePoint = False
-        Interpolate = True
-        # order events by the relative difference
-        rel_diff = np.abs((interp_table[:, :-1] - inputs) / inputs)
-        rel_diff_length = np.sqrt(np.sum(rel_diff**2, axis=-1))
-        closest_idx_abs = np.argmin(rel_diff_length, axis=-1)
-        # First check whether we have a close-enough single point
-        if np.all(np.abs(rel_diff[closest_idx_abs]) < self.tolerance):
-            UseSinglePoint = True
-        # Ensure we have enough points to interpolate
-        if len(interp_table) < len(inputs) + 1:
-            Interpolate = False
-        # Require that we have at least len(inputs)+1 close points to interpolate
+        # Not in the table: computed from the amplitude
+        self._count_direct_evaluation("total")
+        xsec = self._total_xsec(energy)
+        if not self.always_interpolate:
+            # This mode tabulates the energies that are asked for; the other
+            # keeps to the rows of FillInterpolationTables. A row added here is
+            # checked against its neighbours, as in FillTableAtEnergy
+            # (_refine_total_rows): where the Q2 range of a heavy fermion moves
+            # through the dips of the coherent form factor, unchecked rows 2%
+            # apart are read up to 43% low between them, here and in every
+            # reader of the saved table.
+            self.total_cross_section_table = np.vstack(
+                (self.total_cross_section_table, [[energy, xsec]])
+            )
+            self._redefine_interpolation_objects(total=True)
+            self._refine_total_rows(energy)
+        return xsec
+
+    def DifferentialCrossSection(self, arg1, target=None, energy=None, Q2=None):
+        if type(arg1) == dataclasses.InteractionRecord:
+            interaction = arg1
+            # The record of a sampled interaction carries the helicity of the
+            # upscattered fermion, which says which helicity case made it. The
+            # density of that final state under the other case is zero, so the
+            # weight follows the case that the decay of this fermion uses. A
+            # record without a stored helicity is not conditioned.
+            secondaries = interaction.signature.secondary_types
+            if secondaries and secondaries[0] != self._hnl_type():
+                return 0
+            helicities = interaction.secondary_helicities
+            if len(helicities) > 0 and helicities[0] != 0:
+                if not np.isclose(helicities[0], self._upscattered_helicity()):
+                    return 0
+            # Q2 = -(p1 - p3)^2 of the projectile p1 and the upscattered
+            # fermion p3; the energy is the projectile's in the target rest frame
+            p1 = interaction.primary_momentum
+            p3 = interaction.secondary_momenta[0]
+            m1sq = p1[0] ** 2 - np.sum([p**2 for p in p1[1:]])
+            m3sq = p3[0] ** 2 - np.sum([p**2 for p in p3[1:]])
+            p1p3 = p1[0] * p3[0] - np.sum([a * b for a, b in zip(p1[1:], p3[1:])])
+            Q2 = -(m1sq + m3sq - 2 * p1p3)
+            energy = interaction.primary_momentum[0]
         else:
-            close = np.all(rel_diff < self.interp_tolerance, axis=-1)
-            if sum(close) < len(inputs) + 1:
-                Interpolate = False
-        return UseSinglePoint, Interpolate, closest_idx_abs
+            primary = arg1
+            interaction = dataclasses.InteractionRecord()
+            interaction.signature.primary_type = primary
+            interaction.signature.target_type = target
+            interaction.primary_momentum = [energy, 0, 0, 0]
+            interaction.target_mass = self.ups_case.MA
+        if interaction.signature.primary_type != Particle.ParticleType(
+            self.ups_case.nu_projectile.pdgid
+        ):
+            return 0
+        if interaction.primary_momentum[0] < self.InteractionThreshold(interaction):
+            return 0
+        Q2min = self.Q2Min(interaction)
+        Q2max = self.Q2Max(interaction)
+        if Q2 < Q2min or Q2 > Q2max:
+            return 0
+        z = (Q2 - Q2min) / (Q2max - Q2min)
 
-    # return entries in interpolation table if we have inputs
+        if self.always_interpolate:
+            # Check if we can interpolate
+            val = self._query_interpolation_table([energy, z], mode="differential")
+            if val >= 0:
+                # we have recovered the differential cross section from the interpolation table
+                return val
+
+        # Not in the table: computed from the amplitude
+        self._count_direct_evaluation("differential")
+        dxsec = self._dxsec_dQ2(energy, Q2)
+        if _as_density(dxsec) != dxsec:
+            self._count_direct_evaluation("invalid")
+        return _as_density(dxsec)
+
+    def InteractionThreshold(self, interaction):
+        return self.ups_case.Ethreshold
+
+    def Q2Min(self, interaction):
+        return self._q2_limits(interaction.primary_momentum[0])[0]
+
+    def Q2Max(self, interaction):
+        return self._q2_limits(interaction.primary_momentum[0])[1]
+
+    def TargetMass(self, target_type):
+        return self.ups_case.MA
+
+    def SecondaryMasses(self, secondary_types):
+        return [self.ups_case.m_ups, self.ups_case.MA]
+
+    # Helicity stored for the upscattered fermion: its physical helicity, as
+    # DarkNews's event writer assigns it (DarkNews/MC.py). The projectile has
+    # helicity -1/2 (neutrino) or +1/2 (antineutrino), as
+    # PrimaryNeutrinoHelicityDistribution assigns it, whether or not the
+    # primary's record carries one. Helicity-conserving production
+    # (h_upscattered = -1) passes it on to the fermion, and helicity-flipping
+    # production (h_upscattered = +1) reverses it. The record form of
+    # DifferentialCrossSection and PyDarkNewsDecay.HelicityFraction read it back.
+    #
+    # Records written by SIREN versions before this convention store the
+    # opposite sign, or zero when the beam record carried no helicity. Nothing
+    # in a record says which convention wrote it, so those events cannot be
+    # reweighted with this class, which would give each of them to the other
+    # helicity case. They have to be generated again.
+    def _upscattered_helicity(self):
+        projectile_helicity = -0.5 if self.ups_case.nu_projectile.pdgid > 0 else 0.5
+        return -self.ups_case.h_upscattered * projectile_helicity
+
+    def SecondaryHelicities(self, record):
+        return [self._upscattered_helicity(), record.target_helicity]
+
+    def GetPossiblePrimaries(self):
+        return [Particle.ParticleType(self.ups_case.nu_projectile.pdgid)]
+
+    def GetPossibleTargetsFromPrimary(self, primary_type):
+        self._ensure_configured()
+        if Particle.ParticleType(self.ups_case.nu_projectile.pdgid) == primary_type:
+            return [self.target_type]
+        return []
+
+    def GetPossibleTargets(self):
+        self._ensure_configured()
+        return [self.target_type]
+
+    # Type of the upscattered fermion: DarkNews's nu_upscattered, or its
+    # antiparticle (N4Bar, ...) for a Dirac fermion made by an antineutrino
+    # when signed_hnl is set.
+    def _hnl_type(self):
+        case = self.ups_case
+        pdg = int(case.nu_upscattered.pdgid)
+        if (getattr(self, "signed_hnl", False) and case.nu_projectile.pdgid < 0
+                and case.TheoryModel.HNLtype.lower() == "dirac"):
+            pdg = -abs(pdg)
+        return Particle.ParticleType(pdg)
+
+    def GetPossibleSignatures(self):
+        self._ensure_configured()
+        signature = dataclasses.InteractionSignature()
+        signature.primary_type = Particle.ParticleType(self.ups_case.nu_projectile.pdgid)
+        signature.target_type = self.target_type
+        signature.secondary_types = [self._hnl_type(), self.recoil_type]
+        return [signature]
+
+    def GetPossibleSignaturesFromParents(self, primary_type, target_type):
+        signatures = self.GetPossibleSignatures()
+        sig = signatures[0]
+        return signatures if (sig.primary_type, sig.target_type) == (primary_type, target_type) else []
+
+    # Number of cross sections computed from the DarkNews amplitude instead of
+    # read from the interpolation tables ("total", "differential"); each direct
+    # evaluation costs milliseconds of Python. "invalid" counts the direct
+    # differential evaluations that came out negative or non-finite, which are
+    # used as zero. The counts are not pickled, hence the setdefault.
+    def direct_evaluation_counts(self):
+        counts = self.__dict__.setdefault(
+            "_direct_evaluations", {"total": 0, "differential": 0, "invalid": 0}
+        )
+        return dict(counts)
+
+    def _count_direct_evaluation(self, mode):
+        counts = self.__dict__.setdefault(
+            "_direct_evaluations", {"total": 0, "differential": 0, "invalid": 0}
+        )
+        counts[mode] += 1
+
+    # ------------------------------------------- reading the tables
+
+    # The tabulated cross section at `inputs`, [E] for mode "total" and [E, z]
+    # for mode "differential", or -1 where the table cannot be read there and
+    # the caller computes the cross section from the amplitude.
     def _query_interpolation_table(self, inputs, mode):
-        #
-        # returns:
-        # 0 if we are not close enough to any points in the interpolation table
-        # otherwise, returns the desired interpolated value
-
-        # First make sure we are configured
         self._ensure_configured()
 
         # Determine which table we are using
@@ -200,9 +421,13 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
             exit(0)
 
         if self.always_interpolate:
-            # check if energy is within table range
-
-            if interpolator is None or inputs[0] > interp_table[-1, 0]:
+            # Fill the table up to the energy if it does not reach it. A row at
+            # the energy itself is read whatever else the table holds: filling
+            # around a single prefilled row would first compute every row of
+            # the energy grid below it. Below the first row the cross section
+            # is computed.
+            at_row = bool(np.any(interp_table[:, 0] == inputs[0]))
+            if not at_row and (interpolator is None or inputs[0] > interp_table[-1, 0]):
                 print(
                     "Requested interpolation at %2.2f GeV. Either this is above the table boundary or the interpolator doesn't yet exist. Filling %s table"
                     % (inputs[0], mode)
@@ -213,92 +438,234 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
                     Emax=(1 + self.interp_tolerance) * inputs[0],
                 )
                 print("Added %d points" % n)
-                if mode == "total":
-                    interpolator = self.total_cross_section_interpolator
-                elif mode == "differential":
-                    interpolator = self.differential_cross_section_interpolator
-            elif inputs[0] < interp_table[0, 0]:
+            elif not at_row and inputs[0] < interp_table[0, 0]:
                 print(
                     "Requested interpolation at %2.2f GeV below table boundary. Requring calculation"
                     % inputs[0]
                 )
-                return 0
-            val = max(0, interpolator(inputs))
-            if hasattr(val, "item"):
-                val = val.item()
-            if val < 0:
-                print(
-                    "WARNING: negative interpolated value for %s-%s %s cross section at,"
-                    % (
-                        self.ups_case.nuclear_target.name,
-                        self.ups_case.scattering_regime,
-                        mode,
-                    ),
-                    inputs,
-                )
-            return val
-
-        UseSinglePoint, Interpolate, closest_idx = self._interpolation_flags(
-            inputs, mode
-        )
-
-        if UseSinglePoint:
-            if closest_idx < 0:
-                print(
-                    "Trying to use a single table point, but no closest idx found. Exiting..."
-                )
-                exit(0)
-            return interp_table[closest_idx, -1]
-        elif Interpolate:
-            val = interpolator(inputs)
-            if hasattr(val, "item"):
-                val = val.item()
-            return val
+                return -1
         else:
-            return -1
+            # Without always_interpolate (the total table then holds the
+            # energies that were asked for), a stored point within `tolerance`
+            # of the input, relative in each coordinate, is returned as stored.
+            # Otherwise the table is read only if at least len(inputs) + 1 of
+            # its points lie within interp_tolerance of the input in each
+            # coordinate.
+            if len(interp_table) == 0:
+                return -1
+            rel_diff = np.abs((interp_table[:, :-1] - inputs) / inputs)
+            closest = np.argmin(np.sqrt(np.sum(rel_diff**2, axis=-1)), axis=-1)
+            if np.all(rel_diff[closest] < self.tolerance):
+                return interp_table[closest, -1]
+            if len(interp_table) < len(inputs) + 1:
+                return -1
+            close = np.all(rel_diff < self.interp_tolerance, axis=-1)
+            if sum(close) < len(inputs) + 1:
+                return -1
 
-    def FillTableAtEnergy(
-        self, E: float, total: bool = True, diff: bool = True, factor: float = 0.8
-    ) -> int:
-        num_added_points = 0
-        new_total_points: List[Tuple[float, float]] = []
-        new_diff_points: List[Tuple[float, float, float]] = []
+        if mode == "total":
+            if not self._total_rows_support(inputs[0]):
+                return -1
+            val = self._interpolated_total(inputs[0])
+        else:
+            if not self._differential_rows_support(*inputs):
+                return -1
+            val = self._interpolated_differential(*inputs)
+        if hasattr(val, "item"):
+            val = val.item()
+        # NaN where dsigma/dQ2 cannot be interpolated: computed instead of
+        # returned as zero
+        return _as_density(val) if np.isfinite(val) else -1
 
+    # The two rows of a table that bracket an energy, and whether they are close
+    # enough above threshold to interpolate between them: (lower index, upper
+    # index, bool). If they are not close enough, the cross section is computed
+    # directly.
+    #
+    # Just above threshold the Q2 range opens from a point, and neither cross
+    # section is smooth enough between the first row of a filled table, at
+    # threshold, and the second, 2% above it. At a fixed z the Q2 of a table
+    # point follows the width of the Q2 range, and dsigma/dQ2 interpolated
+    # between those rows is up to tens of per cent off at the ends of the range.
+    # The total divided by sqrt(E - Ethreshold) is smooth there for most
+    # channels, but where the narrow Q2 range passes over minima of the nuclear
+    # form factor it changes several-fold (coherent scattering of a 420 MeV
+    # fermion on Ar40: an interpolated total is up to 7 times off). The lower
+    # row has to be at least a quarter as far above threshold as the upper one,
+    # which every later pair of rows of a filled table is.
+    #
+    # A row at the energy itself brackets it on both sides: it is read alone,
+    # whatever its neighbours are.
+    def _bracketing_rows(self, row_energies, energy):
+        upper = min(np.searchsorted(row_energies, energy), len(row_energies) - 1)
+        lower = upper if row_energies[upper] == energy else max(upper - 1, 0)
+        above_threshold = row_energies[[lower, upper]] - self.ups_case.Ethreshold
+        return lower, upper, bool(above_threshold[0] >= 0.25 * above_threshold[1])
+
+    # Whether the total table can be read at an energy.
+    #
+    # There must be a row within interp_tolerance of the energy on each side of
+    # it. Without always_interpolate the table holds the energies that were
+    # asked for, and rows that are close but all on one side would be
+    # extrapolated: just above threshold, from rows at 1e-4 and 1e-3 of the
+    # threshold energy above it to 1e-2, that is several per cent off.
+    #
+    # And the two bracketing rows must not be too far apart above threshold.
+    def _total_rows_support(self, energy):
+        rows = self.total_cross_section_table[:, 0]
+        near = np.abs(rows - energy) < self.interp_tolerance * energy
+        if not (np.any(near & (rows <= energy)) and np.any(near & (rows >= energy))):
+            return False
+        return self._bracketing_rows(rows, energy)[2]
+
+    # Whether the dsigma/dQ2 table can be read at an energy and a z.
+    #
+    # As for the total, the two bracketing rows must lie within interp_tolerance
+    # of the energy, one on each side of it, and must not be too far apart above
+    # threshold. Rows filled one energy at a time (FillTableAtEnergy) can be far
+    # apart: between rows at 0.30 and 0.85 GeV, dsigma/dQ2 interpolated at
+    # 0.55 GeV integrates to 16 times the total.
+    #
+    # And both rows must reach down to z. Rows start at different z
+    # (FillTableAtEnergy, and tables saved by earlier SIREN versions), so below
+    # the neighbouring rows' lowest point a triangle of the triangulation spans
+    # distant rows and returns a finite but wrong value.
+    #
+    # Nor may z lie above the highest point of either row. FillTableAtEnergy
+    # stops before z = 1, and a row read alone would hold its last value up to
+    # Q2max, where dsigma/dQ2 of coherent helicity-conserving scattering falls
+    # steeply: at 0.115 GeV and z = 0.9999 (last point at z = 0.990) that
+    # value is 91 times the amplitude. Above that point dsigma/dQ2 is computed.
+    def _differential_rows_support(self, energy, z):
+        rows = self._row_energies
+        if len(rows) == 0:
+            return False
+        lower, upper, close_above_threshold = self._bracketing_rows(rows, energy)
+        if not (energy - self.interp_tolerance * energy < rows[lower] <= energy <= rows[upper]
+                < energy + self.interp_tolerance * energy):
+            return False
+        lowest_z = max(self._row_lowest_z[lower], self._row_lowest_z[upper])
+        highest_z = min(self._row_highest_z[lower], self._row_highest_z[upper])
+        return close_above_threshold and lowest_z <= z <= highest_z
+
+    # The total cross section from its table, at an energy above threshold
+    # where _total_rows_support holds. A row at the energy itself is read as
+    # stored (a single row has no interpolator); otherwise
+    # sigma / sqrt(E - Ethreshold) is interpolated (see
+    # _redefine_interpolation_objects).
+    def _interpolated_total(self, energy):
+        table = self.total_cross_section_table
+        at_energy = table[:, 0] == energy
+        if np.any(at_energy):
+            return float(table[at_energy, 1][0])
+        rise = np.sqrt(energy - self.ups_case.Ethreshold)
+        return float(rise * self.total_cross_section_interpolator(rise))
+
+    # dsigma/dQ2 from its table, at an energy above threshold. It is
+    # interpolated without the form factor of coherent scattering and
+    # multiplied by it afterwards (_form_factor_squared). NaN where it cannot
+    # be interpolated: with fewer than three rows, or outside the
+    # triangulation.
+    #
+    # At the energy of a row, dsigma/dQ2 is read from that row alone, linearly
+    # in z, so that the stored values come back at their own z. The
+    # triangulation need not have the row's segments as edges: for rows filled
+    # at 0.30, 0.85 and 1.10 GeV it is up to 8e-4 off at the stored points of
+    # the middle row.
+    def _interpolated_differential(self, energy, z):
+        row = np.searchsorted(self._row_energies, energy)
+        if row < len(self._row_energies) and self._row_energies[row] == energy:
+            in_row = self.differential_cross_section_table[:, 0] == energy
+            value = np.interp(z, self.differential_cross_section_table[in_row, 1],
+                              self._differential_without_form_factor[in_row])
+        elif self.differential_cross_section_interpolator is None:
+            return np.nan  # two rows or fewer: computed instead
+        else:
+            rise = np.sqrt(energy - self.ups_case.Ethreshold)
+            value = self.differential_cross_section_interpolator([rise, z])
+        return value * self._form_factor_squared(energy, z)
+
+    # The factor of dsigma/dQ2 that the table does not interpolate: for
+    # coherent scattering, the square of the nuclear form factor F(Q2), at the
+    # Q2 of (energy, z); for scattering on a nucleon, one.
+    #
+    # On a nucleus every form factor of DarkNews's amplitude is the same
+    # F(Q2) (nuclear_tools.assign_form_factors) or zero, so dsigma/dQ2 is
+    # F(Q2)^2 times a function of E and Q2 without the dips of F. Where Q2 is
+    # large, as for heavy fermions (1 GeV^2 at threshold for a 1 GeV fermion on
+    # Ar40), dsigma/dQ2 itself falls by orders of magnitude into each dip, and
+    # neither the 4% steps of the z lattice nor those of the rows follow it:
+    # interpolated directly, it integrates to up to 24% off the total. A dip of
+    # F is not a zero (F > 0 throughout), and where F is zero the factor is one.
+    def _form_factor_squared(self, energy, z):
+        target = self.ups_case.target
+        if not target.is_nucleus:
+            return 1.0
+        Q2min, Q2max = self._q2_limits(energy)
+        factor = np.asarray(target.F1_EM(Q2min + np.asarray(z) * (Q2max - Q2min)), dtype=float) ** 2
+        return np.where(factor > 0, factor, 1.0)
+
+    # Sorts the tables, drops their rows at or below threshold, and rebuilds
+    # the interpolators of the tables selected by total and diff.
+    #
+    # Both tables are interpolated in sqrt(E - Ethreshold) and not in E. Just
+    # above threshold the momentum of the final state in the centre-of-momentum
+    # frame grows as sqrt(E - Ethreshold), and with it the width of the Q2
+    # range: the total cross section rises from zero in proportion to it, and
+    # the Q2 of a table point at a fixed z moves in proportion to it. Both are
+    # too steep in E for an interpolant on the table's energies. (Between the
+    # first row, at threshold, and the second, 2% above it, the tables are not
+    # read at all: see _bracketing_rows.)
+    def _redefine_interpolation_objects(self, total=False, diff=False):
+        # A row at or below threshold carries no information (the cross section
+        # is zero there) and has no sqrt(E - Ethreshold) to interpolate in.
+        # FillTableAtEnergy stores none, but a table built otherwise (or edited
+        # by hand) may hold one.
+        threshold = self.ups_case.Ethreshold
         if total:
-            xsec = self.ups_case.total_xsec(E)
-            new_total_points.append((E, xsec))
-            num_added_points += 1
-
+            table = self.total_cross_section_table
+            table = table[table[:, 0] > threshold]
+            table = table[np.argsort(table[:, 0])]
+            self.total_cross_section_table = table
+            # sigma / sqrt(E - Ethreshold) varies slowly with the energy, and
+            # that is what is interpolated (_interpolated_total). A single row
+            # is read as stored.
+            if len(table) > 1:
+                rise = np.sqrt(table[:, 0] - threshold)
+                self.total_cross_section_interpolator = PchipInterpolator(rise, table[:, 1] / rise)
         if diff:
-            interaction = dataclasses.InteractionRecord()
-            interaction.signature.primary_type = self.GetPossiblePrimaries()[0]
-            interaction.signature.target_type = self.GetPossibleTargets()[0]
-            interaction.target_mass = self.ups_case.MA
-            interaction.primary_momentum = [E, 0, 0, 0]
-            zmin, zmax = self.tolerance, 1
-            Q2min = self.Q2Min(interaction)
-            Q2max = self.Q2Max(interaction)
-            z = zmin
-            while z < zmax:
-                Q2 = Q2min + z * (Q2max - Q2min)
-                dxsec = self.ups_case.diff_xsec_Q2(E, Q2).item()
-                new_diff_points.append((E, z, dxsec))
-                num_added_points += 1
-                z *= 1 + factor * self.interp_tolerance
+            table = self.differential_cross_section_table
+            table = table[table[:, 0] > threshold]
+            table = table[np.lexsort((table[:, 1], table[:, 0]))]  # by E, then z
+            self.differential_cross_section_table = table
+            # Energy, lowest z and highest z of each row
+            self._row_energies, first_of_row = np.unique(table[:, 0], return_index=True)
+            self._row_lowest_z = table[first_of_row, 1]
+            self._row_highest_z = np.maximum.reduceat(table[:, 1], first_of_row)
+            # dsigma/dQ2 without the coherent form factor squared, which is
+            # what is interpolated (see _form_factor_squared)
+            factor = np.empty(len(table))
+            for energy in self._row_energies:
+                in_row = table[:, 0] == energy
+                factor[in_row] = self._form_factor_squared(energy, table[in_row, 1])
+            self._differential_without_form_factor = table[:, 2] / factor
+            # The (E, z) interpolator needs three rows; a row at the energy
+            # itself is read alone (_interpolated_differential).
+            if len(self._row_energies) > 2:
+                rise = np.sqrt(table[:, 0] - threshold)
+                self.differential_cross_section_interpolator = LinearNDInterpolator(
+                    np.column_stack((rise, table[:, 1])),
+                    self._differential_without_form_factor,
+                    rescale=True,
+                )
 
-        if new_total_points:
-            self.total_cross_section_table = np.vstack(
-                (self.total_cross_section_table, new_total_points)
-            )
-        if new_diff_points:
-            self.differential_cross_section_table = np.vstack(
-                (self.differential_cross_section_table, new_diff_points)
-            )
+    # ------------------------------------------- filling the tables
 
-        self._redefine_interpolation_objects(total=total, diff=diff)
-        return num_added_points
-
-    # Fills the total and differential cross section tables within interp_tolerance
+    # Fills the tables on an energy grid from just above threshold to Emax (by
+    # default the highest energy either table holds), skipping the energies a
+    # table already holds. The grid steps are 0.5 * factor * interp_tolerance
+    # (2% by default) up to 1.5 times the threshold and
+    # factor * interp_tolerance (4%) above. Returns the number of points added.
     def FillInterpolationTables(self, total=True, diff=True, factor=0.8, Emax=None):
         increment_factor = 0.5 * factor * self.interp_tolerance
         Emin = (1.0 + self.tolerance) * self.ups_case.Ethreshold
@@ -331,180 +698,247 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
         self._redefine_interpolation_objects(total=total, diff=diff)
         return num_added_points
 
-    def GetPossiblePrimaries(self):
-        return [Particle.ParticleType(self.ups_case.nu_projectile.pdgid)]
+    # Adds a row at energy E to the total table (total) and to the dsigma/dQ2
+    # table (diff), and returns the number of points added. The dsigma/dQ2
+    # row is a geometric lattice in z, with steps of factor * interp_tolerance.
+    def FillTableAtEnergy(
+        self, E: float, total: bool = True, diff: bool = True, factor: float = 0.8
+    ) -> int:
+        num_added_points = 0
+        new_total_points: List[Tuple[float, float]] = []
+        new_diff_points: List[Tuple[float, float, float]] = []
 
-    def _ensure_configured(self):
-        if not self.is_configured:
-            self.configure()
+        # The channel is closed at or below its threshold: nothing to store.
+        # (A collection fills every channel at the same energies, and one that
+        # is open for coherent scattering can be below the proton-elastic
+        # threshold.)
+        if E <= self.ups_case.Ethreshold:
+            return 0
 
-    def GetPossibleTargetsFromPrimary(self, primary_type):
-        self._ensure_configured()
-        if Particle.ParticleType(self.ups_case.nu_projectile.pdgid) == primary_type:
-            return [self.target_type]
-        return []
+        if total:
+            new_total_points.append((E, self._total_xsec(E)))
+            num_added_points += 1
 
-    def GetPossibleTargets(self):
-        self._ensure_configured()
-        return [self.target_type]
-
-    def GetPossibleSignatures(self):
-        self._ensure_configured()
-        signature = dataclasses.InteractionSignature()
-        signature.primary_type = Particle.ParticleType(
-            self.ups_case.nu_projectile.pdgid
-        )
-        signature.target_type = self.target_type
-        signature.secondary_types = []
-        signature.secondary_types.append(
-            Particle.ParticleType(self.ups_case.nu_upscattered.pdgid)
-        )
-        signature.secondary_types.append(self.target_type)
-        return [signature]
-
-    def GetPossibleSignaturesFromParents(self, primary_type, target_type):
-        if (
-            Particle.ParticleType(self.ups_case.nu_projectile.pdgid) == primary_type
-        ) and ((self.target_type == target_type)):
-            signature = dataclasses.InteractionSignature()
-            signature.primary_type = Particle.ParticleType(
-                self.ups_case.nu_projectile.pdgid
-            )
-            signature.target_type = self.target_type
-            secondary_types = []
-            secondary_types.append(
-                Particle.ParticleType(self.ups_case.nu_upscattered.pdgid)
-            )
-            secondary_types.append(
-                Particle.ParticleType(self.ups_case.nuclear_target.pdgid)
-            )
-            signature.secondary_types = secondary_types
-            return [signature]
-        return []
-
-    def DifferentialCrossSection(self, arg1, target=None, energy=None, Q2=None):
-        if type(arg1) == dataclasses.InteractionRecord:
-            interaction = arg1
-            # Calculate Q2 assuming we are in the target rest frame
-            m1sq = interaction.primary_momentum[0] ** 2 - np.sum(
-                [p**2 for p in interaction.primary_momentum[1:]]
-            )
-            m3sq = interaction.secondary_momenta[0][0] ** 2 - np.sum(
-                [p**2 for p in interaction.secondary_momenta[0][1:]]
-            )
-            p1p3 = interaction.primary_momentum[0] * interaction.secondary_momenta[0][
-                0
-            ] - np.sum(
-                [
-                    p1 * p3
-                    for p1, p3 in zip(
-                        interaction.primary_momentum[1:],
-                        interaction.secondary_momenta[0][1:],
-                    )
-                ]
-            )
-            Q2 = -(m1sq + m3sq - 2 * p1p3)
-            energy = interaction.primary_momentum[0]
-        else:
-            primary = arg1
+        if diff:
             interaction = dataclasses.InteractionRecord()
-            interaction.signature.primary_type = primary
-            interaction.signature.target_type = target
-            interaction.primary_momentum = [energy, 0, 0, 0]
+            interaction.signature.primary_type = self.GetPossiblePrimaries()[0]
+            interaction.signature.target_type = self.GetPossibleTargets()[0]
             interaction.target_mass = self.ups_case.MA
-        if interaction.signature.primary_type != Particle.ParticleType(
-            self.ups_case.nu_projectile.pdgid
-        ):
-            return 0
-        if interaction.primary_momentum[0] < self.InteractionThreshold(interaction):
-            return 0
-        Q2min = self.Q2Min(interaction)
-        Q2max = self.Q2Max(interaction)
-        if Q2 < Q2min or Q2 > Q2max:
-            return 0
-        z = (Q2 - Q2min) / (Q2max - Q2min)
+            interaction.primary_momentum = [E, 0, 0, 0]
+            zmin, zmax = self.tolerance, 1
+            Q2min = self.Q2Min(interaction)
+            Q2max = self.Q2Max(interaction)
+            # z is linear in Q2, so a fixed lowest z leaves out the low-Q2
+            # region once Q2max/Q2min is large (several per cent of coherent
+            # upscattering at 4 GeV). Extend the z lattice downwards until the
+            # first point lies within 1% of Q2min. Points stay on the same
+            # lattice at every energy so the (E, z) triangulation pairs them.
+            step = 1 + factor * self.interp_tolerance
+            if Q2max > Q2min > 0:
+                z_floor = 0.01 * Q2min / (Q2max - Q2min)
+                if z_floor < zmin:
+                    zmin *= step ** (-np.ceil(np.log(zmin / z_floor) / np.log(step)))
+            z = zmin
+            while z < zmax:
+                Q2 = Q2min + z * (Q2max - Q2min)
+                dxsec = self._dxsec_dQ2(E, Q2)
+                new_diff_points.append((E, z, _as_density(dxsec)))
+                num_added_points += 1
+                z *= step
 
-        if self.always_interpolate:
-            # Check if we can interpolate
-            val = self._query_interpolation_table([energy, z], mode="differential")
-            if val >= 0:
-                # we have recovered the differential cross section from the interpolation table
-                return val
+        if new_total_points:
+            self.total_cross_section_table = np.vstack(
+                (self.total_cross_section_table, new_total_points)
+            )
+        if new_diff_points:
+            self.differential_cross_section_table = np.vstack(
+                (self.differential_cross_section_table, new_diff_points)
+            )
 
-        # If we have reached this block, we must compute the differential cross section using DarkNews
-        dxsec = self.ups_case.diff_xsec_Q2(energy, Q2).item()
-        return dxsec
+        self._redefine_interpolation_objects(total=total, diff=diff)
+        if new_total_points:
+            num_added_points += self._refine_total_rows(E)
+        return num_added_points
 
-    def TargetMass(self, target_type):
-        target_mass = self.ups_case.MA
-        return target_mass
+    # Adds rows to the total table next to the row at `energy` until each
+    # interval that the table is read in (_total_rows_support) gives the total
+    # at its midpoint to TOTAL_CHECK_TOLERANCE of the larger of its two rows.
+    # Returns the number of rows added.
+    #
+    # sigma / sqrt(E - Ethreshold) is smooth for most channels, but where the
+    # Q2 range lies in the dips of the coherent form factor it is not: for a
+    # 1 GeV fermion on Ar40, from threshold to 60% above it, rows 2% and 4%
+    # apart in energy are up to 17% off between them. Each check costs one
+    # computed total. Intervals narrower than 1e-4 of their energy are not
+    # divided further.
+    def _refine_total_rows(self, energy):
+        added = 0
+        unchecked = [energy]
+        while unchecked:
+            row_energy = unchecked.pop()
+            rows = self.total_cross_section_table[:, 0]
+            i = int(np.searchsorted(rows, row_energy))
+            for low, high in ((i - 1, i), (i, i + 1)):
+                if low < 0 or high >= len(rows) or rows[high] - rows[low] < 1e-4 * rows[high]:
+                    continue
+                middle = 0.5 * (rows[low] + rows[high])
+                if not self._total_rows_support(middle):
+                    continue
+                computed = self._total_xsec(middle)
+                scale = max(self.total_cross_section_table[low, 1], self.total_cross_section_table[high, 1], computed)
+                if abs(self._interpolated_total(middle) - computed) <= TOTAL_CHECK_TOLERANCE * scale:
+                    continue
+                self.total_cross_section_table = np.vstack((self.total_cross_section_table, [middle, computed]))
+                self._redefine_interpolation_objects(total=True)
+                added += 1
+                # the new row's intervals, and row_energy's with its new neighbour
+                unchecked += [row_energy, middle]
+                break
+        return added
 
-    def SecondaryMasses(self, secondary_types):
-        secondary_masses = []
-        secondary_masses.append(self.ups_case.m_ups)
-        secondary_masses.append(self.ups_case.MA)
-        return secondary_masses
+    # ------------------------------------------- saving and loading
 
-    def SecondaryHelicities(self, record):
-        secondary_helicities = []
-        secondary_helicities.append(
-            self.ups_case.h_upscattered * record.primary_helicity
-        )
-        secondary_helicities.append(record.target_helicity)
-        self.h_ups = self.ups_case.m_ups
-        self.h_target = self.ups_case.MA
-        return secondary_helicities
+    def load_from_table(self, table_dir):
+        # Make the table directory where we will store cross section tables
+        if not os.path.exists(table_dir):
+            try:
+                os.makedirs(table_dir, exist_ok=False)
+            except OSError:
+                raise RuntimeError("Directory '%s' cannot be created" % table_dir)
 
-    def TotalCrossSection(self, arg1, energy=None, target=None):
-        # Handle overloaded arguments
-        if type(arg1) == dataclasses.InteractionRecord:
-            primary = arg1.signature.primary_type
-            energy = arg1.primary_momentum[0]
-            target = arg1.signature.target_type
-        elif energy is not None and target is not None:
-            primary = arg1
-        else:
-            print("Incorrect function call to TotalCrossSection!")
-            exit(0)
-        if int(primary) != self.ups_case.nu_projectile:
-            return 0
-        interaction = dataclasses.InteractionRecord()
-        interaction.signature.primary_type = primary
-        interaction.signature.target_type = target
-        interaction.primary_momentum[0] = energy
-        if energy < self.InteractionThreshold(interaction):
-            # print("Python: energy %2.2f < self.InteractionThreshold(interaction) %2.2f"%(energy,self.InteractionThreshold(interaction)))
-            return 0
+        # Read the total and differential tables if the directory holds them
+        total_xsec_file = os.path.join(table_dir, TOTAL_TABLE_FILE)
+        unversioned_total_file = os.path.join(table_dir, UNVERSIONED_TOTAL_TABLE_FILE)
+        if os.path.exists(total_xsec_file):
+            with np.load(total_xsec_file) as saved:
+                self.total_cross_section_table = saved["table"]
+                self.total_table_version = int(saved["version"])
+        elif os.path.exists(unversioned_total_file):
+            warnings.warn(
+                "%s was written by an earlier version of SIREN, with total cross "
+                "sections from DarkNews's own integral. It is not read; the table "
+                "will be filled again and saved as %s." % (unversioned_total_file, TOTAL_TABLE_FILE)
+            )
+        diff_xsec_file = os.path.join(table_dir, DIFFERENTIAL_TABLE_FILE)
+        unversioned_file = os.path.join(table_dir, UNVERSIONED_DIFFERENTIAL_TABLE_FILE)
+        if os.path.exists(diff_xsec_file):
+            with np.load(diff_xsec_file) as saved:
+                self.differential_cross_section_table = saved["table"]
+                self.differential_table_version = int(saved["version"])
+        elif os.path.exists(unversioned_file):
+            warnings.warn(
+                "%s was written by an earlier version of SIREN and does not say "
+                "which dsigma/dQ2 it holds. It is not read; the table will be "
+                "filled again and saved as %s." % (unversioned_file, DIFFERENTIAL_TABLE_FILE)
+            )
 
-        # Check if we can interpolate
-        val = self._query_interpolation_table([energy], mode="total")
-        if val >= 0:
-            # we have recovered the cross section from the interpolation table
-            return val
+        self.configure()
 
-        # If we have reached this block, we must compute the cross section using DarkNews
-        xsec = self.ups_case.total_xsec(energy)
-        if hasattr(xsec, "item"):
-            xsec = xsec.item()
-        self.total_cross_section_table = np.vstack(
-            (self.total_cross_section_table, [[energy, xsec]])
-        )
-        self._redefine_interpolation_objects(total=True)
-        return xsec
+    def save_to_table(self, table_dir, total=True, diff=True):
+        # A table that has not been checked yet is checked before it is written
+        self._ensure_configured()
+        if total:
+            self._redefine_interpolation_objects(total=True)
+            with open(os.path.join(table_dir, TOTAL_TABLE_FILE), "wb") as f:
+                np.savez(
+                    f,
+                    table=self.total_cross_section_table,
+                    version=self.total_table_version,
+                )
+        if diff:
+            self._redefine_interpolation_objects(diff=True)
+            with open(os.path.join(table_dir, DIFFERENTIAL_TABLE_FILE), "wb") as f:
+                np.savez(
+                    f,
+                    table=self.differential_cross_section_table,
+                    version=self.differential_table_version,
+                )
 
-    def InteractionThreshold(self, interaction):
-        return self.ups_case.Ethreshold
+    # The pickled state. An object unpickled from a SIREN version without
+    # table versions or signed_hnl lacks these attributes until it is
+    # configured; pickled again, it keeps what describes it: no table version
+    # (its tables are dropped when it is configured) and the particle type for
+    # every upscattered fermion.
+    def get_representation(self):
+        return {
+            "total_cross_section_table": self.total_cross_section_table,
+            "total_table_version": getattr(self, "total_table_version", None),
+            "differential_cross_section_table": self.differential_cross_section_table,
+            "differential_table_version": getattr(self, "differential_table_version", None),
+            "ups_case": self.ups_case,
+            "signed_hnl": getattr(self, "signed_hnl", False),
+            "tolerance": self.tolerance,
+            "interp_tolerance": self.interp_tolerance,
+            "always_interpolate": self.always_interpolate,
+            "is_configured": False,
+        }
 
-    def Q2Min(self, interaction):
-        return phase_space.upscattering_Q2min(
-            interaction.primary_momentum[0],
-            self.ups_case.m_ups,
-            self.ups_case.MA,
-        )
+    # Drops a stored table that does not hold what this code computes: the
+    # totals of _total_xsec, and _dxsec_dQ2 at z between the limits of
+    # _q2_limits. Lookups outside a table are computed with these functions,
+    # so keeping a table of other numbers would put two different functions
+    # into one cross section. A dropped table is filled again like a new one,
+    # by FillInterpolationTables, which a lookup calls when it finds no table.
+    #
+    # A table is dropped if it does not carry TABLE_VERSION (TABLE_VERSION
+    # lists what older tables hold). A SIREN version from before table versions
+    # writes none, into a file or into a pickle, so a table it wrote, or added
+    # rows to, arrives here without one. A table is also dropped if one of five
+    # entries spread over it differs from the current function by more than
+    # 1e-6: a table of the current version filled with other numbers (another
+    # DarkNews, another model in the same directory).
+    def _drop_outdated_tables(self):
+        total_version = getattr(self, "total_table_version", None)
+        differential_version = getattr(self, "differential_table_version", None)
+        self.total_table_version = TABLE_VERSION
+        self.differential_table_version = TABLE_VERSION
 
-    def Q2Max(self, interaction):
-        return phase_space.upscattering_Q2max(
-            interaction.primary_momentum[0],
-            self.ups_case.m_ups,
-            self.ups_case.MA,
-        )
+        def version_message(version):
+            return "%s, not the current version %d" % (
+                "no version" if version is None else "version %s" % version, TABLE_VERSION)
+
+        def probes(table):
+            return table[np.linspace(0, len(table) - 1, 5).astype(int)]
+
+        table = self.total_cross_section_table
+        if len(table) > 0:
+            reason = None
+            if total_version != TABLE_VERSION:
+                reason = "has " + version_message(total_version)
+            else:
+                for E, stored in probes(table):
+                    current = self._total_xsec(E)
+                    if not np.isclose(stored, current, rtol=1e-6, atol=0):
+                        reason = (
+                            "does not hold the current total cross section "
+                            "(at E = %g GeV: %g stored, %g computed)" % (E, stored, current)
+                        )
+                        break
+            if reason is not None:
+                warnings.warn(
+                    "A stored DarkNews total cross-section table %s. "
+                    "It is not used and will be filled again." % reason
+                )
+                self.total_cross_section_table = np.empty((0, 2), dtype=float)
+
+        table = self.differential_cross_section_table
+        if len(table) > 0:
+            reason = None
+            if differential_version != TABLE_VERSION:
+                reason = "has " + version_message(differential_version)
+            else:
+                for E, z, stored in probes(table):
+                    Q2min, Q2max = self._q2_limits(E)
+                    current = _as_density(self._dxsec_dQ2(E, Q2min + z * (Q2max - Q2min)))
+                    if not np.isclose(stored, current, rtol=1e-6, atol=0):
+                        reason = (
+                            "does not hold the current differential cross section "
+                            "(at E = %g GeV, z = %g: %g stored, %g computed)" % (E, z, stored, current)
+                        )
+                        break
+            if reason is not None:
+                warnings.warn(
+                    "A stored DarkNews dsigma/dQ2 table %s. "
+                    "It is not used and will be filled again." % reason
+                )
+                self.differential_cross_section_table = np.empty((0, 3), dtype=float)
