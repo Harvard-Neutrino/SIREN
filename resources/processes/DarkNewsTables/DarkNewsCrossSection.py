@@ -25,9 +25,13 @@ from DarkNews import amplitudes
 #   1: dsigma/dQ2 from _dxsec_dQ2, at z between DarkNews's Q2 limits
 #   2: Q2 limits from _q2_limits, for z and totals; totals from _total_xsec
 #   3: totals include the rows added by _refine_total_rows
-TABLE_VERSION = 3
+#   4: rows are refined next to totals requested without always_interpolate too
+TABLE_VERSION = 4
 # Allowed relative error of an interpolated total (_refine_total_rows)
 TOTAL_CHECK_TOLERANCE = 1e-3
+# A record's upscattered fermion is on this model's mass shell if its mass squared is
+# within 1e-12 E_projectile E_fermion, the rule of DarkNewsDecay.MASS_SHELL_TOLERANCE
+MASS_SHELL_TOLERANCE = 1e-12
 # Versioned tables are saved in .npz files. Older SIREN versions read and
 # write only the unversioned .npy files, so they cannot add rows to these.
 TOTAL_TABLE_FILE = "total_cross_section_table.npz"
@@ -222,6 +226,9 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
             p3 = interaction.secondary_momenta[0]
             m1sq = p1[0] ** 2 - np.sum([p**2 for p in p1[1:]])
             m3sq = p3[0] ** 2 - np.sum([p**2 for p in p3[1:]])
+            # a fermion of another mass belongs to another model
+            if abs(m3sq - self.ups_case.m_ups**2) > MASS_SHELL_TOLERANCE * p1[0] * abs(p3[0]):
+                return 0
             p1p3 = p1[0] * p3[0] - np.sum([a * b for a, b in zip(p1[1:], p3[1:])])
             Q2 = -(m1sq + m3sq - 2 * p1p3)
             energy = interaction.primary_momentum[0]

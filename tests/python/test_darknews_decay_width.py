@@ -635,6 +635,40 @@ def test_negative_width_is_refused(monkeypatch, width):
         decay.HelicityStateWidth()
 
 
+def test_restored_decays_are_checked(tmp_path):
+    """A decay restored from a pickle, by the collection or by the loader, is refused like a new one
+    (here the pickle of a decay made before the refusal), and so is a restored negative width."""
+    from siren.SIREN_DarkNews import PyDarkNewsInteractionCollection
+    from siren import _util
+    loader = _util.import_resource("processes", "DarkNewsTables")
+    settings = dict(m4=0.10, m5=0.60, mzprime=1.25, mhprime=1.5, s_45=1.0, deS=1e-3, HNLtype="dirac",
+                    decay_product="mu+mu-", nuclear_targets=["Ar40"])
+    table_dir = str(tmp_path / "model")
+    collection = PyDarkNewsInteractionCollection(table_dir, projectile_type=ParticleType.NuMu, **settings)
+    keys = {id(case): key for key, case in collection.models.dec_cases.items()}
+    refused = [d for d in collection.decays
+               if d.dec_case.vector_off_shell and d.dec_case.scalar_off_shell and d.dec_case.Sih != 0]
+    assert refused
+    for decay in refused:
+        decay.dec_case.Dp = 1e-3  # a pseudoscalar coupling, as a pickle written before the refusal holds
+    collection.SaveCrossSectionTables(fill_tables_at_exit=False)
+    with pytest.raises(NotImplementedError, match="pseudoscalar"):
+        PyDarkNewsInteractionCollection(table_dir, projectile_type=ParticleType.NuMu, **settings)
+
+    key = keys[id(refused[0].dec_case)]
+    subdir = tmp_path / "loader" / "_".join(["Decay"] + [str(x) for x in key])
+    subdir.mkdir(parents=True)
+    with open(subdir / "dec_object.pkl", "wb") as f:
+        pickle.dump(refused[0], f)
+    with pytest.raises(NotImplementedError, match="pseudoscalar"):
+        loader.load_decay_from_pickle(key, str(tmp_path / "loader"))
+
+    decay = _off_shell_decay(_load("DarkNewsDecay", "siren_test_darknews_decay_width"))
+    decay._helicity_state_width = -1.0e-13
+    with pytest.raises(ValueError, match="not a nonnegative number"):
+        pickle.loads(pickle.dumps(decay)).HelicityStateWidth()
+
+
 # ------------------------------------- explicit-spinor reference of the three-body density
 # Dirac matrices (Dirac representation, metric +,-,-,-) for the reference amplitude.
 _PAULI = (np.array([[0, 1], [1, 0]], complex), np.array([[0, -1j], [1j, 0]]), np.array([[1, 0], [0, -1]], complex))

@@ -498,3 +498,35 @@ def test_recoil_is_the_particle_scattered_on(regime, recoil):
     assert record.signature.secondary_types[1] == recoil
     momentum = np.array(record.secondary_momenta[1])
     assert math.sqrt(momentum[0] ** 2 - momentum[1:] @ momentum[1:]) == pytest.approx(ups.MA, rel=1e-6, abs=0)
+
+
+def test_production_density_is_zero_off_the_fermion_mass():
+    """An event made with a 106 MeV N4 has density zero in the model of a 150 MeV N4, and the other way
+    round; each model's own event keeps its density."""
+    module = _load("DarkNewsCrossSection", "siren_test_darknews_cross_section")
+
+    def cross_section(m4):
+        model = dn.model.ThreePortalModel(
+            m4=m4, mzprime=0.030, Umu4=math.sqrt(2.0e-10), UD4=1.0, epsilon=8e-4, gD=2.0, HNLtype="dirac")
+        ups = dn.processes.UpscatteringProcess(
+            nu_projectile=dn.pdg.numu, nu_upscattered=model.neutrino4,
+            nuclear_target=dn.nuclear_tools.NuclearTarget("Ar40"), scattering_regime="coherent",
+            helicity="conserving", TheoryModel=model)
+        return module.PyDarkNewsCrossSection(ups, always_interpolate=False)
+
+    models = [cross_section(0.106), cross_section(0.150)]
+    for made in models:
+        record = siren.dataclasses.InteractionRecord()
+        record.signature = made.GetPossibleSignatures()[0]
+        record.primary_mass = 0.0
+        record.primary_momentum = [1.0, 0.0, 0.0, 1.0]
+        record.primary_helicity = -0.5
+        record.target_mass = made.TargetMass(record.signature.target_type)
+        sampled = siren.dataclasses.CrossSectionDistributionRecord(record)
+        made.SampleFinalState(sampled, siren.utilities.SIREN_random(234))
+        sampled.finalize(record)
+        for weighted in models:
+            if weighted is made:
+                assert weighted.DifferentialCrossSection(record) > 0 and weighted.FinalStateProbability(record) > 0
+            else:
+                assert weighted.DifferentialCrossSection(record) == 0 and weighted.FinalStateProbability(record) == 0

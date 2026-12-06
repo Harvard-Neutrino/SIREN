@@ -29,6 +29,7 @@ _darknews_tables = _util.import_resource("processes", "DarkNewsTables")
 PyDarkNewsCrossSection = _darknews_tables.PyDarkNewsCrossSection
 PyDarkNewsDecay = _darknews_tables.PyDarkNewsDecay
 assign_helicity_cases = _darknews_tables.DarkNewsDecay.assign_helicity_cases
+refuse_unsupported_decay = _darknews_tables.DarkNewsDecay.refuse_unsupported_decay
 
 resources_dir = _util.resource_package_dir()
 
@@ -183,6 +184,7 @@ class PyDarkNewsInteractionCollection:
                 if use_pickles and os.path.isfile(pickle_file):
                     with open(pickle_file, "rb") as f:
                         decay = pickle.load(f)
+                    refuse_unsupported_decay(decay.dec_case)
                 else:
                     os.makedirs(case_dir, exist_ok=True)
                     decay = PyDarkNewsDecay(dec_case)

@@ -212,15 +212,21 @@ def assign_helicity_cases(decays, projectile_type=None, *, signed_hnl=True):
         decay.projectile_helicity = projectile_helicity
 
 
+# Raises for a decay case whose DarkNews rate is wrong: DarkNews's Dirac N -> nu l- l+
+# rate counts the pseudoscalar h' lepton coupling with a negative |M|^2. Called on
+# construction and by the loaders on every decay restored from a pickle.
+def refuse_unsupported_decay(dec_case):
+    if (isinstance(dec_case, FermionDileptonDecay) and dec_case.vector_off_shell and dec_case.scalar_off_shell
+            and dec_case.HNLtype.lower() == "dirac" and dec_case.Sih != 0 and dec_case.Dp != 0):
+        raise NotImplementedError("DarkNews's Dirac three-body rate is wrong with a pseudoscalar h' lepton coupling")
+
+
 # One DarkNews decay case, dec_case, as a SIREN decay: its signature, its
 # widths, the density of its final states, and a sampler of them.
 class PyDarkNewsDecay(DarkNewsDecay):
     def __init__(self, dec_case):
         DarkNewsDecay.__init__(self)  # C++ constructor
-        # DarkNews's Dirac N -> nu l- l+ rate counts the pseudoscalar h' lepton coupling with a negative |M|^2
-        if (isinstance(dec_case, FermionDileptonDecay) and dec_case.vector_off_shell and dec_case.scalar_off_shell
-                and dec_case.HNLtype.lower() == "dirac" and dec_case.Sih != 0 and dec_case.Dp != 0):
-            raise NotImplementedError("DarkNews's Dirac three-body rate is wrong with a pseudoscalar h' lepton coupling")
+        refuse_unsupported_decay(dec_case)
         self.dec_case = dec_case
 
         # Set by assign_helicity_cases
@@ -395,10 +401,10 @@ class PyDarkNewsDecay(DarkNewsDecay):
         width = getattr(self, "_helicity_state_width", None)
         if width is None:
             width = self._compute_helicity_state_width()
-            if not width >= 0:  # also NaN
-                raise ValueError("DarkNews decay width %g GeV is not a nonnegative number" % width)
             self._helicity_state_width = width
             self.total_width = width
+        if not width >= 0:  # also NaN, and a width restored from a pickle
+            raise ValueError("DarkNews decay width %g GeV is not a nonnegative number" % width)
         return width
 
     def _compute_helicity_state_width(self):

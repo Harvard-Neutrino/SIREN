@@ -387,6 +387,26 @@ def test_requested_totals_follow_the_form_factor_dips_and_are_saved_so(helicity,
     assert loaded.direct_evaluation_counts()["total"] == 0
 
 
+def test_totals_saved_before_requested_rows_were_refined_are_filled_again(tmp_path, monkeypatch):
+    """Version-3 tables can hold requested totals without the rows _refine_total_rows adds next to them
+    (SIREN before 672fe691), 43% low at 1.044 GeV here: such a table is dropped when loaded."""
+    module = _module()
+    ups = _heavy_fermion_ups_case("conserving")
+    old = module.PyDarkNewsCrossSection(ups, always_interpolate=False)
+    monkeypatch.setattr(old, "_refine_total_rows", lambda energy: None)
+    target = old.GetPossibleTargets()[0]
+    for k in range(7):
+        old.TotalCrossSection(ParticleType.NuMu, ups.Ethreshold * (1 + 1e-6) * 1.02**k, target)
+    np.savez(tmp_path / module.TOTAL_TABLE_FILE, table=old.total_cross_section_table, version=3)
+
+    loaded = module.PyDarkNewsCrossSection(ups)
+    with pytest.warns(UserWarning, match="version 3, not the current version"):
+        loaded.load_from_table(str(tmp_path))
+    energy = 1.044042036
+    assert loaded.TotalCrossSection(ParticleType.NuMu, energy, target) == pytest.approx(
+        _reference_total_with_dips(loaded, energy), rel=1e-2, abs=0)
+
+
 @pytest.mark.parametrize("helicity", ["conserving", "flipping"])
 def test_rows_at_or_below_threshold_are_not_kept(helicity):
     """A closed channel stores no rows, and a row at threshold does not break the tables above it."""
