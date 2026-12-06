@@ -101,12 +101,9 @@ class PyDarkNewsInteractionCollection:
                 print("Directory '%s' cannot be created" % self.table_dir)
                 exit(0)
 
-        # The model arguments as model_parameters.json holds them: that file
-        # says which model the tables of a directory belong to. JSON has no
-        # complex numbers, so a complex argument (a transition coupling with a
-        # phase) is written as {"real": ..., "imag": ...}, and as a plain
-        # number when its imaginary part is zero, which is what directories
-        # written for a real coupling hold.
+        # model_parameters.json records the model a table directory belongs to.
+        # JSON has no complex numbers: a complex coupling is written as
+        # {"real": ..., "imag": ...}, a real one as a plain number.
         manifest = {}
         for key, value in self.models.model_args_dict.items():
             if isinstance(value, (complex, np.complexfloating)):
@@ -167,15 +164,12 @@ class PyDarkNewsInteractionCollection:
                     beams.append(ParticleType(int(of_sign[0].pdgid)))
             dirac = self.models.bsm_model.HNLtype.lower() == "dirac"
             if len(beams) == 2 and not dirac:
-                # A Majorana parent is its own antiparticle: its decay follows
-                # from its helicity alone, whichever beam made it. One set of
-                # decays, read as for the neutrino beam, serves both beams; a
-                # second set would double its width.
+                # A Majorana parent decays the same way from either beam: one
+                # set of decays serves both (two would double the width).
                 beams = beams[:1]
             elif len(beams) == 2 and not signed_hnl:
-                # An unsigned Dirac parent has the same type from both beams,
-                # and its record does not say which beam made it. One set of
-                # decays serves both, with the parent treated as unpolarized.
+                # An unsigned Dirac parent has one type from both beams, and
+                # its record does not say which: one set, unpolarized.
                 beams = [None]
 
         # One decay per decay case and beam. The decays of a case share its

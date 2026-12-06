@@ -1,7 +1,5 @@
-"""CI guard: with SIREN_TEST_REQUIRE_DARKNEWS=1, fail (not skip) if DarkNews or
-SIREN's DarkNews classes cannot be imported, so the importorskip-guarded
-DarkNews tests cannot silently skip in a CI job that is meant to run them.
-Unset, this test skips and has no effect on other environments.
+"""CI guard: with SIREN_TEST_REQUIRE_DARKNEWS=1, fail rather than skip when DarkNews or
+SIREN's DarkNews classes cannot be imported, so the DarkNews tests cannot skip silently in CI.
 """
 import os
 
@@ -17,8 +15,7 @@ REQUIRE_DARKNEWS = os.environ.get("SIREN_TEST_REQUIRE_DARKNEWS") == "1"
     reason="SIREN_TEST_REQUIRE_DARKNEWS not set; DarkNews not required here",
 )
 def test_darknews_is_available():
-    # No importorskip or try/except here: SIREN_TEST_REQUIRE_DARKNEWS=1 means a
-    # missing or unusable DarkNews must fail this test, not skip it.
+    # no importorskip: a missing or unusable DarkNews must fail this test
     import DarkNews
 
     assert DarkNews.__version__

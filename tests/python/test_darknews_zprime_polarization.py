@@ -1,22 +1,12 @@
-"""N -> nu Z'(-> l- l+) with the Z' polarization followed: SIREN's density
-against an explicit-spinor |M|^2 and against helicity-amplitude predictions,
-and SIREN's sampled decays against the density.
+"""N -> nu Z'(-> l- l+) with the Z' polarization followed: SIREN's density against an
+explicit-spinor |M|^2 built here (no code shared with DarkNewsDecay.py) and against
+helicity amplitudes, and SIREN's sampled decays against the density.
 
-A polarized HNL makes a polarized Z'. For m_Z' << m_N the Z' is mostly
-longitudinal (a fraction F_L = 1 / (1 + 2 r^2), r = m_Z' / m_N), so l- goes as
-sin^2(theta*) about the Z' direction rather than isotropically. The Z' helicity
-is correlated with its direction, and its helicity 0 and transverse states
-interfere in the l- azimuth. SIREN's weights use the density for generation
-and for physics alike, so the sampler has to follow it; that is tested here
-directly. The density itself is tested against an amplitude built in this file
-from Dirac spinors and polarization vectors, which shares no code with
-DarkNewsDecay.py.
-
-As in test_darknews_decay_angles.py, the record carries the physical helicity
-of the parent and the decay case is the one SIREN picks for it from the beam
-that made the parent. An antineutrino beam makes the antiparticle; it decays,
-by CP, as the mirror image of the particle of opposite helicity, with l- and
-l+ exchanged. A parent at rest is polarized along z.
+For m_Z' << m_N the Z' is mostly longitudinal, F_L = 1 / (1 + 2 r^2) with r = m_Z' / m_N,
+so l- goes as sin^2(theta*) about the Z' direction; the Z' helicity is correlated with its
+direction, and helicity 0 and transverse states interfere in the l- azimuth. Records carry
+the parent's physical helicity; an N-bar decays by CP as an N of opposite helicity with
+l- and l+ exchanged. A parent at rest is polarized along z.
 """
 
 import math
@@ -60,14 +50,9 @@ def _load():
 
 def _vector_case(h_parent, hnl_type="dirac", axial=None, lepton="electron", parent_mass=M4, mzprime=M_ZPRIME,
                  daughter_mass=None, vertex=None):
-    """DarkNews's decay N -> nu Z'(-> l- l+), the Z' on shell, for h_parent (masses in GeV).
-
-    Without daughter_mass: N4 -> nu Z' in the three-portal benchmark. With
-    daughter_mass: N5 -> N4 Z', the N4 of daughter_mass, through the
-    three-portal mixings, or through the transition coupling d_45 = vertex
-    (which may be complex) when vertex is given. axial sets the Z' lepton
-    couplings to Da = axial * Dv; lepton is "electron" or "muon".
-    """
+    """DarkNews's N -> nu Z'(-> l- l+), Z' on shell, for h_parent (masses in GeV): N4 -> nu Z' in the
+    three-portal benchmark or, with daughter_mass, N5 -> N4 Z' through three-portal mixings or the
+    (complex) transition coupling d_45 = vertex. Da = axial * Dv; lepton is "electron" or "muon"."""
     mixing = math.sqrt(2.0e-10)
     lepton = getattr(dn.pdg, lepton)
     if daughter_mass is None:
@@ -265,17 +250,13 @@ def _polarizations(q, m):
 
 
 def _spinor_msq(case, sz, k, p1, p2, antiparticle=False, coherent=True):
-    """|M|^2 summed over final spins for N(at rest, S_z = sz) -> nu(k) [Z' -> l-(p1) l+(p2)],
-    with the momenta in the frame where the parent's spin axis is z.
+    """|M|^2 summed over final spins of N(at rest, S_z = sz) -> nu(k) [Z' -> l-(p1) l+(p2)], with
+    momenta in the frame where the parent's spin axis is z. Vertices:
 
-    The N vertex is ubar(k) gamma^mu P_L u(P). A Majorana N (case.HNLtype) adds
-    the charge-conjugate channel, so that its vertex is
-    ubar(k) gamma^mu (g P_L - g* P_R) u(P), with g = Dih. The two channels
-    interfere only for a massive daughter (case.m_daughter); coherent=False
-    leaves that interference out. antiparticle is the N-bar of a
-    Dirac N, vertex vbar(P) gamma^mu P_L v(k), with sz its physical spin. The
-    lepton vertex is ubar(p1) gamma^nu (cV - cA gamma^5) v(p2), with cV, cA the
-    case's Dv, Da.
+        N         ubar(k) gamma^mu P_L u(P)
+        Majorana  ubar(k) gamma^mu (g P_L - g* P_R) u(P), g = Dih (coherent=False: no interference)
+        N-bar     vbar(P) gamma^mu P_L v(k), sz its physical spin (antiparticle=True)
+        leptons   ubar(p1) gamma^nu (Dv - Da gamma^5) v(p2)
     """
     m_parent, m_lepton = case.m_parent, case.mm
     cv, ca = float(np.real(case.Dv)), float(np.real(case.Da))
@@ -367,13 +348,9 @@ SPINOR_CASES = {
 @pytest.mark.parametrize("helicity", [-0.5, +0.5])
 @pytest.mark.parametrize("case", list(SPINOR_CASES))
 def test_density_is_proportional_to_spinor_matrix_element(case, helicity, at_rest):
-    """SIREN's density over (cos_x, l- direction) is the spinor |M|^2 of a parent of
-    physical spin `helicity` along its direction of flight, up to a constant.
-
-    The reference does not use h_parent: SIREN picks the decay case from the beam
-    and the stored helicity, and for an antineutrino beam applies CP. A Majorana
-    N has both charge channels and the same reference whichever beam made it.
-    """
+    """SIREN's density over (cos_x, l- direction) is, up to a constant, the spinor |M|^2 of a parent
+    of physical spin `helicity` along its flight direction. The reference does not use h_parent;
+    a Majorana N has the same reference from either beam."""
     beam, options = SPINOR_CASES[case]
     module = _load()
     decay = _selected_decay(module, lambda h: _vector_case(h, **options), beam, helicity)
@@ -423,17 +400,13 @@ def _h_effective(beam, helicity):
 @pytest.mark.parametrize("helicity", [-0.5, +0.5])
 @pytest.mark.parametrize("beam", [ParticleType.NuMu, ParticleType.NuMuBar], ids=["nu", "nubar"])
 def test_density_marginals_follow_helicity_amplitudes(beam, helicity, at_rest):
-    """Integrated over phi*, the density is that of the helicity amplitudes,
+    """Integrated over phi*, the density is the helicity-amplitude prediction
 
-        F_L (1 + h cos_x) / 2 * f_L(cos*) + F_T (1 - h cos_x) / 2 * f_T(cos*).
+        F_L (1 + h cos_x) / 2 * f_L(cos*) + F_T (1 - h cos_x) / 2 * f_T(cos*)
 
-    A left-handed neutrino allows the Z' helicities 0 (fraction F_L) and -1
-    (F_T = 1 - F_L); f_L ~ 1 - beta^2 cos*^2 and f_T ~ (2 - beta^2) + beta^2 cos*^2
-    are their normalized l- distributions, and h is h_parent of the N whose decay
-    this one is (_h_effective). Integrated over cos* as well, the Z' angle keeps
-    the (1 + a cos_x) / 2 of test_darknews_decay_angles.py. The Z' coupling to
-    electrons is made purely vector: the benchmark's axial coupling
-    (Da / Dv = 3.5e-8) would add a cos* asymmetry of that size.
+    for Z' helicities 0 (F_L) and -1 (F_T = 1 - F_L), the only ones with a left-handed neutrino,
+    and h from _h_effective; over cos* too, it is the (1 + a cos_x) / 2 of test_darknews_decay_angles.py.
+    The coupling is made pure vector: the benchmark's Da / Dv = 3.5e-8 would add a cos* asymmetry.
     """
     module = _load()
     decay = _selected_decay(module, lambda h: _vector_case(h, axial=0.0), beam, helicity)
@@ -494,12 +467,9 @@ SAMPLED_CASES = {
 @pytest.mark.parametrize("helicity", [-0.5, +0.5])
 @pytest.mark.parametrize("case", list(SAMPLED_CASES))
 def test_sampled_leptons_follow_the_density(case, helicity):
-    """SIREN's sampled decays against the density it weights with: counts in
-    2 x 4 x 4 cells of (cos_x, cos*, phi*), and for a pure vector coupling two
-    moments against the helicity amplitudes. An isotropic Z' decay fails it.
-    The V+A coupling makes the distributions of l- and l+ differ, so the
-    antineutrino case also tests that the sampler exchanges them as the density does.
-    """
+    """Sampled decays against the density: counts in 2 x 4 x 4 cells of (cos_x, cos*, phi*), and for
+    a pure vector coupling two moments against the helicity amplitudes. With V+A, l- and l+ differ,
+    so the antineutrino case checks that the sampler exchanges them as the density does."""
     beam, axial, at_rest = SAMPLED_CASES[case]
     module = _load()
     decay = _selected_decay(module, lambda h: _vector_case(h, axial=axial), beam, helicity)
@@ -581,10 +551,8 @@ def test_lab_energy_sharing_closes_against_density(helicity):
 
 
 def test_majorana_interference_has_the_sign_of_darknews_width():
-    """For a heavy daughter the two charge channels of a Majorana N interfere, with a
-    sign set by the relative phase of the two vertices. The reference takes
-    gamma^mu (P_L - P_R); this checks that choice against DarkNews's Majorana width,
-    whose interference term is 6 r1 r2^2 Re(g^2), r1 = m_k / m_N, r2 = m_Z' / m_N."""
+    """The reference's Majorana vertex gamma^mu (P_L - P_R) gives the interference of the two charge
+    channels the sign of DarkNews's Majorana width, 6 r1 r2^2 Re(g^2), r1 = m_k/m_N, r2 = m_Z'/m_N."""
     case = _vector_case(-1, **MAJORANA_HEAVY_DAUGHTER)
     frame = (np.array([1.0, 0.0, 0.0]), np.array([0.0, 1.0, 0.0]), np.array([0.0, 0.0, 1.0]))
     nodes, node_weights = np.polynomial.legendre.leggauss(6)
@@ -616,9 +584,8 @@ def test_majorana_width_and_integrated_density(vertex):
     decay = module.PyDarkNewsDecay(case)
     module.assign_helicity_cases([decay], ParticleType.NuMu)
 
-    # The reference width: |q| sum |M|^2 / (8 pi m_N^2) for a parent at rest
-    # with spin up, summed over the daughter's spin and the Z' polarization.
-    # The decay is isotropic, so one direction of the Z' is enough.
+    # The spinor width of a parent at rest with spin up; the decay is isotropic,
+    # so one Z' direction is enough.
     k, p1, p2 = _rest_frame_momenta(case, np.eye(3), 0.4, 0.7, 0.2, 1.2)
     q = p1 + p2
     parent = _u(np.array([case.m_parent, 0, 0, 0]), case.m_parent, _ETA[0])
@@ -628,9 +595,8 @@ def test_majorana_width_and_integrated_density(vertex):
     width = np.linalg.norm(q[1:]) * msq / (8 * np.pi * case.m_parent**2)
     assert decay.HelicityStateWidth() == pytest.approx(width, rel=1e-12, abs=0)
 
-    # The density over the Z' direction (cos_x; its azimuth is 0.3) and the l-
-    # direction in the Z' frame (cos_s, phi). It is a polynomial of low degree
-    # in the two direction vectors, which these rules integrate exactly.
+    # Over the Z' direction (fixed azimuth) and the l- direction in the Z' frame the density
+    # is a low-degree polynomial, which these rules integrate exactly.
     nodes, weights = np.polynomial.legendre.leggauss(4)
     integral = 0.0
     for cx, wx in zip(nodes, weights):
@@ -643,11 +609,9 @@ def test_majorana_width_and_integrated_density(vertex):
 
 @pytest.mark.parametrize("vertex", [0.6+0.8j, 0.6-0.8j])
 def test_complex_phase_sampled_azimuth(vertex):
-    """Sampled decays have the asymmetry that Im(g^2) gives the l- about the
-    plane of the parent's spin and the Z'. The moment is the mean of
-    sin(theta_x) sin(theta_s) sin(phi_s), in the angles of _rest_frame_momenta.
-    Explicit spinors give it opposite signs for g and g*, and it would be zero
-    without the Im(g^2) term."""
+    """Sampled decays have the l- asymmetry about the plane of parent spin and Z' that Im(g^2) gives,
+    measured by the mean of sin(theta_x) sin(theta_s) sin(phi_s) (angles of _rest_frame_momenta);
+    explicit spinors give it opposite signs for g and g*."""
     decay = _selected_decay(_load(), lambda h: _vector_case(h, **MAJORANA_HEAVY_DAUGHTER, vertex=vertex),
                             ParticleType.NuMuBar, +0.5)
     # the moment of the spinor |M|^2, by quadrature over the two directions
@@ -743,16 +707,9 @@ def _with_daughter_helicity(record, helicity):
 
 def _daughter_helicity_rates_given_leptons(case, parent, daughter, lepton_minus, lepton_plus, parent_helicity,
                                            antiparticle):
-    """|M|^2 of N -> N' Z'(-> l- l+) for the helicities (-1, +1) of the N', summed
-    over the lepton spins, with explicit spinors in the lab. The Z' joins the
-    two vertices coherently (summed over its polarizations in the amplitude).
-
-    The momenta are lab momenta; the helicities are spins along the directions
-    of flight in the lab (z for a parent at rest). The N vertex is gamma^mu P_L
-    for a Dirac N, gamma^mu (g P_L - g* P_R) for a Majorana N, and
-    vbar(P) gamma^mu P_L v(k) for the N-bar of a Dirac N; the lepton vertex is
-    the one of _spinor_msq.
-    """
+    """|M|^2 of N -> N' Z'(-> l- l+) for N' helicities (-1, +1), summed over lepton spins, from explicit
+    spinors with lab momenta, the Z' polarizations summed in the amplitude. Helicities are spins
+    along the lab flight directions (z for a parent at rest); the vertices are those of _spinor_msq."""
     parent_spin = np.sign(parent_helicity) * _flight_direction(parent)
     if str(case.HNLtype).lower() == "majorana":
         vertex = case.Dih * _PL - np.conj(case.Dih) * _PR
@@ -785,12 +742,9 @@ def _daughter_helicity_rates_given_leptons(case, parent, daughter, lepton_minus,
 @pytest.mark.parametrize("helicity", [-0.5, +0.5])
 @pytest.mark.parametrize("case", list(HEAVY_DAUGHTER_CASES))
 def test_density_with_a_daughter_helicity_is_its_spinor_share(case, helicity, at_rest):
-    """The density of a record that stores the helicity of the massive daughter
-    is the density without it times the share of that helicity given the
-    directions of the two leptons, and the share is the one of the explicit
-    spinors of the whole decay, Z' -> l- l+ included. The two helicities add
-    up to the density without a helicity, so a record that stores none keeps
-    the density summed over the daughter's helicity."""
+    """With the massive daughter's helicity stored, the density is the one without it times that
+    helicity's share given the lepton directions, from explicit spinors of the whole decay
+    (Z' -> l- l+ included); the two shares add up to one."""
     beam, options = HEAVY_DAUGHTER_CASES[case]
     decay = _selected_decay(_load(), lambda h: _vector_case(h, **options), beam, helicity)
     antiparticle = options["hnl_type"] == "dirac" and beam == ParticleType.NuMuBar
@@ -813,10 +767,8 @@ def test_density_with_a_daughter_helicity_is_its_spinor_share(case, helicity, at
 
 
 def _daughter_helicity_rates(case, parent, daughter, parent_helicity, antiparticle):
-    """|M|^2 of N -> N' Z' for the helicities (-1, +1) of the N', summed over the
-    Z' polarizations, with explicit spinors in the lab: the two-body decay
-    alone, with the conventions and N vertex of _daughter_helicity_rates_given_leptons.
-    """
+    """|M|^2 of the two-body N -> N' Z' for N' helicities (-1, +1), summed over Z' polarizations,
+    with the conventions of _daughter_helicity_rates_given_leptons."""
     parent_spin = np.sign(parent_helicity) * _flight_direction(parent)
     if str(case.HNLtype).lower() == "majorana":
         vertex = case.Dih * _PL - np.conj(case.Dih) * _PR
@@ -842,16 +794,9 @@ def _daughter_helicity_rates(case, parent, daughter, parent_helicity, antipartic
 @pytest.mark.parametrize("at_rest", [False, True], ids=["in flight", "at rest"])
 @pytest.mark.parametrize("case", list(HEAVY_DAUGHTER_CASES))
 def test_daughter_helicity_over_all_lepton_directions_is_the_two_body_share(case, at_rest):
-    """Integrated over the l- direction, the density with a stored daughter
-    helicity gives that helicity the share of N -> N' Z' summed over the Z'
-    polarizations; restricted to backward electrons it gives another one.
-
-    The density is quadratic in the l- direction, so 4 Gauss-Legendre nodes in
-    cos(theta*) and 6 azimuths integrate it exactly. For a Dirac N of 300 MeV
-    at 1 GeV, an N' of 100 MeV and a Z' of 120 MeV, the negative helicity has a
-    share of 0.787 over all directions and 0.636 in the backward bin
-    (-1 < cos(theta*) < -0.8).
-    """
+    """Integrated over the l- direction (exactly: the density is quadratic in it), a stored daughter
+    helicity has its share of the two-body N -> N' Z', summed over Z' polarizations; for backward
+    electrons (-1 < cos(theta*) < -0.8) its share differs."""
     beam, options = HEAVY_DAUGHTER_CASES[case]
     decay = _selected_decay(_load(), lambda h: _vector_case(h, **options), beam, +0.5)
     antiparticle = options["hnl_type"] == "dirac" and beam == ParticleType.NuMuBar
@@ -913,16 +858,10 @@ def test_sampled_daughter_helicity_follows_its_share(case):
 
 
 def test_cascade_second_decay_follows_the_daughter_helicity(tmp_path):
-    """N5 -> N4 Z' followed by N4 -> nu Z': the Z' of the second decay follows the
-    helicity that the first decay gives the N4.
-
-    A Dirac N5 (0.3 GeV) at rest with spin +z decays to an N4 (0.1 GeV) and a
-    Z' (0.03 GeV). Explicit spinors give the N4 negative helicity in 99.72 % of
-    the decays. An N4 of helicity h emits its Z' with the angular distribution
-    (1 + h a cos) / 2 about its direction of flight, a = (1 - 2 r^2) / (1 + 2 r^2)
-    with r = m_Z' / m_N4, so the mean cosine is h a / 3: -0.2303 for this
-    mixture, and zero for an N4 of unknown helicity.
-    """
+    """N5 -> N4 Z' then N4 -> nu Z': the second Z' follows the helicity the first decay gives the N4,
+    whose share comes from explicit spinors. An N4 of helicity h emits its Z' as (1 + h a cos) / 2
+    about its flight direction, a = (1 - 2 r^2) / (1 + 2 r^2), r = m_Z' / m_N4, so the mean cosine
+    is h a / 3 (zero for an N4 of unknown helicity)."""
     N4, N5 = ParticleType.N4, ParticleType.N5
     _, decays, _, _ = siren.resources.load_processes(
         "DarkNewsTables", primary_type=ParticleType.NuMu, table_name=str(tmp_path / "tables"),

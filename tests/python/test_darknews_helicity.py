@@ -1,9 +1,8 @@
 """The helicity case of DarkNews upscattering follows the event into its weight.
 
 DarkNews has one upscattering case per helicity of the upscattered fermion
-(h_upscattered = -1 conserving, +1 flipping), with different dsigma/dQ2. The
-sampled case is stored as the fermion's helicity, its decay uses the matching
-decay case, and the production density of the record is that of the same case.
+(h_upscattered = -1 conserving, +1 flipping). The sampled case is stored as the
+fermion's physical helicity, and the record's production density is that case's.
 """
 
 import math
@@ -127,10 +126,8 @@ def test_unsigned_antineutrino_record_requires_legacy_model():
     assert xs.DifferentialCrossSection(record) > 0
 
 
-# Physical helicity of the upscattered fermion, as DarkNews's event writer
-# assigns it: the beam's helicity (-1/2 neutrino, +1/2 antineutrino) for
-# helicity-conserving production (h_upscattered = -1), the opposite one for
-# helicity-flipping production (h_upscattered = +1).
+# Physical helicity of the upscattered fermion by (projectile, h_upscattered), as DarkNews's
+# event writer assigns it: the beam's for conserving production (-1), the opposite for flipping (+1).
 PHYSICAL_HELICITY = {
     (14, -1): -0.5,
     (14, +1): +0.5,
@@ -142,7 +139,7 @@ PHYSICAL_HELICITY = {
 @pytest.mark.parametrize("projectile,h_upscattered", sorted(PHYSICAL_HELICITY))
 @pytest.mark.parametrize("beam_record_has_helicity", [True, False])
 def test_stored_helicity_is_the_physical_one(projectile, h_upscattered, beam_record_has_helicity):
-    """For both beam signs, and also when the beam record carries no helicity (0)."""
+    """The stored helicity is PHYSICAL_HELICITY for both beams, also when the beam record has none (0)."""
     cross_section = _cross_section(h_upscattered, 1e-40, projectile)
     record = siren.dataclasses.InteractionRecord()
     beam_helicity = -0.5 if projectile > 0 else +0.5

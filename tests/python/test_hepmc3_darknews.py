@@ -1,16 +1,10 @@
-"""Flagship BSM closure: a DarkNews dipole-portal sample written to HepMC3, read
-back, and reweighted -- the event weights must survive the HepMC3 round trip.
+"""A DarkNews dipole-portal sample written to HepMC3, read back and reweighted: the weights,
+which depend on the interaction_parameters map, helicities, momenta and geometry, survive the
+round trip, and the file declares the BSM particle number of the beam's HNL (G.R.11).
 
-This exercises the reweighting-critical surfaces (interaction_parameters map,
-helicities, momenta, geometry) for a real BSM model, plus the G.R.11 BSM
-particle-number declaration (N4 = 5914 from a neutrino beam, N4Bar = -5914 from
-an antineutrino beam).
-
-Requires the DarkNews package and its cross-section tables, so it SKIPS cleanly
-when DarkNews is unavailable or its tables/model fail to load (OSError or
-RuntimeError) in this environment. Any other failure -- including during
-injector/weighter construction or event generation -- is a real test failure.
-It is modeled on resources/examples/example2/DipolePortal_CCM.py.
+Skips when DarkNews or its tables/model are unavailable (OSError or RuntimeError while loading);
+a failure in injection, generation or weighting is real. Modeled on
+resources/examples/example2/DipolePortal_CCM.py.
 """
 import os
 import tempfile
@@ -22,15 +16,8 @@ pytest.importorskip("DarkNews")
 
 
 def _load_darknews_resources(model_kwargs, primary_type, experiment="CCM"):
-    """Return (detector_model, primary_processes, secondary_processes) for the
-    CCM dipole model with the beam neutrino primary_type.
-
-    This is the legitimately-optional part: it needs the DarkNews cross
-    section/decay tables, which may require network access or a data cache
-    this environment does not have. Only OSError/RuntimeError from table
-    lookup or model construction are treated as an unavailable-dependency
-    skip; anything else (e.g. a SIREN-side regression) propagates.
-    """
+    """(detector_model, primary_processes, secondary_processes) of the CCM dipole model for the beam
+    primary_type; it needs the DarkNews tables, which may need network access or a data cache."""
     from siren import utilities
     from siren._util import get_processes_model_path
 
@@ -48,13 +35,8 @@ def _load_darknews_resources(model_kwargs, primary_type, experiment="CCM"):
 
 
 def _build_darknews_ccm(primary_type, events_to_inject=2):
-    """Return (events, gen_times, weighter) for a tiny CCM dipole run with the
-    given beam neutrino.
-
-    Only DarkNews resource loading (tables/model) is skip-eligible; injector
-    and weighter construction and event generation are expected to succeed and
-    raise on failure like any other SIREN code path.
-    """
+    """(events, gen_times, weighter) of a tiny CCM dipole run with the beam primary_type; only
+    loading the DarkNews resources may skip."""
     import numpy as np
     from siren._util import GenerateEvents
 

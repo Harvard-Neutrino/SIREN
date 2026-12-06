@@ -184,42 +184,33 @@ void DarkNewsCrossSection::SampleFinalState(dataclasses::CrossSectionDistributio
         kin_vars[1] = std::pow(10,random->Uniform(log_minQ2,log_maxQ2));
     }
 
-    // dsigma/dQ2 as a sampling density. A negative or non-finite value from
-    // the cross-section model counts as zero: otherwise it could trap the
-    // chain (a negative current value rejects every positive proposal, an
-    // infinite one is never left).
+    // dsigma/dQ2 as a sampling density. Negative and non-finite values count
+    // as zero: a negative current value would reject every positive proposal,
+    // and an infinite one would never be left.
     auto Density = [&](double Q2) {
         double value = DifferentialCrossSection(record.GetPrimaryType(), record.GetTargetType(), primary_energy, Q2);
         return (value > 0 && std::isfinite(value)) ? value : 0.0;
     };
 
-    // Independence Metropolis-Hastings chain targeting dsigma/dQ2.
-    // Proposals are uniform in log10(Q2), so in that variable the target
-    // density is Q2 * dsigma/dQ2 and the acceptance ratio carries the
-    // proposal Jacobian Q2'/Q2. Without it the chain would converge to
-    // (dsigma/dQ2)/Q2, and the weighter could not correct that, because it
-    // uses the same FinalStateProbability for generation and physics.
+    // Independence Metropolis-Hastings chain targeting dsigma/dQ2. Proposals
+    // are uniform in log10(Q2), where the target density is Q2 * dsigma/dQ2,
+    // so the acceptance ratio carries the Jacobian Q2'/Q2. The weighter could
+    // not correct its absence: it uses the same FinalStateProbability for
+    // generation and physics.
     //
-    // Only a Q2 with a positive density can be returned: an event at zero
-    // density has zero generation probability and no finite weight. So the
-    // chain starts at the first proposal with a positive density, and later
-    // proposals at zero density are drawn again instead of counting as steps.
-    // That is the same chain with the proposal restricted to the support of
-    // dsigma/dQ2, so a small support does not shorten the burn-in.
+    // An event at zero density has no finite weight. So the chain starts at
+    // the first proposal with a positive density, and later zero-density
+    // proposals are drawn again instead of counting as steps: the proposal is
+    // restricted to the support, and a small support does not shorten burn-in.
     const size_t burnin = 40; // converges to the correct distribution over multiple samplings.
                               // big number means more accurate, but slower
     // The most proposals one draw may use, the starting point included: 100
-    // times the burnin + 2 it uses when the density is positive everywhere. A
-    // draw that runs out of proposals fails: before the first positive density
-    // there is no event to return, and before the last step the chain has not
-    // converged.
-    //
-    // That failure is a std::runtime_error and not an InjectionFailure.
-    // Injector::GenerateEvent takes an InjectionFailure to mean that the
-    // attempt contributes nothing, and returns an empty event for it. Here the
-    // total cross section has selected this channel, so the attempt does
-    // contribute: a density that cannot be sampled is an error in the model or
-    // in this sampler, and it has to reach the caller of the generator.
+    // times the burnin + 2 it uses where the density is positive everywhere.
+    // Running out, before a positive density or before the last step, throws
+    // std::runtime_error rather than InjectionFailure, which the injector takes
+    // to mean an attempt that contributes nothing. The total cross section has
+    // selected this channel, so a density that cannot be sampled is an error
+    // in the model or this sampler and must reach the caller.
     const size_t max_proposals = 100 * (burnin + 2);
 
     // Start at the first physical proposal with a positive density
@@ -232,8 +223,6 @@ void DarkNewsCrossSection::SampleFinalState(dataclasses::CrossSectionDistributio
             cross_section = Density(kin_vars[1]);
     }
     if(cross_section == 0) {
-        // The total cross section selected this channel, but its differential
-        // cross section is not positive anywhere the search looked.
         throw(std::runtime_error(
             "DarkNewsCrossSection: no Q2 with a positive differential cross section in "
             + std::to_string(max_proposals) + " proposals at a primary energy of "

@@ -1,28 +1,16 @@
 """Decay angles of polarized DarkNews HNLs: sampled final states against the
 density SIREN weights with, and both against the physical distribution.
 
-In the rest frame of the HNL, with z along its direction of flight, the boson X
-of N -> nu X goes in direction theta with density rho(cos) = (1 + a cos) / 2.
-For a Dirac N of helicity h (DarkNews's h_parent) and a massless left-handed
-neutrino, explicit spinor amplitudes give
+In the HNL rest frame, with z along its direction of flight, the boson X of
+N -> nu X has cos(theta) density (1 + a cos) / 2. For a Dirac N with
+h = 2 x helicity (DarkNews's h_parent) and a massless left-handed neutrino,
+spin-summed spinor amplitudes give
 
     Z'     (chiral vector):     a = +h (1 - 2 r^2) / (1 + 2 r^2),  r = m_Z' / m_N
     h'     (chiral scalar):     a = +h
     photon (transition dipole): a = -h
 
-(|M|^2 summed over final spins with explicit Dirac spinors and polarization
-vectors; the Z' slope is also the W-boson spin-analysing power of a polarized top
-quark, the same V-A vertex with a massless daughter).
-
-h is twice the helicity of an N, which a neutrino beam makes. An antineutrino
-beam makes the antiparticle, and CP relates the two: an N-bar of helicity
-lambda decays as the mirror image of an N of helicity -lambda, so its boson has
-that N's slope. SIREN picks the decay case from the helicity stored on the
-parent and the beam that made it; the tests go through that choice.
-
-SIREN's weights use the density for generation and for physics alike, so a
-sampler that disagrees with it is not corrected by the weights: the closure of
-sampled angles against the density is tested here directly.
+An N-bar, from an antineutrino beam, decays by CP as an N of opposite helicity.
 """
 
 import math
@@ -60,8 +48,7 @@ def _load():
     return _util.load_module("siren_test_darknews_decay_angles", path)
 
 
-# DarkNews decay cases of a Dirac N4 for its h_parent (-1 or +1): the three
-# bosons X of the module docstring.
+# DarkNews decay cases of a Dirac N4 for h_parent = -1 or +1.
 def _dilepton(model, h_parent):
     """N4 -> nu e- e+ in `model`."""
     return dn.processes.FermionDileptonDecay(
@@ -181,8 +168,7 @@ def _record_at(decay, helicity, at_rest, cos_x, phi=1.1, lepton_direction=None):
     if m_x == 0:
         visible = {ParticleType.Gamma: _boost([p_star, *(p_star * direction)], beta)}
     else:
-        # the decay's own lepton mass, so that the pair has the mediator's mass
-        # (the density is zero off it)
+        # the decay's own lepton mass: the density is zero off the mediator's mass shell
         m_e = case.mm
         p_e = math.sqrt(m_x**2 / 4.0 - m_e**2)
         x_velocity = p_star / math.sqrt(p_star**2 + m_x**2) * direction
@@ -194,10 +180,8 @@ def _record_at(decay, helicity, at_rest, cos_x, phi=1.1, lepton_direction=None):
 
 
 def _density(decay, helicity, at_rest, cos_x):
-    """The density of the boson's cos(theta). For Z' -> e+ e- the density also
-    depends on the e- direction in the rest frame of the Z' (the Z' polarization
-    is followed; test_darknews_zprime_polarization.py tests that part), so it is
-    integrated over that direction: exactly, since it is quadratic in it."""
+    """Density of the boson's cos(theta). For an on-shell Z' it is integrated over
+    the e- direction in the Z' rest frame, exactly, as it is quadratic in it."""
     case = decay.dec_case
     if not (isinstance(case, dn.processes.FermionDileptonDecay) and case.vector_on_shell):
         record = _record_at(decay, helicity, at_rest, cos_x)
@@ -339,15 +323,10 @@ def _three_body_point(case, point):
 @pytest.mark.parametrize("helicity", [-0.5, +0.5])
 @pytest.mark.parametrize("beam", BEAMS, ids=BEAM_IDS)
 def test_three_body_momenta_are_those_of_the_point_drawn(beam, helicity, at_rest, monkeypatch):
-    """Off-shell mediators: SIREN draws a point of DarkNews's decay integrand and
-    writes its momenta. The density of the record written is the integrand at
-    that point, so the momenta are read back as the point that made them. A
-    parent at rest has no direction of flight; its decay is built about z and
-    its daughters must be finite.
-
-    The integrand is that of an N made by a neutrino. A parent made by an
-    antineutrino decays as its CP image, which exchanges e- and e+, so its e+
-    is where the point has DarkNews's l-."""
+    """Off-shell mediators: the momenta SIREN writes read back as the point of
+    DarkNews's decay integrand it drew, and the record's density is the integrand
+    there. The integrand is that of an N; an N-bar decays as its CP image, so its
+    e+ takes DarkNews's l-. A parent at rest decays about z, with finite momenta."""
     module = _load()
     decay = _selected_decay(module, lambda h: _vector_case(h, m4=0.15, mzprime=1.25), beam, helicity)
     assert decay.DensityVariables() == "t,u,c3,phi34"
@@ -370,10 +349,8 @@ def test_three_body_momenta_are_those_of_the_point_drawn(beam, helicity, at_rest
         variables, width = _three_body_point(decay.dec_case, drawn[-1])
         # the selected case carries the parent's whole width, so this is the shape itself
         assert decay.DifferentialDecayWidth(record) == pytest.approx(width, rel=1e-6, abs=0)
-        # Read (t, u, c3) back from the momenta, with DarkNews's l- and l+ (the
-        # e+ and e- of a parent made by an antineutrino): t = (l- + l+)^2,
-        # u = (l- + nu)^2 and c3 the cosine of the l+ in the parent's rest
-        # frame, about its direction of flight.
+        # t = (l- + l+)^2, u = (l- + nu)^2, c3 = cosine of l+ about the flight
+        # direction in the parent rest frame
         by_type = dict(zip(record.signature.secondary_types, momenta))
         l_minus, l_plus = by_type[ParticleType.EMinus], by_type[ParticleType.EPlus]
         if beam == ParticleType.NuMuBar:
@@ -388,8 +365,7 @@ def test_three_body_momenta_are_those_of_the_point_drawn(beam, helicity, at_rest
 
 
 def test_two_body_rest_momenta_reject_closed_lepton_pair():
-    """The two-body momenta of a closed channel are refused: a 0.8 MeV mediator
-    cannot decay to e+ e- (2 m_e = 1.022 MeV)."""
+    """Two-body momenta are refused for a mediator below the e+ e- threshold."""
     module = _load()
     with pytest.raises(ValueError, match="threshold"):
         module._two_body_rest_momenta(0.0008, 0.000511, 0.000511, np.array([0., 0., 1.]))

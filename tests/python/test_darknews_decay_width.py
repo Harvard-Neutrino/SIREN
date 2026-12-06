@@ -1,14 +1,8 @@
 """Widths of DarkNews HNL decays: on-shell vector width, helicity cases, angular
 and three-body densities, serialization and the two entry points.
 
-DarkNews makes one decay case per parent helicity, and each case carries the
-parent's full width. A parent has one helicity, so SIREN must decay it through
-the matching case only; adding both doubles the width. The on-shell vector
-width is checked against Gamma(N -> nu V) for a chiral vector coupling g,
-
-    g^2 m_N^3 / (32 pi m_V^2) (1 - r^2)^2 (1 + 2 r^2),   r = m_V / m_N,
-
-derived by hand (twice that for a Majorana N, which also decays to nubar V).
+DarkNews makes one decay case per parent helicity, each with the parent's full
+width, so a parent decays through its own case only; both would double the width.
 """
 
 import math
@@ -65,7 +59,7 @@ def _decay_case(h_parent, hnl_type="dirac", m4=0.106, mzprime=0.030):
 
 
 def _chiral_vector_width(g2, m_parent, m_vector):
-    """Gamma(N -> nu V) of the module docstring, with g^2 = g2."""
+    """Gamma(N -> nu V) of a Dirac N with chiral vector coupling g, g^2 = g2, derived by hand."""
     r2 = (m_vector / m_parent) ** 2
     return g2 * m_parent**3 / (32.0 * math.pi * m_vector**2) * (1.0 - r2) ** 2 * (1.0 + 2.0 * r2)
 
@@ -85,9 +79,8 @@ def test_on_shell_vector_width(hnl_type, channels, m4, mzprime):
 
 
 def _helicity_pair(module, projectile_helicity=-0.5, case=None):
-    """{h_parent: decay} for the two helicity cases of `case` (default _decay_case),
-    set up as every entry point sets them up for parents made by the beam of
-    projectile_helicity: -1/2 a nu_mu, +1/2 a nu_mu-bar, None unknown."""
+    """{h_parent: decay} of the two helicity cases of `case` (default _decay_case), set up as the
+    entry points do for a nu_mu (projectile_helicity -1/2), nu_mu-bar (+1/2) or unknown (None) beam."""
     case = case or _decay_case
     decays = {h: module.PyDarkNewsDecay(case(h)) for h in (-1, +1)}
     projectile = None if projectile_helicity is None else (
@@ -253,8 +246,7 @@ def _two_body_record(decay, helicity, cost, energy=1.0, lepton_direction=(0.0, 1
     if m_x == 0:
         visible = {ParticleType.Gamma: _boost([p_star, *(p_star * direction)], to_lab)}
     else:
-        # the decay's own lepton mass, so that the pair has the mediator's mass
-        # (the density is zero off it)
+        # the decay's own lepton mass: the density is zero off the mediator's mass shell
         m_e = case.mm
         p_e = math.sqrt(m_x**2 / 4.0 - m_e**2)
         x_velocity = p_star / math.sqrt(p_star**2 + m_x**2) * direction
@@ -266,12 +258,8 @@ def _two_body_record(decay, helicity, cost, energy=1.0, lepton_direction=(0.0, 1
 
 
 def _lepton_directions(decay):
-    """Directions of e- in the rest frame of X, with weights, that integrate the density over them.
-
-    For an on-shell Z' the density depends on the e- direction (the Z'
-    polarization is followed) and is quadratic in it, so 4 x 6 points integrate
-    it exactly. Otherwise it does not depend on it, and one point will do.
-    """
+    """(e- direction in the rest frame of X, weight) pairs that integrate the density over that
+    direction: exactly with 4 x 6 points for an on-shell Z' (quadratic in it), one point otherwise."""
     case = decay.dec_case
     if not (hasattr(case, "vector_on_shell") and case.vector_on_shell):
         return [((0.0, 1.0, 0.0), 1.0)]
@@ -292,14 +280,9 @@ def _photon_case(h_parent, hnl_type="dirac"):
                          ids=["vector-dilepton", "dipole-photon", "dipole-photon-majorana"])
 @pytest.mark.parametrize("helicity", [-0.5, 0.0, +0.5])
 def test_angular_density_integrates_to_one(case, helicity):
-    """Summed over the helicity cases, the density of the final state is normalized.
-
-    It does not depend on Gamma(Z' -> e+ e-), which DarkNews's differential
-    width carries as a factor, and an untracked helicity (0) shares it between
-    the cases instead of counting each in full. For Z' -> e+ e- the density is
-    also one of the e- direction in the rest frame of the Z', and it is
-    integrated over that direction as well.
-    """
+    """Summed over the helicity cases, the final-state density integrates to one over cos(theta)
+    (and the e- direction for an on-shell Z'), also for an untracked helicity (0). DarkNews's
+    differential width carries a factor Gamma(Z' -> e+ e-) that must cancel."""
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
     decays = list(_helicity_pair(module, case=case).values())
     nodes, weights = np.polynomial.legendre.leggauss(12)
@@ -336,15 +319,10 @@ def _on_shell_mediator_case(mediator, lepton_couplings, mass=0.030):
     ("scalar", dict(deS=1e-3, deP=0.0), dict(deS=0.0, deP=1e-3)),
 ])
 def test_angular_density_does_not_depend_on_the_mediator_lepton_coupling(mediator, first, second):
-    """N -> nu X has the same angular density whichever coupling takes the mediator X to e+ e-.
-
-    DarkNews's differential width carries Gamma(X -> e+ e-), computed from deV
-    alone for a Z' and from deS alone for an h'. That is zero for a purely
-    axial or pseudoscalar coupling. The density of a distribution linear in
-    cos(theta) is 1/2 at cos(theta) = 0 whatever its slope. (For a Z', a purely
-    vector and a purely axial coupling give e- directions that differ at order
-    m_e^2 / m_Z'^2, so here the density is integrated over the e- direction.)
-    """
+    """The angular density of N -> nu X is the same for a vector (scalar) and an axial (pseudoscalar)
+    X -> e+ e- coupling, although DarkNews's differential width carries Gamma(X -> e+ e-) from deV
+    (deS) alone, which is zero for the second. At cos(theta) = 0 it is 1/2, as for any linear
+    density. The e- direction, which differs between the two at O(m_e^2 / m_Z'^2), is integrated over."""
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
     densities = []
     for lepton_couplings in (first, second):
@@ -367,13 +345,8 @@ def test_angular_density_does_not_depend_on_the_mediator_lepton_coupling(mediato
     ("scalar", dict(deS=0.0, deP=1e-3)),
 ])
 def test_visible_channel_is_closed_without_a_mediator_lepton_coupling(mediator, coupled):
-    """N -> nu X, X -> e+ e- has width zero when X does not couple to electrons; N keeps its width.
-
-    DarkNews takes the branching fraction of X into the lepton pair to be one,
-    and its decay case of the visible final state exists for any couplings.
-    Next to it, the axial-only (pseudoscalar-only) mediator, which has the same
-    parent width, keeps its visible width.
-    """
+    """N -> nu X, X -> e+ e- has width zero when X does not couple to electrons (DarkNews takes
+    BR(X -> e+ e-) = 1); N keeps its width. An axial-only (pseudoscalar-only) X keeps its visible width."""
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
     widths = {}
     for name, lepton_couplings in (("uncoupled", {key: 0.0 for key in coupled}), ("coupled", coupled)):
@@ -394,10 +367,8 @@ def test_visible_channel_is_closed_without_a_mediator_lepton_coupling(mediator, 
     assert coupled_widths["visible"] == parent and coupled_widths["probability"] > 0
 
 
-# Pairs of mediator masses and the parent energies at which their records are
-# compared. The light pairs are a few per cent apart: a tolerance of 1e-9 E^2
-# in the mass squared would give a 2.00 and a 2.05 MeV mediator each other's
-# density from 15 GeV on, and a 2 and a 3 MeV one at 75 GeV.
+# Pairs of mediator masses and parent energies (GeV) at which their records are compared.
+# A tolerance of 1e-9 E^2 on the pair mass squared would confuse the light pairs at these energies.
 MEDIATOR_MASS_PAIRS = [
     ((0.030, 0.060), (1.0, 100.0)),
     ((0.002, 0.00205), (1.0, 15.0, 100.0)),
@@ -408,12 +379,8 @@ MEDIATOR_MASS_PAIRS = [
 @pytest.mark.parametrize("masses,energies", MEDIATOR_MASS_PAIRS, ids=["30-60 MeV", "2.00-2.05 MeV", "2-3 MeV"])
 @pytest.mark.parametrize("mediator", ["vector", "scalar"])
 def test_on_shell_density_is_zero_off_the_mediator_mass(mediator, masses, energies):
-    """A record whose e+ e- pair has another mass than the mediator has density zero; its own records keep theirs.
-
-    The own records include parents of 100 GeV and 1 TeV, where the pair's
-    mass squared is computed from momenta up to 5e5 times larger than the
-    pair's mass.
-    """
+    """A record whose e+ e- pair has another mass than the mediator has density zero; its own records
+    keep theirs, also for parents up to 1 TeV, whose momenta are up to 5e5 times the pair mass."""
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
     lepton_couplings = {"vector": dict(deV=1e-3), "scalar": dict(deS=1e-3)}[mediator]
     decays = {}
@@ -458,18 +425,13 @@ def _heavy_daughter_case(kind, parent_mass, daughter_mass):
 @pytest.mark.parametrize("masses,energies", [
     (((0.300, 0.100), (0.300, 0.150)), (1.0, 100.0)),
     (((0.300, 0.100), (0.350, 0.100)), (1.0, 100.0)),
-    # a light daughter: with a tolerance of 1e-9 E^2 in the mass squared, 1 and
-    # 2 MeV daughters would weight each other's records at 60 GeV
+    # light daughters, which a tolerance of 1e-9 E^2 in the mass squared would confuse at 60 GeV
     (((0.300, 0.001), (0.300, 0.002)), (1.0, 60.0, 1000.0)),
 ], ids=["daughter", "parent", "light daughter"])
 @pytest.mark.parametrize("kind", ["vector", "scalar", "photon", "off shell"])
 def test_density_is_zero_off_the_parent_or_daughter_mass(kind, masses, energies):
-    """A record whose parent or heavy daughter has another mass than the decay's has density zero; its own records keep theirs.
-
-    Two models that differ only in the mass of the N4 (0.10 and 0.15 GeV, or
-    1 and 2 MeV), or only in the mass of the N5 (0.30 and 0.35 GeV), each
-    decay an N5 of 1 GeV and up to 1 TeV, and each weights both records.
-    """
+    """Two models that differ only in the mass of the N5 or of the N4: each gives the other's records
+    density zero and keeps its own."""
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
     for energy in energies:
         decays, records = [], []
@@ -490,12 +452,8 @@ def test_density_is_zero_off_the_parent_or_daughter_mass(kind, masses, energies)
 
 # ------------------------------------------- three-body decays (off-shell Z')
 def _three_body_events(case, unit, energy, cos_parent, phi_parent):
-    """Final states of N -> l- l+ nu from DarkNews's generator, and its integrand there.
-
-    `unit` holds points of the unit hypercube in the generator's variables
-    (t, u, c3, phi34). Returns the lab momenta of N, l-, l+ and nu, DarkNews's
-    differential width at each point and the volume element of the hypercube.
-    """
+    """Lab momenta of N, l-, l+, nu from DarkNews's generator at the points `unit` of the unit hypercube
+    in (t, u, c3, phi34), DarkNews's differential width there, and the hypercube's volume element."""
     masses = (case.m_parent, case.mm, case.mp, case.m_daughter)
     t_min, t_max = dn.phase_space.three_body_tmin(*masses), dn.phase_space.three_body_tmax(*masses)
     t = t_min + (t_max - t_min) * unit[:, 0]
@@ -537,14 +495,8 @@ def _off_shell_decay(module, h_parent=-1, hnl_type="dirac"):
 @pytest.mark.parametrize("h_parent", [-1, +1])
 @pytest.mark.parametrize("energy,cos_parent,phi_parent", [(1.0, 1.0, 0.0), (0.3, 0.3, 1.1), (10.0, -0.6, 4.0)])
 def test_off_shell_density_is_the_generator_integrand(hnl_type, h_parent, energy, cos_parent, phi_parent):
-    """The record's differential width is DarkNews's integrand at the variables that made the momenta.
-
-    DarkNews's generator builds the momenta from (t, u, c3, phi34) and weights
-    them with its integrand there, so that value is what the density of a
-    record must give back. DarkNews's own differential_width does not: its t
-    and u are about half the invariant masses, which gives a wrong value
-    everywhere and no value at all on part of phase space.
-    """
+    """The record's differential width is DarkNews's generator integrand at the (t, u, c3, phi34) that
+    made the momenta (not DarkNews's differential_width, whose t and u are about half the invariants)."""
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
     decay = _off_shell_decay(module, h_parent, hnl_type)
     decay._helicity_state_width = 1.0  # the width only normalizes; skip its VEGAS integral
@@ -560,11 +512,9 @@ def test_off_shell_density_is_the_generator_integrand(hnl_type, h_parent, energy
 
 @pytest.mark.parametrize("energy", [1.0, 100.0])
 def test_off_shell_density_at_the_edge_of_phase_space(energy):
-    """Final states at the boundary of the Dalitz region have a finite density.
-
-    There the lab momenta fix the invariants only to rounding, and DarkNews's
-    rate takes the square root of a difference that vanishes on the boundary.
-    """
+    """Final states at the Dalitz boundary have a finite density, though the lab momenta fix the
+    invariants only to rounding and DarkNews's rate takes the square root of a difference that
+    vanishes there."""
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
     decay = _off_shell_decay(module)
     decay._helicity_state_width = 1.0
@@ -615,9 +565,7 @@ def test_off_shell_density_integrates_to_one():
     density = np.array([decay.FinalStateProbability(_three_body_record(decay, *(p[i] for p in momenta)))
                         for i in range(len(unit))])
     assert np.all(np.isfinite(density)) and np.all(density >= 0)
-    # 4096 Sobol points and the VEGAS estimate of the width are each good to a
-    # few parts in a thousand; DarkNews's own differential_width is 7% high on
-    # the points where it is finite
+    # the Sobol points and the VEGAS width are each good to a few parts in a thousand
     assert np.mean(density * volume) == pytest.approx(1.0, rel=0.01, abs=0)
 
 
@@ -645,22 +593,16 @@ def _spinor(p, m, helicity, antiparticle=False):
 
 
 def _reference_density(case, parent, lepton_minus, lepton_plus, daughter, helicity, parent_kind):
-    """Differential width of N -> nu l- l+ through off-shell Z' and Z in
-    DarkNews's variables, from explicit spinors instead of DarkNews's
-    decay_rates. The parent has `helicity`, and `parent_kind` gives its current
-    (from g X_mu nubar gamma^mu P_L N + h.c.):
+    """Differential width of N -> nu l- l+ through off-shell Z' and Z in DarkNews's variables, from
+    explicit spinors rather than DarkNews's decay_rates. The parent has `helicity`; `parent_kind`
+    selects its current (from g X_mu nubar gamma^mu P_L N + h.c.):
 
         'N'         ubar(nu) gamma^mu P_L u(N)
         'Nbar'      vbar(N) gamma^mu P_L v(nubar)
         'majorana'  ubar(nu) gamma^mu (P_L - P_R) u(N)
 
-    That current contracts with the lepton current
-    ubar(l-) gamma_mu (gL P_L + gR P_R) v(l+), where gL = sum g (v + a) / (t - M^2)
-    and gR = sum g (v - a) / (t - M^2) over X = Z' and Z. (A current
-    V - A gamma5 has gL = V + A and gR = V - A; DarkNews's Cv and Ca then give
-    the Standard Model electron.) |M|^2 is summed over the final helicities. In
-    DarkNews's variables (t, u, cos theta_3, phi_34) the differential width is
-    |M|^2 / (2 m1) / (32 m1^2 (2 pi)^4).
+    It contracts with ubar(l-) gamma_mu (gL P_L + gR P_R) v(l+), each X coupling to leptons as
+    v - a gamma5. |M|^2 is summed over the final helicities.
     """
     m1, m_lepton, m4 = case.m_parent, case.mm, case.m_daughter
     pair = lepton_minus + lepton_plus
@@ -690,11 +632,9 @@ def _reference_density(case, parent, lepton_minus, lepton_plus, daughter, helici
 
 
 def _three_body_cases(module, hnl_type, projectile, decay_only_nbar=False):
-    """The two helicity cases of N -> nu e- e+ through off-shell Z' and Z, set
-    up as every entry point sets them up for parents that `projectile` made
-    (None: unknown origin), or as InputDarkNewsDecay sets up a decay-only N4Bar.
-    Their widths are set to one, so the differential widths of the two add up
-    to DarkNews's integrand for the parent."""
+    """The two helicity cases of N -> nu e- e+ through off-shell Z' and Z, for parents made by
+    `projectile` (None: unknown) or, with decay_only_nbar, a decay-only N4Bar. Their widths are set
+    to one, so their differential widths add up to DarkNews's integrand for the parent."""
     decays = [module.PyDarkNewsDecay(_decay_case(h, hnl_type, m4=0.15, mzprime=1.25)) for h in (-1, +1)]
     assert decays[0].dec_case.vector_off_shell and decays[0].dec_case.scalar_off_shell
     module.assign_helicity_cases(decays, projectile)
@@ -718,16 +658,10 @@ def _three_body_cases(module, hnl_type, projectile, decay_only_nbar=False):
 ])
 def test_three_body_density_is_the_amplitude_of_the_parent(hnl_type, projectile, decay_only_nbar, parent_kind,
                                                            helicity, at_rest):
-    """Off-shell mediators: the density of the record is the differential width
-    of the parent's own decay, with e- and e+ where the record has them.
-
-    A parent made by an antineutrino decays through DarkNews's case of an N of
-    the opposite helicity, and CP also exchanges e- and e+. Without the
-    exchange, the density of an N-bar, and that of a polarized Majorana N from
-    an antineutrino beam, would be off by factors 0.90 to 1.11 here (Z' and Z
-    interfere). A parent of unknown origin, or without a recorded helicity, is
-    unpolarized.
-    """
+    """Off-shell mediators: the record's density is the explicit-spinor differential width of the
+    parent's own decay, with e- and e+ where the record has them. A parent from an antineutrino decays as
+    DarkNews's N of opposite helicity with e- and e+ exchanged (CP); one of unknown origin or
+    without a recorded helicity is unpolarized."""
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
     decays = _three_body_cases(module, hnl_type, projectile, decay_only_nbar)
     expected_type = ParticleType.N4Bar if parent_kind == "Nbar" else ParticleType.N4
@@ -767,12 +701,8 @@ def test_majorana_three_body_density_does_not_depend_on_the_beam(helicity, at_re
 
 # ---------------------------------------- pickles of the older controller decay class
 def _old_controller_decay(module, estimate):
-    """An off-shell decay with the attributes that a pickle of the older
-    SIREN_DarkNews controller decay class carries: the VEGAS estimate of the
-    decay integral in decay_dict (`estimate`, None for none), DarkNews's
-    adaptive sampler in decay_integrator and the integral's normalization
-    (1.5e-24 GeV) in decay_norm.
-    """
+    """An off-shell decay with the attributes a pickle of the older SIREN_DarkNews controller decay
+    carries: the VEGAS `estimate` (or None) in decay_dict, decay_integrator and decay_norm."""
     vegas = pytest.importorskip("vegas")
     case = _decay_case(-1, mzprime=0.300)
     assert case.vector_off_shell and case.scalar_off_shell
@@ -802,8 +732,7 @@ def test_width_is_recomputed_without_a_stored_estimate():
 
 
 # ------------------------------------- entry points: controller, loader, collections
-# The three-portal benchmark of _decay_case as entry-point settings: an N4 of
-# 106 MeV decaying to nu Z' (30 MeV, on shell) -> nu e+ e-.
+# The three-portal benchmark of _decay_case (Z' on shell) as entry-point settings.
 VECTOR_MODEL = dict(m4=0.106, mzprime=0.030, Umu4=math.sqrt(2.0e-10), UD4=1.0,
                     epsilon=8e-4, gD=2.0, HNLtype="dirac", decay_product="e+e-")
 
@@ -914,9 +843,8 @@ def test_unsigned_dirac_parent_from_both_beams_has_one_unpolarized_set(tmp_path)
         assert length == pytest.approx(_decay_length(single.decays, record), rel=1e-12, abs=0)
 
 
-# name: (settings, relative tolerance of decay lengths between collections), for
-# an on-shell Z' (two-body, then Z' -> e- e+) and off-shell Z and Z' (three-body).
-# Each three-body decay case integrates its own width by VEGAS, to about a percent.
+# name: (settings, relative tolerance of decay lengths between collections); each
+# three-body decay case integrates its own width by VEGAS, to about a percent.
 MAJORANA_MODELS = {
     "on-shell Z'": (dict(HNLtype="majorana"), 1e-12),
     "off-shell": (dict(HNLtype="majorana", m4=0.15, mzprime=1.25), 3e-2),
@@ -925,9 +853,8 @@ MAJORANA_MODELS = {
 
 @pytest.mark.parametrize("model", list(MAJORANA_MODELS))
 def test_majorana_parent_from_both_beams_decays_by_its_helicity(tmp_path, model):
-    """A Majorana N is N4 from either beam, and its decay follows from its helicity
-    alone. A collection with both beams has one set of decays, and that set gives
-    every final state the density of the decays built for either beam alone."""
+    """A Majorana N is N4 from either beam and decays by its helicity alone: a collection with both
+    beams has one set of decays, which gives every final state the density of either beam's set."""
     settings, width_tolerance = MAJORANA_MODELS[model]
     mixed = _collection(tmp_path, "mixed", ["nu_mu", "nu_mu_bar"], **settings)
     alone = {beam: _collection(tmp_path, beam, [beam], **settings) for beam in ("nu_mu", "nu_mu_bar")}

@@ -1,10 +1,8 @@
 """The DarkNews upscattering sampler draws Q2 from dsigma/dQ2.
 
-DarkNewsCrossSection::SampleFinalState runs a Metropolis-Hastings chain whose
-proposals are uniform in log10(Q2). A Python cross section with an analytic
-dipole dsigma/dQ2 drives the native sampler here, so no DarkNews tables are
-needed. Without the proposal Jacobian in the acceptance ratio the chain draws
-(dsigma/dQ2)/Q2 instead, and this test fails by a wide margin.
+DarkNewsCrossSection::SampleFinalState runs a Metropolis-Hastings chain with proposals
+uniform in log10(Q2). Python cross sections with analytic dsigma/dQ2 drive the native
+sampler, so no DarkNews tables are needed.
 """
 
 import math
@@ -123,8 +121,8 @@ def test_sampled_q2_follows_dsigma_dq2(energy):
     distance = _ks_distance(_dipole_cdf(q2, lo, hi))
     assert distance < 1.95 / math.sqrt(n), f"KS distance {distance:.4f}"
 
-    # The draws without the Jacobian follow (dsigma/dQ2)/Q2, whose mean log10 Q2
-    # is more than a decade lower here; the sampled mean must sit at the target's.
+    # Without the proposal Jacobian the draws would follow (dsigma/dQ2)/Q2, whose
+    # mean log10 Q2 is more than a decade lower here.
     grid = np.logspace(math.log10(lo), math.log10(hi), 20001)
     density = 1.0 / (1.0 + grid / LAMBDA2) ** 2
     weights = density * grid  # density in log Q2
@@ -168,12 +166,8 @@ class NarrowWindow(DipoleUpscattering):
 
 
 def test_small_support_is_sampled_without_bias():
-    """Every draw has a positive density, and the draws follow it inside the window.
-
-    Most proposals miss the window, and the sampler draws them again.
-    Accepting them would return events at zero density; counting them as steps
-    of the chain would leave it near its starting point, uniform in log Q2.
-    """
+    """Every draw has a positive density, and the draws follow it inside the window. Proposals
+    that miss the window are drawn again, neither accepted nor counted as steps of the chain."""
     xs = NarrowWindow()
     energy, n = 3.0, 600
     q2 = np.sort(_sample_q2(xs, energy, n, seed=20261202))
@@ -211,11 +205,8 @@ class Sliver(NarrowWindow):
 
 
 def test_unfinished_chain_is_an_explicit_failure():
-    """A draw whose proposals run out before the chain's last step is not returned.
-
-    A draw has 4200 proposals; about 7 of them fall in the sliver, fewer than
-    the 41 steps of the chain.
-    """
+    """A draw whose proposals run out before the chain's last step is an error: of its 4200
+    proposals about 7 fall in the sliver, fewer than the chain's 41 steps."""
     with pytest.raises(RuntimeError, match="the Q2 chain took [0-9]+ of 41 steps"):
         _sample_q2(Sliver(), 3.0, 1, seed=1)
 
@@ -291,13 +282,8 @@ def _hydrogen_injector(channel, n_events):
 
 
 def test_sampler_failure_reaches_the_caller_of_the_generator():
-    """A draw that fails is an error from GenerateEvents, not an empty event.
-
-    The injector returns an empty event for an attempt that contributes
-    nothing. A channel that was selected with a positive total cross section
-    and then cannot be sampled does contribute, so its failure must not look
-    like that.
-    """
+    """A draw that fails is an error from GenerateEvents, not the empty event of an attempt
+    that contributes nothing: a channel selected with a positive total cross section contributes."""
     from siren._util import GenerateEvents
 
     # The same set-up generates events when the chain can finish.

@@ -1,15 +1,10 @@
 """DarkNews upscattering near the production threshold: Q2 limits, total cross section, its table, events.
 
-A massless projectile of energy E on a target of mass M at rest makes a fermion
-of mass m above E = m + m^2 / (2 M). The references here do not use the code
-under test: the limits of Q2 come from the two-body kinematics in the
-centre-of-momentum frame, evaluated with 50 digits, and the total cross section
-from scipy's adaptive integration of dsigma/dQ2 between them.
-
-DarkNews's own lower limit of Q2 is the leading term for m << E whenever
-m < 1e-3 sqrt(s), which for a nucleus holds down to threshold: for a 20 MeV
-fermion on Ar40 its integral for the total is 60 times too large just above
-threshold in the helicity-conserving channel and negative in the flipping one.
+A massless projectile of energy E on a target of mass M at rest makes a fermion of
+mass m above E = m + m^2 / (2 M). The references are independent of the code under
+test: Q2 limits from centre-of-momentum two-body kinematics at 50 digits, and totals
+from scipy's adaptive integration of dsigma/dQ2 between them. (DarkNews's own Q2min
+is the m << E expansion whenever m < 1e-3 sqrt(s), on a nucleus down to threshold.)
 """
 
 import math
@@ -130,10 +125,8 @@ def test_total_cross_section_near_threshold(m4, energy, helicity):
     assert tabled.direct_evaluation_counts()["total"] == (1 if in_first_interval else 0)
 
 
-# The last case is coherent scattering into a 420 MeV fermion. At its threshold
-# Q2 is 0.17 GeV^2, among the minima of the Ar40 form factor, and the total
-# divided by sqrt(E - Ethreshold) changes several-fold within 2% of the
-# threshold energy. The table follows it less closely above that, too.
+# A 420 MeV fermion has Q2 = 0.17 GeV^2 at threshold, among the minima of the Ar40 form factor;
+# sigma / sqrt(E - Ethreshold) varies several-fold within 2% of threshold, so the table is looser.
 @pytest.mark.parametrize("helicity", ["conserving", "flipping"])
 @pytest.mark.parametrize("m4,mzprime,table_tolerance", [(0.020, 0.030, 1e-2), (0.106, 0.030, 1e-2), (0.420, 1.25, 1e-1)])
 def test_tabulated_total_near_threshold(m4, mzprime, table_tolerance, helicity):
@@ -288,12 +281,8 @@ def test_a_single_prefilled_row_is_read_without_filling_the_grid(helicity):
 
 @pytest.mark.parametrize("helicity", ["conserving", "flipping"])
 def test_differential_above_the_last_stored_z_is_computed(helicity):
-    """Above the last z of a row, up to Q2max, dsigma/dQ2 is the amplitude's, not the row's last value.
-
-    Rows stop before z = 1. In the conserving channel at 0.115 GeV the last
-    point is at z = 0.990, and holding its value above it would give 91 times
-    the amplitude at z = 0.9999.
-    """
+    """Above the last z of a row (rows stop before z = 1), up to Q2max, dsigma/dQ2 is the
+    amplitude's, not the row's last value."""
     module = _module()
     ups = _coherent_ups_case(0.106, helicity)
     xs = module.PyDarkNewsCrossSection(ups)
@@ -349,12 +338,8 @@ def _reference_total_with_dips(xs, energy):
 
 @pytest.mark.parametrize("helicity", ["conserving", "flipping"])
 def test_tables_follow_the_form_factor_dips_of_a_heavy_fermion(helicity):
-    """For a 1 GeV fermion the tabulated total and dsigma/dQ2 stay within 1% of the amplitude's integral.
-
-    The energies run from the second interval above threshold to 30% above it.
-    There, tables that do not follow the dips are off by up to 43% (total) and
-    26% (integrated dsigma/dQ2).
-    """
+    """For a 1 GeV fermion, from the second table interval above threshold to 30% above it, the tabulated
+    total and integrated dsigma/dQ2 stay within 1% of scipy's integral across the form-factor dips."""
     module = _module()
     ups = _heavy_fermion_ups_case(helicity)
     xs = module.PyDarkNewsCrossSection(ups)
@@ -379,13 +364,8 @@ def test_tables_follow_the_form_factor_dips_of_a_heavy_fermion(helicity):
 
 @pytest.mark.parametrize("helicity", ["conserving", "flipping"])
 def test_requested_totals_follow_the_form_factor_dips_and_are_saved_so(helicity, tmp_path):
-    """Totals asked for one energy at a time are checked between rows like filled ones.
-
-    Without always_interpolate each requested energy becomes a row. Asked for
-    2% apart above the threshold of a 1 GeV fermion, unchecked rows would read
-    the total at 1.044 GeV 43% low, here and in a cross section that loads the
-    saved table.
-    """
+    """Without always_interpolate each requested energy becomes a row; such rows are checked like
+    filled ones across the form-factor dips, also after the table is saved and loaded."""
     module = _module()
     ups = _heavy_fermion_ups_case(helicity)
     xs = module.PyDarkNewsCrossSection(ups, always_interpolate=False)
