@@ -471,20 +471,54 @@ def _three_body_events(case, unit, energy, cos_parent, phi_parent):
 
 
 def _three_body_record(decay, parent, lepton_minus, lepton_plus, daughter, helicity=0.0):
-    """The record of N -> e- e+ nu with these lab four-momenta, the parent of physical `helicity`."""
+    """The record of N -> l- l+ nu (electrons or muons) with these lab four-momenta, the parent of
+    physical `helicity`."""
     record = siren.dataclasses.InteractionRecord()
     record.signature = decay.GetPossibleSignatures()[0]
     record.primary_mass = decay.dec_case.m_parent
     record.primary_momentum = list(parent)
     record.primary_helicity = helicity
-    charged = {ParticleType.EMinus: lepton_minus, ParticleType.EPlus: lepton_plus}
+    charged = {ParticleType.EMinus: lepton_minus, ParticleType.EPlus: lepton_plus,
+               ParticleType.MuMinus: lepton_minus, ParticleType.MuPlus: lepton_plus}
     record.secondary_momenta = [list(charged.get(t, daughter)) for t in record.signature.secondary_types]
     return record
 
 
-def _off_shell_decay(module, h_parent=-1, hnl_type="dirac"):
-    """N4 (106 MeV) -> nu e- e+ through a 300 MeV Z' off shell, for parents from a nu_mu beam."""
-    case = _decay_case(h_parent, hnl_type, mzprime=0.300)
+def _mass_mixed_case(h_parent, hnl_type="dirac"):
+    """N4 (150 MeV) -> nu e- e+ through an off-shell Z' (1.25 GeV) and Z, in the three-portal benchmark
+    with Z-Z' mass mixing (epsilonZ = 1e-3), which gives the Z' an axial coupling to electrons."""
+    model = dn.model.ThreePortalModel(m4=0.15, mzprime=1.25, Umu4=math.sqrt(2.0e-10), UD4=1.0, epsilon=8e-4,
+                                      epsilonZ=1e-3, gD=2.0, HNLtype=hnl_type)
+    assert model.is_mass_mixed
+    return dn.processes.FermionDileptonDecay(
+        nu_parent=dn.pdg.neutrino4, nu_daughter=dn.pdg.nulight, final_lepton1=dn.pdg.electron,
+        final_lepton2=-dn.pdg.electron, h_parent=h_parent, TheoryModel=model)
+
+
+def _scalar_and_vector_muon_case(h_parent, hnl_type="dirac"):
+    """N5 (600 MeV) -> N4 (100 MeV) mu- mu+ through an off-shell Z' (1.25 GeV) and h' (1.5 GeV),
+    with vector and scalar muon couplings only. The Z'-h' interference, which needs a massive daughter,
+    is then the only term that tells mu- from mu+."""
+    model = dn.model.GenericHNLModel(m4=0.10, m5=0.60, mzprime=1.25, mhprime=1.5, d_45=1.0, s_45=1.0,
+                                     deV=1e-3, deS=1e-3, HNLtype=hnl_type)
+    return dn.processes.FermionDileptonDecay(
+        nu_parent=dn.pdg.neutrino5, nu_daughter=dn.pdg.neutrino4, final_lepton1=dn.pdg.muon,
+        final_lepton2=-dn.pdg.muon, h_parent=h_parent, TheoryModel=model)
+
+
+# Three-body decays through off-shell mediators: name -> function of (h_parent, hnl_type) giving
+# DarkNews's decay case.
+THREE_BODY_MODELS = {
+    "Z' and Z": lambda h, hnl_type="dirac": _decay_case(h, hnl_type, m4=0.15, mzprime=1.25),
+    "Z-Z' mass mixing": _mass_mixed_case,
+    "h' and Z', muons": _scalar_and_vector_muon_case,
+}
+
+
+def _off_shell_decay(module, h_parent=-1, hnl_type="dirac", model=None):
+    """The decay of THREE_BODY_MODELS[model], by default N4 (106 MeV) -> nu e- e+ through a 300 MeV Z'
+    off shell, for parents from a nu_mu beam."""
+    case = THREE_BODY_MODELS[model](h_parent, hnl_type) if model else _decay_case(h_parent, hnl_type, mzprime=0.300)
     assert case.vector_off_shell and case.scalar_off_shell
     decay = module.PyDarkNewsDecay(case)
     module.assign_helicity_cases([decay], ParticleType.NuMu)
@@ -493,12 +527,16 @@ def _off_shell_decay(module, h_parent=-1, hnl_type="dirac"):
 
 @pytest.mark.parametrize("hnl_type", ["dirac", "majorana"])
 @pytest.mark.parametrize("h_parent", [-1, +1])
-@pytest.mark.parametrize("energy,cos_parent,phi_parent", [(1.0, 1.0, 0.0), (0.3, 0.3, 1.1), (10.0, -0.6, 4.0)])
-def test_off_shell_density_is_the_generator_integrand(hnl_type, h_parent, energy, cos_parent, phi_parent):
+@pytest.mark.parametrize("model,energy,cos_parent,phi_parent", [
+    pytest.param(model, *motion, id=f"{name}, {motion[0]} GeV")
+    for name, model in (("Z'", None), ("mass mixing", "Z-Z' mass mixing"), ("h' and Z'", "h' and Z', muons"))
+    for motion in ((1.0, 1.0, 0.0), (0.3, 0.3, 1.1), (10.0, -0.6, 4.0))
+    if not (model == "h' and Z', muons" and motion[0] < 0.6)])  # that parent weighs 600 MeV
+def test_off_shell_density_is_the_generator_integrand(hnl_type, h_parent, energy, cos_parent, phi_parent, model):
     """The record's differential width is DarkNews's generator integrand at the (t, u, c3, phi34) that
     made the momenta (not DarkNews's differential_width, whose t and u are about half the invariants)."""
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
-    decay = _off_shell_decay(module, h_parent, hnl_type)
+    decay = _off_shell_decay(module, h_parent, hnl_type, model)
     decay._helicity_state_width = 1.0  # the width only normalizes; skip its VEGAS integral
     unit = np.random.default_rng(234).random((200, 4))
     momenta, expected, _ = _three_body_events(decay.dec_case, unit, energy, cos_parent, phi_parent)
@@ -555,11 +593,12 @@ def test_off_shell_density_is_zero_outside_phase_space():
         _three_body_record(decay, parent, 20.0 * lepton_minus, 20.0 * lepton_plus[[0, 2, 1, 3]], daughter)) == 0
 
 
-def test_off_shell_density_integrates_to_one():
+@pytest.mark.parametrize("model", [None, "h' and Z', muons"], ids=["Z'", "h' and Z'"])
+def test_off_shell_density_integrates_to_one(model):
     """Over phase space the native density integrates to one, with the width DarkNews integrates by VEGAS."""
     qmc = pytest.importorskip("scipy.stats.qmc")
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
-    decay = _off_shell_decay(module)
+    decay = _off_shell_decay(module, model=model)
     unit = qmc.Sobol(4, scramble=True, seed=234).random_base2(12)
     momenta, _, volume = _three_body_events(decay.dec_case, unit, 1.0, 0.3, 1.1)
     density = np.array([decay.FinalStateProbability(_three_body_record(decay, *(p[i] for p in momenta)))
@@ -567,6 +606,33 @@ def test_off_shell_density_integrates_to_one():
     assert np.all(np.isfinite(density)) and np.all(density >= 0)
     # the Sobol points and the VEGAS width are each good to a few parts in a thousand
     assert np.mean(density * volume) == pytest.approx(1.0, rel=0.01, abs=0)
+
+
+@pytest.mark.parametrize("hnl_type, deP, refused", [("dirac", 1e-3, True), ("dirac", 0.0, False),
+                                                    ("majorana", 1e-3, False)])
+def test_dirac_three_body_decay_with_a_pseudoscalar_lepton_coupling_is_refused(hnl_type, deP, refused):
+    """DarkNews's Dirac rate gives the pseudoscalar coupling a negative |M|^2: with it alone the
+    width is negative, and with a vector mediator too it is positive but wrong."""
+    module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
+    model = dn.model.GenericHNLModel(m4=0.10, m5=0.60, mzprime=1.25, mhprime=1.5, d_45=1.0, s_45=1.0,
+                                     deV=1e-3, deS=1e-3, deP=deP, HNLtype=hnl_type)
+    case = dn.processes.FermionDileptonDecay(
+        nu_parent=dn.pdg.neutrino5, nu_daughter=dn.pdg.neutrino4, final_lepton1=dn.pdg.muon,
+        final_lepton2=-dn.pdg.muon, h_parent=-1, TheoryModel=model)
+    if refused:
+        with pytest.raises(NotImplementedError, match="pseudoscalar"):
+            module.PyDarkNewsDecay(case)
+    else:
+        module.PyDarkNewsDecay(case)
+
+
+@pytest.mark.parametrize("width", [-1.0e-13, float("nan")])
+def test_negative_width_is_refused(monkeypatch, width):
+    module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
+    decay = _off_shell_decay(module)
+    monkeypatch.setattr(decay, "_compute_helicity_state_width", lambda: width)
+    with pytest.raises(ValueError, match="not a nonnegative number"):
+        decay.HelicityStateWidth()
 
 
 # ------------------------------------- explicit-spinor reference of the three-body density
@@ -593,49 +659,60 @@ def _spinor(p, m, helicity, antiparticle=False):
 
 
 def _reference_density(case, parent, lepton_minus, lepton_plus, daughter, helicity, parent_kind):
-    """Differential width of N -> nu l- l+ through off-shell Z' and Z in DarkNews's variables, from
+    """Differential width of N -> nu l- l+ through off-shell Z', Z and h' in DarkNews's variables, from
     explicit spinors rather than DarkNews's decay_rates. The parent has `helicity`; `parent_kind`
-    selects its current (from g X_mu nubar gamma^mu P_L N + h.c.):
+    selects its currents (from g X_mu nubar gamma^mu P_L N + s h' nubar P_L N + h.c.):
 
-        'N'         ubar(nu) gamma^mu P_L u(N)
-        'Nbar'      vbar(N) gamma^mu P_L v(nubar)
-        'majorana'  ubar(nu) gamma^mu (P_L - P_R) u(N)
+                    vector                              scalar
+        'N'         ubar(nu) gamma^mu P_L u(N)          ubar(nu) P_L u(N)
+        'Nbar'      vbar(N) gamma^mu P_L v(nubar)       vbar(N) P_R v(nubar)
+        'majorana'  ubar(nu) gamma^mu (P_L - P_R) u(N)  (no h')
 
-    It contracts with ubar(l-) gamma_mu (gL P_L + gR P_R) v(l+), each X coupling to leptons as
-    v - a gamma5. |M|^2 is summed over the final helicities.
+    They contract with ubar(l-) gamma_mu (gL P_L + gR P_R) v(l+), each X coupling to leptons as
+    v - a gamma5, and with ubar(l-) v(l+) Ds s / (t - m_h'^2). |M|^2 is summed over the final helicities.
     """
+    # DarkNews's Majorana h' terms keep one charge channel, and its Dirac pseudoscalar term has the
+    # opposite sign: neither is a reference here
+    assert case.Dp == 0 and (parent_kind != "majorana" or case.Sih == 0)
     m1, m_lepton, m4 = case.m_parent, case.mm, case.m_daughter
     pair = lepton_minus + lepton_plus
     t = pair[0] ** 2 - pair[1:] @ pair[1:]
     bosons = ((case.Dih, case.Dv, case.Da, case.mzprime), (case.Cih, case.Cv, case.Ca, dn.const.m_Z))
     g_left = sum(g * (v + a) / (t - mass**2) for g, v, a, mass in bosons)
     g_right = sum(g * (v - a) / (t - mass**2) for g, v, a, mass in bosons)
+    g_scalar = case.Sih * case.Ds / (t - case.mhprime**2)
 
     def current(left, vertex, right):  # left-bar gamma^mu vertex right, mu = 0..3
         return np.array([left.conj() @ _GAMMA[0] @ gamma @ vertex @ right for gamma in _GAMMA])
 
+    def bilinear(left, vertex, right):  # left-bar vertex right
+        return left.conj() @ _GAMMA[0] @ vertex @ right
+
     squared = 0.0
     for h4 in (-0.5, 0.5):
         if parent_kind == "N":
-            heavy = current(_spinor(daughter, m4, h4), _P_L, _spinor(parent, m1, helicity))
+            nu, n = _spinor(daughter, m4, h4), _spinor(parent, m1, helicity)
+            heavy, heavy_scalar = current(nu, _P_L, n), bilinear(nu, _P_L, n)
         elif parent_kind == "Nbar":
-            heavy = current(_spinor(parent, m1, helicity, antiparticle=True), _P_L,
-                            _spinor(daughter, m4, h4, antiparticle=True))
+            n, nu = _spinor(parent, m1, helicity, antiparticle=True), _spinor(daughter, m4, h4, antiparticle=True)
+            heavy, heavy_scalar = current(n, _P_L, nu), bilinear(n, _P_R, nu)
         else:
-            heavy = current(_spinor(daughter, m4, h4), _P_L - _P_R, _spinor(parent, m1, helicity))
+            nu, n = _spinor(daughter, m4, h4), _spinor(parent, m1, helicity)
+            heavy, heavy_scalar = current(nu, _P_L - _P_R, n), 0.0
         for h2 in (-0.5, 0.5):
             for h3 in (-0.5, 0.5):
-                light = current(_spinor(lepton_minus, m_lepton, h2), g_left * _P_L + g_right * _P_R,
-                                _spinor(lepton_plus, m_lepton, h3, antiparticle=True))
-                squared += abs(np.sum(_METRIC * heavy * light)) ** 2
+                minus, plus = _spinor(lepton_minus, m_lepton, h2), _spinor(lepton_plus, m_lepton, h3, antiparticle=True)
+                light = current(minus, g_left * _P_L + g_right * _P_R, plus)
+                light_scalar = g_scalar * bilinear(minus, np.eye(4), plus)
+                squared += abs(np.sum(_METRIC * heavy * light) + heavy_scalar * light_scalar) ** 2
     return squared / (2 * m1) / (32 * m1**2 * (2 * math.pi) ** 4)
 
 
-def _three_body_cases(module, hnl_type, projectile, decay_only_nbar=False):
-    """The two helicity cases of N -> nu e- e+ through off-shell Z' and Z, for parents made by
-    `projectile` (None: unknown) or, with decay_only_nbar, a decay-only N4Bar. Their widths are set
-    to one, so their differential widths add up to DarkNews's integrand for the parent."""
-    decays = [module.PyDarkNewsDecay(_decay_case(h, hnl_type, m4=0.15, mzprime=1.25)) for h in (-1, +1)]
+def _three_body_cases(module, hnl_type, projectile, decay_only_nbar=False, model="Z' and Z"):
+    """The two helicity cases of a decay of THREE_BODY_MODELS, for parents made by `projectile`
+    (None: unknown) or, with decay_only_nbar, a decay-only antiparticle. Their widths are set to one,
+    so their differential widths add up to DarkNews's integrand for the parent."""
+    decays = [module.PyDarkNewsDecay(THREE_BODY_MODELS[model](h, hnl_type)) for h in (-1, +1)]
     assert decays[0].dec_case.vector_off_shell and decays[0].dec_case.scalar_off_shell
     module.assign_helicity_cases(decays, projectile)
     for decay in decays:
@@ -645,27 +722,35 @@ def _three_body_cases(module, hnl_type, projectile, decay_only_nbar=False):
     return decays
 
 
+# (hnl_type, projectile, decay_only_nbar, parent_kind of _reference_density)
+PARENTS = {
+    "N from nu": ("dirac", ParticleType.NuMu, False, "N"),
+    "N-bar from nubar": ("dirac", ParticleType.NuMuBar, False, "Nbar"),
+    "N, unknown origin": ("dirac", None, False, "N"),
+    "N-bar, decay only": ("dirac", None, True, "Nbar"),
+    "Majorana from nu": ("majorana", ParticleType.NuMu, False, "majorana"),
+    "Majorana from nubar": ("majorana", ParticleType.NuMuBar, False, "majorana"),
+    "Majorana, unknown origin": ("majorana", None, False, "majorana"),
+}
+
+
 @pytest.mark.parametrize("at_rest", [False, True], ids=["in flight", "at rest"])
 @pytest.mark.parametrize("helicity", [-0.5, 0.0, +0.5])
-@pytest.mark.parametrize("hnl_type, projectile, decay_only_nbar, parent_kind", [
-    pytest.param("dirac", ParticleType.NuMu, False, "N", id="N from nu"),
-    pytest.param("dirac", ParticleType.NuMuBar, False, "Nbar", id="N-bar from nubar"),
-    pytest.param("dirac", None, False, "N", id="N, unknown origin"),
-    pytest.param("dirac", None, True, "Nbar", id="N-bar, decay only"),
-    pytest.param("majorana", ParticleType.NuMu, False, "majorana", id="Majorana from nu"),
-    pytest.param("majorana", ParticleType.NuMuBar, False, "majorana", id="Majorana from nubar"),
-    pytest.param("majorana", None, False, "majorana", id="Majorana, unknown origin"),
-])
-def test_three_body_density_is_the_amplitude_of_the_parent(hnl_type, projectile, decay_only_nbar, parent_kind,
+@pytest.mark.parametrize("model, hnl_type, projectile, decay_only_nbar, parent_kind", [
+    pytest.param(model, *settings, id=f"{model}: {parent}")
+    for model in THREE_BODY_MODELS for parent, settings in PARENTS.items()
+    # _reference_density has no Majorana h'
+    if not (model == "h' and Z', muons" and settings[0] == "majorana")])
+def test_three_body_density_is_the_amplitude_of_the_parent(model, hnl_type, projectile, decay_only_nbar, parent_kind,
                                                            helicity, at_rest):
     """Off-shell mediators: the record's density is the explicit-spinor differential width of the
-    parent's own decay, with e- and e+ where the record has them. A parent from an antineutrino decays as
-    DarkNews's N of opposite helicity with e- and e+ exchanged (CP); one of unknown origin or
+    parent's own decay, with l- and l+ where the record has them. A parent from an antineutrino decays as
+    DarkNews's N of opposite helicity with l- and l+ exchanged (CP); one of unknown origin or
     without a recorded helicity is unpolarized."""
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
-    decays = _three_body_cases(module, hnl_type, projectile, decay_only_nbar)
-    expected_type = ParticleType.N4Bar if parent_kind == "Nbar" else ParticleType.N4
-    assert decays[0].GetPossibleSignatures()[0].primary_type == expected_type
+    decays = _three_body_cases(module, hnl_type, projectile, decay_only_nbar, model)
+    parent_type = decays[0].GetPossibleSignatures()[0].primary_type
+    assert parent_type.name.endswith("Bar") == (parent_kind == "Nbar")
     case = decays[0].dec_case
     polarized = projectile is not None and helicity != 0
     helicities = (helicity,) if polarized else (-0.5, +0.5)
@@ -682,13 +767,33 @@ def test_three_body_density_is_the_amplitude_of_the_parent(hnl_type, projectile,
         assert density == pytest.approx(expected, rel=1e-9, abs=0)
 
 
+def test_scalar_and_vector_interference_tells_the_muons_apart():
+    """In the h' and Z' model, exchanging mu- and mu+ changes the density (by about 9% at the median),
+    so the test above checks which muon of an N-bar's decay takes DarkNews's l-."""
+    module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
+    decays = _three_body_cases(module, "dirac", ParticleType.NuMuBar, model="h' and Z', muons")
+    case = decays[0].dec_case
+    unit = np.random.default_rng(1205).random((40, 4))
+    momenta, _, _ = _three_body_events(case, unit, 1.0, 0.3, 1.1)
+    change = []
+    for i in range(len(unit)):
+        parent, lepton_minus, lepton_plus, daughter = (p[i] for p in momenta)
+        record = _three_body_record(decays[0], parent, lepton_minus, lepton_plus, daughter, -0.5)
+        exchanged = _three_body_record(decays[0], parent, lepton_plus, lepton_minus, daughter, -0.5)
+        density = sum(decay.DifferentialDecayWidth(record) for decay in decays)
+        change.append(sum(decay.DifferentialDecayWidth(exchanged) for decay in decays) / density - 1)
+    assert np.median(np.abs(change)) > 0.02
+
+
+# DarkNews's Majorana h' terms keep one charge channel, so they are not CP symmetric
+@pytest.mark.parametrize("model", [model for model in THREE_BODY_MODELS if model != "h' and Z', muons"])
 @pytest.mark.parametrize("at_rest", [False, True], ids=["in flight", "at rest"])
 @pytest.mark.parametrize("helicity", [-0.5, +0.5])
-def test_majorana_three_body_density_does_not_depend_on_the_beam(helicity, at_rest):
+def test_majorana_three_body_density_does_not_depend_on_the_beam(helicity, at_rest, model):
     """A Majorana N of one helicity has one three-body density whichever beam made it."""
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
-    from_nu = _three_body_cases(module, "majorana", ParticleType.NuMu)
-    from_nubar = _three_body_cases(module, "majorana", ParticleType.NuMuBar)
+    from_nu = _three_body_cases(module, "majorana", ParticleType.NuMu, model=model)
+    from_nubar = _three_body_cases(module, "majorana", ParticleType.NuMuBar, model=model)
     case = from_nu[0].dec_case
     unit = np.random.default_rng(1205).random((40, 4))
     momenta, _, _ = _three_body_events(case, unit, case.m_parent if at_rest else 1.0, -0.6, 4.0)
@@ -889,6 +994,56 @@ def test_majorana_parent_from_both_beams_decays_by_its_helicity(tmp_path, model)
     # a parent without a recorded helicity is unpolarized
     unpolarized = _hnl_record(mixed.decays[0], 0.0)
     assert [d.HelicityFraction(unpolarized) for d in mixed.decays] == [0.5, 0.5]
+
+
+# name: (settings, relative tolerance of decay lengths between parents and loaders)
+MUON_MODELS = {
+    "on-shell Z'": (dict(m4=0.4, mzprime=0.25), 1e-12),
+    "off-shell": (dict(m4=0.4, mzprime=1.25), 3e-2),
+}
+
+
+@pytest.mark.parametrize("model", list(MUON_MODELS))
+def test_muon_pairs_from_both_beams(tmp_path, model):
+    """decay_product="mu+mu-": N4 and N4Bar decay to mu- mu+ with one lifetime, in a collection and through
+    load_processes, and the sampled muons (with the Z' on shell, their pair too) have their masses."""
+    settings, width_tolerance = MUON_MODELS[model]
+    settings = dict(settings, decay_product="mu+mu-")
+    collection = _collection(tmp_path, "model", ["nu_mu", "nu_mu_bar"], **settings)
+    assert _produced(collection) == {ParticleType.N4, ParticleType.N4Bar}
+    assert len(collection.decays) == 4
+    on_shell = not collection.decays[0].dec_case.vector_off_shell
+
+    _, from_loader, _, _ = siren.resources.load_processes(
+        "DarkNewsTables", primary_type=ParticleType.NuMuBar, nuclear_targets=["Ar40"],
+        table_name=str(tmp_path / "loader"), **dict(VECTOR_MODEL, **settings))
+    n4_length = _decay_length(collection.decays, _hnl_record(collection.decays[0], -0.5))
+
+    rng = siren.utilities.SIREN_random(1205)
+    for parent in (ParticleType.N4, ParticleType.N4Bar):
+        decays = [d for d in collection.decays if d.GetPossibleSignatures()[0].primary_type == parent]
+        secondary_types = decays[0].GetPossibleSignatures()[0].secondary_types
+        assert ParticleType.MuMinus in secondary_types and ParticleType.MuPlus in secondary_types
+        for helicity in (-0.5, +0.5):
+            parent_record = _hnl_record(decays[0], helicity)
+            assert _decay_length(decays, parent_record) == pytest.approx(n4_length, rel=width_tolerance, abs=0)
+            if parent == ParticleType.N4Bar:
+                assert _decay_length(from_loader[parent], parent_record) == pytest.approx(
+                    _decay_length(decays, parent_record), rel=width_tolerance, abs=0)
+            decay = next(d for d in decays if d.HelicityFraction(parent_record) == 1.0)
+            for _ in range(20):
+                record = _hnl_record(decay, helicity)
+                sampled = siren.dataclasses.CrossSectionDistributionRecord(record)
+                decay.SampleFinalState(sampled, rng)
+                sampled.finalize(record)
+                assert decay.DifferentialDecayWidth(record) > 0
+                muons = [np.array(p) for t, p in zip(record.signature.secondary_types, record.secondary_momenta)
+                         if t in (ParticleType.MuMinus, ParticleType.MuPlus)]
+                for muon in muons:
+                    assert muon[0] ** 2 - muon[1:] @ muon[1:] == pytest.approx(dn.const.m_mu**2, rel=1e-9, abs=0)
+                if on_shell:
+                    pair = muons[0] + muons[1]
+                    assert pair[0] ** 2 - pair[1:] @ pair[1:] == pytest.approx(0.25**2, rel=1e-9, abs=0)
 
 
 def test_collection_without_a_beam_is_unpolarized(tmp_path):

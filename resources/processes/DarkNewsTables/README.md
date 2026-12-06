@@ -27,8 +27,9 @@ q. SIREN exchanges the leptons this way for every `N4Bar` (also a decay-only
 one, without a projectile) and for a Majorana HNL made by an antineutrino, so a
 Majorana HNL of one helicity decays the same way whichever beam made it. The
 exchange matters for the three-body decay through off-shell mediators (through
-the axial coupling of the Z) and for an on-shell Z' with an axial lepton
-coupling.
+the axial couplings of the Z and a mass-mixed Z', and the interference of an h'
+with a vector mediator when the daughter is massive) and for an on-shell Z'
+with an axial lepton coupling.
 
 ## One set of decays per parent
 

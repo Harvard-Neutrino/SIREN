@@ -1,4 +1,5 @@
-"""DarkNews upscattering near the production threshold: Q2 limits, total cross section, its table, events.
+"""DarkNews upscattering near the production threshold: Q2 limits, total cross section, its table, events;
+and, far above threshold, the total for every DarkNews mediator and target against DarkNews's own.
 
 A massless projectile of energy E on a target of mass M at rest makes a fermion of
 mass m above E = m + m^2 / (2 M). The references are independent of the code under
@@ -453,6 +454,47 @@ def test_total_cross_section_is_the_darknews_total_where_its_limits_hold(energy,
     vegas = float(np.squeeze(ups.total_xsec(energy, seed=1)))
     assert xs.TotalCrossSection(ParticleType.NuMu, energy, xs.GetPossibleTargets()[0]) == pytest.approx(
         vegas, rel=5e-4, abs=0)
+
+
+# Each mediator through which DarkNews upscatters, for a 106 MeV N4: (model, the flag that says
+# the model has that mediator).
+UPSCATTERING_MODELS = {
+    "dark photon": (lambda: dn.model.ThreePortalModel(
+        m4=0.106, mzprime=0.030, Umu4=math.sqrt(2.0e-10), UD4=1.0, epsilon=8e-4, gD=2.0, HNLtype="dirac"),
+        "has_vector_coupling"),
+    "Z-Z' mass mixing": (lambda: dn.model.ThreePortalModel(
+        m4=0.106, mzprime=0.3, Umu4=math.sqrt(2.0e-10), UD4=1.0, epsilon=8e-4, epsilonZ=1e-3, gD=2.0,
+        HNLtype="dirac"), "is_mass_mixed"),
+    "scalar": (lambda: dn.model.GenericHNLModel(
+        m4=0.106, mhprime=0.3, s_mu4=1e-3, duS=1e-3, ddS=1e-3, HNLtype="dirac"), "has_scalar_coupling"),
+    "dipole": (lambda: dn.model.GenericHNLModel(m4=0.106, mu_tr_mu4=6e-7, HNLtype="dirac"), "has_TMM"),
+}
+
+
+@pytest.mark.parametrize("helicity", ["conserving", "flipping"])
+@pytest.mark.parametrize("model,regime", [
+    (model, regime) for model in UPSCATTERING_MODELS for regime in ("coherent", "p-el", "n-el")
+    # DarkNews gives the dipole no coupling to a neutron: its neutron-elastic cross section is zero
+    if (model, regime) != ("dipole", "n-el")])
+def test_every_mediator_and_target(model, regime, helicity):
+    """For every mediator and target (Ar40, its protons, its neutrons), dsigma/dQ2 from the amplitude is
+    positive over the physical Q2 range at 1 GeV, and the total is DarkNews's VEGAS total."""
+    make_model, flag = UPSCATTERING_MODELS[model]
+    theory = make_model()
+    assert getattr(theory, flag)
+    ups = dn.processes.UpscatteringProcess(
+        nu_projectile=dn.pdg.numu, nu_upscattered=theory.neutrino4,
+        nuclear_target=dn.nuclear_tools.NuclearTarget("Ar40"), scattering_regime=regime,
+        helicity=helicity, TheoryModel=theory)
+    xs = _module().PyDarkNewsCrossSection(ups, always_interpolate=False)
+    energy = 1.0
+    q2min, q2max = xs._q2_limits(energy)
+    # the amplitude itself, before negative values would be counted as zero
+    density = np.array([float(np.squeeze(xs._dxsec_dQ2(energy, q2))) for q2 in np.geomspace(q2min, q2max, 202)[1:-1]])
+    assert np.all(density > 0)
+    vegas = float(np.squeeze(ups.total_xsec(energy, NINT=10, NEVAL=5000, NINT_warmup=5, NEVAL_warmup=1000, seed=1)))
+    assert xs.TotalCrossSection(ParticleType.NuMu, energy, xs.GetPossibleTargets()[0]) == pytest.approx(
+        vegas, rel=1e-4, abs=0)
 
 
 @pytest.mark.parametrize("helicity", ["conserving", "flipping"])
