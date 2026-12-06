@@ -10,6 +10,7 @@ import math
 import os
 import pickle
 import warnings
+from functools import partial
 from types import SimpleNamespace
 
 import numpy as np
@@ -530,3 +531,71 @@ def test_production_density_is_zero_off_the_fermion_mass():
                 assert weighted.DifferentialCrossSection(record) > 0 and weighted.FinalStateProbability(record) > 0
             else:
                 assert weighted.DifferentialCrossSection(record) == 0 and weighted.FinalStateProbability(record) == 0
+
+
+@pytest.mark.parametrize("name", ["Ar40", "C12", "Fe56", "O17"])
+def test_scalar_nuclear_form_factor_matches_darknews(name):
+    from DarkNews import const, nuclear_tools
+
+    module = _load("DarkNewsCrossSection", "siren_test_darknews_cross_section")
+    ups = _dipole_ups_case()
+    ups.target = nuclear_tools.NuclearTarget(name)
+    xs = _cross_section(module, ups)
+    xs._q2_limits = lambda energy: (0., 1.)
+    q2 = np.r_[0., np.geomspace(1e-14, 35., 251)]
+    ff = ups.target.F1_EM
+    if ff.func is nuclear_tools.nuclear_F1_fourier_bessel_EM:
+        from scipy.optimize import brentq
+
+        coeff = ff.keywords["array_coeff"]
+        poles = (np.pi * (np.flatnonzero(coeff[:-1]) + 1) / (coeff[-1] * const.fm_to_GeV))**2
+        q2 = np.r_[q2, poles, np.nextafter(poles, 0.), np.nextafter(poles, np.inf)]
+        # Probe zeros of the alternating sum as well as its removable poles.
+        radius, _, terms = module._fourier_bessel_terms(tuple(coeff))
+        def expansion(x2):
+            return sum(residue / (pole - x2) for pole, residue in terms)
+        for (lower, _), (upper, _) in zip(terms, terms[1:]):
+            lo, hi = lower + 1e-6, upper - 1e-6
+            if expansion(lo) * expansion(hi) < 0:
+                root = brentq(expansion, lo, hi) / (radius * const.fm_to_GeV)**2
+                q2 = np.r_[q2, root, np.nextafter(root, np.inf)]
+    with np.errstate(all="ignore"):
+        expected = np.asarray(ff(q2))**2
+        expected = np.where(expected > 0, expected, 1.)
+        actual = [np.asarray(xs._form_factor_squared(1., q)).item() for q in q2]
+        np.testing.assert_allclose(actual, expected, rtol=2e-9, atol=0.)
+        np.testing.assert_array_equal(xs._form_factor_squared(1., q2), expected)
+
+
+def test_form_factor_uses_current_coefficients_and_custom_callable():
+    from DarkNews import nuclear_tools
+
+    module = _load("DarkNewsCrossSection", "siren_test_darknews_cross_section")
+    ups = _dipole_ups_case()
+    ups.target = nuclear_tools.NuclearTarget("Ar40")
+    xs = _cross_section(module, ups)
+    xs._q2_limits = lambda energy: (0., 1.)
+    original = ups.target.F1_EM
+    coeff = original.keywords["array_coeff"].copy()
+    ups.target.F1_EM = partial(original.func, array_coeff=coeff)
+    before = xs._form_factor_squared(1., .03)
+    coeff[1] *= 2.
+    expected = ups.target.F1_EM(.03).item()**2
+    assert xs._form_factor_squared(1., .03) == pytest.approx(expected, rel=1e-12, abs=0)
+    assert before != pytest.approx(expected, rel=1e-3, abs=0)
+    ups.target.F1_EM = lambda q2: .25
+    assert xs._form_factor_squared(1., .03) == .25**2
+
+
+def test_cached_total_invalidated_on_table_rebuild():
+    module = _load("DarkNewsCrossSection", "siren_test_darknews_cross_section")
+    xs = _cross_section(module, _dipole_ups_case())
+    xs.configure()
+    xs.total_cross_section_table = np.array([[.3, 2e-40], [.31, 3e-40]])
+    xs._redefine_interpolation_objects(total=True)
+    query = (ParticleType.NuMu, .305, ParticleType.Ar40Nucleus)
+    first = xs.TotalCrossSection(*query)
+    assert xs.TotalCrossSection(*query) == first
+    xs.total_cross_section_table[:, 1] *= 2.
+    xs._redefine_interpolation_objects(total=True)
+    assert xs.TotalCrossSection(*query) == pytest.approx(2. * first, rel=1e-14, abs=0)

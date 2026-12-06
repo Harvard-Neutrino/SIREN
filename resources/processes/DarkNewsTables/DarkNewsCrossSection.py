@@ -1,5 +1,7 @@
+import math
 import os
 import warnings
+from functools import lru_cache, partial
 import numpy as np
 from scipy.interpolate import LinearNDInterpolator, PchipInterpolator
 from typing import List, Tuple
@@ -16,7 +18,7 @@ from siren import dataclasses
 from siren.dataclasses import Particle
 
 # DarkNews methods
-from DarkNews import amplitudes
+from DarkNews import amplitudes, const, nuclear_tools
 
 
 # Version of what the saved tables hold, saved with each table. Raise it when
@@ -44,6 +46,46 @@ UNVERSIONED_DIFFERENTIAL_TABLE_FILE = "differential_cross_sections.npy"
 # as zero in filled tables, in interpolated values and in direct evaluations.
 def _as_density(value):
     return value if 0 < value < np.inf else 0.0
+
+
+@lru_cache(maxsize=128)
+def _fourier_bessel_terms(coefficients):
+    """Terms independent of momentum transfer for one measured charge density."""
+    radius = coefficients[-1]
+    a = np.asarray(coefficients[:-1])
+    n = np.flatnonzero(a) + 1
+    amplitudes = a[n - 1]
+    normalization = np.sum(nuclear_tools.fourier_bessel_integral_terms(radius, n) * amplitudes)
+    poles = (n * np.pi) ** 2
+    residues = radius**3 * (-1.0)**n * amplitudes
+    return float(radius), float(normalization), tuple(zip(poles.tolist(), residues.tolist()))
+
+
+def _scalar_form_factor_squared(form_factor, q2):
+    # Use the actual callable and coefficients. Custom targets and vector
+    # evaluations keep their DarkNews implementation.
+    if type(form_factor) is partial and not form_factor.args and math.isfinite(q2) and q2 >= 0:
+        if form_factor.func is nuclear_tools.nuclear_F1_fourier_bessel_EM:
+            radius, norm, terms = _fourier_bessel_terms(tuple(form_factor.keywords["array_coeff"]))
+            x = math.sqrt(q2) * const.fm_to_GeV * radius
+            x2 = x * x
+            expansion = magnitude = 0.0
+            for pole, residue in terms:
+                denominator = pole - x2
+                if abs(denominator) <= 1e-9 * pole:
+                    break  # Preserve DarkNews's evaluation at a removable singularity.
+                term = residue / denominator
+                expansion += term
+                magnitude += abs(term)
+            else:
+                # At a diffraction minimum, regrouping this alternating sum
+                # can change even the sign of its last significant digit.
+                # Keep the original operation order when cancellation is severe.
+                if norm and abs(expansion) > 1e-6 * magnitude:
+                    value = (math.sin(x) / x if x else 1.0) * expansion / norm
+                    squared = value * value
+                    return squared if squared > 0 else 1.0
+    return None
 
 
 # The SIREN cross section of one DarkNews upscattering case, projectile +
@@ -190,9 +232,17 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
             return 0
 
         # Check if we can interpolate
+        # Geometry, generation and weighting repeatedly ask the same case
+        # for the total at one unchanged beam energy.
+        if self.is_configured and self.always_interpolate:
+            previous = self._last_tabled_total
+            if previous is not None and previous[:2] == (energy, self.interp_tolerance):
+                return previous[2]
         val = self._query_interpolation_table([energy], mode="total")
         if val >= 0:
             # we have recovered the cross section from the interpolation table
+            if self.always_interpolate:
+                self._last_tabled_total = (energy, self.interp_tolerance, val)
             return val
 
         # Not in the table: computed from the amplitude
@@ -495,6 +545,10 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
         if not target.is_nucleus:
             return 1.0
         Q2min, Q2max = self._q2_limits(energy)
+        if np.isscalar(z):
+            squared = _scalar_form_factor_squared(target.F1_EM, Q2min + z * (Q2max - Q2min))
+            if squared is not None:
+                return squared
         factor = np.asarray(target.F1_EM(Q2min + np.asarray(z) * (Q2max - Q2min)), dtype=float) ** 2
         return np.where(factor > 0, factor, 1.0)
 
@@ -507,6 +561,7 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
         # sqrt(E - Ethreshold); FillTableAtEnergy stores none, other tables may.
         threshold = self.ups_case.Ethreshold
         if total:
+            self._last_tabled_total = None
             table = self.total_cross_section_table
             table = table[table[:, 0] > threshold]
             table = table[np.argsort(table[:, 0])]
