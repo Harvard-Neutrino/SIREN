@@ -55,6 +55,9 @@ void ExtrPoly::print(std::ostream& os) const {
 // ------------------------------------------------------------------------- //
 void ExtrPoly::ComputeLateralPlanes()
 {
+    // planes_[i] is the lateral face through the edge from vertex i-1 to
+    // vertex i: outward unit normal (a, b, 0) and offset d. ComputeIntersections
+    // uses only (a, b), and its result does not depend on their sign.
     int Nv = polygon_.size();
     if(Nv < 3) {
         planes_.clear();
@@ -119,8 +122,10 @@ std::vector<Geometry::Intersection> ExtrPoly::ComputeIntersections(siren::math::
     double ref_x = polygon_[0][0];
     double ref_y = polygon_[0][1];
 
-    // Pieces of the ray inside the solid, over all z-sections
+    // Stretches of the ray inside the solid, over all z-sections, as
+    // (start, end) values of the ray parameter t.
     std::vector<std::pair<double, double>> pieces;
+    // Values of t where the ray crosses a lateral face, in one z-section.
     std::vector<double> crossings;
 
     for(int k = 0; k + 1 < Nz; ++k) {
@@ -203,7 +208,7 @@ std::vector<Geometry::Intersection> ExtrPoly::ComputeIntersections(siren::math::
             side_b = nx * xb + ny * yb + nw;
             if((side_a >= 0) == (side_b >= 0)) continue;
 
-            // Lateral plane along the ray: dist + cosa * t = 0
+            // Lateral face of the edge from a to b, along the ray: dist + cosa * t = 0
             plane const & pl = planes_[i];
             double cosa = pl.a * (ux1 - xb * w1) + pl.b * (uy1 - yb * w1);
             double t;
