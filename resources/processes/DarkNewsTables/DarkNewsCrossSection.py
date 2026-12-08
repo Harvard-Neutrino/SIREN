@@ -34,6 +34,9 @@ TOTAL_CHECK_TOLERANCE = 1e-3
 # A record's upscattered fermion is on this model's mass shell if its mass squared is
 # within 1e-12 E_projectile E_fermion, the rule of DarkNewsDecay.MASS_SHELL_TOLERANCE
 MASS_SHELL_TOLERANCE = 1e-12
+# A mass stored in a record is the model's if they agree to this relative
+# precision (both are the same double unless the record was written as text)
+STORED_VALUE_TOLERANCE = 1e-12
 # Versioned tables are saved in .npz files. Older SIREN versions read and
 # write only the unversioned .npy files, so they cannot add rows to these.
 TOTAL_TABLE_FILE = "total_cross_section_table.npz"
@@ -270,17 +273,37 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
             if len(helicities) > 0 and helicities[0] != 0:
                 if not np.isclose(helicities[0], self._upscattered_helicity()):
                     return 0
-            # Q2 = -(p1 - p3)^2 of the projectile p1 and the upscattered
-            # fermion p3; the energy is the projectile's in the target rest frame
-            p1 = interaction.primary_momentum
-            p3 = interaction.secondary_momenta[0]
-            m1sq = p1[0] ** 2 - np.sum([p**2 for p in p1[1:]])
-            m3sq = p3[0] ** 2 - np.sum([p**2 for p in p3[1:]])
-            # a fermion of another mass belongs to another model
-            if abs(m3sq - self.ups_case.m_ups**2) > MASS_SHELL_TOLERANCE * p1[0] * abs(p3[0]):
+            # A fermion of another mass belongs to another model. The stored
+            # mass decides: for keV masses at GeV energies two models differ by
+            # less in m^2 than the momenta round. The four-momentum must then
+            # be on that mass shell, within its rounding.
+            p1 = np.asarray(interaction.primary_momentum, dtype=float)
+            p3 = np.asarray(interaction.secondary_momenta[0], dtype=float)
+            m_ups = self.ups_case.m_ups
+            stored_masses = interaction.secondary_masses
+            if len(stored_masses) > 0 and not np.isclose(stored_masses[0], m_ups, rtol=STORED_VALUE_TOLERANCE, atol=0):
                 return 0
-            p1p3 = p1[0] * p3[0] - np.sum([a * b for a, b in zip(p1[1:], p3[1:])])
-            Q2 = -(m1sq + m3sq - 2 * p1p3)
+            rounding = MASS_SHELL_TOLERANCE * p1[0] * abs(p3[0])
+            m3sq = p3[0] ** 2 - p3[1:] @ p3[1:]
+            if abs(m3sq - m_ups**2) > rounding:
+                return 0
+            # Q2 = -(p1 - p3)^2 of the massless projectile p1 and the fermion
+            # p3. The sampler stores the Q2 it drew, because the difference
+            # below loses a Q2 smaller than the rounding of E1 E3 (forward
+            # scattering of a light fermion: Q2min = 4e-25 GeV^2 for 2 keV at
+            # 3 GeV). The stored Q2 must agree with the momenta within that
+            # rounding. Without one, Q2 is taken from the momenta if they
+            # resolve it to 1%.
+            Q2_of_momenta = 2 * (p1[0] * p3[0] - p1[1:] @ p3[1:]) - m3sq
+            Q2 = interaction.interaction_parameters.get("Q2")
+            if Q2 is None:
+                Q2 = Q2_of_momenta
+                if 8 * np.finfo(float).eps * p1[0] * abs(p3[0]) > 0.01 * abs(Q2):
+                    raise ValueError(
+                        "Q2 = %g GeV^2 is below the rounding of this record's momenta, and the record "
+                        "stores no interaction_parameters['Q2']: its density cannot be evaluated" % Q2)
+            elif abs(Q2 - Q2_of_momenta) > rounding:
+                return 0
             energy = interaction.primary_momentum[0]
         else:
             primary = arg1

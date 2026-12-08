@@ -29,7 +29,7 @@ _darknews_tables = _util.import_resource("processes", "DarkNewsTables")
 PyDarkNewsCrossSection = _darknews_tables.PyDarkNewsCrossSection
 PyDarkNewsDecay = _darknews_tables.PyDarkNewsDecay
 assign_helicity_cases = _darknews_tables.DarkNewsDecay.assign_helicity_cases
-refuse_unsupported_decay = _darknews_tables.DarkNewsDecay.refuse_unsupported_decay
+load_pickled = _darknews_tables.saved_model.load_pickled
 
 resources_dir = _util.resource_package_dir()
 
@@ -140,9 +140,9 @@ class PyDarkNewsInteractionCollection:
             case_dir = os.path.join(self.table_dir, "CrossSection_" + "".join(
                 "%s_" % (x.name if type(x) == NuclearTarget else str(x)) for x in ups_key))
             pickle_file = os.path.join(case_dir, "xs_object.pkl")
-            if use_pickles and os.path.isfile(pickle_file):
-                with open(pickle_file, "rb") as f:
-                    cross_section = pickle.load(f)
+            # a pickle is used only if it holds the cross section of this model
+            cross_section = load_pickled(pickle_file, ups_case) if use_pickles else None
+            if cross_section is not None:
                 cross_section.configure(**xs_kwargs)
             else:
                 cross_section = PyDarkNewsCrossSection(ups_case, **xs_kwargs)
@@ -181,11 +181,8 @@ class PyDarkNewsInteractionCollection:
             for dec_key, dec_case in self.models.dec_cases.items():
                 case_dir = os.path.join(self.table_dir, "Decay_" + "".join("%s_" % str(x) for x in dec_key))
                 pickle_file = os.path.join(case_dir, "dec_object.pkl")
-                if use_pickles and os.path.isfile(pickle_file):
-                    with open(pickle_file, "rb") as f:
-                        decay = pickle.load(f)
-                    refuse_unsupported_decay(decay.dec_case)
-                else:
+                decay = load_pickled(pickle_file, dec_case) if use_pickles else None
+                if decay is None:
                     os.makedirs(case_dir, exist_ok=True)
                     decay = PyDarkNewsDecay(dec_case)
                 decay.table_dir = case_dir

@@ -301,6 +301,11 @@ void DarkNewsCrossSection::SampleFinalState(dataclasses::CrossSectionDistributio
     p3 = p3_lab;
     p4 = p4_lab;
 
+    // The record keeps the sampled Q2. The four-momenta cannot carry a Q2
+    // below the rounding of E1 * E3 (forward scattering of a light fermion),
+    // and DifferentialCrossSection(record) needs it to weight the event.
+    record.interaction_parameters["Q2"] = final_Q2;
+
     std::vector<siren::dataclasses::SecondaryParticleRecord> & secondaries = record.GetSecondaryParticleRecords();
 
     siren::dataclasses::SecondaryParticleRecord & p3_record = secondaries[0];

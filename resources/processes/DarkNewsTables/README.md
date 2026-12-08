@@ -55,6 +55,27 @@ pickled interaction used on its own keeps the beam and helicity it was saved
 with. A decay-only setup without a projectile averages the two helicity cases.
 To use the recorded parent helicity, pass the projectile that made the parent.
 
+## Which model a record or a saved object belongs to
+
+An upscattering record stores the mass of the upscattered fermion and the Q2
+that the sampler drew (`interaction_parameters["Q2"]`). A decay record stores
+the masses of the parent and of the daughter. The densities use these stored
+values and then require the four-momenta to agree with them within rounding.
+The momenta alone are not enough for keV fermions at GeV energies: two masses
+differ by less in m^2 than the momenta round, and Q2 near its lower limit is
+smaller than the rounding of the product of the two energies. A record of
+another mass has density zero. An upscattering record without a stored Q2 is
+evaluated from its momenta where they resolve Q2 to 1%, and raises an error
+where they do not.
+
+Table directories are named after the particles and the helicity of a process,
+not after masses or couplings. A pickled cross section or decay and a saved
+decay integral are therefore reused only if every DarkNews parameter of the
+saved process (masses, couplings, mixings, DarkNews version) equals that of the
+requested one (`saved_model.py`). Otherwise a warning is given and the object is
+built for the requested model. A decay restored from a pickle passes the same
+checks as a new one, whichever code unpickles it.
+
 ## Older samples
 
 To reweight an archived single-beam sample with unsigned HNL types and the

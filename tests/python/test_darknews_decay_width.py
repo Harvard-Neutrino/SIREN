@@ -427,7 +427,9 @@ def _heavy_daughter_case(kind, parent_mass, daughter_mass):
     (((0.300, 0.100), (0.350, 0.100)), (1.0, 100.0)),
     # light daughters, which a tolerance of 1e-9 E^2 in the mass squared would confuse at 60 GeV
     (((0.300, 0.001), (0.300, 0.002)), (1.0, 60.0, 1000.0)),
-], ids=["daughter", "parent", "light daughter"])
+    # keV daughters, whose mass shells differ by less than GeV momenta round: the stored mass decides
+    (((0.300, 2e-6), (0.300, 3e-6)), (1.0, 60.0)),
+], ids=["daughter", "parent", "light daughter", "keV daughter"])
 @pytest.mark.parametrize("kind", ["vector", "scalar", "photon", "off shell"])
 def test_density_is_zero_off_the_parent_or_daughter_mass(kind, masses, energies):
     """Two models that differ only in the mass of the N5 or of the N4: each gives the other's records
@@ -661,7 +663,7 @@ def test_restored_decays_are_checked(tmp_path):
     with open(subdir / "dec_object.pkl", "wb") as f:
         pickle.dump(refused[0], f)
     with pytest.raises(NotImplementedError, match="pseudoscalar"):
-        loader.load_decay_from_pickle(key, str(tmp_path / "loader"))
+        loader.load_decay_from_pickle(collection.models, key, str(tmp_path / "loader"))
 
     decay = _off_shell_decay(_load("DarkNewsDecay", "siren_test_darknews_decay_width"))
     decay._helicity_state_width = -1.0e-13

@@ -11,6 +11,8 @@ from siren import _util
 base_path = os.path.dirname(os.path.abspath(__file__))
 logger_file = os.path.join(base_path, "logger.py")
 _util.load_module("logger", logger_file)
+saved_model = _util.load_module(
+    "siren.resources.processes.DarkNewsTables.saved_model", os.path.join(base_path, "saved_model.py"))
 
 # SIREN methods
 from siren.interactions import DarkNewsDecay
@@ -91,6 +93,12 @@ MASS_SHELL_TOLERANCE = 1e-12
 
 def _on_mass_shell(p, mass, parent_energy):
     return abs(_dot(p, p) - mass**2) <= MASS_SHELL_TOLERANCE * parent_energy * abs(p[0])
+
+
+# Whether a mass stored in a record is the decay's: to 1e-12, since both are
+# the same double unless the record was written as text.
+def _same_stored_mass(stored, mass):
+    return abs(stored - mass) <= 1e-12 * abs(mass)
 
 
 _NEGATIVE_LEPTONS = (
@@ -247,7 +255,13 @@ class PyDarkNewsDecay(DarkNewsDecay):
         # set with the width (HelicityStateWidth) and pickled, but not read
         self.total_width = None
 
-    # Load the decay integrator saved in table_dir; create table_dir if missing.
+    # A restored decay (pickle.load, a SIREN archive) passes the check of a new one.
+    def __setstate__(self, state):
+        DarkNewsDecay.__setstate__(self, state)
+        refuse_unsupported_decay(self.dec_case)
+
+    # Load the decay integrator saved in table_dir, if it was saved for this
+    # decay's model; create table_dir if missing.
     def load_from_table(self, table_dir):
         if not os.path.exists(table_dir):
             try:
@@ -259,16 +273,17 @@ class PyDarkNewsDecay(DarkNewsDecay):
         if os.path.isfile(decay_file):
             with open(decay_file, "rb") as f:
                 stored = pickle.load(f)
-            # the dict save_to_table writes, or a pair (decay_norm, decay_integrator)
-            if isinstance(stored, dict):
+            if stored.get("model") == saved_model.model_parameters(self.dec_case):
                 self.decay_norm = stored["decay_norm"]
                 self.decay_integrator = stored["decay_integrator"]
             else:
-                self.decay_norm, self.decay_integrator = stored
+                warnings.warn("%s holds the integral of another model. It is not used; the "
+                              "integral is computed for this model." % decay_file)
 
     def save_to_table(self, table_dir):
         with open(os.path.join(table_dir, "decay.pkl"),'wb') as f:
             pickle.dump({
+                "model": saved_model.model_parameters(self.dec_case),
                 "decay_integrator": self.decay_integrator,
                 "decay_norm": self.decay_norm
             }, f)
@@ -483,8 +498,8 @@ class PyDarkNewsDecay(DarkNewsDecay):
                 exit(0)
 
             boson = np.array(record.secondary_momenta[gamma_idx], dtype=float)
-            # the daughter is the other of the two secondaries
-            Pnu = np.array(record.secondary_momenta[1 - gamma_idx], dtype=float)
+            nu_idx = 1 - gamma_idx  # the daughter is the other of the two secondaries
+            Pnu = np.array(record.secondary_momenta[nu_idx], dtype=float)
 
         elif isinstance(self.dec_case, FermionDileptonDecay):
             lepminus_idx = -1
@@ -510,7 +525,15 @@ class PyDarkNewsDecay(DarkNewsDecay):
         width = self.TotalDecayWidth(record)
         if width == 0:
             return 0
-        # a parent or daughter off its mass shell: not this decay (other masses)
+        # A parent or daughter of another mass: not this decay. Masses stored
+        # in the record decide (a parent mass of zero is one not stored): two
+        # keV masses differ by less in m^2 than GeV momenta round. The momenta
+        # must then lie on the mass shells within their rounding.
+        stored_masses = record.secondary_masses
+        if record.primary_mass != 0 and not _same_stored_mass(record.primary_mass, self.dec_case.m_parent):
+            return 0
+        if len(stored_masses) > nu_idx and not _same_stored_mass(stored_masses[nu_idx], self.dec_case.m_daughter):
+            return 0
         if not _on_mass_shell(PN, self.dec_case.m_parent, PN[0]):
             return 0
         if not _on_mass_shell(Pnu, self.dec_case.m_daughter, PN[0]):

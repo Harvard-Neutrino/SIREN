@@ -17,6 +17,8 @@ cross_section_file = os.path.join(base_path, "DarkNewsCrossSection.py")
 DarkNewsDecay = siren._util.load_module("siren.resources.processes.DarkNewsTables.DarkNewsDecay", decay_file)
 DarkNewsCrossSection = siren._util.load_module("siren.resources.processes.DarkNewsTables.DarkNewsCrossSection", cross_section_file)
 
+saved_model = DarkNewsDecay.saved_model
+
 PyDarkNewsCrossSection = DarkNewsCrossSection.PyDarkNewsCrossSection
 PyDarkNewsDecay = DarkNewsDecay.PyDarkNewsDecay
 
@@ -115,25 +117,32 @@ def load_cross_section_from_table(
     return cross_section
 
 
+# The cross section pickled in table_dir, if it was saved for the model of
+# model_container; otherwise the cross section built for that model.
 def load_cross_section_from_pickle(
+    model_container,
     upscattering_key,
     table_dir,
     tolerance=1e-6,
     interp_tolerance=5e-2,
     always_interpolate=True,
 ):
-    import pickle
-    # subdir = "_".join(["CrossSection"] + [str(x) if type(x)!=NuclearTarget else str(x.name)  for x in upscattering_key])
-    # table_subdir = os.path.join(table_dir, subdir)
-    fname = os.path.join(table_dir, "xs_object.pkl")
-    with open(fname, "rb") as f:
-        xs_obj = pickle.load(f)
-        xs_obj.configure(
+    xs_obj = saved_model.load_pickled(
+        os.path.join(table_dir, "xs_object.pkl"), model_container.ups_cases[upscattering_key])
+    if xs_obj is None:
+        return load_cross_section(
+            model_container,
+            upscattering_key,
             tolerance=tolerance,
             interp_tolerance=interp_tolerance,
             always_interpolate=always_interpolate,
         )
-        return xs_obj
+    xs_obj.configure(
+        tolerance=tolerance,
+        interp_tolerance=interp_tolerance,
+        always_interpolate=always_interpolate,
+    )
+    return xs_obj
 
 
 def attempt_to_load_cross_section(
@@ -195,6 +204,7 @@ def attempt_to_load_cross_section(
             if os.path.isdir(table_subdir):
                 try:
                     cross_section = load_cross_section_from_pickle(
+                        models,
                         ups_key,
                         table_subdir,
                         tolerance=tolerance,
@@ -286,17 +296,18 @@ def load_decay_from_table(
     return decay
 
 
+# The decay pickled under table_dir, if it was saved for the model of
+# model_container; otherwise the decay built for that model.
 def load_decay_from_pickle(
+    model_container,
     decay_key,
     table_dir,
 ):
-    import pickle
     subdir = "_".join(["Decay"] + [str(x) for x in decay_key])
-    table_subdir = os.path.join(table_dir, subdir)
-    fname = os.path.join(table_subdir, "dec_object.pkl")
-    with open(fname, "rb") as f:
-        dec_obj = pickle.load(f)
-    DarkNewsDecay.refuse_unsupported_decay(dec_obj.dec_case)
+    dec_obj = saved_model.load_pickled(
+        os.path.join(table_dir, subdir, "dec_object.pkl"), model_container.dec_cases[decay_key])
+    if dec_obj is None:
+        return load_decay(model_container, decay_key)
     return dec_obj
 
 
@@ -320,7 +331,7 @@ def attempt_to_load_decay(
                     decay = load_decay_from_table(
                         models,
                         decay_key,
-                        table_subdir,
+                        table_dir,
                     )
                     loaded = True
                 except Exception as e:
@@ -332,6 +343,7 @@ def attempt_to_load_decay(
             if os.path.isdir(table_subdir):
                 try:
                     decay = load_decay_from_pickle(
+                        models,
                         decay_key,
                         table_dir,
                     )
