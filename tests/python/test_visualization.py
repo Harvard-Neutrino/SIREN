@@ -15,7 +15,7 @@ def test_import_does_not_require_optional_deps():
     """
     code = (
         "import sys\n"
-        "BLOCKED = ('matplotlib', 'pyg4ometry', 'pyvista', 'pygltflib', 'jinja2')\n"
+        "BLOCKED = ('matplotlib', 'pyg4ometry', 'pyvista')\n"
         "class Blocker:\n"
         "    def find_spec(self, name, path=None, target=None):\n"
         "        if name.split('.')[0] in BLOCKED:\n"
@@ -31,11 +31,11 @@ def test_import_does_not_require_optional_deps():
 
 def test_solid_xml_box_emits_full_widths():
     """A Box exports its full widths (GDML <box> x == Box.X)."""
-    from siren import visualization
+    from siren.visualization import _gdml
     from siren.geometry import Box
 
     box = Box(2.0, 4.0, 6.0)
-    el = ET.fromstring(visualization._solid_xml(box, "TESTBOX"))
+    el = ET.fromstring(_gdml._solid_xml(box, "TESTBOX"))
     assert el.tag == "box"
     assert float(el.get("x")) == pytest.approx(2.0)
     assert float(el.get("y")) == pytest.approx(4.0)

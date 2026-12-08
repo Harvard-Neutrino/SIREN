@@ -18,7 +18,7 @@ def exit_on_terminate():
 
 
 def run(request_path):
-    from siren._visualization_scene import prepare_scene, cached_scene_available
+    from siren.visualization._scene import prepare_scene, cached_scene_available
     exit_on_terminate()
     request = json.loads(Path(request_path).read_text())
     directory = Path(request_path).parent
