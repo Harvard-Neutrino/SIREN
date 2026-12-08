@@ -10,8 +10,6 @@
 #include <stdexcept>
 #include <cmath>
 
-#include <gsl/gsl_integration.h>
-
 #include <rk/rk.hh>
 #include <rk/geom3.hh>
 
