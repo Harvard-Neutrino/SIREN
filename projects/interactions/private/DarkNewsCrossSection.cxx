@@ -2,6 +2,7 @@
 
 #include <array>                                              // for array
 #include <cmath>                                              // for sqrt, M_PI
+#include <stdexcept>                                          // for runtime_error
 #include <string>                                             // for basic_s...
 #include <vector>                                             // for vector
 #include <stddef.h>                                           // for size_t
@@ -183,19 +184,62 @@ void DarkNewsCrossSection::SampleFinalState(dataclasses::CrossSectionDistributio
         kin_vars[1] = std::pow(10,random->Uniform(log_minQ2,log_maxQ2));
     }
 
-    test_cross_section = DifferentialCrossSection(record.GetPrimaryType(), record.GetTargetType(), primary_energy, kin_vars[1]);
-    cross_section = test_cross_section;
+    // dsigma/dQ2 as a sampling density. Negative and non-finite values count
+    // as zero: a negative current value would reject every positive proposal,
+    // and an infinite one would never be left.
+    auto Density = [&](double Q2) {
+        double value = DifferentialCrossSection(record.GetPrimaryType(), record.GetTargetType(), primary_energy, Q2);
+        return (value > 0 && std::isfinite(value)) ? value : 0.0;
+    };
 
-    // this is the magic part. Metropolis Hastings Algorithm.
-    // MCMC method!
+    // Independence Metropolis-Hastings chain targeting dsigma/dQ2. Proposals
+    // are uniform in log10(Q2), where the target density is Q2 * dsigma/dQ2,
+    // so the acceptance ratio carries the Jacobian Q2'/Q2. The weighter could
+    // not correct its absence: it uses the same FinalStateProbability for
+    // generation and physics.
+    //
+    // An event at zero density has no finite weight. So the chain starts at
+    // the first proposal with a positive density, and later zero-density
+    // proposals are drawn again instead of counting as steps: the proposal is
+    // restricted to the support, and a small support does not shorten burn-in.
     const size_t burnin = 40; // converges to the correct distribution over multiple samplings.
                               // big number means more accurate, but slower
-    for(size_t j = 0; j <= burnin; j++) {
+    // The most proposals one draw may use, the starting point included: 100
+    // times the burnin + 2 it uses where the density is positive everywhere.
+    // Running out, before a positive density or before the last step, throws
+    // std::runtime_error rather than InjectionFailure, which the injector takes
+    // to mean an attempt that contributes nothing. The total cross section has
+    // selected this channel, so a density that cannot be sampled is an error
+    // in the model or this sampler and must reach the caller.
+    const size_t max_proposals = 100 * (burnin + 2);
+
+    // Start at the first physical proposal with a positive density
+    cross_section = Density(kin_vars[1]);
+    size_t proposals = 1;
+    while(cross_section == 0 && proposals < max_proposals) {
+        kin_vars[1] = std::pow(10,random->Uniform(log_minQ2,log_maxQ2));
+        ++proposals;
+        if(std::abs(ComputeCosThetaLab(kin_vars[1])) <= 1)
+            cross_section = Density(kin_vars[1]);
+    }
+    if(cross_section == 0) {
+        throw(std::runtime_error(
+            "DarkNewsCrossSection: no Q2 with a positive differential cross section in "
+            + std::to_string(max_proposals) + " proposals at a primary energy of "
+            + std::to_string(primary_energy) + " GeV"));
+    }
+
+    size_t steps = 0;
+    while(steps <= burnin && proposals < max_proposals) {
         // repeat the sampling from above to get a new valid point
         test_kin_vars[1] = std::pow(10,random->Uniform(log_minQ2,log_maxQ2));
-        test_cross_section = DifferentialCrossSection(record.GetPrimaryType(), record.GetTargetType(), primary_energy, test_kin_vars[1]);
-        double odds = (test_cross_section / cross_section);
-        accept = (cross_section == 0 || (odds > 1.) || random->Uniform(0, 1) < odds);
+        ++proposals;
+        test_cross_section = Density(test_kin_vars[1]);
+        if(test_cross_section == 0)
+            continue; // outside the support: not a step of the chain
+        ++steps;
+        double odds = (test_cross_section * test_kin_vars[1]) / (cross_section * kin_vars[1]);
+        accept = ((odds > 1.) || random->Uniform(0, 1) < odds);
 
         if(accept) {
             // Make sure we have a physical point
@@ -206,6 +250,13 @@ void DarkNewsCrossSection::SampleFinalState(dataclasses::CrossSectionDistributio
                 cross_section = test_cross_section;
             }
         }
+    }
+    if(steps <= burnin) {
+        throw(std::runtime_error(
+            "DarkNewsCrossSection: the Q2 chain took " + std::to_string(steps) + " of "
+            + std::to_string(burnin + 1) + " steps in " + std::to_string(max_proposals)
+            + " proposals at a primary energy of " + std::to_string(primary_energy)
+            + " GeV; the differential cross section is positive on too little of the Q2 range"));
     }
     double final_Q2 = kin_vars[1];
 
@@ -249,6 +300,11 @@ void DarkNewsCrossSection::SampleFinalState(dataclasses::CrossSectionDistributio
     rk::P4 p4;
     p3 = p3_lab;
     p4 = p4_lab;
+
+    // The record keeps the sampled Q2. The four-momenta cannot carry a Q2
+    // below the rounding of E1 * E3 (forward scattering of a light fermion),
+    // and DifferentialCrossSection(record) needs it to weight the event.
+    record.interaction_parameters["Q2"] = final_Q2;
 
     std::vector<siren::dataclasses::SecondaryParticleRecord> & secondaries = record.GetSecondaryParticleRecords();
 

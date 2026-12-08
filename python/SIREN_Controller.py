@@ -237,9 +237,11 @@ class SIREN_Controller:
         """
         # Add nuclear targets to the model arguments
         kwargs["nuclear_targets"] = self.GetDetectorModelTargets()[1]
-        # Initialize DarkNews cross sections and decays
+        # Initialize DarkNews cross sections and decays. The decays are those
+        # of the heavy neutrinos that primary_type makes, which fixes their
+        # helicity and, for a Dirac model, whether they are antiparticles.
         self.DN_processes = PyDarkNewsInteractionCollection(
-            table_dir=table_dir, **kwargs
+            table_dir=table_dir, projectile_type=primary_type, **kwargs
         )
 
         if fill_tables_at_start:
@@ -266,13 +268,12 @@ class SIREN_Controller:
         self.DN_min_decay_width = np.inf
         # Loop over available decays, group by parent type
         for decay in self.DN_processes.decays:
-            secondary_type = _dataclasses.Particle.ParticleType(
-                decay.dec_case.nu_parent.pdgid
-            )
+            # the parent type, N4Bar for an antiparticle
+            secondary_type = decay.GetPossibleSignatures()[0].primary_type
             if secondary_type not in secondary_decays.keys():
                 secondary_decays[secondary_type] = []
             secondary_decays[secondary_type].append(decay)
-            total_decay_width = decay.TotalDecayWidth(secondary_type)
+            total_decay_width = decay.HelicityStateWidth()
             if total_decay_width < self.DN_min_decay_width:
                 self.DN_min_decay_width = total_decay_width
         # Now make the list of secondary cross section collections
@@ -335,12 +336,33 @@ class SIREN_Controller:
         :param string table_dir: Directory for storing cross section and decay tables
         :param dict<str,val> kwargs: The dict of DarkNews model and cross section parameters
         """
-        # Add nuclear targets to the model arguments
+        # An HNL antiparticle (N4Bar, ...) exists only for a Dirac HNL with
+        # signed types, made by an antineutrino. The arguments are checked
+        # before any table is written; the model's own HNLtype, which may come
+        # from param_file, is checked once the model is built.
+        antiparticles = (_dataclasses.ParticleType.N4Bar, _dataclasses.ParticleType.N5Bar,
+                         _dataclasses.ParticleType.N6Bar)
+        if primary_type in antiparticles:
+            if not kwargs.get("signed_hnl", True):
+                raise ValueError("An HNL antiparticle requires signed_hnl=True")
+            projectile = kwargs.get("projectile_type")
+            if projectile is not None and int(projectile) >= 0:
+                raise ValueError("A Dirac HNL antiparticle requires an antineutrino projectile")
+            if str(kwargs.get("HNLtype", "")).lower() == "majorana":
+                raise ValueError("A Majorana HNL uses the particle type, including for an antineutrino beam")
+
         kwargs["nuclear_targets"] = self.GetDetectorModelTargets()[1]
-        # Initialize DarkNews cross sections and decays
-        self.DN_processes = PyDarkNewsInteractionCollection(
-            table_dir=table_dir, **kwargs
-        )
+        # Nothing upscatters here. Without a projectile the parent's origin is
+        # unknown and it is treated as unpolarized, whatever nu_flavors says.
+        kwargs.setdefault("projectile_type", None)
+        self.DN_processes = PyDarkNewsInteractionCollection(table_dir=table_dir, **kwargs)
+        if primary_type in antiparticles:
+            if any(decay.dec_case.HNLtype.lower() != "dirac" for decay in self.DN_processes.decays):
+                raise ValueError("A Majorana HNL uses the particle type, including for an antineutrino beam")
+            # The decays then describe the antiparticle: antiparticle types for
+            # the parent and a heavy daughter, l- and l+ exchanged.
+            for decay in self.DN_processes.decays:
+                decay.conjugate_hnl = True
 
         # Initialize primary InteractionCollection
         # Loop over available cross sections and save those which match primary type
@@ -348,13 +370,13 @@ class SIREN_Controller:
         # Also keep track of the minimum decay width for defining the position distribution later
         self.DN_min_decay_width = np.inf
         for decay in self.DN_processes.decays:
-            if primary_type == _dataclasses.Particle.ParticleType(
-                decay.dec_case.nu_parent.pdgid
-            ):
+            if primary_type == decay.GetPossibleSignatures()[0].primary_type:
                 primary_decays.append(decay)
-                total_decay_width = decay.TotalDecayWidth(primary_type)
+                total_decay_width = decay.HelicityStateWidth()
                 if total_decay_width > 0 and total_decay_width < self.DN_min_decay_width:
                     self.DN_min_decay_width = total_decay_width
+        if not primary_decays:
+            raise ValueError(f"No configured DarkNews decay matches the requested parent {primary_type}")
         primary_interaction_collection = _interactions.InteractionCollection(
             primary_type, primary_decays
         )

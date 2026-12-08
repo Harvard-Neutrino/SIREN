@@ -17,6 +17,8 @@ cross_section_file = os.path.join(base_path, "DarkNewsCrossSection.py")
 DarkNewsDecay = siren._util.load_module("siren.resources.processes.DarkNewsTables.DarkNewsDecay", decay_file)
 DarkNewsCrossSection = siren._util.load_module("siren.resources.processes.DarkNewsTables.DarkNewsCrossSection", cross_section_file)
 
+saved_model = DarkNewsDecay.saved_model
+
 PyDarkNewsCrossSection = DarkNewsCrossSection.PyDarkNewsCrossSection
 PyDarkNewsDecay = DarkNewsDecay.PyDarkNewsDecay
 
@@ -115,25 +117,32 @@ def load_cross_section_from_table(
     return cross_section
 
 
+# The cross section pickled in table_dir, if it was saved for the model of
+# model_container; otherwise the cross section built for that model.
 def load_cross_section_from_pickle(
+    model_container,
     upscattering_key,
     table_dir,
     tolerance=1e-6,
     interp_tolerance=5e-2,
     always_interpolate=True,
 ):
-    import pickle
-    # subdir = "_".join(["CrossSection"] + [str(x) if type(x)!=NuclearTarget else str(x.name)  for x in upscattering_key])
-    # table_subdir = os.path.join(table_dir, subdir)
-    fname = os.path.join(table_dir, "xs_object.pkl")
-    with open(fname, "rb") as f:
-        xs_obj = pickle.load(f)
-        xs_obj.configure(
+    xs_obj = saved_model.load_pickled(
+        os.path.join(table_dir, "xs_object.pkl"), model_container.ups_cases[upscattering_key])
+    if xs_obj is None:
+        return load_cross_section(
+            model_container,
+            upscattering_key,
             tolerance=tolerance,
             interp_tolerance=interp_tolerance,
             always_interpolate=always_interpolate,
         )
-        return xs_obj
+    xs_obj.configure(
+        tolerance=tolerance,
+        interp_tolerance=interp_tolerance,
+        always_interpolate=always_interpolate,
+    )
+    return xs_obj
 
 
 def attempt_to_load_cross_section(
@@ -195,6 +204,7 @@ def attempt_to_load_cross_section(
             if os.path.isdir(table_subdir):
                 try:
                     cross_section = load_cross_section_from_pickle(
+                        models,
                         ups_key,
                         table_subdir,
                         tolerance=tolerance,
@@ -286,17 +296,19 @@ def load_decay_from_table(
     return decay
 
 
+# The decay pickled under table_dir, if it was saved for the model of
+# model_container; otherwise the decay built for that model.
 def load_decay_from_pickle(
+    model_container,
     decay_key,
     table_dir,
 ):
-    import pickle
     subdir = "_".join(["Decay"] + [str(x) for x in decay_key])
-    table_subdir = os.path.join(table_dir, subdir)
-    fname = os.path.join(table_dir, "dec_object.pkl")
-    with open(fname, "rb") as f:
-        dec_obj = pickle.load(f)
-        return dec_obj
+    dec_obj = saved_model.load_pickled(
+        os.path.join(table_dir, subdir, "dec_object.pkl"), model_container.dec_cases[decay_key])
+    if dec_obj is None:
+        return load_decay(model_container, decay_key)
+    return dec_obj
 
 
 def attempt_to_load_decay(
@@ -319,7 +331,7 @@ def attempt_to_load_decay(
                     decay = load_decay_from_table(
                         models,
                         decay_key,
-                        table_subdir,
+                        table_dir,
                     )
                     loaded = True
                 except Exception as e:
@@ -331,6 +343,7 @@ def attempt_to_load_decay(
             if os.path.isdir(table_subdir):
                 try:
                     decay = load_decay_from_pickle(
+                        models,
                         decay_key,
                         table_dir,
                     )
@@ -396,6 +409,7 @@ def load_processes(
     interp_tolerance: float = 5e-2,
     always_interpolate: bool = True,
     table_name: Optional[str] = None,
+    signed_hnl: bool = True,
     **model_kwargs,
     # m4: Optional[float] = None,
     # mu_tr_mu4: Optional[float] = None,
@@ -421,6 +435,8 @@ def load_processes(
         interp_tolerance (float): Interpolation tolerance.
         always_interpolate (bool): Whether to always interpolate.
         table_name: Optional[str] = None,
+        signed_hnl (bool): Whether a Dirac HNL made by an antineutrino has the antiparticle type (N4Bar, ...).
+            Use False only to reweight archived single-beam records written with unsigned types.
         **model_kwargs: dictionary of DarkNews model arguments
 
     Returns:
@@ -460,6 +476,9 @@ def load_processes(
         table_dir=table_dir,
     )
 
+    # The type of the HNL each cross section makes (PyDarkNewsCrossSection._hnl_type)
+    for xs in cross_sections.values():
+        xs.signed_hnl = signed_hnl
     cross_sections = {k:xs for k,xs in cross_sections.items() if len([s for s in xs.GetPossibleSignatures() if s.primary_type == primary_type])>0}
 
     if fill_tables_at_start:
@@ -468,7 +487,7 @@ def load_processes(
                 "WARNING: Cannot fill cross section tables without specifying a maximum energy"
             )
         else:
-            for cross_section in cross_sections:
+            for cross_section in cross_sections.values():
                 cross_section.FillInterpolationTables(Emax=Emax)
 
     primary_processes = collections.defaultdict(list)
@@ -481,13 +500,15 @@ def load_processes(
             primary_processes[primary_type].append(cross_section)
             primary_ups_keys[primary_type].append(ups_key)
 
+    # A parent decays through the decay case of its own helicity, and with
+    # signed_hnl a Dirac parent made by an antineutrino is the antiparticle
+    DarkNewsDecay.assign_helicity_cases(list(decays.values()), primary_type, signed_hnl=signed_hnl)
+
     secondary_processes = collections.defaultdict(list)
     secondary_dec_keys = collections.defaultdict(list)
     # Loop over available decays, group by parent type
     for dec_key,decay in decays.items():
-        secondary_type = siren.dataclasses.Particle.ParticleType(
-            decay.dec_case.nu_parent.pdgid
-        )
+        secondary_type = decay.GetPossibleSignatures()[0].primary_type
         secondary_processes[secondary_type].append(decay)
         secondary_dec_keys[secondary_type].append(dec_key)
 
