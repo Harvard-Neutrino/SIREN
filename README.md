@@ -96,13 +96,70 @@ python -m pip install "siren[DarkNews]"
 ### From source
 
 Source builds require a C++17 compiler, CMake >= 3.20, Python development
-headers/libraries, [CFITSIO](https://heasarc.gsfc.nasa.gov/fitsio/), and
+headers/libraries, [CFITSIO](https://heasarc.gsfc.nasa.gov/fitsio/),
+[GSL](https://www.gnu.org/software/gsl/), and
 [SuiteSparse](http://faculty.cse.tamu.edu/davis/suitesparse.html).
+[HepMC3](https://gitlab.cern.ch/hepmc/HepMC3) 3.3 or newer is optional. With
+it the build includes the HepMC3 output module `siren.hepmc3`.
 
 ```bash
 git clone --recurse-submodules https://github.com/Harvard-Neutrino/SIREN.git
 cd SIREN
 python -m pip install . --config-settings='build-dir=build-pip'
+```
+
+#### Dependencies without root access
+
+On a machine where you cannot install system packages, such as a laboratory
+login node, build the missing libraries into a directory of your own. Skip a
+library that the machine already provides with its headers.
+
+```bash
+export SIREN_DEPS=$HOME/siren-deps   # any directory you can write to
+
+# CFITSIO
+curl -sSLO https://heasarc.gsfc.nasa.gov/FTP/software/fitsio/c/cfitsio-4.6.3.tar.gz
+tar xzf cfitsio-4.6.3.tar.gz
+(cd cfitsio-4.6.3 && ./configure --prefix=$SIREN_DEPS --disable-curl && make -j2 && make install)
+
+# GSL
+curl -sSLO https://ftp.gnu.org/gnu/gsl/gsl-2.7.tar.gz
+tar xzf gsl-2.7.tar.gz
+(cd gsl-2.7 && ./configure --prefix=$SIREN_DEPS && make -j2 && make install)
+
+# HepMC3 (optional)
+curl -sSL -o HepMC3-3.3.1.tar.gz https://hepmc.web.cern.ch/hepmc/releases/HepMC3-3.3.1.tar.gz
+tar xzf HepMC3-3.3.1.tar.gz
+cmake -S HepMC3-3.3.1 -B hepmc3-build -DCMAKE_INSTALL_PREFIX=$SIREN_DEPS \
+  -DHEPMC3_ENABLE_ROOTIO=OFF -DHEPMC3_ENABLE_PYTHON=OFF \
+  -DHEPMC3_BUILD_EXAMPLES=OFF -DHEPMC3_ENABLE_TEST=OFF -DCMAKE_BUILD_TYPE=Release
+cmake --build hepmc3-build -j2 && cmake --install hepmc3-build
+```
+
+Then point the SIREN build at that directory and install as above:
+
+```bash
+export CFITSIOROOT=$SIREN_DEPS
+export CMAKE_PREFIX_PATH=$SIREN_DEPS:$CMAKE_PREFIX_PATH
+export LD_LIBRARY_PATH=$SIREN_DEPS/lib:$SIREN_DEPS/lib64:$LD_LIBRARY_PATH
+python -m pip install . --config-settings='build-dir=build-pip'
+```
+
+`LD_LIBRARY_PATH` is also needed later, whenever SIREN is imported. If the
+machine has no CMake, pip fetches one for the build.
+
+#### Older Linux systems
+
+The binary packages of SIREN 0.1.0 need glibc 2.27 or newer. On an older
+system, such as Scientific Linux 7 with glibc 2.17, `python -m pip install siren`
+installs release 0.0.3 from 2024 and gives no warning. Check the version with
+`python -m pip show siren`, and build from source on such a system.
+
+Recent pyarrow releases have no binary package for these systems either.
+Install the newest one that has, before SIREN:
+
+```bash
+python -m pip install --only-binary=:all: pyarrow
 ```
 
 ### Building wheels
