@@ -326,18 +326,23 @@ if(TARGET SIREN)
     # The package file finds what the exported targets name, then loads them.
     set(_config_dir share/${PROJECT_NAME}/cmake)
     set(SIREN_CONFIG_PYTHON_VERSION "${Python_VERSION_MAJOR}.${Python_VERSION_MINOR}")
+    # ON or OFF: which optional packages this build of SIREN links.
+    # HEPMC3_PACKAGE is ON when HepMC3 was found through its own CMake package
+    # file, and OFF when cmake/Packages/HepMC3.cmake searched for it by hand.
     set(SIREN_CONFIG_HEPMC3 OFF)
-    set(SIREN_CONFIG_HEPMC3_DIR "")
+    set(SIREN_CONFIG_HEPMC3_PACKAGE OFF)
     set(SIREN_CONFIG_ZLIB OFF)
     if(HEPMC3_FOUND)
         set(SIREN_CONFIG_HEPMC3 ON)
         if(HepMC3_DIR)
-            set(SIREN_CONFIG_HEPMC3_DIR "${HepMC3_DIR}")
+            set(SIREN_CONFIG_HEPMC3_PACKAGE ON)
         endif()
         if(HEPMC3_HAS_COMPRESSION)
             set(SIREN_CONFIG_ZLIB ON)
         endif()
     endif()
+    set(SIREN_CONFIG_MARLEY ${MARLEY_FOUND})
+    set(SIREN_CONFIG_PYTHIA8 ${PYTHIA8_FOUND})
     configure_package_config_file(
       "${PROJECT_SOURCE_DIR}/cmake/sirenConfig.cmake.in"
       "${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}Config.cmake"

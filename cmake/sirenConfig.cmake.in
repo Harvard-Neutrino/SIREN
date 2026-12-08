@@ -12,7 +12,7 @@ find_dependency(delabella CONFIG PATHS "${PACKAGE_PREFIX_DIR}")
 find_dependency(GSL)
 
 if(@SIREN_CONFIG_HEPMC3@)
-    if(NOT "@SIREN_CONFIG_HEPMC3_DIR@" STREQUAL "")
+    if(@SIREN_CONFIG_HEPMC3_PACKAGE@)
         find_dependency(HepMC3 @HEPMC3_MINIMUM_VERSION@ CONFIG)
     elseif(NOT TARGET HepMC3::HepMC3)
         # SIREN was built against a HepMC3 without a CMake package file.
@@ -24,6 +24,30 @@ if(@SIREN_CONFIG_HEPMC3@)
 endif()
 if(@SIREN_CONFIG_ZLIB@)
     find_dependency(ZLIB)
+endif()
+
+# MARLEY, Pythia8 and LHAPDF have no CMake package files. SIREN's build makes
+# the imported targets MARLEY and PYTHIA8 for them (cmake/Packages/); the
+# exported targets refer to those names. Make them again here, with the
+# libraries and headers SIREN was built against.
+if(@SIREN_CONFIG_MARLEY@ AND NOT TARGET MARLEY)
+    add_library(MARLEY UNKNOWN IMPORTED)
+    set_target_properties(MARLEY PROPERTIES
+        IMPORTED_LOCATION "@MARLEY_LIBRARY@"
+        INTERFACE_INCLUDE_DIRECTORIES "@MARLEY_INCLUDE_DIR@")
+    # MARLEY 2 installs its own HepMC3 library next to libMARLEY.
+    if(EXISTS "@MARLEY_HEPMC3_LIBRARY@")
+        set_property(TARGET MARLEY APPEND PROPERTY
+            INTERFACE_LINK_LIBRARIES "@MARLEY_HEPMC3_LIBRARY@")
+    endif()
+endif()
+if(@SIREN_CONFIG_PYTHIA8@ AND NOT TARGET PYTHIA8)
+    # PythiaDISCrossSection reads its parton distributions through LHAPDF.
+    add_library(PYTHIA8 UNKNOWN IMPORTED)
+    set_target_properties(PYTHIA8 PROPERTIES
+        IMPORTED_LOCATION "@PYTHIA8_LIBRARY@"
+        INTERFACE_INCLUDE_DIRECTORIES "@PYTHIA8_INCLUDE_DIR@;@LHAPDF_INCLUDE_DIR@"
+        INTERFACE_LINK_LIBRARIES "@LHAPDF_LIBRARY@;dl;pthread")
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/sirenTargets.cmake")
