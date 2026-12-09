@@ -17,10 +17,10 @@ from test_weighter_inheritance import _injector
 
 def test_batches_share_attempt_denominator():
     split, single = _working_injector(events=5), _working_injector(events=5)
-    a = split.generate(5, on_shortfall="raise")
+    a = split.generate(events=5, on_shortfall="raise")
     first_attempts = split.injection_attempts
-    a += split.generate(5, on_shortfall="raise")
-    b = single.generate(10, on_shortfall="raise")
+    a += split.generate(events=5, on_shortfall="raise")
+    b = single.generate(events=10, on_shortfall="raise")
     assert split.injection_attempts >= first_attempts + 5
     assert split.injection_attempts == single.injection_attempts
     np.testing.assert_array_equal(
@@ -30,7 +30,7 @@ def test_batches_share_attempt_denominator():
 @pytest.mark.parametrize("round_trip", ["live", "pickle", "archive"])
 def test_configured_count_survives_retry_budget(round_trip, tmp_path):
     generator = _working_injector(events=5)
-    generator.generate(2, on_shortfall="raise")
+    generator.generate(events=2, on_shortfall="raise")
     if round_trip == "pickle":
         generator = pickle.loads(pickle.dumps(generator))
     elif round_trip == "archive":
@@ -39,14 +39,15 @@ def test_configured_count_survives_retry_budget(round_trip, tmp_path):
         generator = inj.Injector.load(path)
     assert generator.number_of_events == 5
     assert len(generator) == 5
-    assert len(generator.generate(on_shortfall="raise")) == 5
+    # An archive keeps the count but not whether it meant attempts or events.
+    assert len(generator.generate(events=5, on_shortfall="raise")) == 5
     assert generator.injection_attempts >= 7
 
 
 def test_default_retry_budget_cannot_overflow_native_counter():
     generator = _forced_failure_injector(events=1)
     with pytest.raises(siren.errors.InjectionShortfall, match="min_efficiency") as exc:
-        generator.generate(4_294_968, on_shortfall="raise", min_efficiency=0.5)
+        generator.generate(events=4_294_968, on_shortfall="raise", min_efficiency=0.5)
     assert exc.value.report.attempts == 50
 
 
@@ -139,7 +140,7 @@ def test_density_probe_diagnostics_are_visible():
 
 def test_weighter_pickle_retains_declared_physical_target():
     generator = _injector(chain=False)
-    trees = generator.generate(3, on_shortfall="raise")
+    trees = generator.generate(events=3, on_shortfall="raise")
     weighter = inj.Weighter(generator)
     restored = pickle.loads(pickle.dumps(weighter))
     np.testing.assert_array_equal(restored.weight_all(trees), weighter.weight_all(trees))
@@ -147,7 +148,7 @@ def test_weighter_pickle_retains_declared_physical_target():
 
 def test_instance_load_replaces_configuration(tmp_path):
     source = _working_injector(events=7)
-    source.generate(2, on_shortfall="raise")
+    source.generate(events=2, on_shortfall="raise")
     filename = str(tmp_path / "instance-load")
     source.save(filename)
     target = _working_injector(events=3)
@@ -160,7 +161,7 @@ def test_instance_load_replaces_configuration(tmp_path):
 def test_count_is_stable_inside_progress_callback():
     generator = _working_injector(events=5)
     observed = []
-    generator.generate(2, progress=lambda *args: observed.append(generator.number_of_events))
+    generator.generate(events=2, progress=lambda *args: observed.append(generator.number_of_events))
     assert observed == [5, 5]
 
 
@@ -185,7 +186,9 @@ def test_injector_accepts_legacy_three_field_pickle_state():
     restored = inj.Injector.__new__(inj.Injector)
     restored.__setstate__(state)
     assert restored.number_of_events == 3
-    assert len(restored.generate(on_shortfall="raise")) == 3
+    with pytest.raises(TypeError, match="attempts=N.*events=N"):
+        restored.generate(on_shortfall="raise")
+    assert len(restored.generate(events=3, on_shortfall="raise")) == 3
 
 
 def test_old_weighter_pickle_accepts_native_user_attribute():

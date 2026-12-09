@@ -90,7 +90,7 @@ def _build_darknews_ccm(primary_type, events_to_inject=2):
 
     # An HNL whose ray misses the fiducial volume fails the attempt (about 99.5%
     # of attempts here), so generate() retries until the events are made.
-    events = injector.generate(events_to_inject, on_shortfall="raise")
+    events = injector.generate(events=events_to_inject, on_shortfall="raise")
 
     weighter = siren.injection.Weighter()
     weighter.injectors = [injector]
