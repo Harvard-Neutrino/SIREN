@@ -37,7 +37,7 @@ class _SlottedWeighter(injection.Weighter):
 @pytest.fixture
 def cascade():
     inj = _injector()
-    trees = inj.generate(5, on_failure="raise", on_shortfall="raise")
+    trees = inj.generate(events=5, on_failure="raise", on_shortfall="raise")
     assert all(len(tree.tree) == 2 for tree in trees)
     return inj, trees
 
@@ -227,7 +227,7 @@ def test_deepcopy_preserves_callback_and_python_subclass_state(cascade, kind):
 
 def test_loading_a_base_archive_requires_an_unconfigured_factor(tmp_path):
     inj = _injector(chain=False)
-    trees = inj.generate(3, on_failure="raise", on_shortfall="raise")
+    trees = inj.generate(events=3, on_failure="raise", on_shortfall="raise")
     base = injection.Weighter(inj)
     filename = str(tmp_path / "weight")
     base.save(filename)
