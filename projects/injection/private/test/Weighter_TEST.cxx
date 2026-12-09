@@ -149,9 +149,9 @@ class AttemptCountInjector : public Injector {
 public:
     using Injector::Injector;
     void SetCounts(unsigned int attempts, unsigned int successes) {
-        injection_attempts = attempts;
-        injected_events = successes;
-        failed_events = attempts - successes;
+        this->attempts = attempts;
+        this->events = successes;
+        this->failures = attempts - successes;
     }
 };
 

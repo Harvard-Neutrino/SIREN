@@ -222,7 +222,7 @@ def test_legacy_interface_drives_explicit_sampler():
     secondary storage; the sampler must size the record itself from the
     model's SecondaryMasses for the engine channel to accept it."""
     inj = _legacy_decay_injector(IsoDecay())
-    trees = inj.generate(3, on_shortfall="raise")
+    trees = inj.generate(events=3, on_shortfall="raise")
     assert len(trees) == 3
     for tree in trees:
         (datum,) = list(tree.tree)
@@ -237,7 +237,7 @@ def test_legacy_interface_uses_secondary_masses_override():
     """Daughter masses flow from the model's SecondaryMasses override through
     the sampler bridge into the finalized record (not from the mass map)."""
     inj = _legacy_decay_injector(OverrideMassDecay())
-    (tree,) = inj.generate(1, on_shortfall="raise")
+    (tree,) = inj.generate(events=1, on_shortfall="raise")
     (datum,) = list(tree.tree)
     rec = datum.record
     assert list(rec.secondary_masses) == pytest.approx([0.004, 0.002])

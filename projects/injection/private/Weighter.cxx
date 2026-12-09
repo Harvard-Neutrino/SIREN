@@ -243,13 +243,13 @@ EventWeightBreakdown Weighter::PoolEventWeight(
     bool any_generating = false;
     for(unsigned int idx = 0; idx < injectors.size() && !tree.tree.empty(); ++idx) {
         std::string const injector_name = "injector " + std::to_string(idx);
-        // Before generation starts, the configured event count stands in for
-        // the attempt count.
-        double generation = injectors[idx]->InjectionAttempts();
+        // Before generation starts, the attempt limit stands in for the
+        // attempt count.
+        double generation = injectors[idx]->Attempts();
         if(generation == 0)
-            generation = injectors[idx]->EventsToInject();
+            generation = injectors[idx]->AttemptLimit();
         if(generation == 0)
-            reject(injector_name + " has no attempts and no events to inject");
+            reject(injector_name + " has no attempts and no attempt limit");
         double physical = 1.0;
         std::size_t const first_vertex = breakdown.vertices.size();
         bool zero_generation_density = false;

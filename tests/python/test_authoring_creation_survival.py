@@ -42,9 +42,9 @@ def test_selected_external_source_survives_archive_and_pickle(tmp_path):
         weighter = inj.Weighter(restored)
         for event in events:
             assert weighter(event) == pytest.approx(expected, rel=2e-12, abs=0)
-    next_original = generator.generate(3, on_failure="raise")
+    next_original = generator.generate(events=3, on_failure="raise")
     for restored in (loaded, copied):
-        next_restored = restored.generate(3, on_failure="raise")
+        next_restored = restored.generate(events=3, on_failure="raise")
         assert [list(e.tree[0].record.interaction_vertex) for e in next_restored] == [
             list(e.tree[0].record.interaction_vertex) for e in next_original
         ]
@@ -118,7 +118,7 @@ def test_creation_survival_requires_a_known_origin_before_vertex(tmp_path, sourc
         dist.PrimaryMass(1.), dist.Monoenergetic(math.sqrt(10.)), direction, *positions
     ]
     if source_kind == "early_csv":
-        row = generator.generate(1, on_failure="raise")[0].tree[0].record
+        row = generator.generate(events=1, on_failure="raise")[0].tree[0].record
         assert row.primary_initial_position == [0., 0., 0.]
     elif source_kind == "late_csv":
         with pytest.raises(ValueError, match="requires variables.*InitialPosition"):

@@ -47,30 +47,30 @@ using detector::DetectorDirection;
 Injector::Injector() {}
 
 Injector::Injector(
-        unsigned int events_to_inject,
+        unsigned int attempt_limit,
         std::string filename,
         std::shared_ptr<siren::utilities::SIREN_random> random) :
-    events_to_inject(events_to_inject),
+    attempt_limit(attempt_limit),
     random(random)
 {
     LoadInjector(filename);
 }
 
 Injector::Injector(
-        unsigned int events_to_inject,
+        unsigned int attempt_limit,
         std::shared_ptr<siren::detector::DetectorModel> detector_model,
         std::shared_ptr<siren::utilities::SIREN_random> random) :
-    events_to_inject(events_to_inject),
+    attempt_limit(attempt_limit),
     random(random),
     detector_model(detector_model)
 {}
 
 Injector::Injector(
-        unsigned int events_to_inject,
+        unsigned int attempt_limit,
         std::shared_ptr<siren::detector::DetectorModel> detector_model,
         std::shared_ptr<injection::PrimaryInjectionProcess> primary_process,
         std::shared_ptr<siren::utilities::SIREN_random> random) :
-    events_to_inject(events_to_inject),
+    attempt_limit(attempt_limit),
     random(random),
     detector_model(detector_model)
 {
@@ -78,12 +78,12 @@ Injector::Injector(
 }
 
 Injector::Injector(
-        unsigned int events_to_inject,
+        unsigned int attempt_limit,
         std::shared_ptr<siren::detector::DetectorModel> detector_model,
         std::shared_ptr<injection::PrimaryInjectionProcess> primary_process,
         std::vector<std::shared_ptr<injection::SecondaryInjectionProcess>> secondary_processes,
         std::shared_ptr<siren::utilities::SIREN_random> random) :
-    events_to_inject(events_to_inject),
+    attempt_limit(attempt_limit),
     random(random),
     detector_model(detector_model)
 {
@@ -377,10 +377,10 @@ siren::dataclasses::InteractionRecord Injector::SampleSecondaryProcess(siren::da
 }
 
 siren::dataclasses::InteractionTree Injector::GenerateEvent() {
-    if(injection_attempts >= attempt_limit_.value_or(events_to_inject)) {
+    if(attempts >= run_attempt_limit.value_or(attempt_limit)) {
         throw(std::runtime_error("Injector has already made the maximum number of injection attempts!"));
     }
-    injection_attempts += 1;
+    attempts += 1;
     siren::dataclasses::InteractionRecord record;
     // Initial Process
     try {
@@ -391,7 +391,7 @@ siren::dataclasses::InteractionTree Injector::GenerateEvent() {
         primary_record.Finalize(record);
         SampleProcessFinalState(record, *primary_process);
     } catch(siren::utilities::InjectionFailure const & e) {
-        failed_events += 1;
+        failures += 1;
         int primary_pdg = static_cast<int>(primary_process->GetPrimaryType());
         failure_ledger_.Record(0, primary_pdg, e.reason(), e.what());
         last_failure_message_ = e.what();
@@ -448,7 +448,7 @@ siren::dataclasses::InteractionTree Injector::GenerateEvent() {
                     parent->record.secondary_times[sidx] = secondary_record.primary_initial_time;
                 add_secondaries(secondary_datum);
             } catch(siren::utilities::InjectionFailure const & e) {
-                failed_events += 1;
+                failures += 1;
                 int secondary_depth = static_cast<int>(parent->depth(tree)) + 1;
                 int parent_pdg = static_cast<int>(parent->record.signature.primary_type);
                 std::ostringstream oss;
@@ -461,9 +461,9 @@ siren::dataclasses::InteractionTree Injector::GenerateEvent() {
             }
         }
     }
-    tree.header.event_number = injected_events;
+    tree.header.event_number = events;
     tree.header.provenance["generator"] = "SIREN";
-    injected_events += 1;
+    events += 1;
     return tree;
 }
 
@@ -498,7 +498,7 @@ double Injector::GenerationProbability(std::shared_ptr<siren::dataclasses::Inter
     double probability = 1.0;
     if(!process) { // assume we are dealing with the primary process
         process = primary_process;
-        unsigned int stat_weight = (events_to_inject > 0) ? events_to_inject : 1;
+        unsigned int stat_weight = (attempt_limit > 0) ? attempt_limit : 1;
         probability *= stat_weight; // only do this for the primary process
     }
     for(auto const & dist : process->GetPrimaryInjectionDistributions()) {
@@ -514,7 +514,7 @@ double Injector::GenerationProbability(siren::dataclasses::InteractionRecord con
     double probability = 1.0;
     if(!process) { // assume we are dealing with the primary process
         process = primary_process;
-        unsigned int stat_weight = (events_to_inject > 0) ? events_to_inject : 1;
+        unsigned int stat_weight = (attempt_limit > 0) ? attempt_limit : 1;
         probability *= stat_weight; // only do this for the primary process
     }
     for(auto const & dist : process->GetPrimaryInjectionDistributions()) {
@@ -578,22 +578,6 @@ std::shared_ptr<siren::interactions::InteractionCollection> Injector::GetInterac
     return primary_process->GetInteractions();
 }
 
-unsigned int Injector::InjectedEvents() const {
-    return injected_events;
-}
-
-unsigned int Injector::InjectionAttempts() const {
-    return injection_attempts;
-}
-
-unsigned int Injector::EventsToInject() const {
-    return events_to_inject;
-}
-
-unsigned int Injector::FailedEvents() const {
-    return failed_events;
-}
-
 unsigned int Injector::UnregisteredSecondaryCount() const {
     return unregistered_secondary_count_;
 }
@@ -610,15 +594,15 @@ FailureLedger const & Injector::GetFailureLedger() const {
     return failure_ledger_;
 }
 
-void Injector::ResetInjectedEvents(unsigned int events_to_inject) {
-    this->events_to_inject = events_to_inject;
-    ResetInjectedEvents();
+void Injector::ResetCounters(unsigned int attempt_limit) {
+    this->attempt_limit = attempt_limit;
+    ResetCounters();
 }
 
-void Injector::ResetInjectedEvents() {
-    injected_events = 0;
-    injection_attempts = 0;
-    failed_events = 0;
+void Injector::ResetCounters() {
+    events = 0;
+    attempts = 0;
+    failures = 0;
     unregistered_secondary_count_ = 0;
     failure_ledger_.Clear();
     last_failure_message_.clear();
@@ -626,7 +610,7 @@ void Injector::ResetInjectedEvents() {
 }
 
 Injector::operator bool() const {
-    return events_to_inject == 0 or injected_events < events_to_inject;
+    return attempts < run_attempt_limit.value_or(attempt_limit);
 }
 
 namespace {
