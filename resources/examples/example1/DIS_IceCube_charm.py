@@ -214,7 +214,7 @@ injector = siren.injection.Injector(
 weighter = siren.injection.Weighter(injector)
 
 start = perf_counter()
-events = injector.generate(args.events, on_failure="raise", on_shortfall="raise")
+events = injector.generate(events=args.events, on_failure="raise", on_shortfall="raise")
 elapsed = perf_counter() - start
 print(injector.report())
 Path(args.output).parent.mkdir(parents=True, exist_ok=True)
