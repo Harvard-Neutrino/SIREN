@@ -303,7 +303,7 @@ EventWeightBreakdown Weighter::PoolEventWeight(
                  << " (pdg " << factors.vertex_pdg << ")";
             return text.str();
         };
-        double const attempts = injectors[idx]->InjectionAttempts();
+        double const attempts = injectors[idx]->Attempts();
         double generation = 1.0;  // product of the generation densities
         double physical = 1.0;
         std::size_t const first_vertex = breakdown.vertices.size();

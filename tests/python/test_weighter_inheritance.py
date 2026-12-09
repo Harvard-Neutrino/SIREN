@@ -44,7 +44,7 @@ def test_inherited_primary_and_secondary_weights_match_explicit_configuration():
         overrides={"primary_interactions": p.physical_interactions,
                    "secondary_interactions": {PT.NuMu: s.physical_interactions}})
     conditional = injection.Weighter(inj, primary_physical=[], secondary_physical={})
-    trees = inj.generate(5, on_shortfall="raise", on_failure="raise")
+    trees = inj.generate(events=5, on_shortfall="raise", on_failure="raise")
     assert all(len(tree.tree) == 2 for tree in trees)
     expected = explicit.weight_all(trees)
     assert np.all(expected > 0)
@@ -134,7 +134,7 @@ def test_injector_refuses_to_drop_physical_declarations(tmp_path, field, seconda
 
 def test_weighter_archive_preserves_inherited_physical_processes(tmp_path):
     inj = _injector(chain=False)
-    trees = inj.generate(3, on_shortfall="raise", on_failure="raise")
+    trees = inj.generate(events=3, on_shortfall="raise", on_failure="raise")
     w = injection.Weighter(inj)
     expected = w.weight_all(trees)
     filename = str(tmp_path / "weighter")
