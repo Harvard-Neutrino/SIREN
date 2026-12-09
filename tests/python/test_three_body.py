@@ -540,7 +540,7 @@ def test_a_beam_vertex_can_sample_and_weight_a_physical_kaon_decay():
     injector = siren.injection.Injector(events=8, seed=83, detector=siren.detector.DetectorModel(),
                                         primary=primary)
     weighter = siren.injection.Weighter(injector)
-    events = injector.generate(8, on_failure="raise", on_shortfall="raise")
+    events = injector.generate(events=8, on_failure="raise", on_shortfall="raise")
     assert sum(weighter.event_weight(ev) for ev in events) == pytest.approx(beam.BR_K_MUNU)
 
 
