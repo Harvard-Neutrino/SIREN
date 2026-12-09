@@ -557,7 +557,7 @@ class SIREN_Controller:
                         self.random,
                     )
                 )
-                self.injectors[-1].ResetInjectedEvents()
+                self.injectors[-1].ResetCounters()
         self.injector = self.injectors[0] # presume that injection happens with only the first provided injector
 
     # Initialize the weighter, either from an existing .siren_weighter file or from controller injection objects
@@ -603,7 +603,7 @@ class SIREN_Controller:
         if not hasattr(self, "global_times"):
             self.global_times = []
         prev_time = time.time()
-        while (self.injector.InjectedEvents() < self.events_to_inject) and (count < N):
+        while (self.injector.Attempts() < self.events_to_inject) and (count < N):
             if verbose: print("Injecting Event %d/%d  " % (count, N), end="\r")
             event = self.injector.GenerateEvent()
             self.events.append(event)
@@ -667,12 +667,12 @@ class SIREN_Controller:
             # Store the generation counts (from the injector) as run metadata; used
             # to normalize the flux-averaged cross section. Absent after LoadEvents.
             if getattr(self, "injector", None) is not None:
-                opts.attempted_events = int(self.injector.InjectionAttempts())
-                opts.accepted_events = int(self.injector.InjectedEvents())
-                # The pooled-weighting seed N_i (EventsToInject); persisted as
+                opts.attempted_events = int(self.injector.Attempts())
+                opts.accepted_events = int(self.injector.Events())
+                # The pooled-weighting seed N_i (AttemptLimit); persisted as
                 # siren.events_to_inject so a downstream pooler can reconstruct the
                 # intended per-file event budget.
-                opts.events_to_inject = int(self.injector.EventsToInject())
+                opts.events_to_inject = int(self.injector.AttemptLimit())
             out = filename + ".hepmc3"
             if hepmc3_gzip and not out.endswith(".gz"):
                 out = out + ".gz"

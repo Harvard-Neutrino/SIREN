@@ -254,7 +254,7 @@ EventWeightBreakdown Weighter::PoolEventWeight(
         std::string const injector_name = "injector " + std::to_string(idx);
         // N_i is the attempt count of the run that produced the events. An
         // injector that has made no attempt adds nothing to the sum.
-        double const attempts = injectors[idx]->InjectionAttempts();
+        double const attempts = injectors[idx]->Attempts();
         double generation = 1.0;  // product of the generation densities
         double physical = 1.0;
         std::size_t const first_vertex = breakdown.vertices.size();

@@ -63,11 +63,28 @@ configuration. An optional `continue_if(tree, parent, index)` can veto expansion
 An empty expansion list ends the chain at that vertex. When the primary and
 a secondary share a particle type, each retains its own expansion policy.
 
-`generate(N)` returns N successful trees, subject to `max_attempts`. The native
-attempt count includes failed attempts and accumulates across calls until
-`reset()`. Compute weights after all batches have been generated, using that
-combined denominator. The configured event count is independent of retry limits
-and remains the default for later calls and loaded injectors.
+An attempt is one draw from the injector. An event is an attempt that returned
+a tree. A failure is an attempt that returned an empty tree. So
+attempts = events + failures, and the injector reports the three as `attempts`,
+`events` and `failures`.
+
+`generate` takes its count by keyword. `generate(attempts=N)` makes exactly N
+attempts and returns the events among them. `generate(events=N)` retries failed
+attempts until N events exist, subject to `max_attempts`. Neither returns empty
+trees. A count without a keyword is refused, because the two give different
+statistics. With `attempts=N` the summed weight is an unbiased rate. With
+`events=N` the number of attempts is random, and the summed weight
+overestimates the rate by a relative amount of order (1 - acceptance) / N.
+Prefer `attempts=N` for a rate, and `events=N` when a sample of fixed size
+matters more.
+
+A count given to the constructor as `attempts=N` or `events=N` is the default
+of `generate()`. The legacy `number_of_events` sets no default, and neither
+does a loaded archive; give the count to `generate` there.
+
+The counters include failed attempts and grow over several calls until
+`reset()`. Compute weights after the last call, so that they divide by all
+attempts. Retry limits do not change the count given to the constructor.
 Use `on_failure="raise"` to expose non-geometric failures immediately and
 `on_shortfall="raise"` to require the requested count. `report()` exposes the
 attempt and failure counts. Validation probes use a separate random stream.
