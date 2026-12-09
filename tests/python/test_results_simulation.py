@@ -41,9 +41,9 @@ def test_weights_and_counts_survive_later_generation_and_reset():
     first = sim.run()
     stored = first.weights.copy()
     counts = (first.attempts, first.injected, first.requested)
-    sim.injector.generate(3)
+    sim.injector.generate(events=3)
     sim.injector.reset(91)
-    sim.injector.generate(5)
+    sim.injector.generate(events=5)
     np.testing.assert_array_equal(first.weights, stored)
     np.testing.assert_array_equal(first.reweight().weights, stored)
     assert (first.attempts, first.injected, first.requested) == counts
@@ -87,7 +87,7 @@ def test_merge_rejects_reset_epochs_from_same_source():
 
 def test_single_call_helper_refuses_unrepresented_prior_batches():
     gen = _working_injector(events=3)
-    gen.generate(2)
+    gen.generate(events=2)
     with pytest.raises(siren.errors.ConfigurationError, match='fresh counters'):
         siren.generate(gen, siren.injection.Weighter(gen), events=3)
 
@@ -324,3 +324,19 @@ def test_process_bundle_unpacking_exposes_metadata_explicitly(monkeypatch):
     assert bundle.metadata==('ups','dec')
     with pytest.raises(ValueError):
         primary,secondary,ups,dec=bundle
+
+
+def test_simulation_states_its_count_as_attempts_or_events():
+    primary = siren.Vertex('NuMu', siren.interactions.DummyCrossSection(),
+                           distributions=_distributions(25),
+                           physical=[siren.dist.NormalizationConstant(0.2)])
+    declaration = dict(seed=71, detector=offline_detector('CCM'), primary=primary)
+
+    result = siren.Simulation(attempts=6, **declaration).run()
+    assert (result.attempts, result.requested) == (6, 6)
+    assert len(result) == result.injected <= 6
+
+    with pytest.raises(TypeError, match='attempts= or events=, and not both'):
+        siren.Simulation(**declaration)
+    with pytest.raises(TypeError, match='attempts= or events=, and not both'):
+        siren.Simulation(attempts=6, events=6, **declaration)
