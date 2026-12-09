@@ -6,8 +6,9 @@ a fresh injector; repeating a fixed seed repeats the stream. Use independent
 seeds for independent samples. Production examples set both `on_failure` and
 `on_shortfall` to `"raise"`; defaults retain retry/warn compatibility.
 
-`siren.generate(injector, weighter, events=...)` returns Results for one fresh
-run. It refuses used counters. Use `Injector.generate()` for cumulative batches
+`Simulation` and `siren.generate(injector, weighter, ...)` take `attempts=N`
+or `events=N`, with the meaning they have in `Injector.generate`.
+`siren.generate` returns Results for one fresh run. It refuses used counters. Use `Injector.generate()` for cumulative batches
 and weight all contributing events after generating the last batch. Explicit
 `reset()` starts a new run; it cannot retroactively change earlier Results.
 

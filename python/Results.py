@@ -32,8 +32,8 @@ class Results:
     attempts : int
         Injection attempts made during the generation run.
     requested : int
-        Number of events the run was asked to produce. :meth:`Simulation.run`
-        passes this explicitly (see the ``requested`` constructor argument)
+        The count the run was asked for: attempts or events, as given to
+        ``generate``. :meth:`Simulation.run` passes this explicitly (see the ``requested`` constructor argument)
         because an injector's live ``number_of_events`` is not a reliable
         post-generate snapshot of the request.
     injected : int
@@ -54,8 +54,8 @@ class Results:
         self._snapshot_error = None
         self._factor_serializable = True
         self._run_ids = frozenset()
-        self.attempts = int(getattr(injector, "injection_attempts", 0) or 0)
-        self.injected = int(getattr(injector, "injected_events", 0) or 0)
+        self.attempts = int(getattr(injector, "attempts", 0) or 0)
+        self.injected = int(getattr(injector, "events", 0) or 0)
         self.requested = int(getattr(injector, "number_of_events", 0) or 0
                              if requested is None else requested)
         self._capture_configuration(weighter, injector)
