@@ -165,7 +165,7 @@ Run the focused checks against a build whose Python package and compiled
 libraries match the source:
 
 ```bash
-python -m pytest tests/python/test_native_phase_space.py -q
+python -m pytest tests/python/test_phase_space.py -q
 ctest --test-dir build -R 'PhaseSpace|TwoBodyKinematics|Injector|Weighter' --output-on-failure
 ```
 

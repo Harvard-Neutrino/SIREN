@@ -11,7 +11,7 @@
 using siren::utilities::SIREN_random;
 
 namespace {
-std::string NativeState(uint64_t seed, unsigned int draws) {
+std::string StdlibState(uint64_t seed, unsigned int draws) {
     std::mt19937_64 engine(seed);
     engine.discard(draws);
     std::ostringstream stream;
@@ -52,12 +52,12 @@ struct RestoreLocale {
 };
 }
 
-TEST(RandomArchive, LegacySeedAndNativeStateContinueExactly) {
+TEST(RandomArchive, LegacySeedAndStdlibStateContinueExactly) {
     for(uint64_t seed : {uint64_t(0), uint64_t(17), std::numeric_limits<uint64_t>::max()}) {
         for(unsigned int draws : {0, 1, 7, 311, 312, 313, 400, 10000}) {
             SIREN_random expected(seed), restored(999);
             for(unsigned int i = 0; i < draws; ++i) expected.Uniform();
-            Load(restored, LegacyArchive(seed, NativeState(seed, draws), 1), 1);
+            Load(restored, LegacyArchive(seed, StdlibState(seed, draws), 1), 1);
             SameContinuation(expected, restored);
             Load(restored, LegacyArchive(seed, "", 0), 0);
             SameContinuation(SIREN_random(seed), restored);
@@ -77,7 +77,7 @@ TEST(RandomArchive, VersionTwoBinaryRoundtrip) {
 }
 
 TEST(RandomArchive, ForeignAndCorruptLegacyStateLeaveDestinationUntouched) {
-    auto state = NativeState(17, 7);
+    auto state = StdlibState(17, 7);
     auto end = state.find_last_of(' ');
     std::vector<std::string> invalid = {
         "", state + " 0", state + " garbage", state.substr(0, end),

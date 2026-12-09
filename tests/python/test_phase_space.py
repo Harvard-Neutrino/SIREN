@@ -1,4 +1,4 @@
-"""Native proposals, independent normalization, and archive continuation."""
+"""Proposals, independent normalization, and archive continuation."""
 import math
 import pickle
 
@@ -278,7 +278,7 @@ def test_failed_weighter_load_keeps_live_weighter(tmp_path):
     assert [weighter.EventWeight(event) for event in events] == before
 
 
-def test_native_archive_rejects_live_stopping_callback(tmp_path):
+def test_archive_rejects_live_stopping_callback(tmp_path):
     generator, _ = decay_setup()
     generator.SetStoppingCondition(lambda *_: True)
     archive = tmp_path / 'existing.injector'

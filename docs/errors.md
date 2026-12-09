@@ -1,8 +1,8 @@
-# Native generation and weighting errors
+# Generation and weighting errors
 
 Error messages end with a tag such as `[siren-docs: errors#configuration]`
 that names a section below. Examples are in
-[Native phase-space proposals](native_phase_space.md).
+[Phase-space proposals](phase_space.md).
 
 <a id="configuration"></a>
 ## Configuration errors
