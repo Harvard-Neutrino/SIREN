@@ -13,11 +13,11 @@ from .errors import ConfigurationError, WeightCalculationError
 class Plan:
     """Settings for Simulation.run(optimize=Plan(...)).
 
-    events counts attempts per pilot round. Pilot and production seeds must
+    attempts is the number of attempts in each pilot round. Pilot and production seeds must
     differ. A positive min_weight preserves every component's support.
     """
     rounds: int = 5
-    events: int = 2000
+    attempts: int = 2000
     seed: int = 1729
     rule: str = 'alpha_sqrt_W'
     damping: float = 0.5
@@ -26,7 +26,7 @@ class Plan:
     recurse: bool = True
 
     def __post_init__(self):
-        for name in ('rounds', 'events', 'seed'):
+        for name in ('rounds', 'attempts', 'seed'):
             value = getattr(self, name)
             if isinstance(value, bool):
                 raise ValueError(name + ' must be an integer')
@@ -152,6 +152,7 @@ def _clone_pair(injector, weighter):
     new_injector._Injector__stopping_condition = None
     new_injector._restore_engine_configuration()
     new_injector._Injector__max_attempts = injector._Injector__max_attempts
+    new_injector._Injector__default_count = injector._Injector__default_count
     vertices = ([injector.primary] if injector.primary is not None else []) + list(injector.secondaries)
     new_injector._physical_target_in_weighter = (
         getattr(injector, '_physical_target_in_weighter', False)
@@ -162,25 +163,25 @@ def _clone_pair(injector, weighter):
     return new_injector, new_weighter
 
 
-def tune(injector, weighter, *, events=2000, rounds=5, seed=1729,
+def tune(injector, weighter, *, attempts=2000, rounds=5, seed=1729,
          rule='alpha_sqrt_W', damping=0.5, min_weight=0.001,
          metric=None, recurse=True, on_failure='raise'):
     """Return a tuned, independent production pair and pilot diagnostics.
 
     The input pair must have fresh counters and native-serializable physics.
-    Each round uses exactly events attempts. Failed attempts remain zero
+    Each round makes exactly this many attempts. Failed attempts remain zero
     contributions; unexpected generation failures raise by default. Invalid
     weights and non-finite metrics always raise. Metrics may be signed.
 
     Generate production with report.injector/report.weighter, or use
     Simulation.run(optimize=Plan(...)). No pilot events enter Results.
     """
-    Plan(rounds, events, seed, rule, damping, min_weight, metric, recurse)
+    Plan(rounds, attempts, seed, rule, damping, min_weight, metric, recurse)
     if on_failure not in ('raise', 'retry'):
         raise ValueError("on_failure must be 'raise' or 'retry'")
     if getattr(injector, '_Injector__injector', None) is None:
         raise ConfigurationError('Build the injector before tuning a legacy weighter')
-    if injector.injection_attempts or injector.injected_events:
+    if injector.attempts or injector.events:
         raise ConfigurationError('tune requires fresh counters; create a fresh injector')
     if injector.seed is None or injector.seed == seed:
         raise ConfigurationError('Set distinct explicit pilot and production seeds')
@@ -196,11 +197,11 @@ def tune(injector, weighter, *, events=2000, rounds=5, seed=1729,
             raise ConfigurationError('Tuning requires initially positive component weights')
     report = OptimizationReport(production, production_target, seed)
     for _ in range(rounds if roots else 0):
-        pilot.reset(events)
+        pilot.reset(attempts)
         for mc in roots:
             mc.ResetAccumulators(recurse)
         trees = []
-        for _ in range(events):
+        for _ in range(attempts):
             tree = pilot.engine.GenerateEvent()
             if tree.tree:
                 trees.append(tree)
@@ -234,7 +235,7 @@ def tune(injector, weighter, *, events=2000, rounds=5, seed=1729,
             mc.UpdateWeights(rule, damping, min_weight, recurse)
         report.ess_trajectory.append(_ess(weights))
         report.alpha_history.append([list(mc.weights) for mc in levels])
-        report.attempts.append(pilot.injection_attempts)
+        report.attempts.append(pilot.attempts)
         report.successes.append(len(trees))
         report.failures.append(_report(pilot))
     from .injection import _copy_tuned_weights
