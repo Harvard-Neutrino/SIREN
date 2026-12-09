@@ -23,13 +23,13 @@ def test_pilot_isolation_and_production_snapshot(tmp_path):
     gen, weight = pair(tmp_path)
     gen.engine
     before = pickle.dumps(gen)
-    report = tune(gen, weight, events=64, rounds=3, seed=91)
+    report = tune(gen, weight, attempts=64, rounds=3, seed=91)
     assert pickle.dumps(gen) == before
     assert report.attempts == [64]*3
     assert report.successes == [64]*3
     assert all(v <= 64 for v in report.ess_trajectory)
     assert report.injector.seed == 31
-    assert report.injector.injection_attempts == 0
+    assert report.injector.attempts == 0
     assert report.injector.number_of_events == 8
     assert all(w >= .001 for level in report.alpha_history[-1] for w in level)
     a = siren.generate(report.injector, report.weighter, events=8, on_failure='raise')
@@ -42,7 +42,7 @@ def test_pilot_isolation_and_production_snapshot(tmp_path):
         assert bd.total == pytest.approx(w, rel=1e-12, abs=0)
         assert bd.vertices[0].survival == pytest.approx(math.exp(-5.),rel=1e-12)
     # Subsequent tuning uses another private pair and cannot affect this snapshot.
-    tune(gen, weight, events=17, rounds=2, seed=92)
+    tune(gen, weight, attempts=17, rounds=2, seed=92)
     np.testing.assert_array_equal(a.reweight().weights, old)
     b = pickle.loads(pickle.dumps(a))
     np.testing.assert_array_equal(b.weights, old)
@@ -52,15 +52,15 @@ def test_pilot_isolation_and_production_snapshot(tmp_path):
 def test_simulation_runs_tuned_pair_and_keeps_pilot_counts_separate(tmp_path):
     gen, _ = pair(tmp_path)
     sim = siren.Simulation(events=8, detector=gen.detector_model, primary=gen.primary, seed=31)
-    result = sim.run(optimize=Plan(events=32, rounds=2, seed=93),on_failure='raise')
+    result = sim.run(optimize=Plan(attempts=32, rounds=2, seed=93),on_failure='raise')
     assert result.attempts == 8
     assert sim.optimization_report.attempts == [32,32]
     first = result.weights.copy()
-    sim.run(optimize=Plan(events=40, rounds=1, seed=94),on_failure='raise')
+    sim.run(optimize=Plan(attempts=40, rounds=1, seed=94),on_failure='raise')
     np.testing.assert_array_equal(result.reweight().weights, first)
 
 
-@pytest.mark.parametrize('kwargs',[{'events':0},{'events':2.5},{'rounds':False},
+@pytest.mark.parametrize('kwargs',[{'attempts':0},{'attempts':2.5},{'rounds':False},
     {'seed':-1},{'rule':'bad'},{'damping':float('nan')},{'min_weight':0},
     {'min_weight':float('inf')},{'metric':3},{'recurse':1}])
 def test_plan_rejects_invalid_configuration(kwargs):
@@ -72,13 +72,13 @@ def test_pilot_errors_leave_original_state_unchanged(tmp_path):
     gen, weight = pair(tmp_path)
     before=pickle.dumps(gen)
     with pytest.raises(siren.errors.WeightCalculationError, match='Metric'):
-        tune(gen, weight, events=4, rounds=1, metric=lambda ev,w: math.nan)
+        tune(gen, weight, attempts=4, rounds=1, metric=lambda ev,w: math.nan)
     assert pickle.dumps(gen)==before
     with pytest.raises(siren.errors.ConfigurationError, match='distinct'):
         tune(gen,weight,seed=31)
     with pytest.raises(ValueError, match='simplex'):
         tune(gen,weight,min_weight=.9)
-    gen.generate(1)
+    gen.generate(events=1)
     with pytest.raises(siren.errors.ConfigurationError, match='fresh'):
         tune(gen,weight)
 
@@ -90,7 +90,7 @@ def test_explanations_event_factors_and_pooled_injectors():
     assert {v.injector_index for v in bd.vertices}=={0,1}
     assert bd.total==pytest.approx(pooled.weights[0],rel=1e-12,abs=0)
     gen=_injector()
-    tree=gen.generate(1)[0]
+    tree=gen.generate(events=1)[0]
     for factor in [0.,1.,3.,-1.,math.inf,math.nan,Fraction(1,10**400)]:
         w=siren.injection.Weighter(gen,event_factor=lambda ev:factor)
         bd=w.explain(tree)
@@ -105,7 +105,7 @@ def test_explanations_event_factors_and_pooled_injectors():
 
 def test_positive_physical_products_do_not_become_zero_support():
     gen=_injector()
-    tree=gen.generate(1)[0]
+    tree=gen.generate(events=1)[0]
     w=siren.injection.Weighter(gen,
         primary_physical=[siren.dist.NormalizationConstant(1e-200)],
         secondary_physical={gen.primary_type:[siren.dist.NormalizationConstant(1e-200)]})
@@ -228,14 +228,14 @@ def test_common_enum_values_remain_compatible():
 def test_invalid_metric_values_are_visible(tmp_path,value):
     gen,weight=pair(tmp_path)
     with pytest.raises(siren.errors.WeightCalculationError,match='Metric'):
-        tune(gen,weight,events=2,rounds=1,metric=lambda ev,w:value)
+        tune(gen,weight,attempts=2,rounds=1,metric=lambda ev,w:value)
     assert gen.injection_attempts==0
 
 
 def test_signed_metric_has_same_squared_statistic(tmp_path):
     gen,weight=pair(tmp_path)
-    a=tune(gen,weight,events=16,rounds=2,seed=201)
-    b=tune(gen,weight,events=16,rounds=2,seed=201,metric=lambda ev,w:-w)
+    a=tune(gen,weight,attempts=16,rounds=2,seed=201)
+    b=tune(gen,weight,attempts=16,rounds=2,seed=201,metric=lambda ev,w:-w)
     assert a.alpha_history==b.alpha_history
     assert a.ess_trajectory==b.ess_trajectory
 
@@ -246,13 +246,13 @@ def test_all_miss_pilot_retains_owned_failure_reports(tmp_path):
     far=siren.geometry.Sphere(siren.geometry.Placement(siren.math.Vector3D(1e6,0,11)),1.,0.)
     gen.primary.distributions[-1]=siren.distributions.PrimaryBoundedVertexDistribution(far,100.)
     weight=siren.injection.Weighter(gen)
-    report=tune(gen,weight,events=9,rounds=2,seed=810,on_failure='raise')
+    report=tune(gen,weight,attempts=9,rounds=2,seed=810,on_failure='raise')
     assert report.attempts==[9,9]
     assert report.successes==[0,0]
     assert report.ess_trajectory==[0.,0.]
     assert all(r.failures==9 for r in report.failures)
     assert all(len(r.last_failed_tree.tree)==1 for r in report.failures)
-    assert report.injector.injection_attempts==0
+    assert report.injector.attempts==0
     report.injector.reset()
     assert all(r.attempts==9 for r in report.failures)
     assert all(len(r.last_failed_tree.tree)==1 for r in report.failures)
@@ -266,13 +266,16 @@ def _constant_factor(event):
 def test_tuning_retains_declared_physical_models_and_stopping_condition(chain):
     gen=_injector(chain=chain)
     weight=siren.injection.Weighter(gen)
-    report=tune(gen,weight,events=4,rounds=1,seed=103)
-    trees=report.injector.generate(5,on_failure='raise',on_shortfall='raise')
+    report=tune(gen,weight,attempts=4,rounds=1,seed=103)
+    trees=report.injector.generate(events=5,on_failure='raise',on_shortfall='raise')
     assert all(len(t.tree)==(2 if chain else 1) for t in trees)
-    expected=weight.weight_all(trees)*gen.number_of_events/report.injector.injection_attempts
-    np.testing.assert_allclose(report.weighter.weight_all(trees),expected,rtol=2e-12,atol=0)
     assert report.injector is report.weighter.injectors[0]
     assert gen.injection_attempts==0
+    # The weighter of the input injector needs attempts of that injector for
+    # its normalization. Give it as many as the tuned injector made.
+    gen.generate(attempts=report.injector.attempts)
+    expected=weight.weight_all(trees)
+    np.testing.assert_allclose(report.weighter.weight_all(trees),expected,rtol=2e-12,atol=0)
 
 
 def anisotropic_pair(n=4096,seed=601,selected=False,condition=None):
@@ -297,7 +300,7 @@ def anisotropic_pair(n=4096,seed=601,selected=False,condition=None):
 @pytest.mark.parametrize('selected',[False,True])
 def test_changed_proposal_survives_production_and_native_archives(tmp_path,selected):
     gen,weight=anisotropic_pair(selected=selected)
-    report=tune(gen,weight,events=1024,rounds=6,seed=104,damping=1.)
+    report=tune(gen,weight,attempts=1024,rounds=6,seed=104,damping=1.)
     active=[a for a in report.alpha_history[-1] if abs(a[0]-.3)>.05]
     assert active
     assert all(a[0]>.3 for a in active)
@@ -323,13 +326,13 @@ def test_changed_proposal_survives_production_and_native_archives(tmp_path,selec
 def test_event_factor_is_cloned_or_refused_explicitly(tmp_path):
     gen,weight=pair(tmp_path)
     weight.event_factor=_constant_factor
-    report=tune(gen,weight,events=16,rounds=2,seed=107)
-    event=report.injector.generate(1,on_failure='raise')[0]
+    report=tune(gen,weight,attempts=16,rounds=2,seed=107)
+    event=report.injector.generate(events=1,on_failure='raise')[0]
     plain=siren.injection.Weighter(report.injector)
     assert report.weighter(event)==pytest.approx(2*plain(event))
     weight.event_factor=lambda event:1
     with pytest.raises(siren.errors.NotSerializableError,match='event_factor'):
-        tune(gen,weight,events=4,rounds=1,seed=108)
+        tune(gen,weight,attempts=4,rounds=1,seed=108)
 
 
 def test_skipped_positive_vertex_is_not_a_culprit():
@@ -373,7 +376,7 @@ def test_later_pilot_failure_does_not_mutate_input_callback_or_proposal():
     gen,weight=anisotropic_pair(n=8,condition=condition)
     before=[list(m.weights) for m in gen.engine.GetPrimaryProcess().GetFinalStateProposals().values()]
     with pytest.raises(siren.errors.GenerationFailure):
-        tune(gen,weight,events=8,rounds=2,seed=111)
+        tune(gen,weight,attempts=8,rounds=2,seed=111)
     assert condition.calls==0
     assert gen.injection_attempts==0
     assert before==[list(m.weights) for m in gen.engine.GetPrimaryProcess().GetFinalStateProposals().values()]
@@ -382,23 +385,23 @@ def test_later_pilot_failure_does_not_mutate_input_callback_or_proposal():
 def test_production_callback_starts_from_pristine_state():
     condition=_AbortLaterPilot()
     gen,weight=anisotropic_pair(n=2,condition=condition)
-    report=tune(gen,weight,events=4,rounds=2,seed=112)
+    report=tune(gen,weight,attempts=4,rounds=2,seed=112)
     assert condition.calls==0
     assert report.injector.stopping_condition.calls==0
-    report.injector.generate(2,on_failure='raise',on_shortfall='raise')
+    report.injector.generate(events=2,on_failure='raise',on_shortfall='raise')
     assert report.injector.stopping_condition.calls==2
 
 
 def test_tuned_physical_declarations_cannot_be_lost_through_injector(tmp_path):
     gen=_injector(chain=False)
-    report=tune(gen,siren.injection.Weighter(gen),events=4,rounds=1,seed=113)
+    report=tune(gen,siren.injection.Weighter(gen),attempts=4,rounds=1,seed=113)
     with pytest.raises(siren.errors.NotSerializableError,match='tuning weighter'):
         pickle.dumps(report.injector)
     with pytest.raises(siren.errors.NotSerializableError,match='tuning weighter'):
         report.injector.save(str(tmp_path/'bare'))
     with pytest.raises(siren.errors.ConfigurationError,match='tuning weighter'):
         siren.injection.Weighter(report.injector)
-    event=report.injector.generate(1,on_failure='raise')[0]
+    event=report.injector.generate(events=1,on_failure='raise')[0]
     name=str(tmp_path/'physical')
     report.weighter.save(name)
     restored=siren.injection.Weighter();restored.load(name)
@@ -407,9 +410,9 @@ def test_tuned_physical_declarations_cannot_be_lost_through_injector(tmp_path):
 
 def test_tuned_injector_without_physical_declarations_still_archives(tmp_path):
     gen,weight=pair(tmp_path)
-    report=tune(gen,weight,events=8,rounds=1,seed=114)
+    report=tune(gen,weight,attempts=8,rounds=1,seed=114)
     name=str(tmp_path/'sampling')
-    event=report.injector.generate(1,on_failure='raise')[0]
+    event=report.injector.generate(events=1,on_failure='raise')[0]
     report.injector.save(name)
     loaded=siren.injection.Injector.load(name)
     assert siren.injection.Weighter(loaded)(event)==pytest.approx(report.weighter(event),rel=2e-12)
@@ -423,7 +426,7 @@ def test_invalid_native_generation_retains_diagnostic_culprit(tmp_path,density):
     gen=facade(tmp_path)
     gen.primary.distributions.append(BadDensity())
     weight=siren.injection.Weighter(gen)
-    event=gen.generate(1,on_failure='raise')[0]
+    event=gen.generate(events=1,on_failure='raise')[0]
     with pytest.raises(siren.errors.WeightCalculationError):weight(event)
     breakdown=weight.explain(event)
     assert math.isnan(breakdown.total)
@@ -439,12 +442,12 @@ def test_legacy_unbuilt_input_is_refused_without_compiling_it(tmp_path):
         primary_type=P.N4,primary_interactions=list(raw.GetPrimaryProcess().interactions.GetDecays()),
         primary_physical_distributions=[])
     with pytest.raises(siren.errors.ConfigurationError,match='Build the injector'):
-        tune(gen,weight,events=4,rounds=1,seed=115)
+        tune(gen,weight,attempts=4,rounds=1,seed=115)
     gen.number_of_events=9
 
 
 def test_tuned_python_stopping_callback_has_typed_archive_refusal(tmp_path):
     gen=_injector(chain=True)
-    report=tune(gen,siren.injection.Weighter(gen),events=4,rounds=1,seed=116)
+    report=tune(gen,siren.injection.Weighter(gen),attempts=4,rounds=1,seed=116)
     with pytest.raises(siren.errors.NotSerializableError,match='stopping condition'):
         report.weighter.save(str(tmp_path/'callback'))
