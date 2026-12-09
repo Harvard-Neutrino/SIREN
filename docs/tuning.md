@@ -30,7 +30,7 @@ enter failure counts. Explicit invalid expansion wiring is rejected by the compi
 from siren.tune import Plan
 
 result = simulation.run(
-    optimize=Plan(events=2000, rounds=5, seed=1729, min_weight=0.001),
+    optimize=Plan(attempts=2000, rounds=5, seed=1729, min_weight=0.001),
     on_failure="raise", on_shortfall="raise",
 )
 report = simulation.optimization_report
@@ -38,7 +38,7 @@ print(report.attempts, report.ess_trajectory)
 ```
 
 The Simulation must have an explicit production seed different from the pilot
-seed. Each pilot round makes exactly `events` attempts, including geometric
+seed. Each pilot round makes exactly `attempts` attempts, including geometric
 misses. Only production events enter Results and its attempt normalization.
 Pilot weights are evaluated after the whole batch, then discarded. Production
 uses a pristine clone of the original RNG and sampler state with fresh counters;
