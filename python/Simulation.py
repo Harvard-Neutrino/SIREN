@@ -18,15 +18,15 @@ class Simulation:
     Model-loader arguments belong in an explicit call or process_options.
     """
 
-    def __init__(self, *, events=None, detector, primary, secondaries=(), seed=None,
-                 event_factor=None, max_attempts=None, stopping_condition=None,
+    def __init__(self, *, attempts=None, events=None, detector, primary, secondaries=(),
+                 seed=None, event_factor=None, max_attempts=None, stopping_condition=None,
                  process_options=None, **legacy):
         from ._simulation_legacy import SLOTS, translate
         unknown = set(legacy) - SLOTS - {'n_events'}
         if unknown:
             key = sorted(unknown)[0]
             suggestions = difflib.get_close_matches(
-                key, ['events', 'detector', 'primary', 'secondaries', 'seed',
+                key, ['attempts', 'events', 'detector', 'primary', 'secondaries', 'seed',
                       'event_factor', 'max_attempts', 'process_options'] + list(SLOTS), n=1)
             hint = '; did you mean ' + suggestions[0] + '?' if suggestions else ''
             raise TypeError('Unknown Simulation argument: ' + key + hint)
@@ -35,8 +35,10 @@ class Simulation:
                 raise TypeError("Specify only events, not both events and n_events")
             warnings.warn('n_events is deprecated; use events', DeprecationWarning, stacklevel=2)
             events = legacy.pop('n_events')
-        if events is None:
-            raise TypeError('Simulation requires events=')
+        # A run makes exactly `attempts` attempts, or retries failed attempts
+        # until `events` events exist. See Injector.generate.
+        if (attempts is None) == (events is None):
+            raise TypeError('Simulation requires attempts= or events=, and not both')
         self._detector_model = load_detector(detector) if isinstance(detector, str) else detector
         self._process_metadata = ()
         if legacy or not isinstance(primary, Vertex):
@@ -46,6 +48,7 @@ class Simulation:
             raise TypeError('process_options belongs to a named interaction loader')
         self._primary = primary
         self._secondaries = tuple(secondaries)
+        self._attempts = attempts
         self._events = events
         self._seed = seed
         self._max_attempts = max_attempts
@@ -56,7 +59,8 @@ class Simulation:
         self._injector = self._weighter = self._last_results = None
 
     def _build_injector(self):
-        return Injector(events=self._events, detector=self._detector_model,
+        return Injector(attempts=self._attempts, events=self._events,
+                        detector=self._detector_model,
                         primary=self._primary, secondaries=self._secondaries,
                         seed=self._seed, max_attempts=self._max_attempts,
                         stopping_condition=self._stopping_condition)
@@ -69,7 +73,7 @@ class Simulation:
         """Generate a fresh run; strict production uses both policies='raise'."""
         injector = self._build_injector()
         weighter = self._build_weighter(injector)
-        results = generate(injector, weighter, events=self._events,
+        results = generate(injector, weighter, attempts=self._attempts, events=self._events,
                            on_shortfall=on_shortfall, on_failure=on_failure,
                            progress=progress, min_efficiency=min_efficiency)
         self._injector, self._weighter, self._last_results = injector, weighter, results
@@ -135,13 +139,19 @@ class Simulation:
     def phase_spaces(self):
         return self.injector.engine.GetPrimaryProcess().GetPhaseSpaceMap()
 
+    def _count(self):
+        """The count that ends a run, as written in the constructor."""
+        if self._attempts is not None:
+            return 'attempts={}'.format(self._attempts)
+        return 'events={}'.format(self._events)
+
     def describe(self):
-        print('Simulation: {} events, primary {}, {} secondary declarations'.format(
-            self._events, self.primary_type, len(self._secondaries)))
+        print('Simulation: {}, primary {}, {} secondary declarations'.format(
+            self._count(), self.primary_type, len(self._secondaries)))
 
     def __repr__(self):
-        return 'Simulation(events={}, primary={!r}, seed={!r})'.format(
-            self._events, self.primary_type, self._seed)
+        return 'Simulation({}, primary={!r}, seed={!r})'.format(
+            self._count(), self.primary_type, self._seed)
 
     def __getstate__(self):
         from .errors import NotSerializableError
