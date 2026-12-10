@@ -17,7 +17,7 @@ process.SetPhaseSpace(signature, inj.MultiChannelPhaseSpace(
 ```
 
 The [runnable archive example](../resources/examples/phase_space_archive.py)
-sets up a Majorana HNL dipole decay, generates and weights a batch, and reloads
+sets up a Dirac HNL dipole decay, generates and weights a batch, and reloads
 the injector and weighter. Run it with
 `python resources/examples/phase_space_archive.py`. It uses the C++ bindings
 `siren.injection._Injector` and `siren.injection._Weighter` directly, with a
