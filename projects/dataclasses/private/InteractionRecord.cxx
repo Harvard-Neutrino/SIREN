@@ -955,9 +955,7 @@ CrossSectionDistributionRecord::CrossSectionDistributionRecord(InteractionRecord
     target_type(record.signature.target_type),
     target_mass(record.target_mass),
     target_helicity(record.target_helicity),
-    // Models may condition sampling on distribution-set parameters, so
-    // SampleFinalState and FinalStateProbability must see the same record;
-    // Finalize merges these back key by key.
+    // Sampling and weighting must see the same parameters.
     interaction_parameters(record.interaction_parameters) {
 
     secondary_particles.reserve(record.signature.secondary_types.size());
