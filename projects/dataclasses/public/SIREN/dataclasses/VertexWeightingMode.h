@@ -19,7 +19,7 @@ namespace dataclasses {
 // decays at a fixed point -- InteractionProbability is meaningless.
 // A gamma-ray segment provides external bounds for the interaction
 // probability integral. This struct lets the user control which
-// factors are computed and where the integration bounds come from.
+// factors are computed.
 //
 // Note: even a Fixed vertex still charges the channel-selection
 // probability when multiple channels compete, because the injector
@@ -32,8 +32,7 @@ struct VertexWeightingMode {
     bool compute_interaction_probability = true;
     bool compute_position_probability = true;
 
-    // Where the integration bounds come from for the interaction
-    // probability integral.
+    // Intended source of the bounds for the interaction probability integral.
     enum class BoundSource {
         Geometry,      // Bounds from detector geometry intersections
         Distribution,  // Bounds from the vertex position distribution
@@ -41,6 +40,9 @@ struct VertexWeightingMode {
         // Mixed bounds (an externally supplied starting point combined with a geometry-derived end
         // point, as dk2nu neutrino propagation would need) are not represented by this enum.
     };
+    // TODO: not read by the weighter yet. The bounds always come from the
+    // injector's vertex distribution (PrimaryInjectionBounds /
+    // SecondaryInjectionBounds).
     BoundSource bound_source = BoundSource::Geometry;
 
     bool operator==(VertexWeightingMode const & o) const {
@@ -54,7 +56,7 @@ struct VertexWeightingMode {
 
     // ---- Named presets ----
 
-    // Standard propagation: particle travels through geometry,
+    // Standard propagation: particle travels through the detector,
     // interaction probability computed from cross section * density.
     // This is the default.
     static VertexWeightingMode Propagated() {
@@ -69,6 +71,8 @@ struct VertexWeightingMode {
 
     // External bounds: interaction probability computed but within
     // bounds provided by the distribution (e.g., gamma-ray segments).
+    // TODO: currently weights exactly like Propagated(), because bound_source
+    // is not read.
     static VertexWeightingMode ExternalBounds() {
         return {true, true, BoundSource::Distribution};
     }

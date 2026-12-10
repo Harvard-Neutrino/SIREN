@@ -1,6 +1,8 @@
-"""Native proposals, independent normalization, and archive continuation."""
+"""Proposals, independent normalization, and archive continuation."""
 import math
+import pathlib
 import pickle
+import runpy
 
 import pytest
 
@@ -170,10 +172,11 @@ def test_decay_mixture_matches_analytic_angular_density():
 
 @pytest.mark.parametrize('make_model, parent, mass', [
     (lambda: xs.HNLDecay(1.0, 1e-3, xs.HNLDecay.ChiralNature.Majorana), P.N4, 1.0),
+    (lambda: xs.HNLDipoleDecay(1.0, 1e-6, xs.HNLDipoleDecay.ChiralNature.Majorana), P.N4, 1.0),
     (lambda: xs.ElectroweakDecay({P.WPlus}), P.WPlus, 80.379),
-], ids=['HNLDecay', 'ElectroweakDecay'])
+], ids=['HNLDecay', 'HNLDipoleDecay', 'ElectroweakDecay'])
 def test_declared_cos_theta_densities_match_isotropic_proposal(make_model, parent, mass):
-    # Both decays are isotropic. With their declared per-cos(theta) measure the
+    # These decays are isotropic. With their declared per-cos(theta) measure the
     # physical density equals the isotropic proposal, so every weight is 1/n;
     # reading the density as per solid angle would give about 2.4/n.
     model = make_model()
@@ -248,6 +251,23 @@ def test_decay_archive_and_pickle_continue_rng_and_weights(tmp_path):
     assert archived_weight == pytest.approx(expected_snapshot_weight, rel=3e-12, abs=0)
 
 
+def test_archive_example_runs_and_closes(tmp_path, monkeypatch):
+    # The example writes its archives to the working directory.
+    example = (pathlib.Path(__file__).parents[2]
+               / 'resources' / 'examples' / 'phase_space_archive.py')
+    monkeypatch.chdir(tmp_path)
+    result = runpy.run_path(str(example))
+    n = result['N_EVENTS']
+    assert all(len(event.tree) == 1 for event in result['events'])
+    # The weights estimate one decay per parent. With the 0.3 / 0.7 mixture
+    # the standard deviation of the sum is 0.42 / sqrt(n).
+    assert sum(result['weights']) == pytest.approx(1.0, abs=4 * 0.42 / math.sqrt(n))
+    assert (tmp_path / 'decay.injector').exists()
+    assert (tmp_path / 'decay.siren_weighter').exists()
+    assert result['restored_injector'].InjectionAttempts() == n
+    assert result['restored_weight'] == result['weights'][0]
+
+
 def test_failed_load_preserves_live_configuration(tmp_path):
     generator, _ = decay_setup()
     twin = pickle.loads(pickle.dumps(generator))
@@ -278,7 +298,7 @@ def test_failed_weighter_load_keeps_live_weighter(tmp_path):
     assert [weighter.EventWeight(event) for event in events] == before
 
 
-def test_native_archive_rejects_live_stopping_callback(tmp_path):
+def test_archive_rejects_live_stopping_callback(tmp_path):
     generator, _ = decay_setup()
     generator.SetStoppingCondition(lambda *_: True)
     archive = tmp_path / 'existing.injector'
