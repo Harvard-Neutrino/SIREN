@@ -1101,6 +1101,13 @@ def SaveEvents(events,
     if gen_times is None:
         gen_times = [0.0] * len(events)
 
+    # A failed attempt returns an empty tree. It has no content to save and no
+    # weight, so drop it here together with its generation time. The attempt
+    # still counts in the weight normalization through the injector.
+    kept = [i for i, event in enumerate(events) if len(event.tree) > 0]
+    events = [events[i] for i in kept]
+    gen_times = [gen_times[i] for i in kept]
+
     # Resolve the HepMC3 weight policy up front so per-event central values are
     # computed exactly once (BEFORE any file is written) and shared by the native
     # file, the HepMC3 file, and the tabular datasets below. Under "auto" the
