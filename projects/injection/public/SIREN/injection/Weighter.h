@@ -33,6 +33,7 @@ namespace siren { namespace injection { class Injector; } }
 namespace siren { namespace injection { class PrimaryInjectionProcess; } }
 namespace siren { namespace injection { class SecondaryInjectionProcess; } }
 namespace siren { namespace injection { class PhysicalProcess; } }
+namespace siren { namespace interactions { class InteractionCollection; } }
 namespace siren { namespace math { class Vector3D; } }
 
 namespace siren {
@@ -49,17 +50,29 @@ private:
     std::shared_ptr<ProcessType> inj_process;
     std::vector<std::shared_ptr<typename ProcessType::InjectionType>> unique_gen_distributions;
     std::vector<std::shared_ptr<siren::distributions::WeightableDistribution>> unique_phys_distributions;
-    std::vector<std::shared_ptr<typename ProcessType::InjectionType>> cancelled_gen_distributions;
-    std::vector<std::shared_ptr<siren::distributions::WeightableDistribution>> cancelled_phys_distributions;
-    // Cancelled factors still constrain support. Names are diagnostic only.
+    // Distribution objects listed by both processes, with equal interactions.
+    // Their density is left out of both products but still constrains support.
+    std::vector<std::shared_ptr<typename ProcessType::InjectionType>> shared_distributions;
+    // Names of the shared distributions, for the weight breakdown.
     std::vector<std::string> cancelled_distribution_names;
+    // Interaction collections of the two processes when the shared
+    // distributions were found.
+    std::shared_ptr<siren::interactions::InteractionCollection> shared_gen_interactions;
+    std::shared_ptr<siren::interactions::InteractionCollection> shared_phys_interactions;
+    bool SharedDistributionsApply() const;
     std::shared_ptr<siren::detector::DetectorModel> detector_model;
     std::vector<std::shared_ptr<typename ProcessType::InjectionType>> const & GetInjectionDistributions();
     void Initialize();
-    bool MatchingInteractionContext() const;
     struct TransportInputs;
     TransportInputs BuildTransportInputs(
         siren::dataclasses::InteractionRecord const & record) const;
+    double InteractionDepthFromInputs(
+        std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds,
+        TransportInputs const & inputs) const;
+    double NormalizedPositionProbabilityFromInputs(
+        std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds,
+        TransportInputs const & inputs,
+        double total_interaction_depth) const;
     siren::dataclasses::PhaseSpaceConvention WeightingConvention(
         siren::dataclasses::InteractionRecord const & record) const;
     double PhysicalProbability(
@@ -80,8 +93,8 @@ public:
     double GenerationProbability(siren::dataclasses::InteractionTreeDatum const & datum) const;
     double EventWeight(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionTreeDatum const & datum) const;
     std::vector<std::string> const & GetCancelledDistributionNames() const {
-        static std::vector<std::string> const empty;
-        return MatchingInteractionContext() ? cancelled_distribution_names : empty;
+        static std::vector<std::string> const none;
+        return SharedDistributionsApply() ? cancelled_distribution_names : none;
     }
     std::shared_ptr<ProcessType> GetInjectionProcess() const { return inj_process; }
     ProcessWeighter(std::shared_ptr<siren::injection::PhysicalProcess> phys_process, std::shared_ptr<ProcessType> inj_process, std::shared_ptr<siren::detector::DetectorModel> detector_model);

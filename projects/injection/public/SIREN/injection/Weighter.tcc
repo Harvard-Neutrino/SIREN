@@ -52,6 +52,13 @@ double one_minus_exp_of_negative(double x) {
     }
 }
 
+// 1 - exp(-depth), with the linear limit for a small interaction depth.
+double interaction_probability_from_depth(double total_interaction_depth) {
+    if(total_interaction_depth < 1e-6)
+        return total_interaction_depth;
+    return one_minus_exp_of_negative(total_interaction_depth);
+}
+
 double log_one_minus_exp_of_negative(double x) {
     if(x < 1e-1) {
         return std::log(x) - x/2.0 + x*x/24.0 - x*x*x*x/2880.0;
@@ -72,12 +79,13 @@ double log_one_minus_exp_of_negative(double x) {
 // class ProcessWeighter
 //---------------
 
+// The shared distributions were found for the interactions that the two
+// processes held at Initialize. If either process has been given another
+// collection since, each side evaluates them again.
 template<typename ProcessType>
-bool ProcessWeighter<ProcessType>::MatchingInteractionContext() const {
-    auto const & gen_interactions = inj_process->GetInteractions();
-    auto const & phys_interactions = phys_process->GetInteractions();
-    return gen_interactions && phys_interactions
-        && (gen_interactions == phys_interactions || *gen_interactions == *phys_interactions);
+bool ProcessWeighter<ProcessType>::SharedDistributionsApply() const {
+    return inj_process->GetInteractions() == shared_gen_interactions
+        && phys_process->GetInteractions() == shared_phys_interactions;
 }
 
 template<typename ProcessType>
@@ -91,21 +99,29 @@ void ProcessWeighter<ProcessType>::Initialize() {
             }
         }
     }
-    bool const matching_interactions = MatchingInteractionContext();
+    // A distribution object listed by both processes has the same density on
+    // both sides, provided the two processes also have equal interactions. It
+    // is then evaluated once, in GenerationProbability, and left out of both
+    // products. Distinct objects are each evaluated on their own side, so a
+    // weight never depends on the equal() of a distribution.
+    auto const & gen_interactions = inj_process->GetInteractions();
+    auto const & phys_interactions = phys_process->GetInteractions();
+    bool const same_interactions = gen_interactions && phys_interactions
+        && (gen_interactions == phys_interactions || *gen_interactions == *phys_interactions);
     unique_gen_distributions = GetInjectionDistributions();
     unique_phys_distributions = phys_process->GetPhysicalDistributions();
+    shared_distributions.clear();
     cancelled_distribution_names.clear();
-    cancelled_gen_distributions.clear();
-    cancelled_phys_distributions.clear();
+    shared_gen_interactions = gen_interactions;
+    shared_phys_interactions = phys_interactions;
     for(typename std::vector<std::shared_ptr<typename ProcessType::InjectionType>>::reverse_iterator gen_it = unique_gen_distributions.rbegin();
             gen_it != unique_gen_distributions.rend(); ++gen_it) {
         for(std::vector<std::shared_ptr<siren::distributions::WeightableDistribution>>::reverse_iterator phys_it = unique_phys_distributions.rbegin();
                 phys_it != unique_phys_distributions.rend(); ++phys_it) {
-            if(matching_interactions && (*gen_it) && (*phys_it) && **gen_it == **phys_it
+            if(same_interactions && (*gen_it) && (*gen_it) == (*phys_it)
                     && !(*phys_it)->PhysicalDensityDiffers()) {
                 cancelled_distribution_names.push_back((*gen_it)->Name());
-                cancelled_gen_distributions.push_back(*gen_it);
-                cancelled_phys_distributions.push_back(*phys_it);
+                shared_distributions.push_back(*gen_it);
                 unique_gen_distributions.erase(std::next(gen_it).base());
                 unique_phys_distributions.erase(std::next(phys_it).base());
                 break;
@@ -183,12 +199,12 @@ ProcessWeighter<ProcessType>::BuildTransportInputs(
         std::move(total_cross_sections), total_decay_length};
 }
 
+// Interaction depth (dimensionless) between the two bounds.
 template<typename ProcessType>
-double ProcessWeighter<ProcessType>::InteractionDepth(
+double ProcessWeighter<ProcessType>::InteractionDepthFromInputs(
         std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds,
-        siren::dataclasses::InteractionRecord const & record) const {
+        TransportInputs const & inputs) const {
     using siren::detector::DetectorPosition;
-    auto inputs = BuildTransportInputs(record);
     return detector_model->GetInteractionDepthInCGS(
         inputs.intersections, DetectorPosition(std::get<0>(bounds)),
         DetectorPosition(std::get<1>(bounds)), inputs.targets,
@@ -196,16 +212,16 @@ double ProcessWeighter<ProcessType>::InteractionDepth(
 }
 
 template<typename ProcessType>
-double ProcessWeighter<ProcessType>::InteractionProbability(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionRecord const & record) const {
-    double total_interaction_depth = InteractionDepth(bounds, record);
+double ProcessWeighter<ProcessType>::InteractionDepth(
+        std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds,
+        siren::dataclasses::InteractionRecord const & record) const {
+    return InteractionDepthFromInputs(bounds, BuildTransportInputs(record));
+}
 
-    double interaction_probability;
-    if(total_interaction_depth < 1e-6) {
-        interaction_probability = total_interaction_depth;
-    } else {
-        interaction_probability = one_minus_exp_of_negative(total_interaction_depth);
-    }
-    return interaction_probability;
+// Probability to interact or decay between the bounds: 1 - exp(-depth).
+template<typename ProcessType>
+double ProcessWeighter<ProcessType>::InteractionProbability(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionRecord const & record) const {
+    return interaction_probability_from_depth(InteractionDepth(bounds, record));
 }
 
 template<typename ProcessType>
@@ -227,13 +243,20 @@ template<typename ProcessType>
 double ProcessWeighter<ProcessType>::NormalizedPositionProbability(
         std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds,
         siren::dataclasses::InteractionRecord const & record) const {
-    using siren::detector::DetectorPosition;
     auto inputs = BuildTransportInputs(record);
+    return NormalizedPositionProbabilityFromInputs(
+        bounds, inputs, InteractionDepthFromInputs(bounds, inputs));
+}
 
-    double total_interaction_depth = detector_model->GetInteractionDepthInCGS(
-        inputs.intersections, DetectorPosition(std::get<0>(bounds)),
-        DetectorPosition(std::get<1>(bounds)), inputs.targets,
-        inputs.total_cross_sections, inputs.total_decay_length);
+// Density of the vertex position along the path (m^-1), given an interaction
+// between the bounds. total_interaction_depth is the depth between the bounds.
+template<typename ProcessType>
+double ProcessWeighter<ProcessType>::NormalizedPositionProbabilityFromInputs(
+        std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds,
+        TransportInputs const & inputs,
+        double total_interaction_depth) const {
+    using siren::detector::DetectorPosition;
+
     double traversed_interaction_depth = detector_model->GetInteractionDepthInCGS(
         inputs.intersections, DetectorPosition(std::get<0>(bounds)),
         inputs.vertex, inputs.targets, inputs.total_cross_sections,
@@ -278,15 +301,22 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
 
     double physical_probability = 1.0;
     auto mode = phys_process->GetWeightingMode();
-    if (mode.compute_interaction_probability) {
-        double probability = InteractionProbability(bounds, record);
-        if (factors) factors->interaction_prob = probability;
-        physical_probability *= probability;
-    }
-    if (mode.compute_position_probability) {
-        double probability = NormalizedPositionProbability(bounds, record);
-        if (factors) factors->position_prob = probability;
-        physical_probability *= probability;
+    if (mode.compute_interaction_probability || mode.compute_position_probability) {
+        // Both transport factors use the same cross sections, intersections
+        // and total interaction depth, so these are computed once.
+        TransportInputs inputs = BuildTransportInputs(record);
+        double total_interaction_depth = InteractionDepthFromInputs(bounds, inputs);
+        if (mode.compute_interaction_probability) {
+            double probability = interaction_probability_from_depth(total_interaction_depth);
+            if (factors) factors->interaction_prob = probability;
+            physical_probability *= probability;
+        }
+        if (mode.compute_position_probability) {
+            double probability = NormalizedPositionProbabilityFromInputs(
+                bounds, inputs, total_interaction_depth);
+            if (factors) factors->position_prob = probability;
+            physical_probability *= probability;
+        }
     }
     physical_probability *= ProcessFinalStateProbability(
         detector_model, *phys_process, record, convention);
@@ -302,15 +332,14 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
     if(!std::isfinite(physical_probability))
         return physical_probability;
 
-    bool const cancel_physical = MatchingInteractionContext();
-    for(auto const & distribution : cancelled_phys_distributions) {
-        double density = distribution->PhysicalDensity(detector_model, phys_process->GetInteractions(), record);
-        if(density < 0.0 || !std::isfinite(density))
-            return density;
-        if(!cancel_physical)
+    // Needed only if a process was given other interactions after Initialize.
+    if(!SharedDistributionsApply()) {
+        for(auto const & distribution : shared_distributions) {
+            double density = distribution->PhysicalDensity(detector_model, phys_process->GetInteractions(), record);
+            if(density < 0.0 || !std::isfinite(density))
+                return density;
             physical_probability *= density;
-        else if(density == 0.0)
-            physical_probability = 0.0;
+        }
     }
     if(normalization < 0.0 || !std::isfinite(normalization))
         return normalization;
@@ -341,12 +370,14 @@ double ProcessWeighter<ProcessType>::GenerationProbability(
     }
     if(!std::isfinite(gen_probability))
         return gen_probability;
-    bool const cancel_generation = MatchingInteractionContext();
-    for(auto const & distribution : cancelled_gen_distributions) {
+    // A shared distribution is not multiplied in. A zero density still means
+    // that this injector cannot produce the event.
+    bool const shared = SharedDistributionsApply();
+    for(auto const & distribution : shared_distributions) {
         double density = distribution->GenerationProbability(detector_model, inj_process->GetInteractions(), datum.record);
         if(density < 0.0 || !std::isfinite(density))
             return density;
-        if(!cancel_generation)
+        if(!shared)
             gen_probability *= density;
         else if(density == 0.0)
             gen_probability = 0.0;

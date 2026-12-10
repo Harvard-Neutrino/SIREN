@@ -889,7 +889,8 @@ TEST(ConcreteInteractionSelection, SecondaryExplanationUsesOnlyEnabledTransport)
         secondary_decay->transport_queries = 0;
         auto scalar = weighter.EventWeight(tree);
         auto scalar_queries = secondary_decay->transport_queries;
-        EXPECT_EQ(scalar_queries, propagated ? 2u : 0u);
+        // Both transport factors use one query of the decay length.
+        EXPECT_EQ(scalar_queries, propagated ? 1u : 0u);
         secondary_decay->transport_queries = 0;
         auto breakdown = weighter.EventWeightWithBreakdown(tree);
         EXPECT_DOUBLE_EQ(breakdown.total, scalar);
