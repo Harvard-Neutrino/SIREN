@@ -639,6 +639,14 @@ class SIREN_Controller:
                    save_int_probs=False,save_int_params=False,save_survival_probs=False,
                    verbose=True, hepmc3=False, hepmc3_weights="auto", hepmc3_gzip=False):
 
+        # A failed attempt returns an empty tree. It has no content to save and
+        # no weight, so only the events below are written. The attempt still
+        # counts in the weight normalization through the injector.
+        kept = [i for i, event in enumerate(self.events) if len(event.tree) > 0]
+        events = [self.events[i] for i in kept]
+        gen_times = [self.gen_times[i] for i in kept]
+        global_times = [self.global_times[i] for i in kept]
+
         # Resolve the HepMC3 weight policy up front so per-event central values are
         # computed exactly once (BEFORE any file is written) and reused by the native
         # file, the HepMC3 file, and the tabular datasets below. Under "auto" the
@@ -647,10 +655,10 @@ class SIREN_Controller:
         hepmc3_state = "unweighted"
         if hepmc3 or siren_events:
             hepmc3_cv, hepmc3_state = _util.resolve_hepmc3_weight_policy(
-                self.events, hepmc3_weights, getattr(self, "weighter", None))
+                events, hepmc3_weights, getattr(self, "weighter", None))
 
         if siren_events:
-            _dataclasses.SaveInteractionTrees(self.events, filename)
+            _dataclasses.SaveInteractionTrees(events, filename)
         if hepmc3:
             from . import hepmc3 as _hepmc3
             opts = _hepmc3.HepMC3WriterOptions()
@@ -668,7 +676,7 @@ class SIREN_Controller:
             out = filename + ".hepmc3"
             if hepmc3_gzip and not out.endswith(".gz"):
                 out = out + ".gz"
-            _hepmc3.SaveInteractionTreesAsHepMC3(self.events, out, opts)
+            _hepmc3.SaveInteractionTreesAsHepMC3(events, out, opts)
         # A dictionary containing each dataset we'd like to save
         datasets = {
             "event_weight":[], # weight of entire event
@@ -693,8 +701,8 @@ class SIREN_Controller:
         }
         if save_int_probs: datasets["int_probs"] = []
         if save_survival_probs: datasets["survival_probs"] = []
-        for ie, event in enumerate(self.events):
-            if verbose: print("Saving Event %d/%d  " % (ie, len(self.events)), end="\r")
+        for ie, event in enumerate(events):
+            if verbose: print("Saving Event %d/%d  " % (ie, len(events)), end="\r")
             t0 = time.time()
             if hepmc3_cv is not None:
                 datasets["event_weight"].append(hepmc3_cv[ie])  # reuse the CV computed above
@@ -705,8 +713,8 @@ class SIREN_Controller:
             if save_survival_probs:
                 datasets["survival_probs"].append(self.weighter.GetSurvivalProbabilities(event)if hasattr(self,"weighter") else [])
             datasets["event_weight_time"].append(time.time()-t0)
-            datasets["event_gen_time"].append(self.gen_times[ie])
-            datasets["event_global_time"].append(self.global_times[ie])
+            datasets["event_gen_time"].append(gen_times[ie])
+            datasets["event_global_time"].append(global_times[ie])
             # add empty lists for each per interaction dataset
             for k in ["vertex",
                       "vertex_time",
