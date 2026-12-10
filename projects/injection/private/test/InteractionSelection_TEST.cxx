@@ -110,6 +110,18 @@ protected:
     }
 };
 
+// Injector that reports one completed attempt, for tests that weight a
+// record built by hand. The weight is normalized by the attempt count.
+class OneAttemptInjector final : public siren::injection::Injector {
+public:
+    template<typename... Args>
+    explicit OneAttemptInjector(Args &&... args)
+        : Injector(std::forward<Args>(args)...) {
+        injection_attempts = 1;
+        injected_events = 1;
+    }
+};
+
 class RetryableFailureInjector final : public siren::injection::Injector {
 public:
     RetryableFailureInjector(
@@ -743,7 +755,7 @@ TEST(CoreAtRest, FixedWeightExplanationSkipsTransportQueries) {
         std::vector<std::shared_ptr<siren::interactions::Decay>>{decay});
     auto process = SelectionProcess(interactions);
     process->SetWeightingMode(VertexWeightingMode::Fixed());
-    auto injector = std::make_shared<siren::injection::Injector>(
+    auto injector = std::make_shared<OneAttemptInjector>(
         1, detector, process, std::make_shared<siren::utilities::SIREN_random>(71));
     auto physical = std::make_shared<siren::injection::PhysicalProcess>(
         ParticleType::NuMu, interactions);
@@ -835,7 +847,7 @@ TEST(ConcreteInteractionSelection, SecondaryExplanationUsesOnlyEnabledTransport)
     secondary->AddSecondaryInjectionDistribution(std::make_shared<SecondaryPosition>());
     secondary->SetWeightingMode(VertexWeightingMode::Fixed());
 
-    auto injector = std::make_shared<siren::injection::Injector>(
+    auto injector = std::make_shared<OneAttemptInjector>(
         1, detector, primary,
         std::vector<std::shared_ptr<SecondaryInjectionProcess>>{secondary},
         std::make_shared<siren::utilities::SIREN_random>(71));

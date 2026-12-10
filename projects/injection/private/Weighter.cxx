@@ -222,6 +222,8 @@ EventWeightBreakdown Weighter::PoolEventWeight(
     //   w = 1 / sum_i [ N_i * prod_d p_gen(i, d) / prod_d p_phys(i, d) ]
     //
     // N_i is injector i's attempt count and d runs over the tree's vertices.
+    // An injector with N_i = 0 adds nothing; the weight is undefined if every
+    // injector that can produce the tree has N_i = 0.
     // The physical interaction and position probabilities depend on each
     // injector's bounds. The position density's normalization equals the
     // interaction probability, so their product is the unnormalized position
@@ -241,15 +243,14 @@ EventWeightBreakdown Weighter::PoolEventWeight(
     double inv_weight = 0.0;
     bool zero_weight = false;
     bool any_generating = false;
+    // First injector that could produce the tree but has made no attempt.
+    std::string idle_injector;
     for(unsigned int idx = 0; idx < injectors.size() && !tree.tree.empty(); ++idx) {
         std::string const injector_name = "injector " + std::to_string(idx);
-        // Before generation starts, the configured event count stands in for
-        // the attempt count.
-        double generation = injectors[idx]->InjectionAttempts();
-        if(generation == 0)
-            generation = injectors[idx]->EventsToInject();
-        if(generation == 0)
-            reject(injector_name + " has no attempts and no events to inject");
+        // N_i is the attempt count of the run that produced the events. An
+        // injector that has made no attempt adds nothing to the sum.
+        double const attempts = injectors[idx]->InjectionAttempts();
+        double generation = 1.0;  // product of the generation densities
         double physical = 1.0;
         std::size_t const first_vertex = breakdown.vertices.size();
         bool zero_generation_density = false;
@@ -284,7 +285,12 @@ EventWeightBreakdown Weighter::PoolEventWeight(
                    + ": " + std::to_string(generation));
             invalid_generation_density = true;
         }
-        if(generation == 0.0 || invalid_generation_density) {
+        if(attempts == 0 && generation > 0.0 && !invalid_generation_density) {
+            if(idle_injector.empty())
+                idle_injector = injector_name;
+            breakdown.vertices.back().flags.push_back("injector has made no attempts");
+        }
+        if(generation == 0.0 || invalid_generation_density || attempts == 0) {
             for(std::size_t v = first_vertex; v < breakdown.vertices.size(); ++v) {
                 auto & factors = breakdown.vertices[v];
                 factors.physical = factors.interaction_prob = factors.position_prob =
@@ -329,16 +335,20 @@ EventWeightBreakdown Weighter::PoolEventWeight(
             zero_weight = true;
             continue;
         }
-        inv_weight += generation / physical;
+        inv_weight += attempts * generation / physical;
         if(!std::isfinite(inv_weight)) {
             breakdown.vertices.back().flags.push_back("inverse weight overflow");
             reject("inverse weight overflow at " + injector_name + values.str());
         }
     }
     if(!tree.tree.empty() && !any_generating) {
-        if(!breakdown.vertices.empty())
-            breakdown.vertices.back().flags.push_back("no injector can produce this event");
-        reject("no injector can produce this event");
+        if(!idle_injector.empty()) {
+            reject(idle_injector + " has made no attempts, so the weight has no normalization");
+        } else {
+            if(!breakdown.vertices.empty())
+                breakdown.vertices.back().flags.push_back("no injector can produce this event");
+            reject("no injector can produce this event");
+        }
     }
 
     double weight = zero_weight ? 0.0 : 1.0 / inv_weight;
