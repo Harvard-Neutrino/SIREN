@@ -203,6 +203,9 @@ WeighterGuardFixture BuildWeighterGuardFixture(unsigned int events_to_inject,
             events_to_inject, detector_model, primary_inj,
             std::vector<std::shared_ptr<siren::injection::SecondaryInjectionProcess>>{},
             random);
+    // The weight is normalized by attempts, so stand in for a finished run.
+    std::static_pointer_cast<AttemptCountInjector>(injector)->SetCounts(
+        events_to_inject, events_to_inject);
 
     std::shared_ptr<siren::injection::Weighter> weighter =
         std::make_shared<siren::injection::Weighter>(
@@ -226,9 +229,8 @@ WeighterGuardFixture BuildWeighterGuardFixture(unsigned int events_to_inject,
 
 } // namespace
 
-// generation_probability <= 0 (here: EventsToInject() == 0, the realized-count
-// seed used before any generation) must raise WeightCalculationError rather
-// than let the reciprocal in EventWeight blow up silently.
+// An injector that has made no attempt provides no normalization, so the
+// weight must raise WeightCalculationError.
 TEST(WeighterGuards, GenerationProbabilityNonpositiveThrowsWeightCalculationError) {
     WeighterGuardFixture fixture = BuildWeighterGuardFixture(
         /*events_to_inject=*/0);
@@ -370,7 +372,8 @@ TEST(WeighterGuards, CancelledDistributionsRetainSupportAndValidation) {
 
 TEST(WeighterGuards, ZeroPhysicalProbabilityDoesNotHideInvalidPooledInjector) {
     auto first = BuildWeighterGuardFixture(1, 0.0);
-    auto second = BuildWeighterGuardFixture(0, 0.0);
+    // The second injector reports a negative generation density.
+    auto second = BuildWeighterGuardFixture(1, 0.0, -1.0);
     Weighter pooled({first.injector, second.injector},
                     first.weighter->GetDetectorModel(),
                     first.weighter->GetPrimaryPhysicalProcess());
@@ -468,7 +471,8 @@ TEST(WeighterBreakdown, PooledInverseWeightOverflowProducesNaN) {
 
 TEST(WeighterBreakdown, ZeroSupportDoesNotHideInvalidPooledInjector) {
     auto first = BuildWeighterGuardFixture(1, 0.0);
-    auto second = BuildWeighterGuardFixture(0, 0.0);
+    // The second injector reports a negative generation density.
+    auto second = BuildWeighterGuardFixture(1, 0.0, -1.0);
     Weighter pooled({first.injector, second.injector},
                     first.weighter->GetDetectorModel(),
                     first.weighter->GetPrimaryPhysicalProcess());
