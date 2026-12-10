@@ -94,6 +94,9 @@ typedef ProcessWeighter<siren::injection::SecondaryInjectionProcess> SecondaryPr
 // One tree vertex's weight factors, recorded for diagnostics. generation and
 // physical are the per-datum factors consumed by the weight. Skipped physical
 // factors are NaN and flagged. Disabled transport factors are unity.
+// For an injector with no usable proposal, the channel convention and the
+// cancelled names are still recorded, but channel densities are flagged as
+// not evaluated.
 struct VertexWeightFactors {
     int injector_index = 0;
     int depth = 0;

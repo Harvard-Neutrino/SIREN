@@ -11,6 +11,9 @@ namespace siren {
 namespace injection {
 namespace detail {
 
+// Relative tolerance on the parent energy, so that beam rows with rounded
+// energies still count as on shell. The decay frame uses the declared mass and
+// three-momentum; the record keeps its own energy for upstream densities.
 constexpr double kOnShellEnergyTolerance = 2e-5;
 
 inline bool OnShellParentValid(siren::dataclasses::InteractionRecord const & record) {
