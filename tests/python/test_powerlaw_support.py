@@ -229,7 +229,8 @@ def test_pooled_spatial_support_skips_undefined_physical_factors(detector, model
         breakdown = pooled.EventWeightWithBreakdown(event)
         assert breakdown.total == weight
         assert breakdown.vertices[0].generation == 0
-        assert "PowerLaw" in breakdown.vertices[0].cancelled
+        # The physical process holds its own PowerLaw object, so it is not shared.
+        assert "PowerLaw" not in breakdown.vertices[0].cancelled
         assert math.isnan(breakdown.vertices[0].physical)
         assert any("physical factors not evaluated" in flag
                    for flag in breakdown.vertices[0].flags)
