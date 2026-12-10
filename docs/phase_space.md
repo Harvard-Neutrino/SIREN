@@ -57,8 +57,8 @@ Three points follow from this:
   that drew the position. A table of external points has density one. A
   geometric sampler, such as `SphereVolumePositionDistribution`, has a density
   per unit volume. With `Fixed()` no physical position factor balances it, so
-  list the same distribution in the physical process. The two then cancel, as
-  in the example.
+  list the same distribution object in the physical process, as the example
+  does. It is then left out of both sides.
 
 A third preset, `ExternalBounds()`, is not implemented yet and currently
 behaves like `Propagated()`.
@@ -91,15 +91,16 @@ returns an empty tree, and `GetFailureLedger()` records the reason. The failed
 draw is not replaced. Weights are normalized by the number of attempts,
 including failed ones. Generate the whole batch before weighting it, because
 the weights change while the attempt count grows. An empty tree cannot be
-weighted.
+weighted. `SaveEvents` skips empty trees.
 
 Several injectors can be pooled in one weighter. An injector whose generation
 density is zero at an event contributes nothing to that event's weight. An
-error is raised only if no injector could have produced the event.
+injector that has made no attempt adds nothing to the weight. If no injector
+with attempts could have produced the event, an error is raised.
 
-Matching physical and injection distributions cancel only when the interaction
-collections also match. Equal position distributions can have different
-densities when their interaction rates differ.
+A distribution object listed in both processes, with equal interactions, is
+evaluated once and left out of both sides of the weight. Two separate objects
+are each evaluated on their own side, even if they are equal.
 
 For a parent at rest, the built-in fixed, cone and isotropic direction
 distributions assign probability one to its single momentum.

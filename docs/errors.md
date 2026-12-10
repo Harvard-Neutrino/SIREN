@@ -24,10 +24,11 @@ density.
 <a id="weight-calc"></a>
 ## Weight calculation errors
 
-`WeightCalculationError` is raised when no injector could have produced an
-event, when a probability is negative or nonfinite, when the event is an empty
-failed tree, or when the weight overflows. A zero physical density is valid and
-gives weight zero. `EventWeightWithBreakdown` reports an unusable total as NaN.
+`WeightCalculationError` is raised when no injector with attempts could have
+produced an event, when a probability is negative or nonfinite, when the event
+is an empty failed tree, or when the weight overflows. A zero physical density
+is valid and gives weight zero. `EventWeightWithBreakdown` reports an unusable
+total as NaN.
 
 <a id="injection-failure"></a>
 ## Injection failures
