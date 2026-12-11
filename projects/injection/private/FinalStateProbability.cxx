@@ -17,11 +17,28 @@
 #include "SIREN/dataclasses/InteractionSignature.h"      // for Int...
 #include "SIREN/detector/DetectorModel.h"                   // for Ear...
 
+// The final-state factor of an event weight at one vertex.
+//
+// At a vertex the primary can undergo one of several interactions: each
+// (model, signature) pair available there is a candidate, with a rate (see
+// InteractionCandidate). The final-state factor for a record is
+//
+//     P(signature) * p(final state | signature),
+//
+// where P(signature) = (rate of the candidates with the record's signature)
+// / (rate of all candidates), and p is a density in the final-state variables.
+// A density is only defined with respect to a set of variables, here a
+// PhaseSpaceConvention (topology and measure). The injection and physical
+// densities are both expressed in one common convention before their ratio
+// is taken.
+
 namespace siren {
 namespace injection {
 
 namespace {
 
+// Express a model's density in the `target` convention. Raises if the
+// topologies differ or the measures have no known conversion.
 double ConvertFinalStateDensity(
     double density,
     siren::dataclasses::PhaseSpaceTopology source_topology,
@@ -39,52 +56,15 @@ double ConvertFinalStateDensity(
         density, source_measure, target.measure, source_topology, record);
 }
 
-void MergeConvention(
-    PhaseSpaceConvention & result,
-    bool & found,
-    siren::dataclasses::PhaseSpaceTopology topology,
-    siren::dataclasses::PhaseSpaceMeasure const & measure)
-{
-    if (!found) {
-        result.topology = topology;
-        result.measure = measure;
-        found = true;
-        return;
-    }
-    if (result.topology == topology && result.measure == measure) return;
-
-    if (result.topology == topology &&
-        PhaseSpaceDensityConvertible(
-            topology, result.measure, measure)) {
-        result.measure = measure;
-        return;
-    }
-    if (result.topology == topology &&
-        PhaseSpaceDensityConvertible(
-            topology, measure, result.measure)) {
-        return;
-    }
-
-    std::ostringstream oss;
-    oss << "Multiple interaction models match one signature but declare "
-        << "different final-state conventions ("
-        << siren::dataclasses::PhaseSpaceTopologyName(result.topology) << "/"
-        << siren::dataclasses::PhaseSpaceMeasureName(result.measure) << " and "
-        << siren::dataclasses::PhaseSpaceTopologyName(topology) << "/"
-        << siren::dataclasses::PhaseSpaceMeasureName(measure)
-        << "); there is no common pointwise density measure "
-        << "[siren-docs: errors#measure-compat]";
-    throw siren::utilities::MeasureCompatibilityError(oss.str());
-}
-
-// The interaction candidates at a vertex, with the total rate and the rate of
-// those matching the record's signature. Enumerating candidates traverses the
-// geometry, so each probability enumerates them once.
+// The interaction candidates at a vertex and their summed rates. Enumerating
+// candidates traverses the geometry, so each probability enumerates them once.
 struct CandidateRates {
     std::vector<detail::InteractionCandidate> candidates;
-    double total = 0.0;
-    double selected = 0.0;
+    double total = 0.0;     // sum of the rates of all candidates
+    double selected = 0.0;  // sum over candidates with the record's signature
 };
+
+// Enumerate the candidates at the record's vertex and sum their rates.
 
 CandidateRates AccumulateRates(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
@@ -103,8 +83,10 @@ CandidateRates AccumulateRates(
     return rates;
 }
 
-// The rate-weighted FinalStateProbability of the candidates matching the
-// record's signature, in `convention`.
+// Sum of rate * density over the candidates with the record's signature, with
+// each model's density expressed in `convention`. Not normalized: divide by
+// the total rate for P(signature) * p(final state | signature), or by the
+// selected rate for p(final state | signature).
 double RateWeightedFinalStateProbability(
     std::vector<detail::InteractionCandidate> const & candidates,
     siren::dataclasses::InteractionRecord const & record,
@@ -140,6 +122,9 @@ double RateWeightedFinalStateProbability(
     return selected_final_state;
 }
 
+// P(signature) * p(final state | signature) for the record. With a proposal
+// (`phase_space` not null) the density is the proposal's; otherwise it is the
+// rate-weighted density of the interaction models.
 double RateWeightedProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     CandidateRates const & rates,
@@ -157,21 +142,34 @@ double RateWeightedProbability(
         / rates.total;
 }
 
+// One convention in which every model that can produce the record's
+// signature can express its density. Raises if the models declare conventions
+// with no common measure. Returns an unspecified convention if no model
+// produces the signature.
 PhaseSpaceConvention SelectedFinalStateConvention(
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record)
 {
     PhaseSpaceConvention result;
-    bool found = false;
+    bool any_model = false;
+    // Combine one model's declared convention with those seen so far.
+    auto include = [&](siren::dataclasses::PhaseSpaceTopology topology,
+                       siren::dataclasses::PhaseSpaceMeasure const & measure) {
+        PhaseSpaceConvention declared;
+        declared.topology = topology;
+        declared.measure = measure;
+        result = any_model
+            ? ResolveCommonFinalStateConvention(result, declared) : declared;
+        any_model = true;
+    };
 
     for (auto const & decay : interactions->GetDecays()) {
         for (auto const & signature :
              decay->GetPossibleSignaturesFromParent(
                  record.signature.primary_type)) {
             if (signature != record.signature) continue;
-            MergeConvention(
-                result, found, decay->TopologyForSignature(signature),
-                decay->MeasureForSignature(signature));
+            include(decay->TopologyForSignature(signature),
+                    decay->MeasureForSignature(signature));
         }
     }
     for (auto const & target_xs : interactions->GetCrossSectionsByTarget()) {
@@ -180,10 +178,8 @@ PhaseSpaceConvention SelectedFinalStateConvention(
                  cross_section->GetPossibleSignaturesFromParents(
                      record.signature.primary_type, target_xs.first)) {
                 if (signature != record.signature) continue;
-                MergeConvention(
-                    result, found,
-                    cross_section->TopologyForSignature(signature),
-                    cross_section->MeasureForSignature(signature));
+                include(cross_section->TopologyForSignature(signature),
+                        cross_section->MeasureForSignature(signature));
             }
         }
     }
@@ -192,6 +188,8 @@ PhaseSpaceConvention SelectedFinalStateConvention(
 
 } // anonymous namespace
 
+// Of two conventions with the same topology, return the one into which the
+// other's density can be converted. Raises if neither conversion exists.
 PhaseSpaceConvention ResolveCommonFinalStateConvention(
     PhaseSpaceConvention const & first,
     PhaseSpaceConvention const & second)
@@ -232,15 +230,15 @@ PhaseSpaceConvention ResolveCommonFinalStateConvention(
 
 namespace {
 
+// p(final state | signature) from the interaction models, in `convention`.
 double SelectedFinalStateProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record,
     PhaseSpaceConvention const & convention)
 {
-    // For one matching model, preserve the historical exact direct-density
-    // path. For several models sharing one signature, condition on that
-    // signature and return their rate-weighted density mixture.
+    // If one model produces the signature, its density is the answer and no
+    // rates are needed. If several do, the answer is their rate-weighted mean.
     std::size_t matching_count = 0;
     double direct_density = 0.0;
     if (interactions->HasDecays()) {
@@ -298,6 +296,8 @@ double SelectedFinalStateProbability(
 
 } // anonymous namespace
 
+// P(signature): the rate of the candidates with the record's signature over
+// the rate of all candidates. Zero if there is no candidate.
 double ChannelSelectionProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
@@ -308,6 +308,10 @@ double ChannelSelectionProbability(
     return rates.selected / rates.total;
 }
 
+// P(signature) for a vertex whose position is given. One if at most one
+// candidate exists, so that a single decay or scattering needs no rate.
+// Raises where ChannelSelectionProbability would return zero or a non-finite
+// value.
 double FixedVertexChannelSelectionProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
@@ -322,8 +326,7 @@ double FixedVertexChannelSelectionProbability(
         return 1.0;
     }
 
-    // Multiple channels compete: fail loud rather than silently returning a
-    // wrong factor.
+    // Several candidates compete, so the factor needs a valid total rate.
     if (total_rate <= 0.0) {
         throw siren::utilities::WeightCalculationError(
             "FixedVertexChannelSelectionProbability: total interaction rate is "
@@ -341,6 +344,8 @@ double FixedVertexChannelSelectionProbability(
     return probability;
 }
 
+// P(signature) * p(final state | signature) from the interaction models.
+// Applies to decays as well as cross sections.
 double CrossSectionProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
@@ -351,6 +356,7 @@ double CrossSectionProbability(
     return RateWeightedProbability(detector_model, rates, record, nullptr, convention);
 }
 
+// The same, with the density taken from a proposal.
 double CrossSectionProbabilityWithPhaseSpace(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
@@ -362,6 +368,8 @@ double CrossSectionProbabilityWithPhaseSpace(
     return RateWeightedProbability(detector_model, rates, record, &phase_space, convention);
 }
 
+// The convention of a process's final-state density for this record: that of
+// its proposal if it has one, otherwise that of its interaction models.
 PhaseSpaceConvention ProcessFinalStateConvention(
     PhysicalProcess const & process,
     siren::dataclasses::InteractionRecord const & record)
@@ -372,6 +380,9 @@ PhaseSpaceConvention ProcessFinalStateConvention(
     return SelectedFinalStateConvention(process.GetInteractions(), record);
 }
 
+// The final-state factor of a process in the weight, in `convention`. A
+// propagated vertex uses the rates at the vertex. A fixed vertex multiplies
+// the density by FixedVertexChannelSelectionProbability.
 double ProcessFinalStateProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     PhysicalProcess const & process,
@@ -393,6 +404,9 @@ double ProcessFinalStateProbability(
         detector_model, interactions, record);
 }
 
+// The final-state factor with which the injector generated the record, in the
+// process's own convention. Always uses the rates at the vertex, as the
+// injector does when it selects the interaction.
 double ProcessGenerationProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     PhysicalProcess const & process,
