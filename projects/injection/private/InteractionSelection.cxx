@@ -41,7 +41,7 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
         record.interaction_vertex[2]);
     siren::geometry::Geometry::IntersectionList intersections;
     std::set<siren::dataclasses::ParticleType> available_targets;
-    // Decay rates do not depend on material. In particular, long-lived
+    // Decays do not depend on material. In particular, long-lived
     // particles can decay outside the finite detector hierarchy; querying
     // material intersections there is unnecessary and can lose precision.
     if (interactions->HasCrossSections()) {
@@ -103,8 +103,6 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
         && record.primary_momentum[2] == 0.0
         && record.primary_momentum[3] == 0.0;
     if (interactions->HasDecays()) {
-        double decay_target_mass = detector_model->GetTargetMass(
-            siren::dataclasses::ParticleType::Decay);
         for (auto const & decay : interactions->GetDecays()) {
             for (auto const & signature :
                  decay->GetPossibleSignaturesFromParent(
@@ -112,7 +110,7 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
                 candidate_record.signature = signature;
                 candidates.push_back(InteractionCandidate{
                     signature,
-                    decay_target_mass,
+                    0.0,  // a decay has no target
                     at_rest ? decay->TotalDecayWidth(candidate_record)
                         : 1.0 / (decay->TotalDecayLength(candidate_record)
                            / siren::utilities::Constants::cm),
@@ -123,19 +121,20 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
 
     double scale = 0.0;
     for (auto const & candidate : candidates) {
-        if (!std::isfinite(candidate.rate) || candidate.rate < 0.0) {
+        if (!std::isfinite(candidate.interaction_density) || candidate.interaction_density < 0.0) {
             throw siren::utilities::ConfigurationError(
-                "Interaction rates must be finite and nonnegative "
+                "Interaction densities must be finite and nonnegative "
                 "[siren-docs: errors#configuration]");
         }
-        scale = std::max(scale, candidate.rate);
+        scale = std::max(scale, candidate.interaction_density);
     }
-    // At rest, only width ratios matter; scale them to avoid underflow.
+    // At rest the values are decay widths. Only their ratios are used, so
+    // scale them to the largest to avoid underflow.
     if (at_rest && scale > 0.0) {
-        for (auto & candidate : candidates) candidate.rate /= scale;
+        for (auto & candidate : candidates) candidate.interaction_density /= scale;
     }
     candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
-        [](InteractionCandidate const & c) { return c.rate == 0.0; }), candidates.end());
+        [](InteractionCandidate const & c) { return c.interaction_density == 0.0; }), candidates.end());
     return candidates;
 }
 

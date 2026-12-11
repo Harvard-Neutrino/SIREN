@@ -86,7 +86,7 @@ public:
 };
 
 // Replicates the Weighter.tcc physical-side loop (InteractionProbability,
-// NormalizedPositionProbability) and WeightingUtils CrossSectionProbability:
+// NormalizedPositionProbability) and WeightingUtils SignatureAndFinalStateProbability:
 // sum TotalCrossSection over GetPossibleSignaturesFromParents.
 double phys_path(MockCharmXS const & xs, ParticleType primary, ParticleType target, double E) {
     InteractionRecord fake;

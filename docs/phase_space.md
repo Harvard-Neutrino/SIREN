@@ -118,8 +118,8 @@ SIREN archives from untrusted sources.
 ## C++ header
 
 In C++, include `SIREN/injection/FinalStateProbability.h` in place of
-`SIREN/injection/WeightingUtils.h`; `CrossSectionProbability` keeps its
-signature.
+`SIREN/injection/WeightingUtils.h`. `CrossSectionProbability` is now
+`SignatureAndFinalStateProbability`, with the same arguments.
 
 Momentum values and record conversions are described in
 [four-momentum and records](four_momentum.md).
