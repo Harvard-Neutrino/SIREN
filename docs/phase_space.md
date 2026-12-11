@@ -70,7 +70,9 @@ draws proposal *i* with probability `weights[i]`, normalized to sum to one. Its
 density at a point is the weighted sum over all its proposals. Each proposal
 must therefore define its density at points drawn by the others. Omitting
 the weights gives uniform probabilities, and `SetWeights(weights)` replaces
-them.
+them. A mixture is itself a proposal. It can be registered for a signature, or
+used as one entry of another mixture. A single proposal can also be registered
+without a mixture around it.
 
 Every density is differential in a declared measure. For example,
 `CosThetaRest` is a density per rest-frame `cos(theta)`, with a uniform azimuth

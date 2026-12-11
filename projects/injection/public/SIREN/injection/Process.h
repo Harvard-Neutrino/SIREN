@@ -64,7 +64,7 @@ class PhysicalProcess : public Process {
 protected:
     std::vector<std::shared_ptr<distributions::WeightableDistribution>> physical_distributions;
     std::map<siren::dataclasses::InteractionSignature,
-             std::shared_ptr<MixtureProposal>> final_state_proposals_;
+             std::shared_ptr<FinalStateProposal>> final_state_proposals_;
     siren::dataclasses::VertexWeightingMode weighting_mode_;
 public:
     PhysicalProcess() = default;
@@ -81,14 +81,14 @@ public:
     // The proposal that draws the final state for a signature. A signature
     // without one is drawn from its interaction model.
     void SetFinalStateProposal(siren::dataclasses::InteractionSignature const & sig,
-                               std::shared_ptr<MixtureProposal> proposal);
-    std::shared_ptr<MixtureProposal> GetFinalStateProposal(
+                               std::shared_ptr<FinalStateProposal> proposal);
+    std::shared_ptr<FinalStateProposal> GetFinalStateProposal(
         siren::dataclasses::InteractionSignature const & sig) const;
     bool HasFinalStateProposal(siren::dataclasses::InteractionSignature const & sig) const;
     bool HasAnyFinalStateProposal() const;
 
     std::map<siren::dataclasses::InteractionSignature,
-             std::shared_ptr<MixtureProposal>> const &
+             std::shared_ptr<FinalStateProposal>> const &
     GetFinalStateProposals() const { return final_state_proposals_; }
 
     void SetWeightingMode(siren::dataclasses::VertexWeightingMode mode) { weighting_mode_ = mode; }

@@ -246,15 +246,19 @@ PYBIND11_MODULE(injection,m) {
     .def("Name", &FinalStateProposal::Name)
     .def("Topology", &FinalStateProposal::Topology)
     .def("Measure", &FinalStateProposal::Measure)
+    .def("Convention", &FinalStateProposal::Convention,
+         "Topology() and Measure() as one convention.")
+    .def("DensityIn", &FinalStateProposal::DensityIn,
+         arg("detector_model"), arg("record"), arg("convention"),
+         "Density() converted to the given convention.")
     ;
 
-  class_<MixtureProposal, std::shared_ptr<MixtureProposal>> mixture_proposal(m, "MixtureProposal",
+  class_<MixtureProposal, std::shared_ptr<MixtureProposal>, FinalStateProposal> mixture_proposal(m, "MixtureProposal",
       R"pbdoc(
-      Weighted mixture of FinalStateProposal objects sampled and evaluated as one
-      combined density g(x) = sum_i alpha_i g_i(x). Each proposal proposes candidate
-      kinematics and every proposal's density is evaluated at whatever point was
-      drawn, so the combined density stays consistent regardless of which proposal
-      produced the sample.
+      A proposal that draws from proposal i with probability weights[i]. Its
+      density is g(x) = sum_i weights[i] g_i(x). Every proposal's density is
+      evaluated at the drawn point, whichever proposal drew it. A mixture is
+      itself a proposal, so it can be one entry of another mixture.
       )pbdoc");
 
   // Severity-tagged compatibility diagnostic returned by MeasureDiagnostics,
@@ -281,25 +285,10 @@ PYBIND11_MODULE(injection,m) {
     }, "A list of normalized proposal weights.")
     .def("SetWeights", &MixtureProposal::SetWeights, arg("weights"),
          "Set and normalize weights. An empty list selects uniform weights.")
-    .def("Sample", &MixtureProposal::Sample,
-         "Pick a proposal by weight and draw kinematics from it into record.")
-    .def("Density", &MixtureProposal::Density,
-         "Evaluate the combined mixture density g(x) = sum_i alpha_i g_i(x) at record.")
-    .def("DensityIn",
-         overload_cast<
-             std::shared_ptr<siren::detector::DetectorModel const>,
-             siren::dataclasses::InteractionRecord const &,
-             PhaseSpaceMeasure const &>(
-             &MixtureProposal::DensityIn, const_),
-         arg("detector_model"), arg("record"), arg("measure"),
-         "Evaluate the combined mixture density in an explicitly requested measure.")
     .def("DensityBreakdown", &MixtureProposal::DensityBreakdown,
          arg("detector_model"), arg("record"),
-         "Per-proposal density contributions at record, for diagnosing which "
-         "proposal dominates the mixture at a given point.")
-    .def("CommonTopology", &MixtureProposal::CommonTopology)
-    .def("CommonMeasure", &MixtureProposal::CommonMeasure)
-    .def("CommonConvention", &MixtureProposal::CommonConvention)
+         "The terms weights[i] * g_i(x) of the density at record, one per "
+         "proposal.")
     .def("MeasureDiagnostics", &MixtureProposal::MeasureDiagnostics)
     .def(pybind11::pickle(
         &(siren::serialization::pickle_save<MixtureProposal>),
@@ -311,17 +300,6 @@ PYBIND11_MODULE(injection,m) {
         arg("mixture"), arg("random"), arg("detector_model"), arg("template_record"),
         arg("samples_per_proposal") = 100,
         "Probe peer densities at points sampled by each proposal.");
-
-  // A mixture used as one proposal of another mixture.
-  class_<NestedMixtureProposal, std::shared_ptr<NestedMixtureProposal>, FinalStateProposal>(m, "NestedMixtureProposal")
-    .def(init<std::shared_ptr<MixtureProposal>>(), arg("mixture"))
-    .def_readwrite("mixture", &NestedMixtureProposal::mixture)
-    .def_readwrite("label", &NestedMixtureProposal::label)
-    .def(pybind11::pickle(
-        &(siren::serialization::pickle_save<NestedMixtureProposal>),
-        &(siren::serialization::pickle_load<NestedMixtureProposal>)
-    ))
-    ;
 
   class_<Isotropic2BodyProposal, std::shared_ptr<Isotropic2BodyProposal>, FinalStateProposal>(m, "Isotropic2BodyProposal",
       "Samples a two-body decay isotropically in the parent rest frame. "

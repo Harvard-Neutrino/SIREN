@@ -104,24 +104,16 @@ void PhysicalProcess::SetPhysicalDistributions(std::vector<std::shared_ptr<distr
 
 void PhysicalProcess::SetFinalStateProposal(
     siren::dataclasses::InteractionSignature const & sig,
-    std::shared_ptr<MixtureProposal> proposal)
+    std::shared_ptr<FinalStateProposal> proposal)
 {
-    // Only the mixture itself is checked here. Whether its measure is
-    // compatible depends on the other process it is weighted against, so the
-    // weighter checks that pair when it is constructed.
-    if (proposal) {
-        for (auto const & diagnostic : proposal->MeasureDiagnostics()) {
-            if (diagnostic.severity ==
-                MixtureProposal::MeasureDiagnostic::Severity::Fatal) {
-                throw siren::utilities::MeasureCompatibilityError(
-                    diagnostic.message);
-            }
-        }
-    }
+    // A mixture whose proposals have no common measure throws here. Whether
+    // the measure agrees with the physical process is checked by the
+    // weighter, which sees both processes.
+    if (proposal) proposal->Convention();
     final_state_proposals_[sig] = proposal;
 }
 
-std::shared_ptr<MixtureProposal> PhysicalProcess::GetFinalStateProposal(
+std::shared_ptr<FinalStateProposal> PhysicalProcess::GetFinalStateProposal(
     siren::dataclasses::InteractionSignature const & sig) const
 {
     auto it = final_state_proposals_.find(sig);

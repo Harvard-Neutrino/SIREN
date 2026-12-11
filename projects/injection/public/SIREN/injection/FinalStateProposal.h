@@ -37,7 +37,10 @@ using siren::dataclasses::PhaseSpaceMeasureName;
 using siren::dataclasses::MeasureConvertibilityGroup;
 using siren::dataclasses::PhaseSpaceDensityConvertible;
 
-// A proposal must evaluate its density at points drawn by every peer proposal.
+// A distribution from which the injector draws the final state of one
+// signature. Sample() fills the secondary momenta of the record, and Density()
+// gives the probability density of a filled record. Inside a mixture, a
+// proposal must also give its density at points drawn by the other proposals.
 class FinalStateProposal {
 public:
     virtual ~FinalStateProposal() = default;
@@ -64,6 +67,8 @@ public:
         siren::dataclasses::InteractionRecord & record
     ) const = 0;
 
+    // Probability density of the final state in `record`, per unit of
+    // Measure().
     virtual double Density(
         std::shared_ptr<siren::detector::DetectorModel const> detector_model,
         siren::dataclasses::InteractionRecord const & record
@@ -77,10 +82,26 @@ public:
     // What variables the density is differential in.
     virtual PhaseSpaceMeasure Measure() const = 0;
 
+    // Topology() and Measure() as one convention.
+    PhaseSpaceConvention Convention() const;
+
+    // Density() converted to `convention`. Throws MeasureCompatibilityError
+    // if the topology differs or the measure cannot be converted.
+    double DensityIn(
+        std::shared_ptr<siren::detector::DetectorModel const> detector_model,
+        siren::dataclasses::InteractionRecord const & record,
+        PhaseSpaceConvention const & convention
+    ) const;
+
 };
 
-// Mixture density is sum_i weights[i] * proposals[i]->Density(...).
-class MixtureProposal {
+// A proposal that draws from proposal i with probability weights[i]. Its
+// density is sum_i weights[i] * proposals[i]->Density(...), with every term
+// converted to one measure that all proposals can be converted to. If
+// several measures qualify, the one most proposals already use is taken.
+// Topology() and Measure() report the result, and throw
+// MeasureCompatibilityError if the proposals have no such measure.
+class MixtureProposal : public FinalStateProposal {
 public:
     explicit MixtureProposal(
         std::vector<std::shared_ptr<FinalStateProposal>> proposals,
@@ -104,46 +125,26 @@ public:
     };
 
     // Draw one proposal with probability weights[i] and sample from it.
-    // Returns the index of the proposal that was used.
-    int Sample(
+    void Sample(
         std::shared_ptr<siren::utilities::SIREN_random> random,
         std::shared_ptr<siren::detector::DetectorModel const> detector_model,
         siren::dataclasses::InteractionRecord & record
-    ) const;
+    ) const override;
 
     double Density(
         std::shared_ptr<siren::detector::DetectorModel const> detector_model,
         siren::dataclasses::InteractionRecord const & record
-    ) const;
+    ) const override;
 
-    double DensityIn(
-        std::shared_ptr<siren::detector::DetectorModel const> detector_model,
-        siren::dataclasses::InteractionRecord const & record,
-        PhaseSpaceMeasure const & measure
-    ) const;
-
-    // DensityIn with the full convention: additionally checks that the
-    // mixture's topology matches, throwing MeasureCompatibilityError when it
-    // does not.
-    double DensityIn(
-        std::shared_ptr<siren::detector::DetectorModel const> detector_model,
-        siren::dataclasses::InteractionRecord const & record,
-        PhaseSpaceConvention const & convention
-    ) const;
-
+    // The terms weights[i] * density_i of Density(), one per proposal.
     std::vector<double> DensityBreakdown(
         std::shared_ptr<siren::detector::DetectorModel const> detector_model,
         siren::dataclasses::InteractionRecord const & record
     ) const;
 
-    // Return the convention shared by, or convertible from, all proposals.
-    // Throws MeasureCompatibilityError if no common convention exists.
-    PhaseSpaceTopology CommonTopology() const;
-
-    PhaseSpaceMeasure CommonMeasure() const;
-
-    // CommonTopology() and CommonMeasure() as one convention.
-    PhaseSpaceConvention CommonConvention() const;
+    std::string Name() const override;
+    PhaseSpaceTopology Topology() const override;
+    PhaseSpaceMeasure Measure() const override;
 
     // Validate topology and measure compatibility, returning every diagnostic
     // (Fatal and Info) with a severity tag. Info describes auto-conversions.
@@ -177,12 +178,11 @@ private:
     template<class Archive>
     void save(Archive & archive, std::uint32_t const version) const {
         if (version == 0) {
+            archive(::cereal::make_nvp(
+                "FinalStateProposal",
+                ::cereal::virtual_base_class<FinalStateProposal>(this)));
             archive(::cereal::make_nvp("Proposals", proposals_));
             archive(::cereal::make_nvp("Weights", weights_));
-            // Retain the version-0 wire field for existing readers.
-            bool legacy_allow_incompatible = false;
-            archive(::cereal::make_nvp(
-                "AllowIncompatible", legacy_allow_incompatible));
         } else {
             throw std::runtime_error(
                 "MixtureProposal only supports version <= 0!");
@@ -198,20 +198,22 @@ private:
 
         std::vector<std::shared_ptr<FinalStateProposal>> loaded_proposals;
         std::vector<double> loaded_weights;
-        bool legacy_allow_incompatible = false;
+        archive(::cereal::make_nvp(
+            "FinalStateProposal",
+            ::cereal::virtual_base_class<FinalStateProposal>(this)));
         archive(::cereal::make_nvp("Proposals", loaded_proposals));
         archive(::cereal::make_nvp("Weights", loaded_weights));
-        archive(::cereal::make_nvp(
-            "AllowIncompatible", legacy_allow_incompatible));
 
+        // Check the loaded fields before they replace the current ones. The
+        // weights are kept exactly as stored, so a reloaded run continues
+        // with the same draws.
         MixtureProposal loaded;
         loaded.proposals_ = std::move(loaded_proposals);
         loaded.weights_ = std::move(loaded_weights);
-        // Preserve exact weights for deterministic continuation. The legacy
-        // compatibility override never changes validation on load.
         loaded.ValidateArchivedWeights();
         loaded.RequireCompatibleConvention();
-        *this = std::move(loaded);
+        proposals_ = std::move(loaded.proposals_);
+        weights_ = std::move(loaded.weights_);
     }
 };
 
@@ -223,70 +225,14 @@ std::vector<std::string> ValidateMixtureDensities(
     siren::dataclasses::InteractionRecord template_record,
     int samples_per_proposal = 100);
 
-class NestedMixtureProposal : public FinalStateProposal {
-public:
-    std::shared_ptr<MixtureProposal> mixture;
-    std::string label = "NestedMixture";
-
-    NestedMixtureProposal() = default;
-    explicit NestedMixtureProposal(
-        std::shared_ptr<MixtureProposal> mixture_)
-        : mixture(mixture_) {}
-
-    template<class Archive>
-    void save(Archive & archive, std::uint32_t const version) const {
-        if (version == 0) {
-            archive(::cereal::make_nvp(
-                "FinalStateProposal",
-                ::cereal::virtual_base_class<FinalStateProposal>(this)));
-            archive(::cereal::make_nvp("Mixture", mixture));
-            archive(::cereal::make_nvp("Label", label));
-        } else {
-            throw std::runtime_error(
-                "NestedMixtureProposal only supports version <= 0!");
-        }
-    }
-
-    template<class Archive>
-    void load(Archive & archive, std::uint32_t const version) {
-        if (version == 0) {
-            archive(::cereal::make_nvp(
-                "FinalStateProposal",
-                ::cereal::virtual_base_class<FinalStateProposal>(this)));
-            archive(::cereal::make_nvp("Mixture", mixture));
-            archive(::cereal::make_nvp("Label", label));
-        } else {
-            throw std::runtime_error(
-                "NestedMixtureProposal only supports version <= 0!");
-        }
-    }
-
-    void Sample(
-        std::shared_ptr<siren::utilities::SIREN_random> random,
-        std::shared_ptr<siren::detector::DetectorModel const> detector_model,
-        siren::dataclasses::InteractionRecord & record
-    ) const override;
-
-    double Density(
-        std::shared_ptr<siren::detector::DetectorModel const> detector_model,
-        siren::dataclasses::InteractionRecord const & record
-    ) const override;
-
-    std::string Name() const override;
-    PhaseSpaceTopology Topology() const override;
-    PhaseSpaceMeasure Measure() const override;
-
-};
-
 } // namespace injection
 } // namespace siren
 
 CEREAL_CLASS_VERSION(siren::injection::FinalStateProposal, 0);
 CEREAL_CLASS_VERSION(siren::injection::MixtureProposal, 0);
-CEREAL_CLASS_VERSION(siren::injection::NestedMixtureProposal, 0);
-CEREAL_REGISTER_TYPE(siren::injection::NestedMixtureProposal);
+CEREAL_REGISTER_TYPE(siren::injection::MixtureProposal);
 CEREAL_REGISTER_POLYMORPHIC_RELATION(
     siren::injection::FinalStateProposal,
-    siren::injection::NestedMixtureProposal);
+    siren::injection::MixtureProposal);
 
 #endif // SIREN_FinalStateProposal_H

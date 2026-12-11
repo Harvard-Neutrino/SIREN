@@ -133,14 +133,18 @@ static void RecordMixtureDiagnostics(VertexWeightFactors & factors,
         bool evaluate_densities) {
     factors.cancelled = cancelled_names;
     if(inj_process && inj_process->HasFinalStateProposal(record.signature)) {
-        auto ps = inj_process->GetFinalStateProposal(record.signature);
-        factors.proposal_density_topology = ps->CommonTopology();
-        factors.proposal_density_measure = ps->CommonMeasure();
+        auto proposal = inj_process->GetFinalStateProposal(record.signature);
+        factors.proposal_density_topology = proposal->Topology();
+        factors.proposal_density_measure = proposal->Measure();
         if(!evaluate_densities) {
             factors.flags.push_back("proposal densities not evaluated (no usable proposal)");
             return;
         }
-        std::vector<double> contributions = ps->DensityBreakdown(detector_model, record);
+        // A mixture reports one term per proposal, any other proposal one.
+        auto mixture = std::dynamic_pointer_cast<MixtureProposal>(proposal);
+        std::vector<double> contributions = mixture
+            ? mixture->DensityBreakdown(detector_model, record)
+            : std::vector<double>{proposal->Density(detector_model, record)};
         for(std::size_t c = 0; c < contributions.size(); ++c) {
             factors.proposal_densities["proposal[" + std::to_string(c) + "]"] = contributions[c];
         }

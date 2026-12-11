@@ -50,10 +50,9 @@ def test_mixture_properties_are_read_only_copies_and_weights_update_atomically()
     assert len(restored.proposals) == 2
 
 
-def test_recursive_mixture_refuses_evaluation_and_pickle_load_then_recovers():
+def test_mixture_inside_mixture_samples_and_pickles():
     inner = inj.MixtureProposal([inj.Isotropic2BodyProposal()])
-    nested = inj.NestedMixtureProposal(inner)
-    outer = inj.MixtureProposal([nested])
+    outer = inj.MixtureProposal([inner])
     record = dc.InteractionRecord()
     record.signature.primary_type = P.N4
     record.signature.secondary_types = [P.Gamma, P.NuMu]
@@ -63,29 +62,15 @@ def test_recursive_mixture_refuses_evaluation_and_pickle_load_then_recovers():
     record.secondary_momenta = [[0.0] * 4 for _ in range(2)]
     random = utilities.SIREN_random(7)
 
-    nested.mixture = outer
-    try:
-        operations = [
-            lambda: outer.Sample(random, None, record),
-            lambda: outer.Density(None, record),
-            outer.CommonConvention,
-            outer.MeasureDiagnostics,
-            lambda: inj.ValidateMixtureDensities(outer, random, None, record, 1),
-        ]
-        for operation in operations:
-            with pytest.raises(utilities.ConfigurationError, match="A mixture proposal contains itself"):
-                operation()
-        archive = pickle.dumps(outer)
-        with pytest.raises(utilities.ConfigurationError):
-            pickle.loads(archive)
-    finally:
-        nested.mixture = inner
-
-    assert outer.CommonConvention() == inner.CommonConvention()
+    assert outer.Convention() == inner.Convention()
     assert outer.MeasureDiagnostics() == []
-    assert outer.Sample(random, None, record) == 0
+    outer.Sample(random, None, record)
     assert outer.Density(None, record) == inner.Density(None, record)
     assert inj.ValidateMixtureDensities(outer, random, None, record, 1) == []
+
+    restored = pickle.loads(pickle.dumps(outer))
+    assert isinstance(restored.proposals[0], inj.MixtureProposal)
+    assert restored.Density(None, record) == outer.Density(None, record)
 
 
 def fixed_decay_setup(model, parent, mass, n, propose=None, energy=None, direction=None):

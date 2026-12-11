@@ -1069,8 +1069,8 @@ TEST(AutoConversion, Decay2BodyRestPlusLabDensityAgreesWithPureRest) {
 
     MixtureProposal mc({rest_proposal, lab_proposal}, {0.5, 0.5});
 
-    // CommonMeasure should pick SolidAngleRest (higher priority)
-    EXPECT_EQ(mc.CommonMeasure(), PhaseSpaceMeasure::SolidAngleRest());
+    // The mixture's measure should be SolidAngleRest (higher priority)
+    EXPECT_EQ(mc.Measure(), PhaseSpaceMeasure::SolidAngleRest());
 
     // Validation should pass (same topology, compatible measures)
     // Should have an info diagnostic about auto-conversion, not an error
@@ -1415,14 +1415,13 @@ TEST(MixtureProposalCompat, NonConvertibleMeasuresThrow) {
         siren::utilities::MeasureCompatibilityError);
 }
 
-TEST(MixtureProposalCompat, RejectsChangedConventionsThroughNestedMixture) {
+TEST(MixtureProposalCompat, RejectsChangedConventionsThroughInnerMixture) {
     auto changing = std::make_shared<ConfigurableProposal>(
         PhaseSpaceTopology::Decay2Body, PhaseSpaceMeasure::SolidAngleRest());
     auto peer = std::make_shared<Isotropic2BodyProposal>(0);
     auto inner = std::make_shared<MixtureProposal>(
         std::vector<std::shared_ptr<siren::injection::FinalStateProposal>>{changing, peer});
-    auto nested = std::make_shared<siren::injection::NestedMixtureProposal>(inner);
-    MixtureProposal outer({nested, peer});
+    MixtureProposal outer({inner, peer});
     auto random = std::make_shared<siren::utilities::SIREN_random>(42);
     InteractionRecord record = Make2BodyRecord(1.0, 0.1, 0.2, 5.0);
     auto expect_incompatible = [&] {
