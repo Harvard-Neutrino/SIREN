@@ -179,11 +179,11 @@ void Injector::SampleCrossSection(siren::dataclasses::InteractionRecord & record
 
 void Injector::SampleCrossSection(siren::dataclasses::InteractionRecord & record, std::shared_ptr<siren::interactions::InteractionCollection> interactions) const {
     std::shared_ptr<siren::interactions::Interaction> selected =
-        SelectChannel(record, interactions);
+        SelectCandidate(record, interactions);
     SampleMatchingFinalState(record, selected);
 }
 
-std::shared_ptr<siren::interactions::Interaction> Injector::SelectChannel(
+std::shared_ptr<siren::interactions::Interaction> Injector::SelectCandidate(
     siren::dataclasses::InteractionRecord & record,
     std::shared_ptr<siren::interactions::InteractionCollection> interactions) const
 {
@@ -200,26 +200,27 @@ std::shared_ptr<siren::interactions::Interaction> Injector::SelectChannel(
         throw(siren::utilities::InjectionFailure("No particle interaction!"));
     }
 
-    double total_prob = 0.0;
+    // Sum of the candidates' interaction densities [1/cm].
+    double total_density = 0.0;
     std::vector<detail::InteractionCandidate> candidates =
         detail::EnumerateInteractionCandidates(
             detector_model, interactions, record);
-    std::vector<double> cumulative_rates;
-    cumulative_rates.reserve(candidates.size());
+    std::vector<double> cumulative_density;
+    cumulative_density.reserve(candidates.size());
     for (detail::InteractionCandidate const & candidate : candidates) {
-        total_prob += candidate.rate;
-        cumulative_rates.push_back(total_prob);
+        total_density += candidate.interaction_density;
+        cumulative_density.push_back(total_density);
     }
 
-    if (!std::isfinite(total_prob))
-        throw siren::utilities::ConfigurationError("Total interaction rate overflow");
-    if(total_prob == 0)
+    if (!std::isfinite(total_density))
+        throw siren::utilities::ConfigurationError("Total interaction density is not finite");
+    if(total_density == 0)
         throw(siren::utilities::InjectionFailure("No valid interactions for this event!"));
 
-    double r = random->Uniform(0, total_prob);
+    double r = random->Uniform(0, total_density);
     std::size_t index = 0;
-    for(; (index + 1 < cumulative_rates.size())
-            && (r > cumulative_rates[index]); ++index) {}
+    for(; (index + 1 < cumulative_density.size())
+            && (r > cumulative_density[index]); ++index) {}
     detail::InteractionCandidate const & selected = candidates[index];
     record.signature = selected.signature;
     record.target_mass = selected.target_mass;
@@ -228,7 +229,7 @@ std::shared_ptr<siren::interactions::Interaction> Injector::SelectChannel(
 
 namespace {
 
-// SelectChannel returns only Decay and CrossSection interactions.
+// SelectCandidate returns only Decay and CrossSection interactions.
 [[noreturn]] void ThrowUnknownInteraction() {
     throw siren::utilities::ConfigurationError(
         "Injector: selected interaction is neither a CrossSection nor a "
@@ -339,10 +340,11 @@ void Injector::SampleProcessFinalState(
     siren::dataclasses::InteractionRecord & record,
     PhysicalProcess const & process) const
 {
-    // Select the interaction and signature in one rate-weighted draw, then
+    // Draw one candidate (interaction and signature) in proportion to its
+    // interaction density, then
     // sample the final state from the registered proposal, if there is one.
     std::shared_ptr<siren::interactions::Interaction> selected_interaction =
-        SelectChannel(record, process.GetInteractions());
+        SelectCandidate(record, process.GetInteractions());
     auto phase_space = process.GetPhaseSpace(record.signature);
     if (phase_space) {
         PreparePhaseSpaceFinalState(record, selected_interaction);

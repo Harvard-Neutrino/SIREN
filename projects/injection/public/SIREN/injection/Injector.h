@@ -107,14 +107,14 @@ public:
     virtual void SampleCrossSection(siren::dataclasses::InteractionRecord & record,
                                     std::shared_ptr<siren::interactions::InteractionCollection> interactions) const;
 
-    // Select one concrete (interaction model, signature) entry proportional
-    // to its rate. Sets record.signature and record.target_mass and returns
-    // the selected model for exact downstream dispatch.
-    virtual std::shared_ptr<siren::interactions::Interaction> SelectChannel(
+    // Draw one candidate (interaction model and signature) in proportion to
+    // its interaction density. Sets record.signature and record.target_mass
+    // and returns the candidate's model.
+    virtual std::shared_ptr<siren::interactions::Interaction> SelectCandidate(
         siren::dataclasses::InteractionRecord & record,
         std::shared_ptr<siren::interactions::InteractionCollection> interactions) const;
 
-    // Sample from the concrete model returned by SelectChannel. Used as the
+    // Sample from the model returned by SelectCandidate. Used as the
     // fallback when no PhaseSpaceChannel is registered for the signature.
     virtual void SampleMatchingFinalState(
         siren::dataclasses::InteractionRecord & record,
