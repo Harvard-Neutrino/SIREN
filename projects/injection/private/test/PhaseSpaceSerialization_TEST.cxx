@@ -14,9 +14,9 @@
 #include "SIREN/distributions/primary/mass/PrimaryMass.h"
 #include "SIREN/geometry/Placement.h"
 #include "SIREN/geometry/Sphere.h"
-#include "SIREN/injection/Isotropic2BodyChannel.h"
-#include "SIREN/injection/PhaseSpaceChannel.h"
-#include "SIREN/injection/PhysicalChannelAdapters.h"
+#include "SIREN/injection/Isotropic2BodyProposal.h"
+#include "SIREN/injection/FinalStateProposal.h"
+#include "SIREN/injection/PhysicalProposals.h"
 #include "SIREN/injection/Process.h"
 #include "SIREN/interactions/CharmMesonDecay.h"
 #include "SIREN/interactions/DummyCrossSection.h"
@@ -40,31 +40,31 @@ using siren::dataclasses::ParticleType;
 using siren::geometry::Geometry;
 using siren::geometry::Placement;
 using siren::geometry::Sphere;
-using siren::injection::Isotropic2BodyChannel;
-using siren::injection::MultiChannelPhaseSpace;
-using siren::injection::NestedMixtureChannel;
-using siren::injection::PhaseSpaceChannel;
+using siren::injection::Isotropic2BodyProposal;
+using siren::injection::MixtureProposal;
+using siren::injection::NestedMixtureProposal;
+using siren::injection::FinalStateProposal;
 using siren::injection::PhaseSpaceTopology;
-using siren::injection::PhysicalCrossSectionChannel;
-using siren::injection::PhysicalDecayChannel;
+using siren::injection::PhysicalCrossSectionProposal;
+using siren::injection::PhysicalDecayProposal;
 using siren::injection::PhysicalProcess;
 using siren::interactions::CharmMesonDecay;
 using siren::interactions::DummyCrossSection;
 using siren::interactions::InteractionCollection;
 using siren::math::Vector3D;
 
-using ChannelPtr = std::shared_ptr<PhaseSpaceChannel>;
+using ProposalPtr = std::shared_ptr<FinalStateProposal>;
 
 // Version 0 accepted a compatibility bypass. Write the original wire fields
 // directly to exercise legacy archives independently of the current writer.
 struct LegacyMixture {
-    std::vector<ChannelPtr> channels;
+    std::vector<ProposalPtr> proposals;
     std::vector<double> weights;
     bool allow_incompatible = true;
 
     template<class Archive>
     void save(Archive & archive, std::uint32_t const) const {
-        archive(::cereal::make_nvp("Channels", channels));
+        archive(::cereal::make_nvp("Proposals", proposals));
         archive(::cereal::make_nvp("Weights", weights));
         archive(::cereal::make_nvp("AllowIncompatible", allow_incompatible));
     }
@@ -120,47 +120,47 @@ InteractionSignature CharmSignature(
     throw std::runtime_error("CharmMesonDecay has no D0 three-body signature");
 }
 
-std::vector<std::pair<std::string, ChannelPtr>> MakeConcreteChannels() {
+std::vector<std::pair<std::string, ProposalPtr>> MakeConcreteProposals() {
     auto target = MakeTarget();
     auto decay = std::make_shared<CharmMesonDecay>(ParticleType::D0);
     auto cross_section = std::make_shared<DummyCrossSection>();
 
-    auto nested_mixture = std::make_shared<MultiChannelPhaseSpace>(
-        std::vector<ChannelPtr>{
-            std::make_shared<Isotropic2BodyChannel>(0),
-            std::make_shared<Isotropic2BodyChannel>(1)},
+    auto nested_mixture = std::make_shared<MixtureProposal>(
+        std::vector<ProposalPtr>{
+            std::make_shared<Isotropic2BodyProposal>(0),
+            std::make_shared<Isotropic2BodyProposal>(1)},
         std::vector<double>{0.4, 0.6});
-    auto nested = std::make_shared<NestedMixtureChannel>(nested_mixture);
+    auto nested = std::make_shared<NestedMixtureProposal>(nested_mixture);
     nested->label = "inner";
 
-    std::vector<std::pair<std::string, ChannelPtr>> channels;
-    channels.emplace_back(
+    std::vector<std::pair<std::string, ProposalPtr>> proposals;
+    proposals.emplace_back(
         "Isotropic2Body",
-        std::make_shared<Isotropic2BodyChannel>(1));
-    channels.emplace_back(
+        std::make_shared<Isotropic2BodyProposal>(1));
+    proposals.emplace_back(
         "PhysicalDecay",
-        std::make_shared<PhysicalDecayChannel>(
+        std::make_shared<PhysicalDecayProposal>(
             decay, CharmSignature(decay)));
-    channels.emplace_back(
+    proposals.emplace_back(
         "PhysicalCrossSection",
-        std::make_shared<PhysicalCrossSectionChannel>(
+        std::make_shared<PhysicalCrossSectionProposal>(
             cross_section, DummySignature(ParticleType::NuE)));
-    channels.emplace_back("NestedMixture", nested);
-    return channels;
+    proposals.emplace_back("NestedMixture", nested);
+    return proposals;
 }
 
 } // namespace
 
-TEST(PhaseSpaceSerialization, ConcreteChannelsRoundTripInJsonAndBinary) {
-    auto channels = MakeConcreteChannels();
-    ASSERT_EQ(channels.size(), 4u);
+TEST(PhaseSpaceSerialization, ConcreteProposalsRoundTripInJsonAndBinary) {
+    auto proposals = MakeConcreteProposals();
+    ASSERT_EQ(proposals.size(), 4u);
 
-    for (auto const & entry : channels) {
+    for (auto const & entry : proposals) {
         SCOPED_TRACE(entry.first);
-        ChannelPtr json_loaded = RoundTripEqual<
+        ProposalPtr json_loaded = RoundTripEqual<
             cereal::JSONOutputArchive,
             cereal::JSONInputArchive>(entry.second);
-        ChannelPtr binary_loaded = RoundTripEqual<
+        ProposalPtr binary_loaded = RoundTripEqual<
             cereal::BinaryOutputArchive,
             cereal::BinaryInputArchive>(entry.second);
         ASSERT_NE(json_loaded, nullptr);
@@ -170,11 +170,11 @@ TEST(PhaseSpaceSerialization, ConcreteChannelsRoundTripInJsonAndBinary) {
     }
 }
 
-TEST(PhaseSpaceSerialization, MultiChannelStateRoundTrips) {
-    auto mixture = std::make_shared<MultiChannelPhaseSpace>(
-        std::vector<ChannelPtr>{
-            std::make_shared<Isotropic2BodyChannel>(0),
-            std::make_shared<Isotropic2BodyChannel>(1)},
+TEST(PhaseSpaceSerialization, MixtureProposalStateRoundTrips) {
+    auto mixture = std::make_shared<MixtureProposal>(
+        std::vector<ProposalPtr>{
+            std::make_shared<Isotropic2BodyProposal>(0),
+            std::make_shared<Isotropic2BodyProposal>(1)},
         std::vector<double>{0.3, 0.7});
 
     auto json_loaded = RoundTripEqual<
@@ -185,9 +185,9 @@ TEST(PhaseSpaceSerialization, MultiChannelStateRoundTrips) {
         cereal::BinaryInputArchive>(mixture);
 
     auto expect_state = [&mixture](
-        std::shared_ptr<MultiChannelPhaseSpace> const & loaded) {
+        std::shared_ptr<MixtureProposal> const & loaded) {
         ASSERT_NE(loaded, nullptr);
-        EXPECT_EQ(loaded->Channels().size(), mixture->Channels().size());
+        EXPECT_EQ(loaded->Proposals().size(), mixture->Proposals().size());
         EXPECT_EQ(loaded->Weights(), mixture->Weights());
     };
     expect_state(json_loaded);
@@ -195,15 +195,15 @@ TEST(PhaseSpaceSerialization, MultiChannelStateRoundTrips) {
 }
 
 TEST(PhaseSpaceSerialization, LegacyCompatibilityFlagCannotBypassValidation) {
-    auto isotropic = std::make_shared<Isotropic2BodyChannel>(0);
+    auto isotropic = std::make_shared<Isotropic2BodyProposal>(0);
     auto legacy = std::make_shared<LegacyMixture>();
-    legacy->channels = {isotropic, isotropic};
+    legacy->proposals = {isotropic, isotropic};
     // Legacy readers tolerated a tiny normalization discrepancy. Preserve the
     // exact values for continuation rather than changing the selection bounds.
     legacy->weights = {0.3, 0.70000000001};
     auto load = [&] {
         return LoadFromString<cereal::BinaryInputArchive,
-                              std::shared_ptr<MultiChannelPhaseSpace>>(
+                              std::shared_ptr<MixtureProposal>>(
             SaveToString<cereal::BinaryOutputArchive>(legacy));
     };
     auto loaded = load();
@@ -214,39 +214,39 @@ TEST(PhaseSpaceSerialization, LegacyCompatibilityFlagCannotBypassValidation) {
 
     legacy->weights = {0.3, 0.7};
     auto cross_section = std::make_shared<DummyCrossSection>();
-    legacy->channels[1] = std::make_shared<PhysicalCrossSectionChannel>(
+    legacy->proposals[1] = std::make_shared<PhysicalCrossSectionProposal>(
         cross_section, DummySignature(ParticleType::NuE));
     EXPECT_THROW(load(), siren::utilities::MeasureCompatibilityError);
 }
 
 TEST(PhaseSpaceSerialization, NestedMixtureRecurses) {
-    auto inner = std::make_shared<MultiChannelPhaseSpace>(
-        std::vector<ChannelPtr>{
-            std::make_shared<Isotropic2BodyChannel>(0),
-            std::make_shared<Isotropic2BodyChannel>(1)},
+    auto inner = std::make_shared<MixtureProposal>(
+        std::vector<ProposalPtr>{
+            std::make_shared<Isotropic2BodyProposal>(0),
+            std::make_shared<Isotropic2BodyProposal>(1)},
         std::vector<double>{0.2, 0.8});
 
-    auto nested = std::make_shared<NestedMixtureChannel>(inner);
+    auto nested = std::make_shared<NestedMixtureProposal>(inner);
     nested->label = "inner-group";
-    auto outer = std::make_shared<MultiChannelPhaseSpace>(
-        std::vector<ChannelPtr>{
-            nested, std::make_shared<Isotropic2BodyChannel>(0)},
+    auto outer = std::make_shared<MixtureProposal>(
+        std::vector<ProposalPtr>{
+            nested, std::make_shared<Isotropic2BodyProposal>(0)},
         std::vector<double>{0.65, 0.35});
 
     auto loaded = RoundTripEqual<
         cereal::BinaryOutputArchive,
         cereal::BinaryInputArchive>(outer);
     ASSERT_NE(loaded, nullptr);
-    ASSERT_EQ(loaded->Channels().size(), 2u);
-    auto loaded_nested = std::dynamic_pointer_cast<NestedMixtureChannel>(
-        loaded->Channels().at(0));
+    ASSERT_EQ(loaded->Proposals().size(), 2u);
+    auto loaded_nested = std::dynamic_pointer_cast<NestedMixtureProposal>(
+        loaded->Proposals().at(0));
     ASSERT_NE(loaded_nested, nullptr);
     ASSERT_NE(loaded_nested->mixture, nullptr);
     EXPECT_EQ(loaded_nested->label, "inner-group");
     EXPECT_EQ(loaded_nested->mixture->Weights(), inner->Weights());
 }
 
-TEST(PhaseSpaceSerialization, PhysicalProcessPreservesPhaseSpaceMap) {
+TEST(PhaseSpaceSerialization, PhysicalProcessPreservesFinalStateProposals) {
     auto cross_section = std::make_shared<DummyCrossSection>();
     auto interactions = std::make_shared<InteractionCollection>(
         ParticleType::NuE,
@@ -257,30 +257,30 @@ TEST(PhaseSpaceSerialization, PhysicalProcessPreservesPhaseSpaceMap) {
 
     InteractionSignature first = DummySignature(ParticleType::NuE);
     InteractionSignature second = DummySignature(ParticleType::NuMu);
-    auto first_channel = std::make_shared<PhysicalCrossSectionChannel>(
+    auto first_proposal = std::make_shared<PhysicalCrossSectionProposal>(
         cross_section, first);
-    auto second_channel = std::make_shared<PhysicalCrossSectionChannel>(
+    auto second_proposal = std::make_shared<PhysicalCrossSectionProposal>(
         cross_section, second);
-    process->SetPhaseSpace(
+    process->SetFinalStateProposal(
         first,
-        std::make_shared<MultiChannelPhaseSpace>(
-            std::vector<ChannelPtr>{first_channel},
+        std::make_shared<MixtureProposal>(
+            std::vector<ProposalPtr>{first_proposal},
             std::vector<double>{1.0}));
-    process->SetPhaseSpace(
+    process->SetFinalStateProposal(
         second,
-        std::make_shared<MultiChannelPhaseSpace>(
-            std::vector<ChannelPtr>{first_channel, second_channel},
+        std::make_shared<MixtureProposal>(
+            std::vector<ProposalPtr>{first_proposal, second_proposal},
             std::vector<double>{0.4, 0.6}));
 
     auto loaded = RoundTripEqual<
         cereal::JSONOutputArchive,
         cereal::JSONInputArchive>(process);
     ASSERT_NE(loaded, nullptr);
-    ASSERT_EQ(loaded->GetPhaseSpaceMap().size(), 2u);
-    ASSERT_TRUE(loaded->HasPhaseSpace(first));
-    ASSERT_TRUE(loaded->HasPhaseSpace(second));
-    EXPECT_EQ(loaded->GetPhaseSpace(first)->Channels().size(), 1u);
-    EXPECT_EQ(loaded->GetPhaseSpace(second)->Channels().size(), 2u);
+    ASSERT_EQ(loaded->GetFinalStateProposals().size(), 2u);
+    ASSERT_TRUE(loaded->HasFinalStateProposal(first));
+    ASSERT_TRUE(loaded->HasFinalStateProposal(second));
+    EXPECT_EQ(loaded->GetFinalStateProposal(first)->Proposals().size(), 1u);
+    EXPECT_EQ(loaded->GetFinalStateProposal(second)->Proposals().size(), 2u);
 }
 
 TEST(PhaseSpaceSerialization, PhysicalProcessVersion0FixtureLoadsDefaults) {
@@ -369,8 +369,8 @@ TEST(PhaseSpaceSerialization, PhysicalProcessVersion0FixtureLoadsDefaults) {
     EXPECT_EQ(loaded->GetPhysicalDistributions().size(), 2u);
     ASSERT_NE(loaded->GetInteractions(), nullptr);
     EXPECT_EQ(loaded->GetInteractions()->GetCrossSections().size(), 1u);
-    EXPECT_FALSE(loaded->HasAnyPhaseSpace());
-    EXPECT_TRUE(loaded->GetPhaseSpaceMap().empty());
+    EXPECT_FALSE(loaded->HasAnyFinalStateProposal());
+    EXPECT_TRUE(loaded->GetFinalStateProposals().empty());
     EXPECT_EQ(
         loaded->GetWeightingMode(),
         siren::dataclasses::VertexWeightingMode::Propagated());
@@ -393,12 +393,12 @@ TEST(PhaseSpaceSerialization, PhysicalProcessPreservesDecayAliasing) {
         std::vector<std::shared_ptr<siren::interactions::Decay>>{decay});
     auto process = std::make_shared<PhysicalProcess>(
         ParticleType::D0, interactions);
-    auto physical_channel = std::make_shared<PhysicalDecayChannel>(
+    auto physical_proposal = std::make_shared<PhysicalDecayProposal>(
         decay, signature);
-    process->SetPhaseSpace(
+    process->SetFinalStateProposal(
         signature,
-        std::make_shared<MultiChannelPhaseSpace>(
-            std::vector<ChannelPtr>{physical_channel},
+        std::make_shared<MixtureProposal>(
+            std::vector<ProposalPtr>{physical_proposal},
             std::vector<double>{1.0}));
 
     auto loaded = RoundTripEqual<
@@ -407,15 +407,15 @@ TEST(PhaseSpaceSerialization, PhysicalProcessPreservesDecayAliasing) {
     ASSERT_NE(loaded, nullptr);
     ASSERT_NE(loaded->GetInteractions(), nullptr);
     ASSERT_EQ(loaded->GetInteractions()->GetDecays().size(), 1u);
-    auto loaded_mixture = loaded->GetPhaseSpace(signature);
+    auto loaded_mixture = loaded->GetFinalStateProposal(signature);
     ASSERT_NE(loaded_mixture, nullptr);
-    ASSERT_EQ(loaded_mixture->Channels().size(), 1u);
-    auto loaded_channel = std::dynamic_pointer_cast<PhysicalDecayChannel>(
-        loaded_mixture->Channels().front());
-    ASSERT_NE(loaded_channel, nullptr);
+    ASSERT_EQ(loaded_mixture->Proposals().size(), 1u);
+    auto loaded_proposal = std::dynamic_pointer_cast<PhysicalDecayProposal>(
+        loaded_mixture->Proposals().front());
+    ASSERT_NE(loaded_proposal, nullptr);
     EXPECT_EQ(
         loaded->GetInteractions()->GetDecays().front().get(),
-        loaded_channel->GetDecay().get());
+        loaded_proposal->GetDecay().get());
 }
 
 

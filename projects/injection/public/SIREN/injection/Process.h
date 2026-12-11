@@ -24,7 +24,7 @@
 #include "SIREN/dataclasses/VertexWeightingMode.h"
 #include "SIREN/distributions/Distributions.h"  // for InjectionDis...
 #include "SIREN/interactions/InteractionCollection.h"
-#include "SIREN/injection/PhaseSpaceChannel.h"
+#include "SIREN/injection/FinalStateProposal.h"
 
 namespace siren {
 namespace injection {
@@ -64,7 +64,7 @@ class PhysicalProcess : public Process {
 protected:
     std::vector<std::shared_ptr<distributions::WeightableDistribution>> physical_distributions;
     std::map<siren::dataclasses::InteractionSignature,
-             std::shared_ptr<MultiChannelPhaseSpace>> phase_space_map_;
+             std::shared_ptr<MixtureProposal>> final_state_proposals_;
     siren::dataclasses::VertexWeightingMode weighting_mode_;
 public:
     PhysicalProcess() = default;
@@ -78,17 +78,18 @@ public:
     std::vector<std::shared_ptr<distributions::WeightableDistribution>> const & GetPhysicalDistributions() const;
     virtual void SetPhysicalDistributions(std::vector<std::shared_ptr<distributions::WeightableDistribution>> const & distributions);
 
-    // Per-signature phase space channels.
-    void SetPhaseSpace(siren::dataclasses::InteractionSignature const & sig,
-                       std::shared_ptr<MultiChannelPhaseSpace> ps);
-    std::shared_ptr<MultiChannelPhaseSpace> GetPhaseSpace(
+    // The proposal that draws the final state for a signature. A signature
+    // without one is drawn from its interaction model.
+    void SetFinalStateProposal(siren::dataclasses::InteractionSignature const & sig,
+                               std::shared_ptr<MixtureProposal> proposal);
+    std::shared_ptr<MixtureProposal> GetFinalStateProposal(
         siren::dataclasses::InteractionSignature const & sig) const;
-    bool HasPhaseSpace(siren::dataclasses::InteractionSignature const & sig) const;
-    bool HasAnyPhaseSpace() const;
+    bool HasFinalStateProposal(siren::dataclasses::InteractionSignature const & sig) const;
+    bool HasAnyFinalStateProposal() const;
 
     std::map<siren::dataclasses::InteractionSignature,
-             std::shared_ptr<MultiChannelPhaseSpace>> const &
-    GetPhaseSpaceMap() const { return phase_space_map_; }
+             std::shared_ptr<MixtureProposal>> const &
+    GetFinalStateProposals() const { return final_state_proposals_; }
 
     void SetWeightingMode(siren::dataclasses::VertexWeightingMode mode) { weighting_mode_ = mode; }
     siren::dataclasses::VertexWeightingMode GetWeightingMode() const { return weighting_mode_; }
@@ -102,7 +103,7 @@ public:
             // load as Propagated with no proposals.
             if(version >= 1) {
                 archive(::cereal::make_nvp("WeightingMode", weighting_mode_));
-                archive(::cereal::make_nvp("PhaseSpaceMap", phase_space_map_));
+                archive(::cereal::make_nvp("FinalStateProposals", final_state_proposals_));
             }
         } else {
             throw std::runtime_error("PhysicalProcess only supports version <= 1!");

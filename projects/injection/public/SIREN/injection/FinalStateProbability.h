@@ -14,12 +14,12 @@ namespace siren {
 namespace injection {
 
 class PhysicalProcess;
-class MultiChannelPhaseSpace;
+class MixtureProposal;
 
 using PhaseSpaceConvention = siren::dataclasses::PhaseSpaceConvention;
 
 // Select a common convention in which both densities can be compared.
-PhaseSpaceConvention ResolveCommonFinalStateConvention(
+PhaseSpaceConvention CommonConvention(
     PhaseSpaceConvention const & first,
     PhaseSpaceConvention const & second);
 
@@ -55,11 +55,11 @@ double SignatureAndFinalStateProbability(
     siren::dataclasses::InteractionRecord const & record);
 
 // The same, with the density taken from a proposal.
-double SignatureAndFinalStateProbabilityWithPhaseSpace(
+double SignatureAndFinalStateProbabilityWithProposal(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record,
-    MultiChannelPhaseSpace const & phase_space);
+    MixtureProposal const & proposal);
 
 // P(signature): the interaction density of the candidates with the record's
 // signature over that of all candidates at the vertex.

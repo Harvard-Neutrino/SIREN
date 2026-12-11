@@ -1,4 +1,5 @@
-#include "SIREN/injection/PhaseSpaceChannel.h"
+#include "SIREN/injection/FinalStateProposal.h"
+#include "SIREN/injection/PhaseSpaceDensity.h"
 
 #include "SIREN/dataclasses/InteractionRecord.h"
 #include "SIREN/utilities/Random.h"
@@ -38,21 +39,21 @@ int MeasurePriority(PhaseSpaceMeasure const & m) {
     return 12;
 }
 
-// Checks that there are channels, one weight per channel, and that every
+// Checks that there are proposals, one weight per proposal, and that every
 // weight is finite and nonnegative. Returns the weight sum.
 double CheckedWeightSum(
-    std::vector<std::shared_ptr<PhaseSpaceChannel>> const & channels,
+    std::vector<std::shared_ptr<FinalStateProposal>> const & proposals,
     std::vector<double> const & weights,
     std::string const & where)
 {
-    if (channels.empty()) {
+    if (proposals.empty()) {
         throw siren::utilities::ConfigurationError(
-            where + ": the mixture has no channels [siren-docs: errors#configuration]");
+            where + ": the mixture has no proposals [siren-docs: errors#configuration]");
     }
-    if (channels.size() != weights.size()) {
+    if (proposals.size() != weights.size()) {
         throw siren::utilities::ConfigurationError(
             where + ": " + std::to_string(weights.size()) + " weights for "
-            + std::to_string(channels.size()) + " channels [siren-docs: errors#configuration]");
+            + std::to_string(proposals.size()) + " proposals [siren-docs: errors#configuration]");
     }
     for (size_t i = 0; i < weights.size(); ++i) {
         if (!std::isfinite(weights[i]) || weights[i] < 0.0) {
@@ -67,23 +68,23 @@ double CheckedWeightSum(
 
 } // anonymous namespace
 
-MultiChannelPhaseSpace::MultiChannelPhaseSpace(
-    std::vector<std::shared_ptr<PhaseSpaceChannel>> channels,
+MixtureProposal::MixtureProposal(
+    std::vector<std::shared_ptr<FinalStateProposal>> proposals,
     std::vector<double> weights)
-    : channels_(std::move(channels))
+    : proposals_(std::move(proposals))
 {
     SetWeights(std::move(weights));
     RequireCompatibleConvention();
 }
 
-void MultiChannelPhaseSpace::SetWeights(std::vector<double> weights) {
-    if (weights.empty() && !channels_.empty()) {
-        weights.assign(channels_.size(), 1.0 / static_cast<double>(channels_.size()));
+void MixtureProposal::SetWeights(std::vector<double> weights) {
+    if (weights.empty() && !proposals_.empty()) {
+        weights.assign(proposals_.size(), 1.0 / static_cast<double>(proposals_.size()));
     } else {
-        double sum = CheckedWeightSum(channels_, weights, "MultiChannelPhaseSpace::SetWeights");
+        double sum = CheckedWeightSum(proposals_, weights, "MixtureProposal::SetWeights");
         if (!std::isfinite(sum) || sum <= 0.0) {
             std::ostringstream oss;
-            oss << "MultiChannelPhaseSpace::SetWeights: weight sum is " << sum
+            oss << "MixtureProposal::SetWeights: weight sum is " << sum
                 << " (must be finite and positive) [siren-docs: errors#configuration]";
             throw siren::utilities::ConfigurationError(oss.str());
         }
@@ -92,65 +93,65 @@ void MultiChannelPhaseSpace::SetWeights(std::vector<double> weights) {
     weights_ = std::move(weights);
 }
 
-void MultiChannelPhaseSpace::ValidateArchivedWeights() const {
-    double sum = CheckedWeightSum(channels_, weights_, "MultiChannelPhaseSpace::load");
+void MixtureProposal::ValidateArchivedWeights() const {
+    double sum = CheckedWeightSum(proposals_, weights_, "MixtureProposal::load");
     if (!(std::abs(sum - 1.0) <= 1e-9)) {
         std::ostringstream oss;
-        oss << "MultiChannelPhaseSpace::load: weights sum to " << sum
+        oss << "MixtureProposal::load: weights sum to " << sum
             << ", expected 1 [siren-docs: errors#configuration]";
         throw siren::utilities::ConfigurationError(oss.str());
     }
 }
 
-MultiChannelPhaseSpace::ConventionEvaluation
-MultiChannelPhaseSpace::EvaluateConventions() const {
-    if (channels_.empty()) {
-        throw siren::utilities::ConfigurationError("MultiChannelPhaseSpace has no channels");
+MixtureProposal::ConventionEvaluation
+MixtureProposal::EvaluateConventions() const {
+    if (proposals_.empty()) {
+        throw siren::utilities::ConfigurationError("MixtureProposal has no proposals");
     }
-    // Nested channels can be reassigned through shared ownership. Reject
+    // Nested proposals can be reassigned through shared ownership. Reject
     // recursive mixtures before invoking any sampler or density.
-    thread_local std::vector<MultiChannelPhaseSpace const *> active;
+    thread_local std::vector<MixtureProposal const *> active;
     if (std::find(active.begin(), active.end(), this) != active.end()) {
-        throw siren::utilities::ConfigurationError("Recursive phase-space mixture");
+        throw siren::utilities::ConfigurationError("A mixture proposal contains itself");
     }
     active.push_back(this);
     struct PopActive {
-        std::vector<MultiChannelPhaseSpace const *> & stack;
+        std::vector<MixtureProposal const *> & stack;
         ~PopActive() { stack.pop_back(); }
     } pop{active};
 
-    // Read the channel conventions once. Their backing models may change, and
+    // Read the proposal conventions once. Their backing models may change, and
     // sampling/density use the conventions observed for the current operation.
     ConventionEvaluation result;
-    result.measures.reserve(channels_.size());
-    for (std::size_t i = 0; i < channels_.size(); ++i) {
-        auto const * channel = channels_[i].get();
-        if (!channel) {
-            throw siren::utilities::ConfigurationError("Null phase-space channel");
+    result.measures.reserve(proposals_.size());
+    for (std::size_t i = 0; i < proposals_.size(); ++i) {
+        auto const * proposal = proposals_[i].get();
+        if (!proposal) {
+            throw siren::utilities::ConfigurationError("Null final-state proposal");
         }
         PhaseSpaceConvention convention;
-        if (typeid(*channel) == typeid(NestedMixtureChannel)) {
-            auto const & nested = static_cast<NestedMixtureChannel const &>(*channel);
+        if (typeid(*proposal) == typeid(NestedMixtureProposal)) {
+            auto const & nested = static_cast<NestedMixtureProposal const &>(*proposal);
             if (!nested.mixture) {
                 throw siren::utilities::ConfigurationError(
-                    "Nested phase-space channel has no mixture");
+                    "Nested mixture proposal has no mixture");
             }
             convention = nested.mixture->CommonConvention();
         } else {
-            convention = {channel->Topology(), channel->Measure()};
+            convention = {proposal->Topology(), proposal->Measure()};
         }
         result.measures.push_back(convention.measure);
         if (i == 0) {
             result.common = convention;
         } else if (convention.topology != result.common.topology) {
             std::ostringstream message;
-            message << "Topology mismatch: channel 0 (" << channels_[0]->Name()
+            message << "Topology mismatch: proposal 0 (" << proposals_[0]->Name()
                     << ") is " << PhaseSpaceTopologyName(result.common.topology)
-                    << " but channel " << i << " (" << channel->Name()
+                    << " but proposal " << i << " (" << proposal->Name()
                     << ") is " << PhaseSpaceTopologyName(convention.topology)
                     << " [siren-docs: errors#measure-compat]";
             result.diagnostics.push_back(
-                {ChannelDiagnostic::Severity::Fatal, message.str()});
+                {MeasureDiagnostic::Severity::Fatal, message.str()});
         }
     }
     // A measure comparison is meaningful only when topologies agree.
@@ -195,50 +196,50 @@ MultiChannelPhaseSpace::EvaluateConventions() const {
         }
     }
 
-    for (std::size_t i = 0; i < channels_.size(); ++i) {
+    for (std::size_t i = 0; i < proposals_.size(); ++i) {
         if (measures[i] == result.common.measure) continue;
         std::ostringstream diagnostic;
-        ChannelDiagnostic::Severity severity;
+        MeasureDiagnostic::Severity severity;
         if (!PhaseSpaceDensityConvertible(
                 result.common.topology, measures[i], result.common.measure)) {
-            diagnostic << "Measure incompatibility: channel " << i
-                       << " (" << channels_[i]->Name() << ") uses "
+            diagnostic << "Measure incompatibility: proposal " << i
+                       << " (" << proposals_[i]->Name() << ") uses "
                        << PhaseSpaceMeasureName(measures[i])
                        << " which is not convertible to "
                        << PhaseSpaceMeasureName(result.common.measure)
                        << " within "
                        << PhaseSpaceTopologyName(result.common.topology)
                        << " topology [siren-docs: errors#measure-compat]";
-            severity = ChannelDiagnostic::Severity::Fatal;
+            severity = MeasureDiagnostic::Severity::Fatal;
         } else {
-            diagnostic << "Channel " << i << " (" << channels_[i]->Name()
+            diagnostic << "Proposal " << i << " (" << proposals_[i]->Name()
                        << ") uses " << PhaseSpaceMeasureName(measures[i])
                        << "; will auto-convert to "
                        << PhaseSpaceMeasureName(result.common.measure);
-            severity = ChannelDiagnostic::Severity::Info;
+            severity = MeasureDiagnostic::Severity::Info;
         }
         result.diagnostics.push_back({severity, diagnostic.str()});
     }
     return result;
 }
 
-MultiChannelPhaseSpace::ConventionEvaluation
-MultiChannelPhaseSpace::RequireCompatibleConvention() const {
+MixtureProposal::ConventionEvaluation
+MixtureProposal::RequireCompatibleConvention() const {
     auto result = EvaluateConventions();
     std::string errors;
     for (auto const & diagnostic : result.diagnostics) {
-        if (diagnostic.severity == ChannelDiagnostic::Severity::Fatal) {
+        if (diagnostic.severity == MeasureDiagnostic::Severity::Fatal) {
             errors += "\n  - " + diagnostic.message;
         }
     }
     if (!errors.empty()) {
         throw siren::utilities::MeasureCompatibilityError(
-            "MultiChannelPhaseSpace: incompatible channels:" + errors);
+            "MixtureProposal: incompatible proposals:" + errors);
     }
     return result;
 }
 
-int MultiChannelPhaseSpace::Sample(
+int MixtureProposal::Sample(
     std::shared_ptr<siren::utilities::SIREN_random> random,
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     siren::dataclasses::InteractionRecord & record) const
@@ -247,8 +248,8 @@ int MultiChannelPhaseSpace::Sample(
 
     double r = random->Uniform(0, 1);
     double cumulative = 0.0;
-    int selected = static_cast<int>(channels_.size()) - 1;
-    for (int i = 0; i < static_cast<int>(channels_.size()); ++i) {
+    int selected = static_cast<int>(proposals_.size()) - 1;
+    for (int i = 0; i < static_cast<int>(proposals_.size()); ++i) {
         cumulative += weights_[i];
         if (r < cumulative) {
             selected = i;
@@ -256,25 +257,25 @@ int MultiChannelPhaseSpace::Sample(
         }
     }
 
-    channels_[selected]->Sample(random, detector_model, record);
+    proposals_[selected]->Sample(random, detector_model, record);
     return selected;
 }
 
-double MultiChannelPhaseSpace::ComputeDensity(
+double MixtureProposal::ComputeDensity(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     siren::dataclasses::InteractionRecord const & record,
     ConventionEvaluation const & conventions,
     std::vector<double> * weighted) const
 {
-    if (weighted) weighted->reserve(channels_.size());
+    if (weighted) weighted->reserve(proposals_.size());
     double density = 0.0;
-    for (std::size_t i = 0; i < channels_.size(); ++i) {
-        double d = channels_[i]->Density(detector_model, record);
+    for (std::size_t i = 0; i < proposals_.size(); ++i) {
+        double d = proposals_[i]->Density(detector_model, record);
         if (!std::isfinite(d) || d < 0.0) {
             throw siren::utilities::WeightCalculationError(
-                "Phase-space channel density must be finite and nonnegative");
+                "Final-state proposal density must be finite and nonnegative");
         }
-        d = ConvertDensity(
+        d = ConvertPhaseSpaceDensity(
             d, conventions.measures[i], conventions.common.measure,
             conventions.common.topology, record);
         double contribution = weights_[i] * d;
@@ -287,26 +288,26 @@ double MultiChannelPhaseSpace::ComputeDensity(
     return density;
 }
 
-double MultiChannelPhaseSpace::Density(
+double MixtureProposal::Density(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     siren::dataclasses::InteractionRecord const & record) const
 {
     return ComputeDensity(detector_model, record, RequireCompatibleConvention());
 }
 
-double MultiChannelPhaseSpace::DensityIn(
+double MixtureProposal::DensityIn(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     siren::dataclasses::InteractionRecord const & record,
     PhaseSpaceMeasure const & measure) const
 {
     auto conventions = RequireCompatibleConvention();
     double density = ComputeDensity(detector_model, record, conventions);
-    return ConvertDensity(
+    return ConvertPhaseSpaceDensity(
         density, conventions.common.measure, measure,
         conventions.common.topology, record);
 }
 
-double MultiChannelPhaseSpace::DensityIn(
+double MixtureProposal::DensityIn(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     siren::dataclasses::InteractionRecord const & record,
     PhaseSpaceConvention const & convention) const
@@ -322,12 +323,12 @@ double MultiChannelPhaseSpace::DensityIn(
         throw siren::utilities::MeasureCompatibilityError(oss.str());
     }
     double density = ComputeDensity(detector_model, record, conventions);
-    return ConvertDensity(
+    return ConvertPhaseSpaceDensity(
         density, conventions.common.measure, convention.measure,
         convention.topology, record);
 }
 
-std::vector<double> MultiChannelPhaseSpace::DensityBreakdown(
+std::vector<double> MixtureProposal::DensityBreakdown(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     siren::dataclasses::InteractionRecord const & record) const
 {
@@ -336,35 +337,133 @@ std::vector<double> MultiChannelPhaseSpace::DensityBreakdown(
     return weighted;
 }
 
-PhaseSpaceTopology MultiChannelPhaseSpace::CommonTopology() const {
+PhaseSpaceTopology MixtureProposal::CommonTopology() const {
     return CommonConvention().topology;
 }
 
-PhaseSpaceMeasure MultiChannelPhaseSpace::CommonMeasure() const {
+PhaseSpaceMeasure MixtureProposal::CommonMeasure() const {
     return CommonConvention().measure;
 }
 
-PhaseSpaceConvention MultiChannelPhaseSpace::CommonConvention() const {
+PhaseSpaceConvention MixtureProposal::CommonConvention() const {
     return RequireCompatibleConvention().common;
 }
 
-std::vector<MultiChannelPhaseSpace::ChannelDiagnostic>
-MultiChannelPhaseSpace::ValidateChannelsDetailed() const {
+std::vector<MixtureProposal::MeasureDiagnostic>
+MixtureProposal::MeasureDiagnostics() const {
     return EvaluateConventions().diagnostics;
 }
 
-void NestedMixtureChannel::Sample(
+std::vector<std::string> ValidateMixtureDensities(
+    MixtureProposal const & mixture,
+    std::shared_ptr<siren::utilities::SIREN_random> random,
+    std::shared_ptr<siren::detector::DetectorModel const> detector_model,
+    siren::dataclasses::InteractionRecord template_record,
+    int samples_per_proposal)
+{
+    std::vector<std::string> diagnostics;
+    for (auto const & diagnostic : mixture.MeasureDiagnostics())
+        diagnostics.push_back(diagnostic.message);
+
+    auto const & proposals = mixture.Proposals();
+    auto convention = mixture.CommonConvention();
+    for (size_t i = 0; i < proposals.size(); ++i) {
+        int n_zero = 0;
+        int n_nan = 0;
+        int n_neg = 0;
+        int n_unsampleable = 0;
+        double max_ratio = 0.0;
+
+        for (int s = 0; s < samples_per_proposal; ++s) {
+            siren::dataclasses::InteractionRecord record = template_record;
+            try {
+                proposals[i]->Sample(random, detector_model, record);
+            } catch (siren::utilities::InjectionFailure const &) {
+                ++n_unsampleable;
+                continue;
+            }
+
+            double d_self = ConvertPhaseSpaceDensity(
+                proposals[i]->Density(detector_model, record),
+                proposals[i]->Measure(), convention.measure,
+                convention.topology, record);
+            if (d_self <= 0 || !std::isfinite(d_self)) continue;
+
+            for (size_t j = 0; j < proposals.size(); ++j) {
+                if (i == j) continue;
+                double d_other = ConvertPhaseSpaceDensity(
+                    proposals[j]->Density(detector_model, record),
+                    proposals[j]->Measure(), convention.measure,
+                    convention.topology, record);
+
+                if (std::isnan(d_other)) {
+                    ++n_nan;
+                } else if (d_other < 0) {
+                    ++n_neg;
+                } else if (d_other == 0) {
+                    ++n_zero;
+                } else {
+                    double ratio = d_self / d_other;
+                    if (ratio > max_ratio) max_ratio = ratio;
+                }
+            }
+        }
+
+        if (n_nan > 0) {
+            std::ostringstream oss;
+            oss << "Proposal " << i << " (" << proposals[i]->Name()
+                << "): " << n_nan << "/" << samples_per_proposal
+                << " samples produced NaN density from other proposals";
+            diagnostics.push_back(oss.str());
+        }
+        if (n_neg > 0) {
+            std::ostringstream oss;
+            oss << "Proposal " << i << " (" << proposals[i]->Name()
+                << "): " << n_neg << "/" << samples_per_proposal
+                << " samples produced negative density from other proposals";
+            diagnostics.push_back(oss.str());
+        }
+        if (n_zero > samples_per_proposal / 2) {
+            std::ostringstream oss;
+            oss << "Proposal " << i << " (" << proposals[i]->Name()
+                << "): " << n_zero << "/" << samples_per_proposal
+                << " samples got zero density from other proposals "
+                << "(possible measure mismatch or non-overlapping support)";
+            diagnostics.push_back(oss.str());
+        }
+        if (max_ratio > 1e6) {
+            std::ostringstream oss;
+            oss << "Proposal " << i << " (" << proposals[i]->Name()
+                << "): max density ratio " << max_ratio
+                << " (extreme ratio may indicate measure mismatch)";
+            diagnostics.push_back(oss.str());
+        }
+        if (n_unsampleable == samples_per_proposal) {
+            std::ostringstream oss;
+            oss << "Proposal " << i << " (" << proposals[i]->Name()
+                << "): the probe template lies outside the proposal's "
+                << "support (" << n_unsampleable << "/" << samples_per_proposal
+                << " draws raised InjectionFailure); density probe skipped "
+                << "for this proposal";
+            diagnostics.push_back(oss.str());
+        }
+    }
+
+    return diagnostics;
+}
+
+void NestedMixtureProposal::Sample(
     std::shared_ptr<siren::utilities::SIREN_random> random,
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     siren::dataclasses::InteractionRecord & record) const
 {
     if (!mixture) {
-        throw std::runtime_error("NestedMixtureChannel has no inner mixture");
+        throw std::runtime_error("NestedMixtureProposal has no inner mixture");
     }
     mixture->Sample(random, detector_model, record);
 }
 
-double NestedMixtureChannel::Density(
+double NestedMixtureProposal::Density(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     siren::dataclasses::InteractionRecord const & record) const
 {
@@ -372,16 +471,16 @@ double NestedMixtureChannel::Density(
     return mixture->Density(detector_model, record);
 }
 
-std::string NestedMixtureChannel::Name() const {
+std::string NestedMixtureProposal::Name() const {
     return label;
 }
 
-PhaseSpaceTopology NestedMixtureChannel::Topology() const {
+PhaseSpaceTopology NestedMixtureProposal::Topology() const {
     if (!mixture) return PhaseSpaceTopology::Unspecified;
     return mixture->CommonTopology();
 }
 
-PhaseSpaceMeasure NestedMixtureChannel::Measure() const {
+PhaseSpaceMeasure NestedMixtureProposal::Measure() const {
     if (!mixture) return PhaseSpaceMeasure::Unspecified();
     return mixture->CommonMeasure();
 }

@@ -19,7 +19,7 @@
 #include "SIREN/interactions/Decay.h"            // for Dec...
 #include "SIREN/interactions/CrossSection.h"            // for Cro...
 #include "SIREN/interactions/InteractionCollection.h"  // for Cro...
-#include "SIREN/injection/PhaseSpaceChannel.h"
+#include "SIREN/injection/FinalStateProposal.h"
 #include "SIREN/dataclasses/InteractionRecord.h"         // for Int...
 #include "SIREN/dataclasses/InteractionSignature.h"      // for Int...
 #include "SIREN/detector/DetectorModel.h"                   // for Ear...
@@ -132,9 +132,9 @@ void ProcessWeighter<ProcessType>::Initialize() {
     // A proposal registered on either process must share a measure with the
     // other process's density. Check each signature now, not at the first event.
     std::set<siren::dataclasses::InteractionSignature> proposal_signatures;
-    for(auto const & entry : inj_process->GetPhaseSpaceMap())
+    for(auto const & entry : inj_process->GetFinalStateProposals())
         proposal_signatures.insert(entry.first);
-    for(auto const & entry : phys_process->GetPhaseSpaceMap())
+    for(auto const & entry : phys_process->GetFinalStateProposals())
         proposal_signatures.insert(entry.first);
     for(auto const & signature : proposal_signatures) {
         siren::dataclasses::InteractionRecord record;
@@ -287,7 +287,7 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(std::tuple<siren::math:
 template<typename ProcessType>
 PhaseSpaceConvention ProcessWeighter<ProcessType>::WeightingConvention(
         siren::dataclasses::InteractionRecord const & record) const {
-    return ResolveCommonFinalStateConvention(
+    return CommonConvention(
         ProcessFinalStateConvention(*inj_process, record),
         ProcessFinalStateConvention(*phys_process, record));
 }

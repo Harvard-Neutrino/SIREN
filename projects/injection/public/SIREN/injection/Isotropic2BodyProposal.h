@@ -1,8 +1,8 @@
 #pragma once
-#ifndef SIREN_Isotropic2BodyChannel_H
-#define SIREN_Isotropic2BodyChannel_H
+#ifndef SIREN_Isotropic2BodyProposal_H
+#define SIREN_Isotropic2BodyProposal_H
 
-#include "SIREN/injection/PhaseSpaceChannel.h"
+#include "SIREN/injection/FinalStateProposal.h"
 
 #include <cstdint>
 #include <memory>
@@ -20,11 +20,11 @@ namespace siren {
 namespace injection {
 
 // Uniform proposal with density 1/(4*pi) in rest-frame solid angle.
-class Isotropic2BodyChannel : public PhaseSpaceChannel {
+class Isotropic2BodyProposal : public FinalStateProposal {
 public:
     // daughter_index: which secondary (0 or 1) in the record is
     // the "daughter A" whose direction we track.
-    explicit Isotropic2BodyChannel(int daughter_index = 0);
+    explicit Isotropic2BodyProposal(int daughter_index = 0);
 
     void Sample(
         std::shared_ptr<siren::utilities::SIREN_random> random,
@@ -54,10 +54,10 @@ private:
     void save(Archive & archive, std::uint32_t const version) const {
         if(version == 0) {
             archive(::cereal::make_nvp("DaughterIndex", daughter_index_));
-            archive(::cereal::virtual_base_class<PhaseSpaceChannel>(this));
+            archive(::cereal::virtual_base_class<FinalStateProposal>(this));
         } else {
             throw std::runtime_error(
-                "Isotropic2BodyChannel only supports version <= 0!");
+                "Isotropic2BodyProposal only supports version <= 0!");
         }
     }
 
@@ -65,10 +65,10 @@ private:
     void load(Archive & archive, std::uint32_t const version) {
         if(version == 0) {
             archive(::cereal::make_nvp("DaughterIndex", daughter_index_));
-            archive(::cereal::virtual_base_class<PhaseSpaceChannel>(this));
+            archive(::cereal::virtual_base_class<FinalStateProposal>(this));
         } else {
             throw std::runtime_error(
-                "Isotropic2BodyChannel only supports version <= 0!");
+                "Isotropic2BodyProposal only supports version <= 0!");
         }
     }
 };
@@ -76,10 +76,10 @@ private:
 } // namespace injection
 } // namespace siren
 
-CEREAL_CLASS_VERSION(siren::injection::Isotropic2BodyChannel, 0);
-CEREAL_REGISTER_TYPE(siren::injection::Isotropic2BodyChannel);
+CEREAL_CLASS_VERSION(siren::injection::Isotropic2BodyProposal, 0);
+CEREAL_REGISTER_TYPE(siren::injection::Isotropic2BodyProposal);
 CEREAL_REGISTER_POLYMORPHIC_RELATION(
-    siren::injection::PhaseSpaceChannel,
-    siren::injection::Isotropic2BodyChannel);
+    siren::injection::FinalStateProposal,
+    siren::injection::Isotropic2BodyProposal);
 
-#endif // SIREN_Isotropic2BodyChannel_H
+#endif // SIREN_Isotropic2BodyProposal_H

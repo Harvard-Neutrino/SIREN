@@ -1,8 +1,8 @@
 #pragma once
-#ifndef SIREN_PhysicalChannelAdapters_H
-#define SIREN_PhysicalChannelAdapters_H
+#ifndef SIREN_PhysicalProposals_H
+#define SIREN_PhysicalProposals_H
 
-#include "SIREN/injection/PhaseSpaceChannel.h"
+#include "SIREN/injection/FinalStateProposal.h"
 #include "SIREN/interactions/CrossSection.h"
 #include "SIREN/interactions/Decay.h"
 
@@ -26,33 +26,33 @@ namespace injection {
 
 namespace detail {
 
-void CheckPhysicalChannelArchiveVersion(std::uint32_t version, char const * channel_name);
-PhaseSpaceTopology ReadPhysicalChannelTopology(int topology, char const * channel_name);
+void CheckPhysicalProposalArchiveVersion(std::uint32_t version, char const * proposal_name);
+PhaseSpaceTopology ReadPhysicalProposalTopology(int topology, char const * proposal_name);
 
-template<class Archive, class Channel, class Interaction, class Measure>
-void ArchivePhysicalChannel(
-        Archive & archive, Channel const * channel, char const * interaction_name,
+template<class Archive, class Proposal, class Interaction, class Measure>
+void ArchivePhysicalProposal(
+        Archive & archive, Proposal const * proposal, char const * interaction_name,
         Interaction & interaction, int & topology, Measure & measure) {
     archive(::cereal::make_nvp(interaction_name, interaction));
     archive(::cereal::make_nvp("Topology", topology));
     archive(::cereal::make_nvp("Measure", measure));
-    archive(::cereal::virtual_base_class<PhaseSpaceChannel>(channel));
+    archive(::cereal::virtual_base_class<FinalStateProposal>(proposal));
 }
 
 } // namespace detail
 
-// Adapts a Decay sampler and FinalStateProbability to a proposal channel.
-class PhysicalDecayChannel : public PhaseSpaceChannel {
+// Proposal that draws from a Decay model and returns the model's own density.
+class PhysicalDecayProposal : public FinalStateProposal {
 public:
-    explicit PhysicalDecayChannel(
+    explicit PhysicalDecayProposal(
         std::shared_ptr<siren::interactions::Decay> decay);
-    PhysicalDecayChannel(
+    PhysicalDecayProposal(
         std::shared_ptr<siren::interactions::Decay> decay,
         siren::dataclasses::InteractionSignature const & signature);
     // Declares the convention of a model that does not declare its own. The
     // topology must match the signature; the measure is taken as the caller's
     // statement of what FinalStateProbability returns.
-    PhysicalDecayChannel(
+    PhysicalDecayProposal(
         std::shared_ptr<siren::interactions::Decay> decay,
         siren::dataclasses::InteractionSignature const & signature,
         PhaseSpaceConvention const & convention);
@@ -77,7 +77,7 @@ public:
 private:
     friend class cereal::access;
 
-    PhysicalDecayChannel() = default;
+    PhysicalDecayProposal() = default;
 
     std::shared_ptr<siren::interactions::Decay> decay_;
     PhaseSpaceTopology topology_;
@@ -85,31 +85,31 @@ private:
 
     template<class Archive>
     void save(Archive & archive, std::uint32_t const version) const {
-        detail::CheckPhysicalChannelArchiveVersion(version, "PhysicalDecayChannel");
+        detail::CheckPhysicalProposalArchiveVersion(version, "PhysicalDecayProposal");
         int topology = static_cast<int>(topology_);
-        detail::ArchivePhysicalChannel(
+        detail::ArchivePhysicalProposal(
             archive, this, "Decay", decay_, topology, measure_);
     }
 
     template<class Archive>
     void load(Archive & archive, std::uint32_t const version) {
-        detail::CheckPhysicalChannelArchiveVersion(version, "PhysicalDecayChannel");
+        detail::CheckPhysicalProposalArchiveVersion(version, "PhysicalDecayProposal");
         int topology;
-        detail::ArchivePhysicalChannel(
+        detail::ArchivePhysicalProposal(
             archive, this, "Decay", decay_, topology, measure_);
-        topology_ = detail::ReadPhysicalChannelTopology(topology, "PhysicalDecayChannel");
+        topology_ = detail::ReadPhysicalProposalTopology(topology, "PhysicalDecayProposal");
     }
 };
 
-class PhysicalCrossSectionChannel : public PhaseSpaceChannel {
+class PhysicalCrossSectionProposal : public FinalStateProposal {
 public:
-    explicit PhysicalCrossSectionChannel(
+    explicit PhysicalCrossSectionProposal(
         std::shared_ptr<siren::interactions::CrossSection> cross_section);
-    PhysicalCrossSectionChannel(
+    PhysicalCrossSectionProposal(
         std::shared_ptr<siren::interactions::CrossSection> cross_section,
         siren::dataclasses::InteractionSignature const & signature);
-    // Declares the convention; see PhysicalDecayChannel.
-    PhysicalCrossSectionChannel(
+    // Declares the convention; see PhysicalDecayProposal.
+    PhysicalCrossSectionProposal(
         std::shared_ptr<siren::interactions::CrossSection> cross_section,
         siren::dataclasses::InteractionSignature const & signature,
         PhaseSpaceConvention const & convention);
@@ -134,7 +134,7 @@ public:
 private:
     friend class cereal::access;
 
-    PhysicalCrossSectionChannel() = default;
+    PhysicalCrossSectionProposal() = default;
 
     std::shared_ptr<siren::interactions::CrossSection> cross_section_;
     PhaseSpaceTopology topology_;
@@ -142,35 +142,35 @@ private:
 
     template<class Archive>
     void save(Archive & archive, std::uint32_t const version) const {
-        detail::CheckPhysicalChannelArchiveVersion(version, "PhysicalCrossSectionChannel");
+        detail::CheckPhysicalProposalArchiveVersion(version, "PhysicalCrossSectionProposal");
         int topology = static_cast<int>(topology_);
-        detail::ArchivePhysicalChannel(
+        detail::ArchivePhysicalProposal(
             archive, this, "CrossSection", cross_section_, topology, measure_);
     }
 
     template<class Archive>
     void load(Archive & archive, std::uint32_t const version) {
-        detail::CheckPhysicalChannelArchiveVersion(version, "PhysicalCrossSectionChannel");
+        detail::CheckPhysicalProposalArchiveVersion(version, "PhysicalCrossSectionProposal");
         int topology;
-        detail::ArchivePhysicalChannel(
+        detail::ArchivePhysicalProposal(
             archive, this, "CrossSection", cross_section_, topology, measure_);
-        topology_ = detail::ReadPhysicalChannelTopology(topology, "PhysicalCrossSectionChannel");
+        topology_ = detail::ReadPhysicalProposalTopology(topology, "PhysicalCrossSectionProposal");
     }
 };
 
 } // namespace injection
 } // namespace siren
 
-CEREAL_CLASS_VERSION(siren::injection::PhysicalDecayChannel, 0);
-CEREAL_REGISTER_TYPE(siren::injection::PhysicalDecayChannel);
+CEREAL_CLASS_VERSION(siren::injection::PhysicalDecayProposal, 0);
+CEREAL_REGISTER_TYPE(siren::injection::PhysicalDecayProposal);
 CEREAL_REGISTER_POLYMORPHIC_RELATION(
-    siren::injection::PhaseSpaceChannel,
-    siren::injection::PhysicalDecayChannel);
+    siren::injection::FinalStateProposal,
+    siren::injection::PhysicalDecayProposal);
 
-CEREAL_CLASS_VERSION(siren::injection::PhysicalCrossSectionChannel, 0);
-CEREAL_REGISTER_TYPE(siren::injection::PhysicalCrossSectionChannel);
+CEREAL_CLASS_VERSION(siren::injection::PhysicalCrossSectionProposal, 0);
+CEREAL_REGISTER_TYPE(siren::injection::PhysicalCrossSectionProposal);
 CEREAL_REGISTER_POLYMORPHIC_RELATION(
-    siren::injection::PhaseSpaceChannel,
-    siren::injection::PhysicalCrossSectionChannel);
+    siren::injection::FinalStateProposal,
+    siren::injection::PhysicalCrossSectionProposal);
 
-#endif // SIREN_PhysicalChannelAdapters_H
+#endif // SIREN_PhysicalProposals_H

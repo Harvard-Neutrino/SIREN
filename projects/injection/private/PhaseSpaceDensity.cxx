@@ -1,4 +1,4 @@
-#include "SIREN/injection/PhaseSpaceChannel.h"
+#include "SIREN/injection/PhaseSpaceDensity.h"
 
 #include "OnShellDecayKinematics.h"
 
@@ -16,6 +16,11 @@
 namespace siren {
 namespace injection {
 
+using siren::dataclasses::PhaseSpaceMeasure;
+using siren::dataclasses::PhaseSpaceTopology;
+using siren::dataclasses::PhaseSpaceMeasureName;
+using siren::dataclasses::PhaseSpaceTopologyName;
+using siren::dataclasses::PhaseSpaceDensityConvertible;
 using MType = PhaseSpaceMeasure::Type;
 
 // ================================================================ //
@@ -31,7 +36,7 @@ namespace {
     PhaseSpaceTopology topology)
 {
     std::ostringstream oss;
-    oss << "ConvertDensity: " << reason << " (from "
+    oss << "ConvertPhaseSpaceDensity: " << reason << " (from "
         << PhaseSpaceMeasureName(from) << " to " << PhaseSpaceMeasureName(to)
         << " in " << PhaseSpaceTopologyName(topology) << " topology; "
         << "from factorization indices [spectator=" << from.spectator
@@ -46,7 +51,7 @@ namespace {
 
 } // anonymous namespace
 
-double ConvertDensity(
+double ConvertPhaseSpaceDensity(
     double density,
     PhaseSpaceMeasure const & from,
     PhaseSpaceMeasure const & to,
@@ -64,7 +69,7 @@ double ConvertDensity(
     if (topology == PhaseSpaceTopology::Decay2Body &&
         from.type == MType::CosThetaRest &&
         (to.type == MType::SolidAngleRest || to.type == MType::SolidAngleLab)) {
-        return ConvertDensity(density / (2.0 * M_PI),
+        return ConvertPhaseSpaceDensity(density / (2.0 * M_PI),
             PhaseSpaceMeasure::SolidAngleRest(), to, topology, record);
     }
     namespace J = siren::injection::phase_space_jacobian;
@@ -74,10 +79,10 @@ double ConvertDensity(
     if (topology == PhaseSpaceTopology::Decay2Body &&
         from.type == MType::SolidAngleLab &&
         to.type == MType::SolidAngleLab) {
-        double rest_density = ConvertDensity(
+        double rest_density = ConvertPhaseSpaceDensity(
             density, from, PhaseSpaceMeasure::SolidAngleRest(),
             topology, record);
-        return ConvertDensity(
+        return ConvertPhaseSpaceDensity(
             rest_density, PhaseSpaceMeasure::SolidAngleRest(), to,
             topology, record);
     }
@@ -198,7 +203,7 @@ double ConvertDensity(
             PhaseSpaceMeasure lifted = MeasureWithExplicitAzimuth(from);
             double joint_density = density / (2.0 * M_PI);
             if (lifted == to) return joint_density;
-            return ConvertDensity(
+            return ConvertPhaseSpaceDensity(
                 joint_density, lifted, to, topology, record);
         }
 
@@ -299,9 +304,9 @@ double ConvertDensity(
                 || type == MType::FixedMassY;
         };
         if (fixed_marginal(from.type) && fixed_marginal(to.type)) {
-            double d = ConvertDensity(density, from,
+            double d = ConvertPhaseSpaceDensity(density, from,
                 PhaseSpaceMeasure::MandelstamQ2(), topology, record);
-            return ConvertDensity(d, PhaseSpaceMeasure::MandelstamQ2(),
+            return ConvertPhaseSpaceDensity(d, PhaseSpaceMeasure::MandelstamQ2(),
                 to, topology, record);
         }
         auto fixed_joint = [](MType type) {
@@ -310,9 +315,9 @@ double ConvertDensity(
                 || type == MType::FixedMassYPhi;
         };
         if (fixed_joint(from.type) && fixed_joint(to.type)) {
-            double d = ConvertDensity(density, from,
+            double d = ConvertPhaseSpaceDensity(density, from,
                 PhaseSpaceMeasure::MandelstamQ2Phi(), topology, record);
-            return ConvertDensity(d, PhaseSpaceMeasure::MandelstamQ2Phi(),
+            return ConvertPhaseSpaceDensity(d, PhaseSpaceMeasure::MandelstamQ2Phi(),
                 to, topology, record);
         }
 
@@ -432,12 +437,12 @@ double ConvertDensity(
         if (from.type == MType::HelicityAngles && to.type == MType::DalitzPair) {
             PhaseSpaceMeasure intermediate = PhaseSpaceMeasure::Recursive2Body(
                 from.spectator, from.pair_first, from.pair_second);
-            return ConvertDensity(density, intermediate, to, topology, record);
+            return ConvertPhaseSpaceDensity(density, intermediate, to, topology, record);
         }
         if (from.type == MType::DalitzPair && to.type == MType::HelicityAngles) {
             PhaseSpaceMeasure intermediate = PhaseSpaceMeasure::Recursive2Body(
                 to.spectator, to.pair_first, to.pair_second);
-            return ConvertDensity(density, from, intermediate, topology, record);
+            return ConvertPhaseSpaceDensity(density, from, intermediate, topology, record);
         }
     }
 

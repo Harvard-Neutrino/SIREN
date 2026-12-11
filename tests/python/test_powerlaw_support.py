@@ -283,9 +283,9 @@ def test_skipped_zero_rate_mixture_is_not_evaluated_for_diagnostics(detector, mo
         for seed, candidate in ((13, zero_model), (14, model))]
     signature = zero_model.GetPossibleSignatures()[0]
     density_sentinel = DensitySentinel()
-    mixture = inj.MultiChannelPhaseSpace(
-        [inj.PhysicalCrossSectionChannel(density_sentinel, signature)], [1.0])
-    injectors[0].GetPrimaryProcess().SetPhaseSpace(signature, mixture)
+    mixture = inj.MixtureProposal(
+        [inj.PhysicalCrossSectionProposal(density_sentinel, signature)], [1.0])
+    injectors[0].GetPrimaryProcess().SetFinalStateProposal(signature, mixture)
     physical = _physical(model, 1.0, 2.0)
     pooled = inj._Weighter(injectors, detector, physical)
     single = inj._Weighter([injectors[1]], detector, physical)
@@ -296,6 +296,6 @@ def test_skipped_zero_rate_mixture_is_not_evaluated_for_diagnostics(detector, mo
     assert weight == single.EventWeight(event)
     breakdown = pooled.EventWeightWithBreakdown(event)
     assert breakdown.total == weight
-    assert not breakdown.vertices[0].channel_densities
-    assert any("channel densities not evaluated" in flag
+    assert not breakdown.vertices[0].proposal_densities
+    assert any("proposal densities not evaluated" in flag
                for flag in breakdown.vertices[0].flags)

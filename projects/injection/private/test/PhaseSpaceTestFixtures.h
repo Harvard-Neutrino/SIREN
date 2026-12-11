@@ -1,7 +1,7 @@
 #pragma once
 
 #include "SIREN/dataclasses/InteractionRecord.h"
-#include "SIREN/injection/PhaseSpaceChannel.h"
+#include "SIREN/injection/FinalStateProposal.h"
 #include "SIREN/utilities/Random.h"
 
 #include <memory>
@@ -26,9 +26,9 @@ inline InteractionRecord TwoBodyDecayRecord() {
     return record;
 }
 
-class ConstantChannel final : public PhaseSpaceChannel {
+class ConstantProposal final : public FinalStateProposal {
 public:
-    explicit ConstantChannel(
+    explicit ConstantProposal(
         double density = 1.0,
         PhaseSpaceTopology topology = PhaseSpaceTopology::Decay2Body,
         PhaseSpaceMeasure measure = PhaseSpaceMeasure::SolidAngleRest())

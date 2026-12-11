@@ -132,17 +132,17 @@ static void RecordMixtureDiagnostics(VertexWeightFactors & factors,
         std::shared_ptr<siren::detector::DetectorModel> const & detector_model,
         bool evaluate_densities) {
     factors.cancelled = cancelled_names;
-    if(inj_process && inj_process->HasPhaseSpace(record.signature)) {
-        auto ps = inj_process->GetPhaseSpace(record.signature);
-        factors.channel_density_topology = ps->CommonTopology();
-        factors.channel_density_measure = ps->CommonMeasure();
+    if(inj_process && inj_process->HasFinalStateProposal(record.signature)) {
+        auto ps = inj_process->GetFinalStateProposal(record.signature);
+        factors.proposal_density_topology = ps->CommonTopology();
+        factors.proposal_density_measure = ps->CommonMeasure();
         if(!evaluate_densities) {
-            factors.flags.push_back("channel densities not evaluated (no usable proposal)");
+            factors.flags.push_back("proposal densities not evaluated (no usable proposal)");
             return;
         }
         std::vector<double> contributions = ps->DensityBreakdown(detector_model, record);
         for(std::size_t c = 0; c < contributions.size(); ++c) {
-            factors.channel_densities["channel[" + std::to_string(c) + "]"] = contributions[c];
+            factors.proposal_densities["proposal[" + std::to_string(c) + "]"] = contributions[c];
         }
     }
 }

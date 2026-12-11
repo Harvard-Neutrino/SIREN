@@ -147,7 +147,7 @@ int MeasureConvertibilityGroup(PhaseSpaceTopology topology,
         }
 
     case PhaseSpaceTopology::Scatter2to2:
-        // SolidAngleLab is excluded: ConvertDensity implements the
+        // SolidAngleLab is excluded: ConvertPhaseSpaceDensity implements the
         // rest<->lab boost only for Decay2Body, so listing it here would
         // promise an auto-conversion that throws at evaluation time.
         switch (measure.type) {

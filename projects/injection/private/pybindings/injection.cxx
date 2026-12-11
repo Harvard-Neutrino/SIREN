@@ -16,9 +16,10 @@
 #include "../../public/SIREN/injection/Injector.h"
 #include "../../public/SIREN/injection/Weighter.h"
 #include "../../public/SIREN/injection/FinalStateProbability.h"
-#include "../../public/SIREN/injection/PhaseSpaceChannel.h"
-#include "../../public/SIREN/injection/Isotropic2BodyChannel.h"
-#include "../../public/SIREN/injection/PhysicalChannelAdapters.h"
+#include "../../public/SIREN/injection/FinalStateProposal.h"
+#include "../../public/SIREN/injection/PhaseSpaceDensity.h"
+#include "../../public/SIREN/injection/Isotropic2BodyProposal.h"
+#include "../../public/SIREN/injection/PhysicalProposals.h"
 #include "../../public/SIREN/injection/TwoBodyKinematics.h"
 
 #include "../../../geometry/public/SIREN/geometry/Geometry.h"
@@ -66,8 +67,8 @@ PYBIND11_MODULE(injection,m) {
             return SignatureAndFinalStateProbability(detector_model, interactions, record);
         },
         arg("detector_model"), arg("interactions"), arg("record"));
-  m.def("SignatureAndFinalStateProbabilityWithPhaseSpace", &SignatureAndFinalStateProbabilityWithPhaseSpace,
-        arg("detector_model"), arg("interactions"), arg("record"), arg("phase_space"));
+  m.def("SignatureAndFinalStateProbabilityWithProposal", &SignatureAndFinalStateProbabilityWithProposal,
+        arg("detector_model"), arg("interactions"), arg("record"), arg("proposal"));
   m.def("SignatureProbability", &SignatureProbability,
         arg("detector_model"), arg("interactions"), arg("record"));
   m.def("FixedVertexSignatureProbability", &FixedVertexSignatureProbability,
@@ -99,7 +100,7 @@ PYBIND11_MODULE(injection,m) {
     .def_static("ExternalBounds", &VWM::ExternalBounds)
     ;
 
-  // Phase space channels
+  // Final-state proposals
 
   enum_<PhaseSpaceTopology>(m, "PhaseSpaceTopology")
     .value("Decay2Body", PhaseSpaceTopology::Decay2Body,
@@ -113,7 +114,7 @@ PYBIND11_MODULE(injection,m) {
     .value("Scatter2to3", PhaseSpaceTopology::Scatter2to3,
            "2->3 scattering.")
     .value("Unspecified", PhaseSpaceTopology::Unspecified,
-           "Topology not declared; blocks mixing with typed channels.");
+           "Topology not declared; blocks mixing with typed proposals.");
 
   enum_<siren::utilities::FailureReason>(m, "FailureReason")
     .value("Unspecified", siren::utilities::FailureReason::Unspecified)
@@ -232,107 +233,107 @@ PYBIND11_MODULE(injection,m) {
 
   // Convert a sampling density between phase-space measures within a topology,
   // applying the analytic Jacobian (the same conversion the mixture uses).
-  m.def("ConvertDensity",
+  m.def("ConvertPhaseSpaceDensity",
         (double (*)(double, PhaseSpaceMeasure const &, PhaseSpaceMeasure const &,
                     PhaseSpaceTopology, siren::dataclasses::InteractionRecord const &))
-            &siren::injection::ConvertDensity,
+            &siren::injection::ConvertPhaseSpaceDensity,
         arg("density"), arg("from_measure"), arg("to_measure"),
         arg("topology"), arg("record"));
 
-  class_<PhaseSpaceChannel, std::shared_ptr<PhaseSpaceChannel>>(m, "PhaseSpaceChannel")
-    .def("Sample", &PhaseSpaceChannel::Sample)
-    .def("Density", &PhaseSpaceChannel::Density)
-    .def("Name", &PhaseSpaceChannel::Name)
-    .def("Topology", &PhaseSpaceChannel::Topology)
-    .def("Measure", &PhaseSpaceChannel::Measure)
+  class_<FinalStateProposal, std::shared_ptr<FinalStateProposal>>(m, "FinalStateProposal")
+    .def("Sample", &FinalStateProposal::Sample)
+    .def("Density", &FinalStateProposal::Density)
+    .def("Name", &FinalStateProposal::Name)
+    .def("Topology", &FinalStateProposal::Topology)
+    .def("Measure", &FinalStateProposal::Measure)
     ;
 
-  class_<MultiChannelPhaseSpace, std::shared_ptr<MultiChannelPhaseSpace>> multi_channel_phase_space(m, "MultiChannelPhaseSpace",
+  class_<MixtureProposal, std::shared_ptr<MixtureProposal>> mixture_proposal(m, "MixtureProposal",
       R"pbdoc(
-      Weighted mixture of PhaseSpaceChannel objects sampled and evaluated as one
-      combined density g(x) = sum_i alpha_i g_i(x). Each channel proposes candidate
-      kinematics and every channel's density is evaluated at whatever point was
-      drawn, so the combined density stays consistent regardless of which channel
+      Weighted mixture of FinalStateProposal objects sampled and evaluated as one
+      combined density g(x) = sum_i alpha_i g_i(x). Each proposal proposes candidate
+      kinematics and every proposal's density is evaluated at whatever point was
+      drawn, so the combined density stays consistent regardless of which proposal
       produced the sample.
       )pbdoc");
 
-  // Severity-tagged compatibility diagnostic returned by ValidateChannelsDetailed,
-  // bound as a nested type so the ValidateChannelsDetailed return type crosses.
+  // Severity-tagged compatibility diagnostic returned by MeasureDiagnostics,
+  // bound as a nested type so the MeasureDiagnostics return type crosses.
   {
-    class_<MultiChannelPhaseSpace::ChannelDiagnostic> channel_diagnostic(
-        multi_channel_phase_space, "ChannelDiagnostic");
-    enum_<MultiChannelPhaseSpace::ChannelDiagnostic::Severity>(channel_diagnostic, "Severity")
-      .value("Info", MultiChannelPhaseSpace::ChannelDiagnostic::Severity::Info)
-      .value("Fatal", MultiChannelPhaseSpace::ChannelDiagnostic::Severity::Fatal);
-    channel_diagnostic
-      .def_readonly("severity", &MultiChannelPhaseSpace::ChannelDiagnostic::severity)
-      .def_readonly("message", &MultiChannelPhaseSpace::ChannelDiagnostic::message);
+    class_<MixtureProposal::MeasureDiagnostic> proposal_diagnostic(
+        mixture_proposal, "MeasureDiagnostic");
+    enum_<MixtureProposal::MeasureDiagnostic::Severity>(proposal_diagnostic, "Severity")
+      .value("Info", MixtureProposal::MeasureDiagnostic::Severity::Info)
+      .value("Fatal", MixtureProposal::MeasureDiagnostic::Severity::Fatal);
+    proposal_diagnostic
+      .def_readonly("severity", &MixtureProposal::MeasureDiagnostic::severity)
+      .def_readonly("message", &MixtureProposal::MeasureDiagnostic::message);
   }
 
-  multi_channel_phase_space
-    .def(init<std::vector<std::shared_ptr<PhaseSpaceChannel>>, std::vector<double>>(),
-         arg("channels"), arg("weights") = std::vector<double>{})
-    .def_property_readonly("channels", [](MultiChannelPhaseSpace const & mixture) {
-        return mixture.Channels();
-    }, "A list of the mixture's channels.")
-    .def_property_readonly("weights", [](MultiChannelPhaseSpace const & mixture) {
+  mixture_proposal
+    .def(init<std::vector<std::shared_ptr<FinalStateProposal>>, std::vector<double>>(),
+         arg("proposals"), arg("weights") = std::vector<double>{})
+    .def_property_readonly("proposals", [](MixtureProposal const & mixture) {
+        return mixture.Proposals();
+    }, "A list of the mixture's proposals.")
+    .def_property_readonly("weights", [](MixtureProposal const & mixture) {
         return mixture.Weights();
-    }, "A list of normalized channel weights.")
-    .def("SetWeights", &MultiChannelPhaseSpace::SetWeights, arg("weights"),
+    }, "A list of normalized proposal weights.")
+    .def("SetWeights", &MixtureProposal::SetWeights, arg("weights"),
          "Set and normalize weights. An empty list selects uniform weights.")
-    .def("Sample", &MultiChannelPhaseSpace::Sample,
-         "Pick a channel by weight and draw kinematics from it into record.")
-    .def("Density", &MultiChannelPhaseSpace::Density,
+    .def("Sample", &MixtureProposal::Sample,
+         "Pick a proposal by weight and draw kinematics from it into record.")
+    .def("Density", &MixtureProposal::Density,
          "Evaluate the combined mixture density g(x) = sum_i alpha_i g_i(x) at record.")
     .def("DensityIn",
          overload_cast<
              std::shared_ptr<siren::detector::DetectorModel const>,
              siren::dataclasses::InteractionRecord const &,
              PhaseSpaceMeasure const &>(
-             &MultiChannelPhaseSpace::DensityIn, const_),
+             &MixtureProposal::DensityIn, const_),
          arg("detector_model"), arg("record"), arg("measure"),
          "Evaluate the combined mixture density in an explicitly requested measure.")
-    .def("DensityBreakdown", &MultiChannelPhaseSpace::DensityBreakdown,
+    .def("DensityBreakdown", &MixtureProposal::DensityBreakdown,
          arg("detector_model"), arg("record"),
-         "Per-channel density contributions at record, for diagnosing which "
-         "channel dominates the mixture at a given point.")
-    .def("CommonTopology", &MultiChannelPhaseSpace::CommonTopology)
-    .def("CommonMeasure", &MultiChannelPhaseSpace::CommonMeasure)
-    .def("CommonConvention", &MultiChannelPhaseSpace::CommonConvention)
-    .def("ValidateChannelsDetailed", &MultiChannelPhaseSpace::ValidateChannelsDetailed)
+         "Per-proposal density contributions at record, for diagnosing which "
+         "proposal dominates the mixture at a given point.")
+    .def("CommonTopology", &MixtureProposal::CommonTopology)
+    .def("CommonMeasure", &MixtureProposal::CommonMeasure)
+    .def("CommonConvention", &MixtureProposal::CommonConvention)
+    .def("MeasureDiagnostics", &MixtureProposal::MeasureDiagnostics)
     .def(pybind11::pickle(
-        &(siren::serialization::pickle_save<MultiChannelPhaseSpace>),
-        &(siren::serialization::pickle_load<MultiChannelPhaseSpace>)
+        &(siren::serialization::pickle_save<MixtureProposal>),
+        &(siren::serialization::pickle_load<MixtureProposal>)
     ))
     ;
 
-  m.def("ValidateChannelDensities", &ValidateChannelDensities,
+  m.def("ValidateMixtureDensities", &ValidateMixtureDensities,
         arg("mixture"), arg("random"), arg("detector_model"), arg("template_record"),
-        arg("samples_per_channel") = 100,
-        "Probe peer densities at points sampled by each channel.");
+        arg("samples_per_proposal") = 100,
+        "Probe peer densities at points sampled by each proposal.");
 
-  // A mixture used as one channel of another mixture.
-  class_<NestedMixtureChannel, std::shared_ptr<NestedMixtureChannel>, PhaseSpaceChannel>(m, "NestedMixtureChannel")
-    .def(init<std::shared_ptr<MultiChannelPhaseSpace>>(), arg("mixture"))
-    .def_readwrite("mixture", &NestedMixtureChannel::mixture)
-    .def_readwrite("label", &NestedMixtureChannel::label)
+  // A mixture used as one proposal of another mixture.
+  class_<NestedMixtureProposal, std::shared_ptr<NestedMixtureProposal>, FinalStateProposal>(m, "NestedMixtureProposal")
+    .def(init<std::shared_ptr<MixtureProposal>>(), arg("mixture"))
+    .def_readwrite("mixture", &NestedMixtureProposal::mixture)
+    .def_readwrite("label", &NestedMixtureProposal::label)
     .def(pybind11::pickle(
-        &(siren::serialization::pickle_save<NestedMixtureChannel>),
-        &(siren::serialization::pickle_load<NestedMixtureChannel>)
+        &(siren::serialization::pickle_save<NestedMixtureProposal>),
+        &(siren::serialization::pickle_load<NestedMixtureProposal>)
     ))
     ;
 
-  class_<Isotropic2BodyChannel, std::shared_ptr<Isotropic2BodyChannel>, PhaseSpaceChannel>(m, "Isotropic2BodyChannel",
+  class_<Isotropic2BodyProposal, std::shared_ptr<Isotropic2BodyProposal>, FinalStateProposal>(m, "Isotropic2BodyProposal",
       "Samples a two-body decay isotropically in the parent rest frame. "
       "Topology Decay2Body, measure SolidAngleRest.")
     .def(init<int>(), arg("daughter_index") = 0)
     .def(pybind11::pickle(
-        &(siren::serialization::pickle_save<Isotropic2BodyChannel>),
-        &(siren::serialization::pickle_load<Isotropic2BodyChannel>)
+        &(siren::serialization::pickle_save<Isotropic2BodyProposal>),
+        &(siren::serialization::pickle_load<Isotropic2BodyProposal>)
     ))
     ;
 
-  class_<PhysicalDecayChannel, std::shared_ptr<PhysicalDecayChannel>, PhaseSpaceChannel>(m, "PhysicalDecayChannel",
+  class_<PhysicalDecayProposal, std::shared_ptr<PhysicalDecayProposal>, FinalStateProposal>(m, "PhysicalDecayProposal",
       "Samples a Decay's final state with the model's own sampler and reports "
       "its FinalStateProbability. The topology and measure are the model's "
       "declaration for the signature, or the convention passed explicitly.")
@@ -343,14 +344,14 @@ PYBIND11_MODULE(injection,m) {
               siren::dataclasses::InteractionSignature const &,
               PhaseSpaceConvention const &>(),
          arg("decay"), arg("signature"), arg("convention"))
-    .def("GetDecay", &PhysicalDecayChannel::GetDecay)
+    .def("GetDecay", &PhysicalDecayProposal::GetDecay)
     .def(pybind11::pickle(
-        &(siren::serialization::pickle_save<PhysicalDecayChannel>),
-        &(siren::serialization::pickle_load<PhysicalDecayChannel>)
+        &(siren::serialization::pickle_save<PhysicalDecayProposal>),
+        &(siren::serialization::pickle_load<PhysicalDecayProposal>)
     ))
     ;
 
-  class_<PhysicalCrossSectionChannel, std::shared_ptr<PhysicalCrossSectionChannel>, PhaseSpaceChannel>(m, "PhysicalCrossSectionChannel",
+  class_<PhysicalCrossSectionProposal, std::shared_ptr<PhysicalCrossSectionProposal>, FinalStateProposal>(m, "PhysicalCrossSectionProposal",
       "Samples a CrossSection's final state with the model's own sampler and "
       "reports its FinalStateProbability. The topology and measure are the "
       "model's declaration for the signature, or the convention passed explicitly.")
@@ -361,10 +362,10 @@ PYBIND11_MODULE(injection,m) {
               siren::dataclasses::InteractionSignature const &,
               PhaseSpaceConvention const &>(),
          arg("cross_section"), arg("signature"), arg("convention"))
-    .def("GetCrossSection", &PhysicalCrossSectionChannel::GetCrossSection)
+    .def("GetCrossSection", &PhysicalCrossSectionProposal::GetCrossSection)
     .def(pybind11::pickle(
-        &(siren::serialization::pickle_save<PhysicalCrossSectionChannel>),
-        &(siren::serialization::pickle_load<PhysicalCrossSectionChannel>)
+        &(siren::serialization::pickle_save<PhysicalCrossSectionProposal>),
+        &(siren::serialization::pickle_load<PhysicalCrossSectionProposal>)
     ))
     ;
 
@@ -392,11 +393,11 @@ PYBIND11_MODULE(injection,m) {
     .def_property("primary_type", &Process::GetPrimaryType, &Process::SetPrimaryType)
     .def_property("interactions", &Process::GetInteractions, cpp_function(&Process::SetInteractions, keep_alive<1, 2>()))
     .def_property("distributions", &PhysicalProcess::GetPhysicalDistributions, cpp_function(&PhysicalProcess::SetPhysicalDistributions, keep_alive<1, 2>()))
-    .def("SetPhaseSpace", &PhysicalProcess::SetPhaseSpace)
-    .def("GetPhaseSpace", &PhysicalProcess::GetPhaseSpace)
-    .def("GetPhaseSpaceMap", &PhysicalProcess::GetPhaseSpaceMap)
-    .def("HasPhaseSpace", overload_cast<siren::dataclasses::InteractionSignature const &>(&PhysicalProcess::HasPhaseSpace, const_))
-    .def("HasAnyPhaseSpace", &PhysicalProcess::HasAnyPhaseSpace)
+    .def("SetFinalStateProposal", &PhysicalProcess::SetFinalStateProposal)
+    .def("GetFinalStateProposal", &PhysicalProcess::GetFinalStateProposal)
+    .def("GetFinalStateProposals", &PhysicalProcess::GetFinalStateProposals)
+    .def("HasFinalStateProposal", overload_cast<siren::dataclasses::InteractionSignature const &>(&PhysicalProcess::HasFinalStateProposal, const_))
+    .def("HasAnyFinalStateProposal", &PhysicalProcess::HasAnyFinalStateProposal)
     .def("SetWeightingMode", &PhysicalProcess::SetWeightingMode)
     .def("GetWeightingMode", &PhysicalProcess::GetWeightingMode)
     .def_property("weighting_mode", &PhysicalProcess::GetWeightingMode, &PhysicalProcess::SetWeightingMode)
@@ -493,9 +494,9 @@ PYBIND11_MODULE(injection,m) {
     .def_readonly("physical", &VertexWeightFactors::physical)
     .def_readonly("interaction_prob", &VertexWeightFactors::interaction_prob)
     .def_readonly("position_prob", &VertexWeightFactors::position_prob)
-    .def_readonly("channel_density_topology", &VertexWeightFactors::channel_density_topology)
-    .def_readonly("channel_density_measure", &VertexWeightFactors::channel_density_measure)
-    .def_readonly("channel_densities", &VertexWeightFactors::channel_densities)
+    .def_readonly("proposal_density_topology", &VertexWeightFactors::proposal_density_topology)
+    .def_readonly("proposal_density_measure", &VertexWeightFactors::proposal_density_measure)
+    .def_readonly("proposal_densities", &VertexWeightFactors::proposal_densities)
     .def_readonly("cancelled", &VertexWeightFactors::cancelled)
     .def_readonly("flags", &VertexWeightFactors::flags);
 
