@@ -14,7 +14,7 @@ namespace siren {
 namespace injection {
 
 class PhysicalProcess;
-class MixtureProposal;
+class FinalStateProposal;
 
 using PhaseSpaceConvention = siren::dataclasses::PhaseSpaceConvention;
 
@@ -59,7 +59,7 @@ double SignatureAndFinalStateProbabilityWithProposal(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record,
-    MixtureProposal const & proposal);
+    FinalStateProposal const & proposal);
 
 // P(signature): the interaction density of the candidates with the record's
 // signature over that of all candidates at the vertex.

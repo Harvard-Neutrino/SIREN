@@ -9,7 +9,6 @@
 #include <cmath>
 #include <numeric>
 #include <sstream>
-#include <typeinfo>
 
 namespace siren {
 namespace injection {
@@ -68,6 +67,30 @@ double CheckedWeightSum(
 
 } // anonymous namespace
 
+PhaseSpaceConvention FinalStateProposal::Convention() const {
+    return {Topology(), Measure()};
+}
+
+double FinalStateProposal::DensityIn(
+    std::shared_ptr<siren::detector::DetectorModel const> detector_model,
+    siren::dataclasses::InteractionRecord const & record,
+    PhaseSpaceConvention const & convention) const
+{
+    PhaseSpaceConvention own = Convention();
+    if (own.topology != convention.topology) {
+        std::ostringstream oss;
+        oss << "Proposal " << Name() << " has topology "
+            << PhaseSpaceTopologyName(own.topology)
+            << ", but the density was requested for "
+            << PhaseSpaceTopologyName(convention.topology)
+            << " [siren-docs: errors#measure-compat]";
+        throw siren::utilities::MeasureCompatibilityError(oss.str());
+    }
+    return ConvertPhaseSpaceDensity(
+        Density(detector_model, record), own.measure, convention.measure,
+        convention.topology, record);
+}
+
 MixtureProposal::MixtureProposal(
     std::vector<std::shared_ptr<FinalStateProposal>> proposals,
     std::vector<double> weights)
@@ -108,20 +131,8 @@ MixtureProposal::EvaluateConventions() const {
     if (proposals_.empty()) {
         throw siren::utilities::ConfigurationError("MixtureProposal has no proposals");
     }
-    // Nested proposals can be reassigned through shared ownership. Reject
-    // recursive mixtures before invoking any sampler or density.
-    thread_local std::vector<MixtureProposal const *> active;
-    if (std::find(active.begin(), active.end(), this) != active.end()) {
-        throw siren::utilities::ConfigurationError("A mixture proposal contains itself");
-    }
-    active.push_back(this);
-    struct PopActive {
-        std::vector<MixtureProposal const *> & stack;
-        ~PopActive() { stack.pop_back(); }
-    } pop{active};
-
-    // Read the proposal conventions once. Their backing models may change, and
-    // sampling/density use the conventions observed for the current operation.
+    // Read the conventions once per call. A model behind a proposal may
+    // change, and one sample or density must use one set of conventions.
     ConventionEvaluation result;
     result.measures.reserve(proposals_.size());
     for (std::size_t i = 0; i < proposals_.size(); ++i) {
@@ -129,17 +140,7 @@ MixtureProposal::EvaluateConventions() const {
         if (!proposal) {
             throw siren::utilities::ConfigurationError("Null final-state proposal");
         }
-        PhaseSpaceConvention convention;
-        if (typeid(*proposal) == typeid(NestedMixtureProposal)) {
-            auto const & nested = static_cast<NestedMixtureProposal const &>(*proposal);
-            if (!nested.mixture) {
-                throw siren::utilities::ConfigurationError(
-                    "Nested mixture proposal has no mixture");
-            }
-            convention = nested.mixture->CommonConvention();
-        } else {
-            convention = {proposal->Topology(), proposal->Measure()};
-        }
+        PhaseSpaceConvention convention = proposal->Convention();
         result.measures.push_back(convention.measure);
         if (i == 0) {
             result.common = convention;
@@ -239,7 +240,7 @@ MixtureProposal::RequireCompatibleConvention() const {
     return result;
 }
 
-int MixtureProposal::Sample(
+void MixtureProposal::Sample(
     std::shared_ptr<siren::utilities::SIREN_random> random,
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     siren::dataclasses::InteractionRecord & record) const
@@ -258,7 +259,6 @@ int MixtureProposal::Sample(
     }
 
     proposals_[selected]->Sample(random, detector_model, record);
-    return selected;
 }
 
 double MixtureProposal::ComputeDensity(
@@ -295,39 +295,6 @@ double MixtureProposal::Density(
     return ComputeDensity(detector_model, record, RequireCompatibleConvention());
 }
 
-double MixtureProposal::DensityIn(
-    std::shared_ptr<siren::detector::DetectorModel const> detector_model,
-    siren::dataclasses::InteractionRecord const & record,
-    PhaseSpaceMeasure const & measure) const
-{
-    auto conventions = RequireCompatibleConvention();
-    double density = ComputeDensity(detector_model, record, conventions);
-    return ConvertPhaseSpaceDensity(
-        density, conventions.common.measure, measure,
-        conventions.common.topology, record);
-}
-
-double MixtureProposal::DensityIn(
-    std::shared_ptr<siren::detector::DetectorModel const> detector_model,
-    siren::dataclasses::InteractionRecord const & record,
-    PhaseSpaceConvention const & convention) const
-{
-    auto conventions = RequireCompatibleConvention();
-    if (conventions.common.topology != convention.topology) {
-        std::ostringstream oss;
-        oss << "Phase-space topology "
-            << PhaseSpaceTopologyName(conventions.common.topology)
-            << " does not match the requested density convention "
-            << PhaseSpaceTopologyName(convention.topology)
-            << " [siren-docs: errors#measure-compat]";
-        throw siren::utilities::MeasureCompatibilityError(oss.str());
-    }
-    double density = ComputeDensity(detector_model, record, conventions);
-    return ConvertPhaseSpaceDensity(
-        density, conventions.common.measure, convention.measure,
-        convention.topology, record);
-}
-
 std::vector<double> MixtureProposal::DensityBreakdown(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     siren::dataclasses::InteractionRecord const & record) const
@@ -337,16 +304,16 @@ std::vector<double> MixtureProposal::DensityBreakdown(
     return weighted;
 }
 
-PhaseSpaceTopology MixtureProposal::CommonTopology() const {
-    return CommonConvention().topology;
+std::string MixtureProposal::Name() const {
+    return "Mixture";
 }
 
-PhaseSpaceMeasure MixtureProposal::CommonMeasure() const {
-    return CommonConvention().measure;
+PhaseSpaceTopology MixtureProposal::Topology() const {
+    return RequireCompatibleConvention().common.topology;
 }
 
-PhaseSpaceConvention MixtureProposal::CommonConvention() const {
-    return RequireCompatibleConvention().common;
+PhaseSpaceMeasure MixtureProposal::Measure() const {
+    return RequireCompatibleConvention().common.measure;
 }
 
 std::vector<MixtureProposal::MeasureDiagnostic>
@@ -366,7 +333,7 @@ std::vector<std::string> ValidateMixtureDensities(
         diagnostics.push_back(diagnostic.message);
 
     auto const & proposals = mixture.Proposals();
-    auto convention = mixture.CommonConvention();
+    auto convention = mixture.Convention();
     for (size_t i = 0; i < proposals.size(); ++i) {
         int n_zero = 0;
         int n_nan = 0;
@@ -450,39 +417,6 @@ std::vector<std::string> ValidateMixtureDensities(
     }
 
     return diagnostics;
-}
-
-void NestedMixtureProposal::Sample(
-    std::shared_ptr<siren::utilities::SIREN_random> random,
-    std::shared_ptr<siren::detector::DetectorModel const> detector_model,
-    siren::dataclasses::InteractionRecord & record) const
-{
-    if (!mixture) {
-        throw std::runtime_error("NestedMixtureProposal has no inner mixture");
-    }
-    mixture->Sample(random, detector_model, record);
-}
-
-double NestedMixtureProposal::Density(
-    std::shared_ptr<siren::detector::DetectorModel const> detector_model,
-    siren::dataclasses::InteractionRecord const & record) const
-{
-    if (!mixture) return 0.0;
-    return mixture->Density(detector_model, record);
-}
-
-std::string NestedMixtureProposal::Name() const {
-    return label;
-}
-
-PhaseSpaceTopology NestedMixtureProposal::Topology() const {
-    if (!mixture) return PhaseSpaceTopology::Unspecified;
-    return mixture->CommonTopology();
-}
-
-PhaseSpaceMeasure NestedMixtureProposal::Measure() const {
-    if (!mixture) return PhaseSpaceMeasure::Unspecified();
-    return mixture->CommonMeasure();
 }
 
 } // namespace injection

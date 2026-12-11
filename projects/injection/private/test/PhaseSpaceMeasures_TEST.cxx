@@ -362,10 +362,10 @@ TEST(MixtureProposalConventions, DensityUsesChangedConvention) {
     InteractionRecord record;
 
     EXPECT_DOUBLE_EQ(mixture.Density(nullptr, record), 2.0);
-    EXPECT_EQ(mixture.CommonMeasure(), PhaseSpaceMeasure::MandelstamQ2());
+    EXPECT_EQ(mixture.Measure(), PhaseSpaceMeasure::MandelstamQ2());
 
     proposal->SetConvention(PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::FixedMassY());
-    EXPECT_EQ(mixture.CommonMeasure(), PhaseSpaceMeasure::FixedMassY());
+    EXPECT_EQ(mixture.Measure(), PhaseSpaceMeasure::FixedMassY());
     EXPECT_DOUBLE_EQ(mixture.Density(nullptr, record), 2.0);
 }
 
@@ -689,7 +689,7 @@ TEST(CommonMeasure, AllUnspecifiedProposalsRemainUnspecified) {
             PhaseSpaceMeasure::Unspecified())}, {0.25, 0.75});
 
     InteractionRecord record;
-    EXPECT_EQ(mixture.CommonMeasure(), PhaseSpaceMeasure::Unspecified());
+    EXPECT_EQ(mixture.Measure(), PhaseSpaceMeasure::Unspecified());
     EXPECT_DOUBLE_EQ(mixture.Density(nullptr, record), 3.5);
 }
 
@@ -712,7 +712,7 @@ TEST(DecayMeasureConversion, UsesLabMeasureDaughterIndexInBothDirections) {
         std::make_shared<ConstantProposal>(
             5.0, PhaseSpaceTopology::Decay2Body, lab_1)}, {0.5, 0.5});
     EXPECT_EQ(
-        lab_to_rest.CommonMeasure(), PhaseSpaceMeasure::SolidAngleRest());
+        lab_to_rest.Measure(), PhaseSpaceMeasure::SolidAngleRest());
     EXPECT_NEAR(
         lab_to_rest.Density(nullptr, record),
         0.5 * 3.0 + 0.5 * 5.0 * jacobian_1, 1e-13);
@@ -725,7 +725,7 @@ TEST(DecayMeasureConversion, UsesLabMeasureDaughterIndexInBothDirections) {
         std::make_shared<ConstantProposal>(
             3.0, PhaseSpaceTopology::Decay2Body,
             PhaseSpaceMeasure::SolidAngleRest())}, {0.25, 0.25, 0.5});
-    EXPECT_EQ(rest_to_lab.CommonMeasure(), lab_1);
+    EXPECT_EQ(rest_to_lab.Measure(), lab_1);
     EXPECT_NEAR(
         rest_to_lab.Density(nullptr, record),
         0.25 * 4.0 + 0.25 * 6.0 + 0.5 * 3.0 / jacobian_1,
@@ -736,7 +736,7 @@ TEST(DecayMeasureConversion, UsesLabMeasureDaughterIndexInBothDirections) {
             7.0, PhaseSpaceTopology::Decay2Body, lab_0),
         std::make_shared<ConstantProposal>(
             5.0, PhaseSpaceTopology::Decay2Body, lab_1)}, {0.5, 0.5});
-    EXPECT_EQ(lab_daughter_conversion.CommonMeasure(), lab_0);
+    EXPECT_EQ(lab_daughter_conversion.Measure(), lab_0);
     EXPECT_NEAR(
         lab_daughter_conversion.Density(nullptr, record),
         0.5 * 7.0 + 0.5 * 5.0 * jacobian_1 / jacobian_0,
@@ -889,7 +889,7 @@ TEST(ThreeBodyMeasureConversion, DalitzCrossFactorizationHasUnitJacobian) {
             std::make_shared<ConstantProposal>(
                 alternate_density, topology, alternate)}, {0.25, 0.75});
 
-        EXPECT_EQ(mixture.CommonMeasure(), common);
+        EXPECT_EQ(mixture.Measure(), common);
         EXPECT_DOUBLE_EQ(mixture.Density(nullptr, record), 5.75);
         auto contributions = mixture.DensityBreakdown(nullptr, record);
         ASSERT_EQ(contributions.size(), 2u);
@@ -987,14 +987,14 @@ TEST(ScatteringMeasureConversion, ExplicitAzimuthWinsAndLiftsMarginal) {
             PhaseSpaceMeasure::MandelstamQ2Phi())}, {0.25, 0.25, 0.5});
 
     InteractionRecord record;
-    EXPECT_EQ(mixture.CommonMeasure(),
+    EXPECT_EQ(mixture.Measure(),
               PhaseSpaceMeasure::MandelstamQ2Phi());
     EXPECT_NEAR(
         mixture.Density(nullptr, record),
         0.5 * marginal_density / (2.0 * M_PI) + 0.5 * joint_density,
         1e-14);
 
-    siren::injection::PhaseSpaceConvention common = mixture.CommonConvention();
+    siren::injection::PhaseSpaceConvention common = mixture.Convention();
     EXPECT_EQ(common.topology, PhaseSpaceTopology::Scatter2to2);
     EXPECT_EQ(common.measure, PhaseSpaceMeasure::MandelstamQ2Phi());
     EXPECT_DOUBLE_EQ(mixture.DensityIn(nullptr, record, common),

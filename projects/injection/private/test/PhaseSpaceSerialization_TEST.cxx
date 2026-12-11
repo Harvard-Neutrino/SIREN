@@ -32,6 +32,44 @@
 #include <utility>
 #include <vector>
 
+// A proposal that only declares a measure. The test changes the measure after
+// a mixture is built, to write an archive that the mixture constructor would
+// have rejected.
+class DeclaredMeasureProposal : public siren::injection::FinalStateProposal {
+public:
+    siren::dataclasses::PhaseSpaceMeasure measure =
+        siren::dataclasses::PhaseSpaceMeasure::SolidAngleRest();
+
+    void Sample(
+        std::shared_ptr<siren::utilities::SIREN_random>,
+        std::shared_ptr<siren::detector::DetectorModel const>,
+        siren::dataclasses::InteractionRecord &) const override {}
+    double Density(
+        std::shared_ptr<siren::detector::DetectorModel const>,
+        siren::dataclasses::InteractionRecord const &) const override { return 1.0; }
+    std::string Name() const override { return "DeclaredMeasure"; }
+    siren::dataclasses::PhaseSpaceTopology Topology() const override {
+        return siren::dataclasses::PhaseSpaceTopology::Decay2Body;
+    }
+    siren::dataclasses::PhaseSpaceMeasure Measure() const override { return measure; }
+
+    template<class Archive>
+    void save(Archive & archive, std::uint32_t const) const {
+        archive(::cereal::virtual_base_class<siren::injection::FinalStateProposal>(this));
+        archive(::cereal::make_nvp("Measure", measure));
+    }
+    template<class Archive>
+    void load(Archive & archive, std::uint32_t const) {
+        archive(::cereal::virtual_base_class<siren::injection::FinalStateProposal>(this));
+        archive(::cereal::make_nvp("Measure", measure));
+    }
+};
+
+CEREAL_CLASS_VERSION(DeclaredMeasureProposal, 0);
+CEREAL_REGISTER_TYPE(DeclaredMeasureProposal);
+CEREAL_REGISTER_POLYMORPHIC_RELATION(
+    siren::injection::FinalStateProposal, DeclaredMeasureProposal);
+
 namespace {
 
 using siren::dataclasses::InteractionRecord;
@@ -42,7 +80,6 @@ using siren::geometry::Placement;
 using siren::geometry::Sphere;
 using siren::injection::Isotropic2BodyProposal;
 using siren::injection::MixtureProposal;
-using siren::injection::NestedMixtureProposal;
 using siren::injection::FinalStateProposal;
 using siren::injection::PhaseSpaceTopology;
 using siren::injection::PhysicalCrossSectionProposal;
@@ -55,20 +92,12 @@ using siren::math::Vector3D;
 
 using ProposalPtr = std::shared_ptr<FinalStateProposal>;
 
-// Version 0 accepted a compatibility bypass. Write the original wire fields
-// directly to exercise legacy archives independently of the current writer.
-struct LegacyMixture {
-    std::vector<ProposalPtr> proposals;
-    std::vector<double> weights;
-    bool allow_incompatible = true;
-
-    template<class Archive>
-    void save(Archive & archive, std::uint32_t const) const {
-        archive(::cereal::make_nvp("Proposals", proposals));
-        archive(::cereal::make_nvp("Weights", weights));
-        archive(::cereal::make_nvp("AllowIncompatible", allow_incompatible));
-    }
-};
+// Replace the stored weights in the JSON archive of one mixture.
+std::string WithArchivedWeights(std::string const & json, std::string const & weights) {
+    std::size_t open = json.find('[', json.find("\"Weights\""));
+    std::size_t close = json.find(']', open);
+    return json.substr(0, open + 1) + weights + json.substr(close);
+}
 
 template<class OutputArchive, class T>
 std::string SaveToString(T const & value) {
@@ -125,13 +154,11 @@ std::vector<std::pair<std::string, ProposalPtr>> MakeConcreteProposals() {
     auto decay = std::make_shared<CharmMesonDecay>(ParticleType::D0);
     auto cross_section = std::make_shared<DummyCrossSection>();
 
-    auto nested_mixture = std::make_shared<MixtureProposal>(
+    auto inner_mixture = std::make_shared<MixtureProposal>(
         std::vector<ProposalPtr>{
             std::make_shared<Isotropic2BodyProposal>(0),
             std::make_shared<Isotropic2BodyProposal>(1)},
         std::vector<double>{0.4, 0.6});
-    auto nested = std::make_shared<NestedMixtureProposal>(nested_mixture);
-    nested->label = "inner";
 
     std::vector<std::pair<std::string, ProposalPtr>> proposals;
     proposals.emplace_back(
@@ -145,7 +172,7 @@ std::vector<std::pair<std::string, ProposalPtr>> MakeConcreteProposals() {
         "PhysicalCrossSection",
         std::make_shared<PhysicalCrossSectionProposal>(
             cross_section, DummySignature(ParticleType::NuE)));
-    proposals.emplace_back("NestedMixture", nested);
+    proposals.emplace_back("Mixture", inner_mixture);
     return proposals;
 }
 
@@ -194,43 +221,50 @@ TEST(PhaseSpaceSerialization, MixtureProposalStateRoundTrips) {
     expect_state(binary_loaded);
 }
 
-TEST(PhaseSpaceSerialization, LegacyCompatibilityFlagCannotBypassValidation) {
+TEST(PhaseSpaceSerialization, MixtureIsValidatedOnLoad) {
+    using Loaded = std::shared_ptr<MixtureProposal>;
     auto isotropic = std::make_shared<Isotropic2BodyProposal>(0);
-    auto legacy = std::make_shared<LegacyMixture>();
-    legacy->proposals = {isotropic, isotropic};
-    // Legacy readers tolerated a tiny normalization discrepancy. Preserve the
-    // exact values for continuation rather than changing the selection bounds.
-    legacy->weights = {0.3, 0.70000000001};
-    auto load = [&] {
-        return LoadFromString<cereal::BinaryInputArchive,
-                              std::shared_ptr<MixtureProposal>>(
-            SaveToString<cereal::BinaryOutputArchive>(legacy));
-    };
-    auto loaded = load();
-    EXPECT_EQ(loaded->Weights(), legacy->weights);
+    auto mixture = std::make_shared<MixtureProposal>(
+        std::vector<ProposalPtr>{isotropic, isotropic},
+        std::vector<double>{0.3, 0.7});
+    std::string json = SaveToString<cereal::JSONOutputArchive>(mixture);
 
-    legacy->weights = {0.3, 0.3};
-    EXPECT_THROW(load(), siren::utilities::ConfigurationError);
+    // Stored weights are used exactly as written, so that a reloaded run
+    // draws the same events. They are not normalized again.
+    Loaded loaded = LoadFromString<cereal::JSONInputArchive, Loaded>(
+        WithArchivedWeights(json, "0.3, 0.70000000001"));
+    EXPECT_EQ(loaded->Weights(), (std::vector<double>{0.3, 0.70000000001}));
 
-    legacy->weights = {0.3, 0.7};
-    auto cross_section = std::make_shared<DummyCrossSection>();
-    legacy->proposals[1] = std::make_shared<PhysicalCrossSectionProposal>(
-        cross_section, DummySignature(ParticleType::NuE));
-    EXPECT_THROW(load(), siren::utilities::MeasureCompatibilityError);
+    // Weights that do not sum to one are rejected.
+    EXPECT_THROW(
+        (LoadFromString<cereal::JSONInputArchive, Loaded>(
+            WithArchivedWeights(json, "0.3, 0.3"))),
+        siren::utilities::ConfigurationError);
+
+    // Proposals without a common measure are rejected.
+    auto fixed = std::make_shared<DeclaredMeasureProposal>();
+    auto changed = std::make_shared<DeclaredMeasureProposal>();
+    auto pair = std::make_shared<MixtureProposal>(
+        std::vector<ProposalPtr>{fixed, changed});
+    std::string compatible = SaveToString<cereal::BinaryOutputArchive>(pair);
+    EXPECT_NO_THROW((LoadFromString<cereal::BinaryInputArchive, Loaded>(compatible)));
+    changed->measure = siren::dataclasses::PhaseSpaceMeasure::MandelstamQ2();
+    std::string incompatible = SaveToString<cereal::BinaryOutputArchive>(pair);
+    EXPECT_THROW(
+        (LoadFromString<cereal::BinaryInputArchive, Loaded>(incompatible)),
+        siren::utilities::MeasureCompatibilityError);
 }
 
-TEST(PhaseSpaceSerialization, NestedMixtureRecurses) {
+TEST(PhaseSpaceSerialization, MixtureInsideMixtureIsRestored) {
     auto inner = std::make_shared<MixtureProposal>(
         std::vector<ProposalPtr>{
             std::make_shared<Isotropic2BodyProposal>(0),
             std::make_shared<Isotropic2BodyProposal>(1)},
         std::vector<double>{0.2, 0.8});
 
-    auto nested = std::make_shared<NestedMixtureProposal>(inner);
-    nested->label = "inner-group";
     auto outer = std::make_shared<MixtureProposal>(
         std::vector<ProposalPtr>{
-            nested, std::make_shared<Isotropic2BodyProposal>(0)},
+            inner, std::make_shared<Isotropic2BodyProposal>(0)},
         std::vector<double>{0.65, 0.35});
 
     auto loaded = RoundTripEqual<
@@ -238,12 +272,10 @@ TEST(PhaseSpaceSerialization, NestedMixtureRecurses) {
         cereal::BinaryInputArchive>(outer);
     ASSERT_NE(loaded, nullptr);
     ASSERT_EQ(loaded->Proposals().size(), 2u);
-    auto loaded_nested = std::dynamic_pointer_cast<NestedMixtureProposal>(
+    auto loaded_inner = std::dynamic_pointer_cast<MixtureProposal>(
         loaded->Proposals().at(0));
-    ASSERT_NE(loaded_nested, nullptr);
-    ASSERT_NE(loaded_nested->mixture, nullptr);
-    EXPECT_EQ(loaded_nested->label, "inner-group");
-    EXPECT_EQ(loaded_nested->mixture->Weights(), inner->Weights());
+    ASSERT_NE(loaded_inner, nullptr);
+    EXPECT_EQ(loaded_inner->Weights(), inner->Weights());
 }
 
 TEST(PhaseSpaceSerialization, PhysicalProcessPreservesFinalStateProposals) {
@@ -261,11 +293,8 @@ TEST(PhaseSpaceSerialization, PhysicalProcessPreservesFinalStateProposals) {
         cross_section, first);
     auto second_proposal = std::make_shared<PhysicalCrossSectionProposal>(
         cross_section, second);
-    process->SetFinalStateProposal(
-        first,
-        std::make_shared<MixtureProposal>(
-            std::vector<ProposalPtr>{first_proposal},
-            std::vector<double>{1.0}));
+    // One signature gets a single proposal, the other a mixture.
+    process->SetFinalStateProposal(first, first_proposal);
     process->SetFinalStateProposal(
         second,
         std::make_shared<MixtureProposal>(
@@ -279,8 +308,12 @@ TEST(PhaseSpaceSerialization, PhysicalProcessPreservesFinalStateProposals) {
     ASSERT_EQ(loaded->GetFinalStateProposals().size(), 2u);
     ASSERT_TRUE(loaded->HasFinalStateProposal(first));
     ASSERT_TRUE(loaded->HasFinalStateProposal(second));
-    EXPECT_EQ(loaded->GetFinalStateProposal(first)->Proposals().size(), 1u);
-    EXPECT_EQ(loaded->GetFinalStateProposal(second)->Proposals().size(), 2u);
+    EXPECT_NE(std::dynamic_pointer_cast<PhysicalCrossSectionProposal>(
+        loaded->GetFinalStateProposal(first)), nullptr);
+    auto loaded_mixture = std::dynamic_pointer_cast<MixtureProposal>(
+        loaded->GetFinalStateProposal(second));
+    ASSERT_NE(loaded_mixture, nullptr);
+    EXPECT_EQ(loaded_mixture->Proposals().size(), 2u);
 }
 
 TEST(PhaseSpaceSerialization, PhysicalProcessVersion0FixtureLoadsDefaults) {
@@ -395,11 +428,7 @@ TEST(PhaseSpaceSerialization, PhysicalProcessPreservesDecayAliasing) {
         ParticleType::D0, interactions);
     auto physical_proposal = std::make_shared<PhysicalDecayProposal>(
         decay, signature);
-    process->SetFinalStateProposal(
-        signature,
-        std::make_shared<MixtureProposal>(
-            std::vector<ProposalPtr>{physical_proposal},
-            std::vector<double>{1.0}));
+    process->SetFinalStateProposal(signature, physical_proposal);
 
     auto loaded = RoundTripEqual<
         cereal::BinaryOutputArchive,
@@ -407,11 +436,8 @@ TEST(PhaseSpaceSerialization, PhysicalProcessPreservesDecayAliasing) {
     ASSERT_NE(loaded, nullptr);
     ASSERT_NE(loaded->GetInteractions(), nullptr);
     ASSERT_EQ(loaded->GetInteractions()->GetDecays().size(), 1u);
-    auto loaded_mixture = loaded->GetFinalStateProposal(signature);
-    ASSERT_NE(loaded_mixture, nullptr);
-    ASSERT_EQ(loaded_mixture->Proposals().size(), 1u);
     auto loaded_proposal = std::dynamic_pointer_cast<PhysicalDecayProposal>(
-        loaded_mixture->Proposals().front());
+        loaded->GetFinalStateProposal(signature));
     ASSERT_NE(loaded_proposal, nullptr);
     EXPECT_EQ(
         loaded->GetInteractions()->GetDecays().front().get(),

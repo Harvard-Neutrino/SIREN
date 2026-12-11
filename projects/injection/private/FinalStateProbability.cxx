@@ -173,7 +173,7 @@ double SignatureAndFinalStateProbabilityInConvention(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     CandidateInteractionDensities const & densities,
     siren::dataclasses::InteractionRecord const & record,
-    MixtureProposal const * proposal,
+    FinalStateProposal const * proposal,
     PhaseSpaceConvention const & convention)
 {
     if (densities.total == 0) return 0.0;
@@ -350,9 +350,9 @@ double SignatureAndFinalStateProbabilityWithProposal(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record,
-    MixtureProposal const & proposal)
+    FinalStateProposal const & proposal)
 {
-    auto convention = proposal.CommonConvention();
+    auto convention = proposal.Convention();
     CandidateInteractionDensities densities = SumCandidateInteractionDensities(detector_model, interactions, record);
     return SignatureAndFinalStateProbabilityInConvention(detector_model, densities, record, &proposal, convention);
 }
@@ -364,7 +364,7 @@ PhaseSpaceConvention ProcessFinalStateConvention(
     siren::dataclasses::InteractionRecord const & record)
 {
     auto proposal = process.GetFinalStateProposal(record.signature);
-    if (proposal) return proposal->CommonConvention();
+    if (proposal) return proposal->Convention();
     if (!process.GetInteractions()) return PhaseSpaceConvention();
     return ConventionForSignature(process.GetInteractions(), record);
 }
@@ -404,7 +404,7 @@ double ProcessGenerationProbability(
     auto proposal = process.GetFinalStateProposal(record.signature);
     auto interactions = process.GetInteractions();
     auto convention = proposal
-        ? proposal->CommonConvention()
+        ? proposal->Convention()
         : ConventionForSignature(interactions, record);
     CandidateInteractionDensities densities = SumCandidateInteractionDensities(detector_model, interactions, record);
     return SignatureAndFinalStateProbabilityInConvention(
