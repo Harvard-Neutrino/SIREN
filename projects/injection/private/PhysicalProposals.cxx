@@ -1,4 +1,4 @@
-#include "SIREN/injection/PhysicalChannelAdapters.h"
+#include "SIREN/injection/PhysicalProposals.h"
 
 #include "SIREN/dataclasses/InteractionSignature.h"
 #include "SIREN/dataclasses/InteractionRecord.h"
@@ -15,21 +15,21 @@ namespace injection {
 
 namespace detail {
 
-void CheckPhysicalChannelArchiveVersion(std::uint32_t version, char const * channel_name) {
+void CheckPhysicalProposalArchiveVersion(std::uint32_t version, char const * proposal_name) {
     if (version != 0) {
         throw std::runtime_error(
-            std::string(channel_name) + " only supports version <= 0!");
+            std::string(proposal_name) + " only supports version <= 0!");
     }
 }
 
-PhaseSpaceTopology ReadPhysicalChannelTopology(int topology, char const * channel_name) {
+PhaseSpaceTopology ReadPhysicalProposalTopology(int topology, char const * proposal_name) {
     if (topology != static_cast<int>(PhaseSpaceTopology::Decay2Body)
         && topology != static_cast<int>(PhaseSpaceTopology::Decay3Body)
         && topology != static_cast<int>(PhaseSpaceTopology::DecayNBody)
         && topology != static_cast<int>(PhaseSpaceTopology::Scatter2to2)
         && topology != static_cast<int>(PhaseSpaceTopology::Scatter2to3)
         && topology != static_cast<int>(PhaseSpaceTopology::Unspecified)) {
-        throw std::runtime_error(std::string(channel_name)
+        throw std::runtime_error(std::string(proposal_name)
             + ": invalid PhaseSpaceTopology value " + std::to_string(topology)
             + " in archive");
     }
@@ -71,13 +71,13 @@ void ValidateConventionOverride(
 } // anonymous namespace
 
 // ================================================================ //
-//  PhysicalDecayChannel                                              //
+//  PhysicalDecayProposal                                              //
 // ================================================================ //
 
-PhysicalDecayChannel::PhysicalDecayChannel(
+PhysicalDecayProposal::PhysicalDecayProposal(
     std::shared_ptr<siren::interactions::Decay> decay)
     : decay_(RequireInteraction(std::move(decay),
-        "PhysicalDecayChannel requires a non-null Decay"))
+        "PhysicalDecayProposal requires a non-null Decay"))
     , topology_(PhaseSpaceTopology::Unspecified)
     , measure_(PhaseSpaceMeasure::Unspecified())
 {
@@ -85,11 +85,11 @@ PhysicalDecayChannel::PhysicalDecayChannel(
     measure_ = decay_->Measure();
 }
 
-PhysicalDecayChannel::PhysicalDecayChannel(
+PhysicalDecayProposal::PhysicalDecayProposal(
     std::shared_ptr<siren::interactions::Decay> decay,
     siren::dataclasses::InteractionSignature const & signature)
     : decay_(RequireInteraction(std::move(decay),
-        "PhysicalDecayChannel requires a non-null Decay"))
+        "PhysicalDecayProposal requires a non-null Decay"))
     , topology_(PhaseSpaceTopology::Unspecified)
     , measure_(PhaseSpaceMeasure::Unspecified())
 {
@@ -97,24 +97,24 @@ PhysicalDecayChannel::PhysicalDecayChannel(
     measure_ = decay_->MeasureForSignature(signature);
 }
 
-PhysicalDecayChannel::PhysicalDecayChannel(
+PhysicalDecayProposal::PhysicalDecayProposal(
     std::shared_ptr<siren::interactions::Decay> decay,
     siren::dataclasses::InteractionSignature const & signature,
     PhaseSpaceConvention const & convention)
     : decay_(RequireInteraction(std::move(decay),
-        "PhysicalDecayChannel requires a non-null Decay"))
+        "PhysicalDecayProposal requires a non-null Decay"))
     , topology_(PhaseSpaceTopology::Unspecified)
     , measure_(PhaseSpaceMeasure::Unspecified())
 {
     PhaseSpaceTopology signature_topology =
         decay_->TopologyForSignature(signature);
     ValidateConventionOverride(
-        signature_topology, convention, "PhysicalDecayChannel");
+        signature_topology, convention, "PhysicalDecayProposal");
     topology_ = convention.topology;
     measure_ = convention.measure;
 }
 
-void PhysicalDecayChannel::Sample(
+void PhysicalDecayProposal::Sample(
     std::shared_ptr<siren::utilities::SIREN_random> random,
     std::shared_ptr<siren::detector::DetectorModel const>,
     siren::dataclasses::InteractionRecord & record) const
@@ -124,38 +124,38 @@ void PhysicalDecayChannel::Sample(
     csdr.Finalize(record);
 }
 
-double PhysicalDecayChannel::Density(
+double PhysicalDecayProposal::Density(
     std::shared_ptr<siren::detector::DetectorModel const>,
     siren::dataclasses::InteractionRecord const & record) const
 {
     return decay_->FinalStateProbability(record);
 }
 
-std::string PhysicalDecayChannel::Name() const {
+std::string PhysicalDecayProposal::Name() const {
     return "PhysicalDecay";
 }
 
-PhaseSpaceTopology PhysicalDecayChannel::Topology() const {
+PhaseSpaceTopology PhysicalDecayProposal::Topology() const {
     return topology_;
 }
 
-PhaseSpaceMeasure PhysicalDecayChannel::Measure() const {
+PhaseSpaceMeasure PhysicalDecayProposal::Measure() const {
     return measure_;
 }
 
 std::shared_ptr<siren::interactions::Decay>
-PhysicalDecayChannel::GetDecay() const {
+PhysicalDecayProposal::GetDecay() const {
     return decay_;
 }
 
 // ================================================================ //
-//  PhysicalCrossSectionChannel                                       //
+//  PhysicalCrossSectionProposal                                       //
 // ================================================================ //
 
-PhysicalCrossSectionChannel::PhysicalCrossSectionChannel(
+PhysicalCrossSectionProposal::PhysicalCrossSectionProposal(
     std::shared_ptr<siren::interactions::CrossSection> cross_section)
     : cross_section_(RequireInteraction(std::move(cross_section),
-        "PhysicalCrossSectionChannel requires a non-null CrossSection"))
+        "PhysicalCrossSectionProposal requires a non-null CrossSection"))
     , topology_(PhaseSpaceTopology::Unspecified)
     , measure_(PhaseSpaceMeasure::Unspecified())
 {
@@ -163,11 +163,11 @@ PhysicalCrossSectionChannel::PhysicalCrossSectionChannel(
     measure_ = cross_section_->Measure();
 }
 
-PhysicalCrossSectionChannel::PhysicalCrossSectionChannel(
+PhysicalCrossSectionProposal::PhysicalCrossSectionProposal(
     std::shared_ptr<siren::interactions::CrossSection> cross_section,
     siren::dataclasses::InteractionSignature const & signature)
     : cross_section_(RequireInteraction(std::move(cross_section),
-        "PhysicalCrossSectionChannel requires a non-null CrossSection"))
+        "PhysicalCrossSectionProposal requires a non-null CrossSection"))
     , topology_(PhaseSpaceTopology::Unspecified)
     , measure_(PhaseSpaceMeasure::Unspecified())
 {
@@ -175,24 +175,24 @@ PhysicalCrossSectionChannel::PhysicalCrossSectionChannel(
     measure_ = cross_section_->MeasureForSignature(signature);
 }
 
-PhysicalCrossSectionChannel::PhysicalCrossSectionChannel(
+PhysicalCrossSectionProposal::PhysicalCrossSectionProposal(
     std::shared_ptr<siren::interactions::CrossSection> cross_section,
     siren::dataclasses::InteractionSignature const & signature,
     PhaseSpaceConvention const & convention)
     : cross_section_(RequireInteraction(std::move(cross_section),
-        "PhysicalCrossSectionChannel requires a non-null CrossSection"))
+        "PhysicalCrossSectionProposal requires a non-null CrossSection"))
     , topology_(PhaseSpaceTopology::Unspecified)
     , measure_(PhaseSpaceMeasure::Unspecified())
 {
     PhaseSpaceTopology signature_topology =
         cross_section_->TopologyForSignature(signature);
     ValidateConventionOverride(
-        signature_topology, convention, "PhysicalCrossSectionChannel");
+        signature_topology, convention, "PhysicalCrossSectionProposal");
     topology_ = convention.topology;
     measure_ = convention.measure;
 }
 
-void PhysicalCrossSectionChannel::Sample(
+void PhysicalCrossSectionProposal::Sample(
     std::shared_ptr<siren::utilities::SIREN_random> random,
     std::shared_ptr<siren::detector::DetectorModel const>,
     siren::dataclasses::InteractionRecord & record) const
@@ -202,27 +202,27 @@ void PhysicalCrossSectionChannel::Sample(
     csdr.Finalize(record);
 }
 
-double PhysicalCrossSectionChannel::Density(
+double PhysicalCrossSectionProposal::Density(
     std::shared_ptr<siren::detector::DetectorModel const>,
     siren::dataclasses::InteractionRecord const & record) const
 {
     return cross_section_->FinalStateProbability(record);
 }
 
-std::string PhysicalCrossSectionChannel::Name() const {
+std::string PhysicalCrossSectionProposal::Name() const {
     return "PhysicalCrossSection";
 }
 
-PhaseSpaceTopology PhysicalCrossSectionChannel::Topology() const {
+PhaseSpaceTopology PhysicalCrossSectionProposal::Topology() const {
     return topology_;
 }
 
-PhaseSpaceMeasure PhysicalCrossSectionChannel::Measure() const {
+PhaseSpaceMeasure PhysicalCrossSectionProposal::Measure() const {
     return measure_;
 }
 
 std::shared_ptr<siren::interactions::CrossSection>
-PhysicalCrossSectionChannel::GetCrossSection() const {
+PhysicalCrossSectionProposal::GetCrossSection() const {
     return cross_section_;
 }
 

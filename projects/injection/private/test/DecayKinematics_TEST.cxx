@@ -4,7 +4,8 @@
 #include "SIREN/math/FourMomentum.h"
 #include "SIREN/math/Kinematics.h"
 #include "SIREN/dataclasses/InteractionRecord.h"
-#include "SIREN/injection/Isotropic2BodyChannel.h"
+#include "SIREN/injection/Isotropic2BodyProposal.h"
+#include "SIREN/injection/PhaseSpaceDensity.h"
 #include "SIREN/injection/TwoBodyKinematics.h"
 #include "SIREN/math/Vector3D.h"
 #include "SIREN/utilities/Errors.h"
@@ -23,9 +24,9 @@ using siren::dataclasses::InteractionRecord;
 using siren::injection::test::TwoBodyDecayRecord;
 
 TEST(DecayKinematics, IsotropicBoostPreservesEitherSoftDaughter) {
-    siren::injection::Isotropic2BodyChannel channel;
+    siren::injection::Isotropic2BodyProposal proposal;
     auto sample = [&](InteractionRecord &record) {
-        channel.Sample(std::make_shared<siren::utilities::SIREN_random>(173), nullptr, record);
+        proposal.Sample(std::make_shared<siren::utilities::SIREN_random>(173), nullptr, record);
     };
     auto record = TwoBodyDecayRecord();
     record.primary_mass = 1.;
@@ -43,7 +44,7 @@ TEST(DecayKinematics, IsotropicBoostPreservesEitherSoftDaughter) {
             direction*first[2]/norm, direction*first[3]/norm};
         sample(record);
         EXPECT_NEAR(record.secondary_momenta[index][0], expected, 2e-12*expected);
-        EXPECT_GT(channel.Density(nullptr, record), 0.);
+        EXPECT_GT(proposal.Density(nullptr, record), 0.);
     }
 }
 
@@ -62,12 +63,12 @@ TEST(DecayKinematics, BackwardLabDensityUsesTheDeclaredParentFrame) {
         for (double rounding : {-1e-5, 0., 1e-5}) {
             record.primary_momentum = {mass * gamma * (1. + rounding), 0., 0.,
                                        mass * boost_momentum};
-            double density = ConvertDensity(1., PhaseSpaceMeasure::SolidAngleLab(0),
+            double density = ConvertPhaseSpaceDensity(1., PhaseSpaceMeasure::SolidAngleLab(0),
                 PhaseSpaceMeasure::SolidAngleRest(), PhaseSpaceTopology::Decay2Body, record);
             EXPECT_NEAR(density, doppler * doppler, 2e-14 * doppler * doppler);
         }
         record.primary_momentum[0] *= 1.01;
-        EXPECT_THROW(ConvertDensity(1., PhaseSpaceMeasure::SolidAngleLab(0),
+        EXPECT_THROW(ConvertPhaseSpaceDensity(1., PhaseSpaceMeasure::SolidAngleLab(0),
             PhaseSpaceMeasure::SolidAngleRest(), PhaseSpaceTopology::Decay2Body, record),
             siren::utilities::MeasureCompatibilityError);
     }
@@ -82,7 +83,7 @@ TEST(DecayKinematics, LabDensityResolvesAnglesInsideTheForwardBoostCone) {
     record.primary_momentum = {gamma*mass, 0., 0., bg*mass};
     record.secondary_masses = {0., 0.};
     auto converted = [&]() {
-        return ConvertDensity(1., PhaseSpaceMeasure::SolidAngleLab(0),
+        return ConvertPhaseSpaceDensity(1., PhaseSpaceMeasure::SolidAngleLab(0),
                               PhaseSpaceMeasure::SolidAngleRest(), PhaseSpaceTopology::Decay2Body, record);
     };
     for (double angle : {1e-8, 1e-7, 1e-6}) {
@@ -117,14 +118,14 @@ TEST(DecayKinematics, ForwardLabDensityUsesTheObservedMassiveBranch) {
         double other = gamma*(energy - sign*p);
         record.secondary_momenta = {{observed, 0., 0., observed}, {other, 0., 0., other}};
         double jacobian = p*p/(observed*observed);
-        double density = ConvertDensity(1., PhaseSpaceMeasure::SolidAngleLab(0),
+        double density = ConvertPhaseSpaceDensity(1., PhaseSpaceMeasure::SolidAngleLab(0),
             PhaseSpaceMeasure::SolidAngleRest(), PhaseSpaceTopology::Decay2Body, record);
         EXPECT_NEAR(density, jacobian, 2e-14*jacobian);
     }
 }
 
 TEST(KinematicInjectionFailure, IsotropicTwoBodyRejectsSubThresholdDecay) {
-    siren::injection::Isotropic2BodyChannel channel(0);
+    siren::injection::Isotropic2BodyProposal proposal(0);
     InteractionRecord record = TwoBodyDecayRecord();
     record.primary_mass = 0.9;
     record.primary_momentum = {0.9, 0.0, 0.0, 0.0};
@@ -132,22 +133,22 @@ TEST(KinematicInjectionFailure, IsotropicTwoBodyRejectsSubThresholdDecay) {
     auto momenta_before = record.secondary_momenta;
     auto random = std::make_shared<siren::utilities::SIREN_random>(264575);
 
-    EXPECT_DOUBLE_EQ(channel.Density(nullptr, record), 0.0);
-    EXPECT_THROW(channel.Sample(random, nullptr, record),
+    EXPECT_DOUBLE_EQ(proposal.Density(nullptr, record), 0.0);
+    EXPECT_THROW(proposal.Sample(random, nullptr, record),
                  siren::utilities::InjectionFailure);
     EXPECT_EQ(record.secondary_momenta, momenta_before);
 }
 
 TEST(KinematicInjectionFailure, IsotropicTwoBodyAcceptsExactThreshold) {
-    siren::injection::Isotropic2BodyChannel channel(1);
+    siren::injection::Isotropic2BodyProposal proposal(1);
     InteractionRecord record = TwoBodyDecayRecord();
     record.primary_mass = 1.0;
     record.primary_momentum = {1.0, 0.0, 0.0, 0.0};
     record.secondary_masses = {0.4, 0.6};
     auto random = std::make_shared<siren::utilities::SIREN_random>(271828);
 
-    EXPECT_NO_THROW(channel.Sample(random, nullptr, record));
-    EXPECT_NEAR(channel.Density(nullptr, record), 1.0 / (4.0 * M_PI), 1e-15);
+    EXPECT_NO_THROW(proposal.Sample(random, nullptr, record));
+    EXPECT_NEAR(proposal.Density(nullptr, record), 1.0 / (4.0 * M_PI), 1e-15);
     for (size_t i = 0; i < 2; ++i) {
         EXPECT_NEAR(record.secondary_momenta[i][0],
                     record.secondary_masses[i], 1e-15);
@@ -273,15 +274,15 @@ TEST(SharedLorentzBoost, RkAdapterMatchesAnalyticBoost) {
 }
 
 TEST(OnShellDecay, RoundedEnergyTolerancePreservesInputAndFailureType) {
-    siren::injection::Isotropic2BodyChannel channel;
+    siren::injection::Isotropic2BodyProposal proposal;
     auto random = std::make_shared<siren::utilities::SIREN_random>(824);
     const double shell_energy = std::hypot(2., 3.);
     for (double delta : {-1.9e-5, 1.9e-5}) {
         auto record = TwoBodyDecayRecord();
         record.primary_momentum = {shell_energy * (1. + delta), 0., 0., 3.};
         const auto original = record.primary_momentum;
-        EXPECT_GT(channel.Density(nullptr, record), 0.);
-        channel.Sample(random, nullptr, record);
+        EXPECT_GT(proposal.Density(nullptr, record), 0.);
+        proposal.Sample(random, nullptr, record);
         EXPECT_EQ(record.primary_momentum, original);
         for (std::size_t i = 0; i < 4; ++i) {
             double expected = i == 0 ? shell_energy : original[i];
@@ -294,9 +295,9 @@ TEST(OnShellDecay, RoundedEnergyTolerancePreservesInputAndFailureType) {
         record.primary_momentum = {shell_energy * (1. + delta), 0., 0., 3.};
         const auto primary = record.primary_momentum;
         const auto daughters = record.secondary_momenta;
-        EXPECT_DOUBLE_EQ(channel.Density(nullptr, record), 0.);
+        EXPECT_DOUBLE_EQ(proposal.Density(nullptr, record), 0.);
         try {
-            channel.Sample(random, nullptr, record);
+            proposal.Sample(random, nullptr, record);
             FAIL() << "Expected an invalid decay parent";
         } catch (siren::utilities::InjectionFailure const & error) {
             EXPECT_EQ(error.reason(), siren::utilities::FailureReason::KinematicallyForbidden);

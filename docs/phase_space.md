@@ -1,17 +1,17 @@
-# Phase-space proposal distributions
+# Final-state proposals
 
-Register a proposal distribution for each interaction signature you want to
-sample through `SetPhaseSpace`. The injector draws final states from it, and
-the weighter compares its density with the physical density in a common
-measure.
+A final-state proposal is a distribution from which the injector draws the
+final state of one interaction signature. Register it on the injection process
+with `SetFinalStateProposal`. The weighter compares its density with the
+physical density in a common measure.
 
 For a two-body decay, register a mixture on an existing injection process:
 
 ```python
 from siren import injection as inj
 
-process.SetPhaseSpace(signature, inj.MultiChannelPhaseSpace(
-    [inj.PhysicalDecayChannel(model, signature), inj.Isotropic2BodyChannel()],
+process.SetFinalStateProposal(signature, inj.MixtureProposal(
+    [inj.PhysicalDecayProposal(model, signature), inj.Isotropic2BodyProposal()],
     [0.3, 0.7],
 ))
 ```
@@ -42,8 +42,8 @@ scatters needs material in the detector model.
 Use `Fixed()` when the vertex position is given and does not result from
 transport in SIREN. Examples are a decay position read from an external table,
 and a study of the final state alone. The weight omits both position factors.
-It keeps the probability of the selected interaction channel, which is the
-ratio of its rate to the total rate of the process.
+It keeps the probability of the signature. This is the interaction density of
+the candidates with that signature, divided by that of all candidates.
 
 Three points follow from this:
 
@@ -65,10 +65,10 @@ behaves like `Propagated()`.
 
 ## Densities and measures
 
-A channel provides `Sample`, `Density`, `Topology` and `Measure`. A mixture
-draws channel *i* with probability `weights[i]`, normalized to sum to one. Its
-density at a point is the weighted sum over all channels. Each channel must
-therefore define its density at points drawn by the other channels. Omitting
+A proposal provides `Sample`, `Density`, `Topology` and `Measure`. A mixture
+draws proposal *i* with probability `weights[i]`, normalized to sum to one. Its
+density at a point is the weighted sum over all its proposals. Each proposal
+must therefore define its density at points drawn by the others. Omitting
 the weights gives uniform probabilities, and `SetWeights(weights)` replaces
 them.
 
@@ -78,9 +78,9 @@ integrated out. Converting it to `SolidAngleRest` divides by `2*pi`. The
 reverse conversion would need an integral over azimuth, so it is rejected.
 
 Interaction models declare their measure through `Measure()`, or through
-`MeasureForSignature()` when channels differ. The default is `Unspecified`.
-Such a density mixes only with channels of the same undeclared measure.
-`HNLDipoleDecay`, `ElectroweakDecay` and the two-body channels of `HNLDecay`
+`MeasureForSignature()` when signatures differ. The default is `Unspecified`.
+Such a density mixes only with proposals of the same undeclared measure.
+`HNLDipoleDecay`, `ElectroweakDecay` and the two-body decays of `HNLDecay`
 declare `CosThetaRest`. The other built-in interactions do not declare a
 measure yet.
 
@@ -107,7 +107,7 @@ distributions assign probability one to its single momentum.
 
 ## Archives
 
-Channels, mixtures, injectors and weighters can be saved to archives and
+Proposals, mixtures, injectors and weighters can be saved to archives and
 pickled, together with the random-number state and the attempt counters. If
 loading fails, the receiving object keeps its previous configuration. An
 injector with a stopping-condition callback cannot be saved, because the

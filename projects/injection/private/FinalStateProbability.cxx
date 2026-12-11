@@ -1,5 +1,6 @@
 #include "SIREN/injection/FinalStateProbability.h"
-#include "SIREN/injection/PhaseSpaceChannel.h"
+#include "SIREN/injection/FinalStateProposal.h"
+#include "SIREN/injection/PhaseSpaceDensity.h"
 #include "SIREN/injection/Process.h"
 #include "InteractionSelection.h"
 
@@ -54,7 +55,7 @@ double ConvertFinalStateDensity(
             "convention [siren-docs: errors#measure-compat]");
     }
     if (source_measure == target.measure) return density;
-    return ConvertDensity(
+    return ConvertPhaseSpaceDensity(
         density, source_measure, target.measure, source_topology, record);
 }
 
@@ -166,19 +167,19 @@ double SumWeightedFinalStateDensity(
 }
 
 // P(signature) * p(final state | signature) for the record. With a proposal
-// (`phase_space` not null) the density is the proposal's; otherwise it is the
+// (`proposal` not null) the density is the proposal's; otherwise it is the
 // mean density of the interaction models, weighted by interaction density.
 double SignatureAndFinalStateProbabilityInConvention(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     CandidateInteractionDensities const & densities,
     siren::dataclasses::InteractionRecord const & record,
-    MultiChannelPhaseSpace const * phase_space,
+    MixtureProposal const * proposal,
     PhaseSpaceConvention const & convention)
 {
     if (densities.total == 0) return 0.0;
-    if (phase_space) {
+    if (proposal) {
         if (densities.matching_signature == 0) return 0.0;
-        double density = phase_space->DensityIn(detector_model, record, convention);
+        double density = proposal->DensityIn(detector_model, record, convention);
         return (densities.matching_signature * density) / densities.total;
     }
     return SumWeightedFinalStateDensity(densities.candidates, record, convention)
@@ -202,7 +203,7 @@ PhaseSpaceConvention ConventionForSignature(
         declared.topology = topology;
         declared.measure = measure;
         result = any_model
-            ? ResolveCommonFinalStateConvention(result, declared) : declared;
+            ? CommonConvention(result, declared) : declared;
         any_model = true;
     };
 
@@ -217,7 +218,7 @@ PhaseSpaceConvention ConventionForSignature(
 
 // Of two conventions with the same topology, return the one into which the
 // other's density can be converted. Raises if neither conversion exists.
-PhaseSpaceConvention ResolveCommonFinalStateConvention(
+PhaseSpaceConvention CommonConvention(
     PhaseSpaceConvention const & first,
     PhaseSpaceConvention const & second)
 {
@@ -345,15 +346,15 @@ double SignatureAndFinalStateProbability(
 }
 
 // The same, with the density taken from a proposal.
-double SignatureAndFinalStateProbabilityWithPhaseSpace(
+double SignatureAndFinalStateProbabilityWithProposal(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record,
-    MultiChannelPhaseSpace const & phase_space)
+    MixtureProposal const & proposal)
 {
-    auto convention = phase_space.CommonConvention();
+    auto convention = proposal.CommonConvention();
     CandidateInteractionDensities densities = SumCandidateInteractionDensities(detector_model, interactions, record);
-    return SignatureAndFinalStateProbabilityInConvention(detector_model, densities, record, &phase_space, convention);
+    return SignatureAndFinalStateProbabilityInConvention(detector_model, densities, record, &proposal, convention);
 }
 
 // The convention of a process's final-state density for this record: that of
@@ -362,8 +363,8 @@ PhaseSpaceConvention ProcessFinalStateConvention(
     PhysicalProcess const & process,
     siren::dataclasses::InteractionRecord const & record)
 {
-    auto phase_space = process.GetPhaseSpace(record.signature);
-    if (phase_space) return phase_space->CommonConvention();
+    auto proposal = process.GetFinalStateProposal(record.signature);
+    if (proposal) return proposal->CommonConvention();
     if (!process.GetInteractions()) return PhaseSpaceConvention();
     return ConventionForSignature(process.GetInteractions(), record);
 }
@@ -378,14 +379,14 @@ double ProcessFinalStateProbability(
     PhaseSpaceConvention const & convention)
 {
     auto interactions = process.GetInteractions();
-    auto phase_space = process.GetPhaseSpace(record.signature);
+    auto proposal = process.GetFinalStateProposal(record.signature);
     if (process.GetWeightingMode().compute_interaction_probability) {
         CandidateInteractionDensities densities = SumCandidateInteractionDensities(detector_model, interactions, record);
         return SignatureAndFinalStateProbabilityInConvention(
-            detector_model, densities, record, phase_space.get(), convention);
+            detector_model, densities, record, proposal.get(), convention);
     }
-    double density = phase_space
-        ? phase_space->DensityIn(detector_model, record, convention)
+    double density = proposal
+        ? proposal->DensityIn(detector_model, record, convention)
         : FinalStateDensityGivenSignature(
             detector_model, interactions, record, convention);
     return density * FixedVertexSignatureProbability(
@@ -400,14 +401,14 @@ double ProcessGenerationProbability(
     PhysicalProcess const & process,
     siren::dataclasses::InteractionRecord const & record)
 {
-    auto phase_space = process.GetPhaseSpace(record.signature);
+    auto proposal = process.GetFinalStateProposal(record.signature);
     auto interactions = process.GetInteractions();
-    auto convention = phase_space
-        ? phase_space->CommonConvention()
+    auto convention = proposal
+        ? proposal->CommonConvention()
         : ConventionForSignature(interactions, record);
     CandidateInteractionDensities densities = SumCandidateInteractionDensities(detector_model, interactions, record);
     return SignatureAndFinalStateProbabilityInConvention(
-        detector_model, densities, record, phase_space.get(), convention);
+        detector_model, densities, record, proposal.get(), convention);
 }
 
 } // namespace injection

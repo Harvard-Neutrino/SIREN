@@ -21,10 +21,10 @@ namespace dataclasses {
 // probability integral. This struct lets the user control which
 // factors are computed.
 //
-// Note: even a Fixed vertex still charges the channel-selection
-// probability when multiple channels compete, because the injector
-// rate-selects the channel independently of this mode; only the
-// path-interaction and position factors are suppressed here.
+// Note: a Fixed vertex keeps the probability of the signature when the
+// process has several candidates, because the injector draws the candidate
+// in proportion to its interaction density in every mode. Only the
+// path-interaction and position factors are dropped.
 struct VertexWeightingMode {
 
     // Which probability factors to compute at this vertex.

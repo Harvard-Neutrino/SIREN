@@ -107,8 +107,8 @@ typedef ProcessWeighter<siren::injection::SecondaryInjectionProcess> SecondaryPr
 // One tree vertex's weight factors, recorded for diagnostics. generation and
 // physical are the per-datum factors consumed by the weight. Skipped physical
 // factors are NaN and flagged. Disabled transport factors are unity.
-// For an injector with no usable proposal, the channel convention and the
-// cancelled names are still recorded, but channel densities are flagged as
+// For an injector with no usable proposal, the proposal convention and the
+// cancelled names are still recorded, but proposal densities are flagged as
 // not evaluated.
 struct VertexWeightFactors {
     int injector_index = 0;
@@ -119,14 +119,14 @@ struct VertexWeightFactors {
     double physical = 1.0;
     double interaction_prob = 1.0;
     double position_prob = 1.0;
-    // Convention shared by every value in channel_densities, stored here as
+    // Convention shared by every value in proposal_densities, stored here as
     // separate topology/measure fields rather than a single
     // PhaseSpaceConvention.
-    siren::dataclasses::PhaseSpaceTopology channel_density_topology =
+    siren::dataclasses::PhaseSpaceTopology proposal_density_topology =
         siren::dataclasses::PhaseSpaceTopology::Unspecified;
-    siren::dataclasses::PhaseSpaceMeasure channel_density_measure =
+    siren::dataclasses::PhaseSpaceMeasure proposal_density_measure =
         siren::dataclasses::PhaseSpaceMeasure::Unspecified();
-    std::map<std::string, double> channel_densities;
+    std::map<std::string, double> proposal_densities;
     std::vector<std::string> cancelled;
     std::vector<std::string> flags;
 };

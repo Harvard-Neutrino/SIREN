@@ -2,9 +2,9 @@
 #define SIREN_injection_serializable_H
 
 #include "SIREN/injection/Injector.h"
-#include "SIREN/injection/Isotropic2BodyChannel.h"
-#include "SIREN/injection/PhaseSpaceChannel.h"
-#include "SIREN/injection/PhysicalChannelAdapters.h"
+#include "SIREN/injection/Isotropic2BodyProposal.h"
+#include "SIREN/injection/FinalStateProposal.h"
+#include "SIREN/injection/PhysicalProposals.h"
 #include "SIREN/injection/Process.h"
 #include "SIREN/injection/Weighter.h"
 

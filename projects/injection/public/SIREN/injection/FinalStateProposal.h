@@ -1,6 +1,6 @@
 #pragma once
-#ifndef SIREN_PhaseSpaceChannel_H
-#define SIREN_PhaseSpaceChannel_H
+#ifndef SIREN_FinalStateProposal_H
+#define SIREN_FinalStateProposal_H
 
 #include <cstdint>
 #include <memory>
@@ -37,16 +37,16 @@ using siren::dataclasses::PhaseSpaceMeasureName;
 using siren::dataclasses::MeasureConvertibilityGroup;
 using siren::dataclasses::PhaseSpaceDensityConvertible;
 
-// A proposal must evaluate its density at points drawn by every peer channel.
-class PhaseSpaceChannel {
+// A proposal must evaluate its density at points drawn by every peer proposal.
+class FinalStateProposal {
 public:
-    virtual ~PhaseSpaceChannel() = default;
+    virtual ~FinalStateProposal() = default;
 
     template<class Archive>
     void save(Archive &, std::uint32_t const version) const {
         if (version != 0) {
             throw std::runtime_error(
-                "PhaseSpaceChannel only supports version <= 0!");
+                "FinalStateProposal only supports version <= 0!");
         }
     }
 
@@ -54,7 +54,7 @@ public:
     void load(Archive &, std::uint32_t const version) {
         if (version != 0) {
             throw std::runtime_error(
-                "PhaseSpaceChannel only supports version <= 0!");
+                "FinalStateProposal only supports version <= 0!");
         }
     }
 
@@ -79,22 +79,15 @@ public:
 
 };
 
-double ConvertDensity(
-    double density,
-    PhaseSpaceMeasure const & from,
-    PhaseSpaceMeasure const & to,
-    PhaseSpaceTopology topology,
-    siren::dataclasses::InteractionRecord const & record);
-
-// Mixture density is sum_i weights[i] * channels[i]->Density(...).
-class MultiChannelPhaseSpace {
+// Mixture density is sum_i weights[i] * proposals[i]->Density(...).
+class MixtureProposal {
 public:
-    explicit MultiChannelPhaseSpace(
-        std::vector<std::shared_ptr<PhaseSpaceChannel>> channels,
+    explicit MixtureProposal(
+        std::vector<std::shared_ptr<FinalStateProposal>> proposals,
         std::vector<double> weights = {});
 
-    std::vector<std::shared_ptr<PhaseSpaceChannel>> const & Channels() const {
-        return channels_;
+    std::vector<std::shared_ptr<FinalStateProposal>> const & Proposals() const {
+        return proposals_;
     }
     std::vector<double> const & Weights() const { return weights_; }
 
@@ -104,14 +97,14 @@ public:
 
     // Severity-tagged compatibility diagnostic.  Fatal entries block a mixture
     // (measures not convertible); Info entries report a supported auto-conversion.
-    struct ChannelDiagnostic {
+    struct MeasureDiagnostic {
         enum class Severity { Info, Fatal };
         Severity severity;
         std::string message;
     };
 
-    // Sample from the multi-channel mixture.
-    // Returns the index of the channel that was used.
+    // Draw one proposal with probability weights[i] and sample from it.
+    // Returns the index of the proposal that was used.
     int Sample(
         std::shared_ptr<siren::utilities::SIREN_random> random,
         std::shared_ptr<siren::detector::DetectorModel const> detector_model,
@@ -143,7 +136,7 @@ public:
         siren::dataclasses::InteractionRecord const & record
     ) const;
 
-    // Return the convention shared by, or convertible from, all channels.
+    // Return the convention shared by, or convertible from, all proposals.
     // Throws MeasureCompatibilityError if no common convention exists.
     PhaseSpaceTopology CommonTopology() const;
 
@@ -154,20 +147,20 @@ public:
 
     // Validate topology and measure compatibility, returning every diagnostic
     // (Fatal and Info) with a severity tag. Info describes auto-conversions.
-    std::vector<ChannelDiagnostic> ValidateChannelsDetailed() const;
+    std::vector<MeasureDiagnostic> MeasureDiagnostics() const;
 
 private:
     friend class cereal::access;
     // Cereal creates an empty object before loading and validating its fields.
-    MultiChannelPhaseSpace() = default;
+    MixtureProposal() = default;
 
-    std::vector<std::shared_ptr<PhaseSpaceChannel>> channels_;
+    std::vector<std::shared_ptr<FinalStateProposal>> proposals_;
     std::vector<double> weights_;
 
     struct ConventionEvaluation {
         PhaseSpaceConvention common;
         std::vector<PhaseSpaceMeasure> measures;
-        std::vector<ChannelDiagnostic> diagnostics;
+        std::vector<MeasureDiagnostic> diagnostics;
     };
 
     ConventionEvaluation EvaluateConventions() const;
@@ -184,7 +177,7 @@ private:
     template<class Archive>
     void save(Archive & archive, std::uint32_t const version) const {
         if (version == 0) {
-            archive(::cereal::make_nvp("Channels", channels_));
+            archive(::cereal::make_nvp("Proposals", proposals_));
             archive(::cereal::make_nvp("Weights", weights_));
             // Retain the version-0 wire field for existing readers.
             bool legacy_allow_incompatible = false;
@@ -192,7 +185,7 @@ private:
                 "AllowIncompatible", legacy_allow_incompatible));
         } else {
             throw std::runtime_error(
-                "MultiChannelPhaseSpace only supports version <= 0!");
+                "MixtureProposal only supports version <= 0!");
         }
     }
 
@@ -200,19 +193,19 @@ private:
     void load(Archive & archive, std::uint32_t const version) {
         if (version != 0) {
             throw std::runtime_error(
-                "MultiChannelPhaseSpace only supports version <= 0!");
+                "MixtureProposal only supports version <= 0!");
         }
 
-        std::vector<std::shared_ptr<PhaseSpaceChannel>> loaded_channels;
+        std::vector<std::shared_ptr<FinalStateProposal>> loaded_proposals;
         std::vector<double> loaded_weights;
         bool legacy_allow_incompatible = false;
-        archive(::cereal::make_nvp("Channels", loaded_channels));
+        archive(::cereal::make_nvp("Proposals", loaded_proposals));
         archive(::cereal::make_nvp("Weights", loaded_weights));
         archive(::cereal::make_nvp(
             "AllowIncompatible", legacy_allow_incompatible));
 
-        MultiChannelPhaseSpace loaded;
-        loaded.channels_ = std::move(loaded_channels);
+        MixtureProposal loaded;
+        loaded.proposals_ = std::move(loaded_proposals);
         loaded.weights_ = std::move(loaded_weights);
         // Preserve exact weights for deterministic continuation. The legacy
         // compatibility override never changes validation on load.
@@ -222,35 +215,35 @@ private:
     }
 };
 
-// Probe peer densities at points sampled by each channel.
-std::vector<std::string> ValidateChannelDensities(
-    MultiChannelPhaseSpace const & mixture,
+// Probe peer densities at points sampled by each proposal.
+std::vector<std::string> ValidateMixtureDensities(
+    MixtureProposal const & mixture,
     std::shared_ptr<siren::utilities::SIREN_random> random,
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     siren::dataclasses::InteractionRecord template_record,
-    int samples_per_channel = 100);
+    int samples_per_proposal = 100);
 
-class NestedMixtureChannel : public PhaseSpaceChannel {
+class NestedMixtureProposal : public FinalStateProposal {
 public:
-    std::shared_ptr<MultiChannelPhaseSpace> mixture;
+    std::shared_ptr<MixtureProposal> mixture;
     std::string label = "NestedMixture";
 
-    NestedMixtureChannel() = default;
-    explicit NestedMixtureChannel(
-        std::shared_ptr<MultiChannelPhaseSpace> mixture_)
+    NestedMixtureProposal() = default;
+    explicit NestedMixtureProposal(
+        std::shared_ptr<MixtureProposal> mixture_)
         : mixture(mixture_) {}
 
     template<class Archive>
     void save(Archive & archive, std::uint32_t const version) const {
         if (version == 0) {
             archive(::cereal::make_nvp(
-                "PhaseSpaceChannel",
-                ::cereal::virtual_base_class<PhaseSpaceChannel>(this)));
+                "FinalStateProposal",
+                ::cereal::virtual_base_class<FinalStateProposal>(this)));
             archive(::cereal::make_nvp("Mixture", mixture));
             archive(::cereal::make_nvp("Label", label));
         } else {
             throw std::runtime_error(
-                "NestedMixtureChannel only supports version <= 0!");
+                "NestedMixtureProposal only supports version <= 0!");
         }
     }
 
@@ -258,13 +251,13 @@ public:
     void load(Archive & archive, std::uint32_t const version) {
         if (version == 0) {
             archive(::cereal::make_nvp(
-                "PhaseSpaceChannel",
-                ::cereal::virtual_base_class<PhaseSpaceChannel>(this)));
+                "FinalStateProposal",
+                ::cereal::virtual_base_class<FinalStateProposal>(this)));
             archive(::cereal::make_nvp("Mixture", mixture));
             archive(::cereal::make_nvp("Label", label));
         } else {
             throw std::runtime_error(
-                "NestedMixtureChannel only supports version <= 0!");
+                "NestedMixtureProposal only supports version <= 0!");
         }
     }
 
@@ -288,12 +281,12 @@ public:
 } // namespace injection
 } // namespace siren
 
-CEREAL_CLASS_VERSION(siren::injection::PhaseSpaceChannel, 0);
-CEREAL_CLASS_VERSION(siren::injection::MultiChannelPhaseSpace, 0);
-CEREAL_CLASS_VERSION(siren::injection::NestedMixtureChannel, 0);
-CEREAL_REGISTER_TYPE(siren::injection::NestedMixtureChannel);
+CEREAL_CLASS_VERSION(siren::injection::FinalStateProposal, 0);
+CEREAL_CLASS_VERSION(siren::injection::MixtureProposal, 0);
+CEREAL_CLASS_VERSION(siren::injection::NestedMixtureProposal, 0);
+CEREAL_REGISTER_TYPE(siren::injection::NestedMixtureProposal);
 CEREAL_REGISTER_POLYMORPHIC_RELATION(
-    siren::injection::PhaseSpaceChannel,
-    siren::injection::NestedMixtureChannel);
+    siren::injection::FinalStateProposal,
+    siren::injection::NestedMixtureProposal);
 
-#endif // SIREN_PhaseSpaceChannel_H
+#endif // SIREN_FinalStateProposal_H

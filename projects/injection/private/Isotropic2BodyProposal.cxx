@@ -1,4 +1,4 @@
-#include "SIREN/injection/Isotropic2BodyChannel.h"
+#include "SIREN/injection/Isotropic2BodyProposal.h"
 
 #include "SIREN/dataclasses/RecordKinematics.h"
 #include "OnShellDecayKinematics.h"
@@ -35,21 +35,21 @@ bool HasTwoBodyDecayPhaseSpace(double parent_mass,
 
 } // namespace
 
-Isotropic2BodyChannel::Isotropic2BodyChannel(int daughter_index)
+Isotropic2BodyProposal::Isotropic2BodyProposal(int daughter_index)
     : daughter_index_(daughter_index)
 {
     if (daughter_index_ != 0 && daughter_index_ != 1) {
         throw std::runtime_error(
-            "Isotropic2BodyChannel daughter_index must be 0 or 1");
+            "Isotropic2BodyProposal daughter_index must be 0 or 1");
     }
 }
 
-void Isotropic2BodyChannel::Sample(
+void Isotropic2BodyProposal::Sample(
     std::shared_ptr<siren::utilities::SIREN_random> random,
     std::shared_ptr<siren::detector::DetectorModel const>,
     siren::dataclasses::InteractionRecord & record) const
 {
-    siren::dataclasses::RequireSecondaryStorage(record, 2, "Isotropic2BodyChannel");
+    siren::dataclasses::RequireSecondaryStorage(record, 2, "Isotropic2BodyProposal");
     detail::RequireOnShellParent(record);
 
     double M_parent = record.primary_mass;
@@ -58,7 +58,7 @@ void Isotropic2BodyChannel::Sample(
 
     if (!HasTwoBodyDecayPhaseSpace(M_parent, m_A, m_B)) {
         throw siren::utilities::InjectionFailure(
-            "Isotropic2BodyChannel has no kinematically allowed two-body "
+            "Isotropic2BodyProposal has no kinematically allowed two-body "
             "phase space");
     }
 
@@ -83,7 +83,7 @@ void Isotropic2BodyChannel::Sample(
     siren::dataclasses::SetSecondaryMomentum(record, 1 - daughter_index_, second);
 }
 
-double Isotropic2BodyChannel::Density(
+double Isotropic2BodyProposal::Density(
     std::shared_ptr<siren::detector::DetectorModel const>,
     siren::dataclasses::InteractionRecord const & record) const
 {
