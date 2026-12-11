@@ -684,6 +684,45 @@ TEST(ConcreteInteractionSelection, FixedDensityIsRateConditionalAndOrderIndepend
     }
 }
 
+TEST(ConcreteInteractionSelection, FixedVertexGivesZeroForSignatureWithoutCandidate) {
+    // The only model decays to the shared signature. The record carries a
+    // different signature, for which the process has a proposal. No model
+    // produces that signature, so the physical factor is zero in both modes.
+    auto detector = SelectionDetector();
+    auto model = std::make_shared<TaggedDecay>(1, 1.0, 2.0);
+    auto interactions =
+        std::make_shared<siren::interactions::InteractionCollection>(
+            siren::dataclasses::ParticleType::NuMu,
+            std::vector<std::shared_ptr<siren::interactions::Decay>>{model});
+    InteractionRecord record = SelectionRecord();
+    record.signature = SharedDecaySignature();
+    record.signature.secondary_types = {
+        siren::dataclasses::ParticleType::EMinus,
+        siren::dataclasses::ParticleType::EPlus};
+
+    for (bool fixed : {false, true}) {
+        siren::injection::PhysicalProcess process(
+            siren::dataclasses::ParticleType::NuMu, interactions);
+        process.SetPhaseSpace(
+            record.signature,
+            std::make_shared<MultiChannelPhaseSpace>(
+                std::vector<std::shared_ptr<PhaseSpaceChannel>>{
+                    std::make_shared<ConstantChannel>()}));
+        process.SetWeightingMode(
+            fixed ? siren::dataclasses::VertexWeightingMode::Fixed()
+                  : siren::dataclasses::VertexWeightingMode::Propagated());
+        EXPECT_DOUBLE_EQ(
+            siren::injection::ProcessFinalStateProbability(
+                detector, process, record,
+                siren::injection::ProcessFinalStateConvention(process, record)),
+            0.0) << (fixed ? "fixed" : "propagated");
+    }
+    EXPECT_DOUBLE_EQ(
+        siren::injection::FixedVertexSignatureProbability(
+            detector, interactions, record),
+        0.0);
+}
+
 TEST(KinematicInjectionFailure, InjectorCountsFailureAsAnAttempt) {
     auto process = std::make_shared<siren::injection::PrimaryInjectionProcess>(
         siren::dataclasses::ParticleType::unknown, nullptr);

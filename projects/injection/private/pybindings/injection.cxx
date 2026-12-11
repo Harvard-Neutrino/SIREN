@@ -54,17 +54,28 @@ PYBIND11_MODULE(injection,m) {
   // Probabilities of a record's signature and final state for a collection.
   m.def("SignatureAndFinalStateProbability", &SignatureAndFinalStateProbability,
         arg("detector_model"), arg("interactions"), arg("record"));
+  // Former name of SignatureAndFinalStateProbability.
+  m.def("CrossSectionProbability",
+        [](std::shared_ptr<siren::detector::DetectorModel const> detector_model,
+           std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
+           siren::dataclasses::InteractionRecord const & record) {
+            if (PyErr_WarnEx(PyExc_DeprecationWarning,
+                    "CrossSectionProbability is deprecated; use "
+                    "SignatureAndFinalStateProbability", 1) < 0)
+                throw error_already_set();
+            return SignatureAndFinalStateProbability(detector_model, interactions, record);
+        },
+        arg("detector_model"), arg("interactions"), arg("record"));
   m.def("SignatureAndFinalStateProbabilityWithPhaseSpace", &SignatureAndFinalStateProbabilityWithPhaseSpace,
         arg("detector_model"), arg("interactions"), arg("record"), arg("phase_space"));
   m.def("SignatureProbability", &SignatureProbability,
         arg("detector_model"), arg("interactions"), arg("record"));
   m.def("FixedVertexSignatureProbability", &FixedVertexSignatureProbability,
         arg("detector_model"), arg("interactions"), arg("record"),
-        "P(signature) for a vertex whose position is given: 1 if at most one "
-        "candidate exists, else the interaction density of the candidates with "
-        "the record's signature over that of all candidates. Raises "
-        "WeightCalculationError if the total is not positive or the ratio is "
-        "not finite.");
+        "P(signature) for a vertex whose position is given: the interaction "
+        "density of the candidates with the record's signature over that of "
+        "all candidates, or 1 if no candidate has a nonzero interaction "
+        "density. Raises WeightCalculationError if the ratio is not finite.");
 
   // Vertex weighting mode
   using VWM = siren::dataclasses::VertexWeightingMode;
