@@ -201,26 +201,26 @@ std::shared_ptr<siren::interactions::Interaction> Injector::SelectCandidate(
     }
 
     // Sum of the candidates' interaction densities [1/cm].
-    double total_density = 0.0;
+    double total_interaction_density = 0.0;
     std::vector<detail::InteractionCandidate> candidates =
         detail::EnumerateInteractionCandidates(
             detector_model, interactions, record);
-    std::vector<double> cumulative_density;
-    cumulative_density.reserve(candidates.size());
+    std::vector<double> cumulative_interaction_density;
+    cumulative_interaction_density.reserve(candidates.size());
     for (detail::InteractionCandidate const & candidate : candidates) {
-        total_density += candidate.interaction_density;
-        cumulative_density.push_back(total_density);
+        total_interaction_density += candidate.interaction_density;
+        cumulative_interaction_density.push_back(total_interaction_density);
     }
 
-    if (!std::isfinite(total_density))
+    if (!std::isfinite(total_interaction_density))
         throw siren::utilities::ConfigurationError("Total interaction density is not finite");
-    if(total_density == 0)
+    if(total_interaction_density == 0)
         throw(siren::utilities::InjectionFailure("No valid interactions for this event!"));
 
-    double r = random->Uniform(0, total_density);
+    double r = random->Uniform(0, total_interaction_density);
     std::size_t index = 0;
-    for(; (index + 1 < cumulative_density.size())
-            && (r > cumulative_density[index]); ++index) {}
+    for(; (index + 1 < cumulative_interaction_density.size())
+            && (r > cumulative_interaction_density[index]); ++index) {}
     detail::InteractionCandidate const & selected = candidates[index];
     record.signature = selected.signature;
     record.target_mass = selected.target_mass;
