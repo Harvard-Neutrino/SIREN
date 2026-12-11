@@ -29,41 +29,48 @@ PhaseSpaceConvention ProcessFinalStateConvention(
     PhysicalProcess const & process,
     siren::dataclasses::InteractionRecord const & record);
 
-// The final-state factor a process contributes in the requested convention.
-// Uses a rate-weighted probability for a propagated vertex or the channel
-// selection probability times the selected density for a fixed vertex. A
-// registered proposal replaces the interaction model's own density.
+// The final-state factor a process contributes in the requested convention:
+// P(signature) * p(final state | signature). A propagated vertex takes
+// P(signature) from the interaction densities at the vertex. A fixed vertex
+// uses FixedVertexSignatureProbability. A registered proposal replaces the
+// interaction model's own density.
 double ProcessFinalStateProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     PhysicalProcess const & process,
     siren::dataclasses::InteractionRecord const & record,
     PhaseSpaceConvention const & convention);
 
-// Final-state factor for the injector's sampled interaction, in the process's
-// own convention. Includes the interaction selection used during generation.
+// Final-state factor with which the injector generated the record, in the
+// process's own convention. Includes the probability of the drawn candidate.
 double ProcessGenerationProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     PhysicalProcess const & process,
     siren::dataclasses::InteractionRecord const & record);
 
-// Collection-level diagnostics for physical, unconditioned probabilities.
-double CrossSectionProbability(
+// P(signature) * p(final state | signature) from the interaction models of a
+// collection. Applies to decays as well as cross sections.
+double SignatureAndFinalStateProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record);
 
-double CrossSectionProbabilityWithPhaseSpace(
+// The same, with the density taken from a proposal.
+double SignatureAndFinalStateProbabilityWithPhaseSpace(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record,
     MultiChannelPhaseSpace const & phase_space);
 
-double ChannelSelectionProbability(
+// P(signature): the interaction density of the candidates with the record's
+// signature over that of all candidates at the vertex.
+double SignatureProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record);
 
-double FixedVertexChannelSelectionProbability(
+// P(signature) for a vertex whose position is given: one if at most one
+// candidate exists.
+double FixedVertexSignatureProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record);

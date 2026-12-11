@@ -51,19 +51,20 @@ using namespace pybind11;
 PYBIND11_MODULE(injection,m) {
   using namespace siren::injection;
 
-  // Collection-level probability diagnostics.
-  m.def("CrossSectionProbability", &CrossSectionProbability,
+  // Probabilities of a record's signature and final state for a collection.
+  m.def("SignatureAndFinalStateProbability", &SignatureAndFinalStateProbability,
         arg("detector_model"), arg("interactions"), arg("record"));
-  m.def("CrossSectionProbabilityWithPhaseSpace", &CrossSectionProbabilityWithPhaseSpace,
+  m.def("SignatureAndFinalStateProbabilityWithPhaseSpace", &SignatureAndFinalStateProbabilityWithPhaseSpace,
         arg("detector_model"), arg("interactions"), arg("record"), arg("phase_space"));
-  m.def("ChannelSelectionProbability", &ChannelSelectionProbability,
+  m.def("SignatureProbability", &SignatureProbability,
         arg("detector_model"), arg("interactions"), arg("record"));
-  m.def("FixedVertexChannelSelectionProbability", &FixedVertexChannelSelectionProbability,
+  m.def("FixedVertexSignatureProbability", &FixedVertexSignatureProbability,
         arg("detector_model"), arg("interactions"), arg("record"),
-        "Channel-selection factor a Fixed vertex charges when multiple channels "
-        "compete: exactly 1.0 for a single candidate signature, else "
-        "selected_rate/total_rate. Throws WeightCalculationError on a "
-        "non-positive total rate or non-finite result.");
+        "P(signature) for a vertex whose position is given: 1 if at most one "
+        "candidate exists, else the interaction density of the candidates with "
+        "the record's signature over that of all candidates. Raises "
+        "WeightCalculationError if the total is not positive or the ratio is "
+        "not finite.");
 
   // Vertex weighting mode
   using VWM = siren::dataclasses::VertexWeightingMode;
