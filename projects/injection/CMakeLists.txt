@@ -8,10 +8,9 @@ LIST (APPEND injection_SOURCES
     ${PROJECT_SOURCE_DIR}/projects/injection/private/Weighter.cxx
     ${PROJECT_SOURCE_DIR}/projects/injection/private/TwoBodyKinematics.cxx
     ${PROJECT_SOURCE_DIR}/projects/injection/private/PhaseSpaceDensity.cxx
-    ${PROJECT_SOURCE_DIR}/projects/injection/private/PhaseSpaceDiagnostics.cxx
-    ${PROJECT_SOURCE_DIR}/projects/injection/private/PhaseSpaceChannel.cxx
-    ${PROJECT_SOURCE_DIR}/projects/injection/private/PhysicalChannelAdapters.cxx
-    ${PROJECT_SOURCE_DIR}/projects/injection/private/Isotropic2BodyChannel.cxx
+    ${PROJECT_SOURCE_DIR}/projects/injection/private/FinalStateProposal.cxx
+    ${PROJECT_SOURCE_DIR}/projects/injection/private/PhysicalProposals.cxx
+    ${PROJECT_SOURCE_DIR}/projects/injection/private/Isotropic2BodyProposal.cxx
 )
 add_library(SIREN_injection OBJECT ${injection_SOURCES})
 set_property(TARGET SIREN_injection PROPERTY POSITION_INDEPENDENT_CODE ON)
@@ -70,7 +69,7 @@ target_link_libraries(UnitTest_Injector pybind11::headers)
 target_link_libraries(UnitTest_CharmSerialization pybind11::headers)
 endif()
 package_add_test(UnitTest_TwoBodyKinematics ${PROJECT_SOURCE_DIR}/projects/injection/private/test/TwoBodyKinematics_TEST.cxx)
-package_add_test(UnitTest_PhaseSpaceChannels ${PROJECT_SOURCE_DIR}/projects/injection/private/test/PhaseSpaceChannels_TEST.cxx)
+package_add_test(UnitTest_FinalStateProposals ${PROJECT_SOURCE_DIR}/projects/injection/private/test/FinalStateProposals_TEST.cxx)
 package_add_test(UnitTest_PhaseSpaceSerialization ${PROJECT_SOURCE_DIR}/projects/injection/private/test/PhaseSpaceSerialization_TEST.cxx)
 if(NOT CIBUILDWHEEL AND NOT DEFINED SKBUILD)
 package_add_test(UnitTest_CCM_HNL ${PROJECT_SOURCE_DIR}/projects/injection/private/test/CCM_HNL_TEST.cxx)

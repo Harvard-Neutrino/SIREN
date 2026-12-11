@@ -4,10 +4,11 @@
 #include "SIREN/dataclasses/InteractionRecord.h"
 #include "SIREN/detector/DetectorModel.h"
 #include "SIREN/injection/Injector.h"
-#include "SIREN/injection/Isotropic2BodyChannel.h"
-#include "SIREN/injection/PhaseSpaceChannel.h"
+#include "SIREN/injection/Isotropic2BodyProposal.h"
+#include "SIREN/injection/FinalStateProposal.h"
+#include "SIREN/injection/PhaseSpaceDensity.h"
 #include "SIREN/injection/PhaseSpaceJacobian.h"
-#include "SIREN/injection/PhysicalChannelAdapters.h"
+#include "SIREN/injection/PhysicalProposals.h"
 #include "SIREN/injection/Process.h"
 #include "SIREN/injection/TwoBodyKinematics.h"
 #include "SIREN/injection/FinalStateProbability.h"
@@ -32,11 +33,11 @@
 namespace {
 
 using siren::dataclasses::InteractionRecord;
-using siren::injection::MultiChannelPhaseSpace;
-using siren::injection::PhaseSpaceChannel;
+using siren::injection::MixtureProposal;
+using siren::injection::FinalStateProposal;
 using siren::injection::PhaseSpaceMeasure;
 using siren::injection::PhaseSpaceTopology;
-using siren::injection::test::ConstantChannel;
+using siren::injection::test::ConstantProposal;
 using siren::injection::test::TwoBodyDecayRecord;
 
 InteractionRecord ScatteringRecord(
@@ -160,7 +161,7 @@ InteractionRecord AsymmetricThreeBodyDecayRecord() {
     return record;
 }
 
-class CountingConventionChannel final : public PhaseSpaceChannel {
+class CountingConventionProposal final : public FinalStateProposal {
 public:
     mutable int topology_calls = 0;
     mutable int measure_calls = 0;
@@ -303,34 +304,34 @@ private:
     PhaseSpaceMeasure measure_;
 };
 
-MultiChannelPhaseSpace TwoChannelMixture(std::vector<double> weights) {
-    return MultiChannelPhaseSpace(
-        {std::make_shared<ConstantChannel>(), std::make_shared<ConstantChannel>()},
+MixtureProposal TwoProposalMixture(std::vector<double> weights) {
+    return MixtureProposal(
+        {std::make_shared<ConstantProposal>(), std::make_shared<ConstantProposal>()},
         std::move(weights));
 }
 
-TEST(MultiChannelWeights, RejectsSizeMismatch) {
-    EXPECT_THROW(TwoChannelMixture({1.0}), siren::utilities::ConfigurationError);
+TEST(MixtureProposalWeights, RejectsSizeMismatch) {
+    EXPECT_THROW(TwoProposalMixture({1.0}), siren::utilities::ConfigurationError);
 }
 
-TEST(MultiChannelWeights, NormalizesPositiveWeightSum) {
-    auto mixture = TwoChannelMixture({0.2, 0.2});
+TEST(MixtureProposalWeights, NormalizesPositiveWeightSum) {
+    auto mixture = TwoProposalMixture({0.2, 0.2});
     EXPECT_EQ(mixture.Weights(), (std::vector<double>{0.5, 0.5}));
 }
 
-TEST(MultiChannelWeights, RejectsNegativeAndNonFiniteWeights) {
-    EXPECT_THROW(TwoChannelMixture({-0.1, 1.1}),
+TEST(MixtureProposalWeights, RejectsNegativeAndNonFiniteWeights) {
+    EXPECT_THROW(TwoProposalMixture({-0.1, 1.1}),
                  siren::utilities::ConfigurationError);
-    EXPECT_THROW(TwoChannelMixture({
+    EXPECT_THROW(TwoProposalMixture({
         std::numeric_limits<double>::quiet_NaN(), 1.0}),
         siren::utilities::ConfigurationError);
-    EXPECT_THROW(TwoChannelMixture({
+    EXPECT_THROW(TwoProposalMixture({
         std::numeric_limits<double>::infinity(), 0.0}),
         siren::utilities::ConfigurationError);
 }
 
-TEST(MultiChannelWeights, AcceptsNormalizedWeights) {
-    auto mixture = TwoChannelMixture({0.25, 0.75});
+TEST(MixtureProposalWeights, AcceptsNormalizedWeights) {
+    auto mixture = TwoProposalMixture({0.25, 0.75});
     auto random = std::make_shared<siren::utilities::SIREN_random>(1);
     InteractionRecord record;
 
@@ -338,48 +339,48 @@ TEST(MultiChannelWeights, AcceptsNormalizedWeights) {
     EXPECT_DOUBLE_EQ(mixture.Density(nullptr, record), 1.0);
 }
 
-TEST(MultiChannelConventions, DensityEvaluatesEachConventionOnce) {
-    auto first = std::make_shared<CountingConventionChannel>();
-    auto second = std::make_shared<CountingConventionChannel>();
-    MultiChannelPhaseSpace mixture({first, second});
+TEST(MixtureProposalConventions, DensityEvaluatesEachConventionOnce) {
+    auto first = std::make_shared<CountingConventionProposal>();
+    auto second = std::make_shared<CountingConventionProposal>();
+    MixtureProposal mixture({first, second});
     InteractionRecord record;
 
     for (int i = 0; i < 100; ++i) {
         EXPECT_DOUBLE_EQ(mixture.Density(nullptr, record), 1.0);
     }
-    // One observation per channel at construction and for every evaluation.
+    // One observation per proposal at construction and for every evaluation.
     EXPECT_EQ(first->topology_calls, 101);
     EXPECT_EQ(first->measure_calls, 101);
     EXPECT_EQ(second->topology_calls, 101);
     EXPECT_EQ(second->measure_calls, 101);
 }
 
-TEST(MultiChannelConventions, DensityUsesChangedConvention) {
-    auto channel = std::make_shared<ConstantChannel>(
+TEST(MixtureProposalConventions, DensityUsesChangedConvention) {
+    auto proposal = std::make_shared<ConstantProposal>(
         2.0, PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::MandelstamQ2());
-    MultiChannelPhaseSpace mixture({channel});
+    MixtureProposal mixture({proposal});
     InteractionRecord record;
 
     EXPECT_DOUBLE_EQ(mixture.Density(nullptr, record), 2.0);
-    EXPECT_EQ(mixture.CommonMeasure(), PhaseSpaceMeasure::MandelstamQ2());
+    EXPECT_EQ(mixture.Measure(), PhaseSpaceMeasure::MandelstamQ2());
 
-    channel->SetConvention(PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::FixedMassY());
-    EXPECT_EQ(mixture.CommonMeasure(), PhaseSpaceMeasure::FixedMassY());
+    proposal->SetConvention(PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::FixedMassY());
+    EXPECT_EQ(mixture.Measure(), PhaseSpaceMeasure::FixedMassY());
     EXPECT_DOUBLE_EQ(mixture.Density(nullptr, record), 2.0);
 }
 
-TEST(MultiChannelConventions, ScatteringLabAngleMixtureIsFatalNotConvertible) {
-    auto first = std::make_shared<ConstantChannel>(
+TEST(MixtureProposalConventions, ScatteringLabAngleMixtureIsFatalNotConvertible) {
+    auto first = std::make_shared<ConstantProposal>(
         1.0, PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::MandelstamQ2());
-    auto second = std::make_shared<ConstantChannel>(
+    auto second = std::make_shared<ConstantProposal>(
         1.0, PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::MandelstamQ2());
-    MultiChannelPhaseSpace mixture({first, second});
+    MixtureProposal mixture({first, second});
     second->SetConvention(PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::SolidAngleLab());
 
-    auto diagnostics = mixture.ValidateChannelsDetailed();
+    auto diagnostics = mixture.MeasureDiagnostics();
     ASSERT_EQ(diagnostics.size(), 1u);
     EXPECT_EQ(diagnostics[0].severity,
-              MultiChannelPhaseSpace::ChannelDiagnostic::Severity::Fatal);
+              MixtureProposal::MeasureDiagnostic::Severity::Fatal);
     EXPECT_NE(diagnostics[0].message.find("not convertible"),
               std::string::npos);
 
@@ -396,15 +397,15 @@ TEST(PhysicalAdapterSignature, PinsDecayTopologyAndMeasure) {
     auto two_body = SignatureWithSecondaries(2);
     auto three_body = SignatureWithSecondaries(3);
 
-    siren::injection::PhysicalDecayChannel unpinned(decay);
+    siren::injection::PhysicalDecayProposal unpinned(decay);
     EXPECT_EQ(unpinned.Topology(), PhaseSpaceTopology::Unspecified);
     EXPECT_EQ(unpinned.Measure(), PhaseSpaceMeasure::Unspecified());
 
-    siren::injection::PhysicalDecayChannel pinned_two(decay, two_body);
+    siren::injection::PhysicalDecayProposal pinned_two(decay, two_body);
     EXPECT_EQ(pinned_two.Topology(), PhaseSpaceTopology::Decay2Body);
     EXPECT_EQ(pinned_two.Measure(), PhaseSpaceMeasure::SolidAngleRest());
 
-    siren::injection::PhysicalDecayChannel pinned_three(decay, three_body);
+    siren::injection::PhysicalDecayProposal pinned_three(decay, three_body);
     EXPECT_EQ(pinned_three.Topology(), PhaseSpaceTopology::Decay3Body);
     EXPECT_EQ(pinned_three.Measure(), PhaseSpaceMeasure::HelicityAngles());
 }
@@ -414,16 +415,16 @@ TEST(PhysicalAdapterSignature, PinsCrossSectionTopologyAndMeasure) {
     auto two_body = SignatureWithSecondaries(2);
     auto three_body = SignatureWithSecondaries(3);
 
-    siren::injection::PhysicalCrossSectionChannel unpinned(cross_section);
+    siren::injection::PhysicalCrossSectionProposal unpinned(cross_section);
     EXPECT_EQ(unpinned.Topology(), PhaseSpaceTopology::Unspecified);
     EXPECT_EQ(unpinned.Measure(), PhaseSpaceMeasure::Unspecified());
 
-    siren::injection::PhysicalCrossSectionChannel pinned_two(
+    siren::injection::PhysicalCrossSectionProposal pinned_two(
         cross_section, two_body);
     EXPECT_EQ(pinned_two.Topology(), PhaseSpaceTopology::Scatter2to2);
     EXPECT_EQ(pinned_two.Measure(), PhaseSpaceMeasure::MandelstamQ2());
 
-    siren::injection::PhysicalCrossSectionChannel pinned_three(
+    siren::injection::PhysicalCrossSectionProposal pinned_three(
         cross_section, three_body);
     EXPECT_EQ(pinned_three.Topology(), PhaseSpaceTopology::Scatter2to3);
     EXPECT_EQ(pinned_three.Measure(), PhaseSpaceMeasure::MandelstamQ2());
@@ -486,17 +487,17 @@ TEST(WeightingConvention, ElectsOneCommonConventionForBothDirections) {
         PhaseSpaceMeasure::MandelstamQ2Phi()};
 
     EXPECT_EQ(
-        siren::injection::ResolveCommonFinalStateConvention(marginal, joint),
+        siren::injection::CommonConvention(marginal, joint),
         joint);
     EXPECT_EQ(
-        siren::injection::ResolveCommonFinalStateConvention(joint, marginal),
+        siren::injection::CommonConvention(joint, marginal),
         joint);
 
     siren::injection::PhaseSpaceConvention different_family{
         PhaseSpaceTopology::Scatter2to2,
         PhaseSpaceMeasure::BjorkenXYPhi()};
     EXPECT_THROW(
-        siren::injection::ResolveCommonFinalStateConvention(
+        siren::injection::CommonConvention(
             marginal, different_family),
         siren::utilities::MeasureCompatibilityError);
 
@@ -504,19 +505,19 @@ TEST(WeightingConvention, ElectsOneCommonConventionForBothDirections) {
         PhaseSpaceTopology::Decay2Body,
         PhaseSpaceMeasure::SolidAngleRest()};
     EXPECT_THROW(
-        siren::injection::ResolveCommonFinalStateConvention(
+        siren::injection::CommonConvention(
             joint, different_topology),
         siren::utilities::MeasureCompatibilityError);
 }
 
-TEST(PhysicalChannelAdapters, AcceptExplicitSignatureConventionOverride) {
+TEST(PhysicalProposals, AcceptExplicitSignatureConventionOverride) {
     auto scatter_signature = SignatureWithSecondaries(2);
     auto cross_section = std::make_shared<MixedSignatureCrossSection>();
     siren::injection::PhaseSpaceConvention scatter_convention{
         PhaseSpaceTopology::Scatter2to2,
         PhaseSpaceMeasure::MandelstamQ2Phi()};
 
-    siren::injection::PhysicalCrossSectionChannel scatter(
+    siren::injection::PhysicalCrossSectionProposal scatter(
         cross_section, scatter_signature, scatter_convention);
     EXPECT_EQ(scatter.Topology(), scatter_convention.topology);
     EXPECT_EQ(scatter.Measure(), scatter_convention.measure);
@@ -527,16 +528,16 @@ TEST(PhysicalChannelAdapters, AcceptExplicitSignatureConventionOverride) {
         PhaseSpaceTopology::Decay2Body,
         PhaseSpaceMeasure::SolidAngleLab(1)};
 
-    siren::injection::PhysicalDecayChannel decay_channel(
+    siren::injection::PhysicalDecayProposal decay_proposal(
         decay, decay_signature, decay_convention);
-    EXPECT_EQ(decay_channel.Topology(), decay_convention.topology);
-    EXPECT_EQ(decay_channel.Measure(), decay_convention.measure);
+    EXPECT_EQ(decay_proposal.Topology(), decay_convention.topology);
+    EXPECT_EQ(decay_proposal.Measure(), decay_convention.measure);
 
     siren::injection::PhaseSpaceConvention wrong_topology{
         PhaseSpaceTopology::Decay2Body,
         PhaseSpaceMeasure::SolidAngleRest()};
     EXPECT_THROW(
-        siren::injection::PhysicalCrossSectionChannel(
+        siren::injection::PhysicalCrossSectionProposal(
             cross_section, scatter_signature, wrong_topology),
         siren::utilities::ConfigurationError);
 
@@ -544,7 +545,7 @@ TEST(PhysicalChannelAdapters, AcceptExplicitSignatureConventionOverride) {
         PhaseSpaceTopology::Scatter2to2,
         PhaseSpaceMeasure::Unspecified()};
     EXPECT_THROW(
-        siren::injection::PhysicalCrossSectionChannel(
+        siren::injection::PhysicalCrossSectionProposal(
             cross_section, scatter_signature, unspecified_measure),
         siren::utilities::ConfigurationError);
 }
@@ -572,7 +573,7 @@ TEST(WeightingConvention, LiftsNaturalFixedMassYIntoJointProposalMeasure) {
 
     EXPECT_NEAR(
         siren::injection::ProcessFinalStateProbability(
-            detector, process, record, joint_convention),
+            detector, process, record, joint_convention, nullptr),
         1.0 / (2.0 * M_PI), 1e-14);
 }
 
@@ -583,36 +584,36 @@ std::shared_ptr<siren::interactions::InteractionCollection> CollectionOf(
         std::vector<std::shared_ptr<siren::interactions::CrossSection>>{cross_section});
 }
 
-std::shared_ptr<MultiChannelPhaseSpace> ConstantMixture(
+std::shared_ptr<MixtureProposal> ConstantMixture(
     PhaseSpaceTopology topology, PhaseSpaceMeasure measure) {
-    auto mixture = std::make_shared<MultiChannelPhaseSpace>(
-        std::vector<std::shared_ptr<PhaseSpaceChannel>>{std::make_shared<ConstantChannel>(1.0, topology, measure)});
+    auto mixture = std::make_shared<MixtureProposal>(
+        std::vector<std::shared_ptr<FinalStateProposal>>{std::make_shared<ConstantProposal>(1.0, topology, measure)});
     return mixture;
 }
 
-TEST(ProcessPhaseSpaceValidation, SetPhaseSpaceChecksOnlyTheMixture) {
+TEST(ProcessProposalValidation, SetFinalStateProposalChecksOnlyTheMixture) {
     // Registration cannot know which process the proposal will be weighted
     // against, so it accepts any internally consistent mixture.
     auto signature = SignatureWithSecondaries(2);
-    siren::injection::PhysicalProcess process(
+    siren::injection::PrimaryInjectionProcess process(
         siren::dataclasses::ParticleType::unknown,
         CollectionOf(std::make_shared<MixedSignatureCrossSection>(
             PhaseSpaceMeasure::FixedMassYPhi())));
-    EXPECT_NO_THROW(process.SetPhaseSpace(signature, ConstantMixture(
+    EXPECT_NO_THROW(process.SetFinalStateProposal(signature, ConstantMixture(
         PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::FixedMassY())));
-    EXPECT_NO_THROW(process.SetPhaseSpace(signature, ConstantMixture(
+    EXPECT_NO_THROW(process.SetFinalStateProposal(signature, ConstantMixture(
         PhaseSpaceTopology::Decay2Body, PhaseSpaceMeasure::SolidAngleRest())));
 
-    auto first = std::make_shared<ConstantChannel>();
-    auto second = std::make_shared<ConstantChannel>();
-    auto inconsistent = std::make_shared<MultiChannelPhaseSpace>(
-        std::vector<std::shared_ptr<PhaseSpaceChannel>>{first, second});
+    auto first = std::make_shared<ConstantProposal>();
+    auto second = std::make_shared<ConstantProposal>();
+    auto inconsistent = std::make_shared<MixtureProposal>(
+        std::vector<std::shared_ptr<FinalStateProposal>>{first, second});
     second->SetConvention(PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::MandelstamQ2Phi());
-    EXPECT_THROW(process.SetPhaseSpace(signature, inconsistent),
+    EXPECT_THROW(process.SetFinalStateProposal(signature, inconsistent),
                  siren::utilities::MeasureCompatibilityError);
 }
 
-TEST(ProcessPhaseSpaceValidation, WeighterRejectsProposalWithoutCommonMeasure) {
+TEST(ProcessProposalValidation, WeighterRejectsProposalWithoutCommonMeasure) {
     // A (Q2, phi) proposal cannot be compared with a Bjorken (x, y) density.
     auto signature = SignatureWithSecondaries(2);
     auto interactions = CollectionOf(
@@ -621,18 +622,13 @@ TEST(ProcessPhaseSpaceValidation, WeighterRejectsProposalWithoutCommonMeasure) {
         siren::dataclasses::ParticleType::unknown, interactions);
     auto physical = std::make_shared<siren::injection::PhysicalProcess>(
         siren::dataclasses::ParticleType::unknown, interactions);
-    injection->SetPhaseSpace(signature, ConstantMixture(
+    injection->SetFinalStateProposal(signature, ConstantMixture(
         PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::MandelstamQ2Phi()));
     EXPECT_THROW(siren::injection::PrimaryProcessWeighter(physical, injection, nullptr),
                  siren::utilities::MeasureCompatibilityError);
-
-    // Registered on both processes, the proposal replaces the model density on
-    // both sides, so its chart need not match the model's.
-    physical->SetPhaseSpace(signature, injection->GetPhaseSpace(signature));
-    EXPECT_NO_THROW(siren::injection::PrimaryProcessWeighter(physical, injection, nullptr));
 }
 
-TEST(ProcessPhaseSpaceValidation, WeighterLiftsPerCosThetaProposal) {
+TEST(ProcessProposalValidation, WeighterLiftsPerCosThetaProposal) {
     // A per-cos(theta) proposal is compared with a solid-angle model density
     // by lifting the proposal's declared uniform azimuth.
     auto signature = SignatureWithSecondaries(2);
@@ -644,20 +640,20 @@ TEST(ProcessPhaseSpaceValidation, WeighterLiftsPerCosThetaProposal) {
         siren::dataclasses::ParticleType::unknown, interactions);
     auto physical = std::make_shared<siren::injection::PhysicalProcess>(
         siren::dataclasses::ParticleType::unknown, interactions);
-    injection->SetPhaseSpace(signature, ConstantMixture(
+    injection->SetFinalStateProposal(signature, ConstantMixture(
         PhaseSpaceTopology::Decay2Body, PhaseSpaceMeasure::CosThetaRest()));
     EXPECT_NO_THROW(siren::injection::PrimaryProcessWeighter(physical, injection, nullptr));
 }
 
-TEST(CommonMeasure, UnspecifiedMajorityCannotOutvoteSpecifiedChannel) {
-    auto first = std::make_shared<ConstantChannel>(2.0);
-    auto second = std::make_shared<ConstantChannel>(4.0);
-    auto third = std::make_shared<ConstantChannel>(8.0);
-    MultiChannelPhaseSpace mixture({first, second, third}, {0.25, 0.25, 0.5});
+TEST(CommonMeasure, UnspecifiedMajorityCannotOutvoteSpecifiedProposal) {
+    auto first = std::make_shared<ConstantProposal>(2.0);
+    auto second = std::make_shared<ConstantProposal>(4.0);
+    auto third = std::make_shared<ConstantProposal>(8.0);
+    MixtureProposal mixture({first, second, third}, {0.25, 0.25, 0.5});
     first->SetConvention(PhaseSpaceTopology::Decay2Body, PhaseSpaceMeasure::Unspecified());
     second->SetConvention(PhaseSpaceTopology::Decay2Body, PhaseSpaceMeasure::Unspecified());
 
-    auto diagnostics = mixture.ValidateChannelsDetailed();
+    auto diagnostics = mixture.MeasureDiagnostics();
     ASSERT_EQ(diagnostics.size(), 2u);
     for (auto const & diagnostic : diagnostics) {
         EXPECT_NE(diagnostic.message.find("Unspecified which is not convertible to SolidAngleRest"),
@@ -669,26 +665,26 @@ TEST(CommonMeasure, UnspecifiedMajorityCannotOutvoteSpecifiedChannel) {
 }
 
 TEST(CommonMeasure, ZeroUnspecifiedDensityCannotBypassMixedMeasureRejection) {
-    auto first = std::make_shared<ConstantChannel>(8.0);
-    auto second = std::make_shared<ConstantChannel>(0.0);
-    MultiChannelPhaseSpace mixture({first, second});
+    auto first = std::make_shared<ConstantProposal>(8.0);
+    auto second = std::make_shared<ConstantProposal>(0.0);
+    MixtureProposal mixture({first, second});
     second->SetConvention(PhaseSpaceTopology::Decay2Body, PhaseSpaceMeasure::Unspecified());
 
     InteractionRecord record;
     EXPECT_THROW(mixture.Density(nullptr, record), siren::utilities::MeasureCompatibilityError);
 }
 
-TEST(CommonMeasure, AllUnspecifiedChannelsRemainUnspecified) {
-    MultiChannelPhaseSpace mixture({
-        std::make_shared<ConstantChannel>(
+TEST(CommonMeasure, AllUnspecifiedProposalsRemainUnspecified) {
+    MixtureProposal mixture({
+        std::make_shared<ConstantProposal>(
             2.0, PhaseSpaceTopology::Decay2Body,
             PhaseSpaceMeasure::Unspecified()),
-        std::make_shared<ConstantChannel>(
+        std::make_shared<ConstantProposal>(
             4.0, PhaseSpaceTopology::Decay2Body,
             PhaseSpaceMeasure::Unspecified())}, {0.25, 0.75});
 
     InteractionRecord record;
-    EXPECT_EQ(mixture.CommonMeasure(), PhaseSpaceMeasure::Unspecified());
+    EXPECT_EQ(mixture.Measure(), PhaseSpaceMeasure::Unspecified());
     EXPECT_DOUBLE_EQ(mixture.Density(nullptr, record), 3.5);
 }
 
@@ -704,38 +700,38 @@ TEST(DecayMeasureConversion, UsesLabMeasureDaughterIndexInBothDirections) {
     ASSERT_GT(jacobian_1, 0.0);
     ASSERT_GT(std::abs(jacobian_1 - jacobian_0), 1e-3);
 
-    MultiChannelPhaseSpace lab_to_rest({
-        std::make_shared<ConstantChannel>(
+    MixtureProposal lab_to_rest({
+        std::make_shared<ConstantProposal>(
             3.0, PhaseSpaceTopology::Decay2Body,
             PhaseSpaceMeasure::SolidAngleRest()),
-        std::make_shared<ConstantChannel>(
+        std::make_shared<ConstantProposal>(
             5.0, PhaseSpaceTopology::Decay2Body, lab_1)}, {0.5, 0.5});
     EXPECT_EQ(
-        lab_to_rest.CommonMeasure(), PhaseSpaceMeasure::SolidAngleRest());
+        lab_to_rest.Measure(), PhaseSpaceMeasure::SolidAngleRest());
     EXPECT_NEAR(
         lab_to_rest.Density(nullptr, record),
         0.5 * 3.0 + 0.5 * 5.0 * jacobian_1, 1e-13);
 
-    MultiChannelPhaseSpace rest_to_lab({
-        std::make_shared<ConstantChannel>(
+    MixtureProposal rest_to_lab({
+        std::make_shared<ConstantProposal>(
             4.0, PhaseSpaceTopology::Decay2Body, lab_1),
-        std::make_shared<ConstantChannel>(
+        std::make_shared<ConstantProposal>(
             6.0, PhaseSpaceTopology::Decay2Body, lab_1),
-        std::make_shared<ConstantChannel>(
+        std::make_shared<ConstantProposal>(
             3.0, PhaseSpaceTopology::Decay2Body,
             PhaseSpaceMeasure::SolidAngleRest())}, {0.25, 0.25, 0.5});
-    EXPECT_EQ(rest_to_lab.CommonMeasure(), lab_1);
+    EXPECT_EQ(rest_to_lab.Measure(), lab_1);
     EXPECT_NEAR(
         rest_to_lab.Density(nullptr, record),
         0.25 * 4.0 + 0.25 * 6.0 + 0.5 * 3.0 / jacobian_1,
         1e-13);
 
-    MultiChannelPhaseSpace lab_daughter_conversion({
-        std::make_shared<ConstantChannel>(
+    MixtureProposal lab_daughter_conversion({
+        std::make_shared<ConstantProposal>(
             7.0, PhaseSpaceTopology::Decay2Body, lab_0),
-        std::make_shared<ConstantChannel>(
+        std::make_shared<ConstantProposal>(
             5.0, PhaseSpaceTopology::Decay2Body, lab_1)}, {0.5, 0.5});
-    EXPECT_EQ(lab_daughter_conversion.CommonMeasure(), lab_0);
+    EXPECT_EQ(lab_daughter_conversion.Measure(), lab_0);
     EXPECT_NEAR(
         lab_daughter_conversion.Density(nullptr, record),
         0.5 * 7.0 + 0.5 * 5.0 * jacobian_1 / jacobian_0,
@@ -744,11 +740,11 @@ TEST(DecayMeasureConversion, UsesLabMeasureDaughterIndexInBothDirections) {
 
 TEST(DecayMeasureConversion, RejectsMissingMomentaAndInvalidDaughterIndex) {
     auto make_mixture = [](PhaseSpaceMeasure lab_measure) {
-        MultiChannelPhaseSpace mixture({
-            std::make_shared<ConstantChannel>(
+        MixtureProposal mixture({
+            std::make_shared<ConstantProposal>(
                 3.0, PhaseSpaceTopology::Decay2Body,
                 PhaseSpaceMeasure::SolidAngleRest()),
-            std::make_shared<ConstantChannel>(
+            std::make_shared<ConstantProposal>(
                 5.0, PhaseSpaceTopology::Decay2Body, lab_measure)}, {0.5, 0.5});
         return mixture;
     };
@@ -777,12 +773,12 @@ TEST(DecayMeasureConversion, RejectsMissingMomentaAndInvalidDaughterIndex) {
 
 namespace {
 
-MultiChannelPhaseSpace RestPlusLabMixture(PhaseSpaceMeasure lab_measure) {
-    MultiChannelPhaseSpace mixture({
-        std::make_shared<ConstantChannel>(
+MixtureProposal RestPlusLabMixture(PhaseSpaceMeasure lab_measure) {
+    MixtureProposal mixture({
+        std::make_shared<ConstantProposal>(
             3.0, PhaseSpaceTopology::Decay2Body,
             PhaseSpaceMeasure::SolidAngleRest()),
-        std::make_shared<ConstantChannel>(
+        std::make_shared<ConstantProposal>(
             5.0, PhaseSpaceTopology::Decay2Body, lab_measure)}, {0.5, 0.5});
     return mixture;
 }
@@ -883,12 +879,12 @@ TEST(ThreeBodyMeasureConversion, DalitzCrossFactorizationHasUnitJacobian) {
              PhaseSpaceTopology::Decay3Body,
              PhaseSpaceTopology::Scatter2to3}) {
         SCOPED_TRACE(siren::dataclasses::PhaseSpaceTopologyName(topology));
-        MultiChannelPhaseSpace mixture({
-            std::make_shared<ConstantChannel>(2.0, topology, common),
-            std::make_shared<ConstantChannel>(
+        MixtureProposal mixture({
+            std::make_shared<ConstantProposal>(2.0, topology, common),
+            std::make_shared<ConstantProposal>(
                 alternate_density, topology, alternate)}, {0.25, 0.75});
 
-        EXPECT_EQ(mixture.CommonMeasure(), common);
+        EXPECT_EQ(mixture.Measure(), common);
         EXPECT_DOUBLE_EQ(mixture.Density(nullptr, record), 5.75);
         auto contributions = mixture.DensityBreakdown(nullptr, record);
         ASSERT_EQ(contributions.size(), 2u);
@@ -917,12 +913,12 @@ TEST(ScatteringMeasureConversion, UsesIncomingAndOutgoingCmMomenta) {
         s, m_beam, m_target), expected);
 }
 
-TEST(ScatteringMeasureConversion, MultiChannelUsesInelasticJacobian) {
-    MultiChannelPhaseSpace mixture({
-        std::make_shared<ConstantChannel>(
+TEST(ScatteringMeasureConversion, MixtureProposalUsesInelasticJacobian) {
+    MixtureProposal mixture({
+        std::make_shared<ConstantProposal>(
             3.0, PhaseSpaceTopology::Scatter2to2,
             PhaseSpaceMeasure::SolidAngleRest()),
-        std::make_shared<ConstantChannel>(
+        std::make_shared<ConstantProposal>(
             5.0, PhaseSpaceTopology::Scatter2to2,
             PhaseSpaceMeasure::MandelstamQ2())}, {0.5, 0.5});
 
@@ -951,11 +947,11 @@ TEST(ScatteringMeasureConversion, MixedFixedMassYAndQ2HasNoInverseYInflation) {
     constexpr double q2_density = 5.0;
     double jacobian = 2.0 * target_mass * incident_energy;
 
-    MultiChannelPhaseSpace mixture({
-        std::make_shared<ConstantChannel>(
+    MixtureProposal mixture({
+        std::make_shared<ConstantProposal>(
             y_density, PhaseSpaceTopology::Scatter2to2,
             PhaseSpaceMeasure::FixedMassY()),
-        std::make_shared<ConstantChannel>(
+        std::make_shared<ConstantProposal>(
             q2_density, PhaseSpaceTopology::Scatter2to2,
             PhaseSpaceMeasure::MandelstamQ2())}, {0.5, 0.5});
 
@@ -974,26 +970,26 @@ TEST(ScatteringMeasureConversion, ExplicitAzimuthWinsAndLiftsMarginal) {
     constexpr double marginal_density = 6.0;
     constexpr double joint_density = 2.0;
 
-    MultiChannelPhaseSpace mixture({
-        std::make_shared<ConstantChannel>(
+    MixtureProposal mixture({
+        std::make_shared<ConstantProposal>(
             marginal_density, PhaseSpaceTopology::Scatter2to2,
             PhaseSpaceMeasure::MandelstamQ2()),
-        std::make_shared<ConstantChannel>(
+        std::make_shared<ConstantProposal>(
             marginal_density, PhaseSpaceTopology::Scatter2to2,
             PhaseSpaceMeasure::MandelstamQ2()),
-        std::make_shared<ConstantChannel>(
+        std::make_shared<ConstantProposal>(
             joint_density, PhaseSpaceTopology::Scatter2to2,
             PhaseSpaceMeasure::MandelstamQ2Phi())}, {0.25, 0.25, 0.5});
 
     InteractionRecord record;
-    EXPECT_EQ(mixture.CommonMeasure(),
+    EXPECT_EQ(mixture.Measure(),
               PhaseSpaceMeasure::MandelstamQ2Phi());
     EXPECT_NEAR(
         mixture.Density(nullptr, record),
         0.5 * marginal_density / (2.0 * M_PI) + 0.5 * joint_density,
         1e-14);
 
-    siren::injection::PhaseSpaceConvention common = mixture.CommonConvention();
+    siren::injection::PhaseSpaceConvention common = mixture.Convention();
     EXPECT_EQ(common.topology, PhaseSpaceTopology::Scatter2to2);
     EXPECT_EQ(common.measure, PhaseSpaceMeasure::MandelstamQ2Phi());
     EXPECT_DOUBLE_EQ(mixture.DensityIn(nullptr, record, common),
@@ -1009,7 +1005,7 @@ TEST(ScatteringMeasureConversion, ExplicitAzimuthWinsAndLiftsMarginal) {
 TEST(ScatteringMeasureConversion, ExplicitAzimuthCannotBeMarginalizedPointwise) {
     InteractionRecord record;
     EXPECT_THROW(
-        siren::injection::ConvertDensity(
+        siren::injection::ConvertPhaseSpaceDensity(
             1.0,
             PhaseSpaceMeasure::FixedMassYPhi(),
             PhaseSpaceMeasure::FixedMassY(),
@@ -1017,7 +1013,7 @@ TEST(ScatteringMeasureConversion, ExplicitAzimuthCannotBeMarginalizedPointwise) 
             record),
         siren::utilities::MeasureCompatibilityError);
     EXPECT_THROW(
-        siren::injection::ConvertDensity(
+        siren::injection::ConvertPhaseSpaceDensity(
             0.0,
             PhaseSpaceMeasure::FixedMassYPhi(),
             PhaseSpaceMeasure::FixedMassY(),
@@ -1032,7 +1028,7 @@ TEST(ScatteringMeasureConversion, BjorkenXYConvertsOnlyToQ2Y) {
     record.primary_momentum = {5.0, 0.0, 0.0, 5.0};
     record.interaction_parameters["bjorken_y"] = 0.4;
 
-    double converted = siren::injection::ConvertDensity(
+    double converted = siren::injection::ConvertPhaseSpaceDensity(
         3.0,
         PhaseSpaceMeasure::BjorkenXY(),
         PhaseSpaceMeasure::MandelstamQ2Y(),
@@ -1040,7 +1036,7 @@ TEST(ScatteringMeasureConversion, BjorkenXYConvertsOnlyToQ2Y) {
         record);
     EXPECT_GT(converted, 0.0);
     EXPECT_THROW(
-        siren::injection::ConvertDensity(
+        siren::injection::ConvertPhaseSpaceDensity(
             3.0,
             PhaseSpaceMeasure::BjorkenXY(),
             PhaseSpaceMeasure::MandelstamQ2(),
@@ -1051,11 +1047,11 @@ TEST(ScatteringMeasureConversion, BjorkenXYConvertsOnlyToQ2Y) {
 
 TEST(ScatteringMeasureConversion, RejectsDecayStyleLabBoost) {
     EXPECT_THROW(
-        MultiChannelPhaseSpace({
-            std::make_shared<ConstantChannel>(
+        MixtureProposal({
+            std::make_shared<ConstantProposal>(
                 1.0, PhaseSpaceTopology::Scatter2to2,
                 PhaseSpaceMeasure::SolidAngleRest()),
-            std::make_shared<ConstantChannel>(
+            std::make_shared<ConstantProposal>(
                 1.0, PhaseSpaceTopology::Scatter2to2,
                 PhaseSpaceMeasure::SolidAngleLab())}),
         siren::utilities::MeasureCompatibilityError);
@@ -1064,14 +1060,14 @@ TEST(ScatteringMeasureConversion, RejectsDecayStyleLabBoost) {
 TEST(CoreMixture, InvalidComponentCannotBeMaskedByPositivePeer) {
     for (double bad : {-1.0, std::numeric_limits<double>::infinity(),
                        std::numeric_limits<double>::quiet_NaN()}) {
-        MultiChannelPhaseSpace mixture({std::make_shared<ConstantChannel>(bad),
-                                       std::make_shared<ConstantChannel>(10.0)});
+        MixtureProposal mixture({std::make_shared<ConstantProposal>(bad),
+                                       std::make_shared<ConstantProposal>(10.0)});
         EXPECT_THROW(mixture.Density(nullptr, TwoBodyDecayRecord()),
                      siren::utilities::WeightCalculationError);
     }
-    EXPECT_THROW(MultiChannelPhaseSpace({nullptr}), siren::utilities::ConfigurationError);
-    EXPECT_THROW(MultiChannelPhaseSpace({std::make_shared<ConstantChannel>(),
-        std::make_shared<ConstantChannel>()}, {1e308, 1e308}), siren::utilities::ConfigurationError);
+    EXPECT_THROW(MixtureProposal({nullptr}), siren::utilities::ConfigurationError);
+    EXPECT_THROW(MixtureProposal({std::make_shared<ConstantProposal>(),
+        std::make_shared<ConstantProposal>()}, {1e308, 1e308}), siren::utilities::ConfigurationError);
 }
 
 TEST(CoreMeasure, RestCosThetaLiftsUniformAzimuthButCannotMarginalize) {
@@ -1079,11 +1075,11 @@ TEST(CoreMeasure, RestCosThetaLiftsUniformAzimuthButCannotMarginalize) {
     auto joint = PhaseSpaceMeasure::SolidAngleRest();
     auto topology = PhaseSpaceTopology::Decay2Body;
     auto record = TwoBodyDecayRecord();
-    EXPECT_NEAR(siren::injection::ConvertDensity(0.5, integrated, joint, topology, record),
+    EXPECT_NEAR(siren::injection::ConvertPhaseSpaceDensity(0.5, integrated, joint, topology, record),
                 1.0 / (4.0 * M_PI), 1e-16);
     EXPECT_TRUE(siren::injection::PhaseSpaceDensityConvertible(topology, integrated, joint));
     EXPECT_FALSE(siren::injection::PhaseSpaceDensityConvertible(topology, joint, integrated));
-    EXPECT_THROW(siren::injection::ConvertDensity(0.5, joint, integrated, topology, record),
+    EXPECT_THROW(siren::injection::ConvertPhaseSpaceDensity(0.5, joint, integrated, topology, record),
                  siren::utilities::MeasureCompatibilityError);
 }
 

@@ -190,7 +190,7 @@ std::shared_ptr<siren::interactions::Interaction> Injector::SelectCandidate(
     if(!interactions) {
         throw siren::utilities::ConfigurationError(
             "Injector: the process has no InteractionCollection, so no "
-            "interaction channel can be selected "
+            "interaction candidate can be selected "
             "[siren-docs: errors#configuration]");
     }
     // Make sure the particle has interacted
@@ -251,7 +251,7 @@ double SampleSelectedTime(
     ThrowUnknownInteraction();
 }
 
-void PreparePhaseSpaceFinalState(
+void PrepareRecordForProposal(
     siren::dataclasses::InteractionRecord & record,
     std::shared_ptr<siren::interactions::Interaction> selected_interaction)
 {
@@ -338,17 +338,17 @@ void Injector::SampleMatchingFinalState(
 
 void Injector::SampleProcessFinalState(
     siren::dataclasses::InteractionRecord & record,
-    PhysicalProcess const & process) const
+    InjectionProcess const & process) const
 {
     // Draw one candidate (interaction and signature) in proportion to its
     // interaction density, then
     // sample the final state from the registered proposal, if there is one.
     std::shared_ptr<siren::interactions::Interaction> selected_interaction =
         SelectCandidate(record, process.GetInteractions());
-    auto phase_space = process.GetPhaseSpace(record.signature);
-    if (phase_space) {
-        PreparePhaseSpaceFinalState(record, selected_interaction);
-        phase_space->Sample(random, detector_model, record);
+    auto proposal = process.GetFinalStateProposal(record.signature);
+    if (proposal) {
+        PrepareRecordForProposal(record, selected_interaction);
+        proposal->Sample(random, detector_model, record);
         ApplySelectedInteractionTime(record, selected_interaction, random);
     } else {
         SampleMatchingFinalState(record, selected_interaction);

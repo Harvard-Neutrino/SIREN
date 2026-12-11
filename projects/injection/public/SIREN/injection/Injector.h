@@ -44,8 +44,7 @@ namespace siren { namespace distributions { class SecondaryVertexPositionDistrib
 namespace siren { namespace geometry { class Geometry; } }
 namespace siren { namespace injection { class PrimaryInjectionProcess; } }
 namespace siren { namespace injection { class SecondaryInjectionProcess; } }
-namespace siren { namespace injection { class MultiChannelPhaseSpace; } }
-namespace siren { namespace injection { class PhysicalProcess; } }
+namespace siren { namespace injection { class InjectionProcess; } }
 namespace siren { namespace math { class Vector3D; } }
 namespace siren { namespace utilities { class SIREN_random; } }
 
@@ -80,7 +79,7 @@ private:
     std::map<siren::dataclasses::ParticleType,std::shared_ptr<siren::injection::SecondaryInjectionProcess>> secondary_process_map;
     std::map<siren::dataclasses::ParticleType,std::shared_ptr<distributions::SecondaryVertexPositionDistribution>> secondary_position_distribution_map;
     void SampleProcessFinalState(siren::dataclasses::InteractionRecord & record,
-                                 siren::injection::PhysicalProcess const & process) const;
+                                 siren::injection::InjectionProcess const & process) const;
 public:
     // Constructors
     // Loads an injector archive. An archive that stores RNG state continues
@@ -115,7 +114,7 @@ public:
         std::shared_ptr<siren::interactions::InteractionCollection> interactions) const;
 
     // Sample from the model returned by SelectCandidate. Used as the
-    // fallback when no PhaseSpaceChannel is registered for the signature.
+    // fallback when no FinalStateProposal is registered for the signature.
     virtual void SampleMatchingFinalState(
         siren::dataclasses::InteractionRecord & record,
         std::shared_ptr<siren::interactions::Interaction> selected_interaction) const;

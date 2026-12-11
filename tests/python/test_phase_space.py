@@ -15,29 +15,29 @@ P = dc.Particle.ParticleType
 
 
 def two_body_mixture(model):
-    """Proposal for each two-body channel: 30% physical decay, 70% isotropic."""
+    """Proposal for each two-body signature: 30% physical decay, 70% isotropic."""
     def propose(signature):
         if len(signature.secondary_types) != 2:
             return None
-        return inj.MultiChannelPhaseSpace([
-            inj.PhysicalDecayChannel(model, signature),
-            inj.Isotropic2BodyChannel(),
+        return inj.MixtureProposal([
+            inj.PhysicalDecayProposal(model, signature),
+            inj.Isotropic2BodyProposal(),
         ], [0.3, 0.7])
     return propose
 
 
 def test_mixture_properties_are_read_only_copies_and_weights_update_atomically():
-    channels = [inj.Isotropic2BodyChannel(), inj.Isotropic2BodyChannel()]
-    mixture = inj.MultiChannelPhaseSpace(channels, [1.0, 3.0])
+    proposals = [inj.Isotropic2BodyProposal(), inj.Isotropic2BodyProposal()]
+    mixture = inj.MixtureProposal(proposals, [1.0, 3.0])
 
-    channels_snapshot = mixture.channels
-    channels_snapshot.pop()
-    assert len(mixture.channels) == 2
+    proposals_snapshot = mixture.proposals
+    proposals_snapshot.pop()
+    assert len(mixture.proposals) == 2
     weights_snapshot = mixture.weights
     weights_snapshot[0] = 99.0
     assert mixture.weights == [0.25, 0.75]
     with pytest.raises(AttributeError):
-        mixture.channels = channels_snapshot
+        mixture.proposals = proposals_snapshot
     with pytest.raises(AttributeError):
         mixture.weights = weights_snapshot
 
@@ -47,13 +47,12 @@ def test_mixture_properties_are_read_only_copies_and_weights_update_atomically()
     mixture.SetWeights([3.0, 1.0])
     restored = pickle.loads(pickle.dumps(mixture))
     assert restored.weights == [0.75, 0.25]
-    assert len(restored.channels) == 2
+    assert len(restored.proposals) == 2
 
 
-def test_recursive_mixture_refuses_evaluation_and_pickle_load_then_recovers():
-    inner = inj.MultiChannelPhaseSpace([inj.Isotropic2BodyChannel()])
-    nested = inj.NestedMixtureChannel(inner)
-    outer = inj.MultiChannelPhaseSpace([nested])
+def test_mixture_inside_mixture_samples_and_pickles():
+    inner = inj.MixtureProposal([inj.Isotropic2BodyProposal()])
+    outer = inj.MixtureProposal([inner])
     record = dc.InteractionRecord()
     record.signature.primary_type = P.N4
     record.signature.secondary_types = [P.Gamma, P.NuMu]
@@ -63,35 +62,21 @@ def test_recursive_mixture_refuses_evaluation_and_pickle_load_then_recovers():
     record.secondary_momenta = [[0.0] * 4 for _ in range(2)]
     random = utilities.SIREN_random(7)
 
-    nested.mixture = outer
-    try:
-        operations = [
-            lambda: outer.Sample(random, None, record),
-            lambda: outer.Density(None, record),
-            outer.CommonConvention,
-            outer.ValidateChannelsDetailed,
-            lambda: inj.ValidateChannelDensities(outer, random, None, record, 1),
-        ]
-        for operation in operations:
-            with pytest.raises(utilities.ConfigurationError, match="Recursive phase-space mixture"):
-                operation()
-        archive = pickle.dumps(outer)
-        with pytest.raises(utilities.ConfigurationError):
-            pickle.loads(archive)
-    finally:
-        nested.mixture = inner
-
-    assert outer.CommonConvention() == inner.CommonConvention()
-    assert outer.ValidateChannelsDetailed() == []
-    assert outer.Sample(random, None, record) == 0
+    assert outer.Convention() == inner.Convention()
+    assert outer.MeasureDiagnostics() == []
+    outer.Sample(random, None, record)
     assert outer.Density(None, record) == inner.Density(None, record)
-    assert inj.ValidateChannelDensities(outer, random, None, record, 1) == []
+    assert inj.ValidateMixtureDensities(outer, random, None, record, 1) == []
+
+    restored = pickle.loads(pickle.dumps(outer))
+    assert isinstance(restored.proposals[0], inj.MixtureProposal)
+    assert restored.Density(None, record) == outer.Density(None, record)
 
 
 def fixed_decay_setup(model, parent, mass, n, propose=None, energy=None, direction=None):
     """Fixed-vertex decays, defaulting to E = 2 * mass and the +z direction.
 
-    propose(signature) returns the proposal for a channel, or None to sample
+    propose(signature) returns the proposal for a signature, or None to sample
     the physical decay.
     """
     detector = siren.detector.DetectorModel()
@@ -110,7 +95,7 @@ def fixed_decay_setup(model, parent, mass, n, propose=None, energy=None, directi
         for signature in model.GetPossibleSignaturesFromParent(parent):
             proposal = propose(signature)
             if proposal is not None:
-                process.SetPhaseSpace(signature, proposal)
+                process.SetFinalStateProposal(signature, proposal)
     generator = inj._Injector(n, detector, process, utilities.SIREN_random(6217))
     physical = inj.PhysicalProcess()
     physical.primary_type = parent
@@ -141,6 +126,14 @@ def rest_cosine(record):
     energy_rest = 2.0 * energy - math.sqrt(3.0) * pz
     pz_rest = 2.0 * pz - math.sqrt(3.0) * energy
     return pz_rest / energy_rest
+
+
+def test_only_injection_processes_hold_proposals():
+    # The physical density always comes from the interaction models.
+    for process in (inj.PrimaryInjectionProcess(), inj.SecondaryInjectionProcess()):
+        assert isinstance(process, inj.InjectionProcess)
+        assert not process.HasAnyFinalStateProposal()
+    assert not hasattr(inj.PhysicalProcess(), "SetFinalStateProposal")
 
 
 def test_decay_mixture_matches_analytic_angular_density():
@@ -318,9 +311,9 @@ def test_scattering_proposal_roundtrip_keeps_total_rate(tmp_path):
     generator, distributions = _make_injector(detector, model, n_inject=64)
     process = generator.GetPrimaryProcess()
     for signature in model.GetPossibleSignaturesFromParents(P.NuMu, P.Nucleon):
-        process.SetPhaseSpace(signature, inj.MultiChannelPhaseSpace([
-            inj.PhysicalCrossSectionChannel(model, signature),
-            inj.PhysicalCrossSectionChannel(model, signature)], [0.2, 0.8]))
+        process.SetFinalStateProposal(signature, inj.MixtureProposal([
+            inj.PhysicalCrossSectionProposal(model, signature),
+            inj.PhysicalCrossSectionProposal(model, signature)], [0.2, 0.8]))
     weighter = inj._Weighter([generator], detector, _physical_process(model, distributions))
     archive = str(tmp_path / 'scatter.injector')
     generator.SaveInjector(archive)
@@ -344,10 +337,10 @@ def test_isotropic_proposal_rejects_nonphysical_parent_and_preserves_record():
     record.secondary_masses = [0.0, 0.0]
     record.secondary_momenta = [[11, 12, 13, 14], [21, 22, 23, 24]]
     before = list(record.secondary_momenta)
-    channel = inj.Isotropic2BodyChannel()
-    assert channel.Density(None, record) == 0
+    proposal = inj.Isotropic2BodyProposal()
+    assert proposal.Density(None, record) == 0
     with pytest.raises(RuntimeError):
-        channel.Sample(utilities.SIREN_random(0), None, record)
+        proposal.Sample(utilities.SIREN_random(0), None, record)
     assert list(record.secondary_momenta) == before
 
 

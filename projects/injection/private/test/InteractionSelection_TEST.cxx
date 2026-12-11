@@ -12,7 +12,7 @@
 #include "SIREN/geometry/Placement.h"
 #include "SIREN/geometry/Sphere.h"
 #include "SIREN/injection/Injector.h"
-#include "SIREN/injection/PhaseSpaceChannel.h"
+#include "SIREN/injection/FinalStateProposal.h"
 #include "SIREN/injection/Process.h"
 #include "SIREN/injection/FinalStateProbability.h"
 #include "SIREN/utilities/Constants.h"
@@ -36,11 +36,11 @@
 namespace {
 
 using siren::dataclasses::InteractionRecord;
-using siren::injection::MultiChannelPhaseSpace;
-using siren::injection::PhaseSpaceChannel;
+using siren::injection::MixtureProposal;
+using siren::injection::FinalStateProposal;
 using siren::injection::PhaseSpaceMeasure;
 using siren::injection::PhaseSpaceTopology;
-using siren::injection::test::ConstantChannel;
+using siren::injection::test::ConstantProposal;
 
 class CompletePrimaryDistribution final
     : public siren::distributions::VertexPositionDistribution {
@@ -517,7 +517,7 @@ TEST(ConcreteInteractionSelection, SameSignatureCrossSectionsKeepRateProbability
     }
 }
 
-std::pair<int, int> GenerateTaggedDecayCounts(bool use_phase_space) {
+std::pair<int, int> GenerateTaggedDecayCounts(bool use_proposal) {
     constexpr int sample_count = 240;
     auto detector = SelectionDetector();
     auto slow = std::make_shared<TaggedDecay>(1, 1.0, 2.0);
@@ -528,10 +528,10 @@ std::pair<int, int> GenerateTaggedDecayCounts(bool use_phase_space) {
             std::vector<std::shared_ptr<siren::interactions::Decay>>{
                 slow, fast});
     auto process = SelectionProcess(interactions);
-    if (use_phase_space) {
-        auto phase_space = std::make_shared<MultiChannelPhaseSpace>(
-            std::vector<std::shared_ptr<PhaseSpaceChannel>>{std::make_shared<ConstantChannel>()});
-        process->SetPhaseSpace(SharedDecaySignature(), phase_space);
+    if (use_proposal) {
+        auto proposal = std::make_shared<MixtureProposal>(
+            std::vector<std::shared_ptr<FinalStateProposal>>{std::make_shared<ConstantProposal>()});
+        process->SetFinalStateProposal(SharedDecaySignature(), proposal);
     }
     auto random = std::make_shared<siren::utilities::SIREN_random>(271828);
     siren::injection::Injector injector(
@@ -544,7 +544,7 @@ std::pair<int, int> GenerateTaggedDecayCounts(bool use_phase_space) {
         EXPECT_EQ(tree.tree.size(), 1u);
         if (tree.tree.empty()) continue;
         InteractionRecord const & record = tree.tree.front()->record;
-        int tag = use_phase_space
+        int tag = use_proposal
             ? static_cast<int>(record.secondary_helicities.at(0))
             : static_cast<int>(
                   record.interaction_parameters.at("selected_process"));
@@ -567,14 +567,14 @@ TEST(ConcreteInteractionSelection, FallbackSamplesTheSelectedDecay) {
     EXPECT_EQ(slow_count + fast_count, 240);
 }
 
-TEST(ConcreteInteractionSelection, PhaseSpaceUsesSelectedDecayMetadataAndTime) {
+TEST(ConcreteInteractionSelection, ProposalUsesSelectedDecayMetadataAndTime) {
     auto [slow_count, fast_count] = GenerateTaggedDecayCounts(true);
     EXPECT_GT(slow_count, 30);
     EXPECT_LT(slow_count, 90);
     EXPECT_EQ(slow_count + fast_count, 240);
 }
 
-std::pair<int, int> GenerateTaggedCrossSectionCounts(bool use_phase_space) {
+std::pair<int, int> GenerateTaggedCrossSectionCounts(bool use_proposal) {
     constexpr int sample_count = 240;
     auto detector = SelectionDetector();
     auto slow = std::make_shared<TaggedCrossSection>(1, 1.0, 2.0);
@@ -585,12 +585,12 @@ std::pair<int, int> GenerateTaggedCrossSectionCounts(bool use_phase_space) {
             std::vector<std::shared_ptr<siren::interactions::CrossSection>>{
                 slow, fast});
     auto process = SelectionProcess(interactions);
-    if (use_phase_space) {
-        auto phase_space = std::make_shared<MultiChannelPhaseSpace>(
-            std::vector<std::shared_ptr<PhaseSpaceChannel>>{std::make_shared<ConstantChannel>(
+    if (use_proposal) {
+        auto proposal = std::make_shared<MixtureProposal>(
+            std::vector<std::shared_ptr<FinalStateProposal>>{std::make_shared<ConstantProposal>(
             1.0, PhaseSpaceTopology::Scatter2to2,
             PhaseSpaceMeasure::MandelstamQ2())});
-        process->SetPhaseSpace(SharedCrossSectionSignature(), phase_space);
+        process->SetFinalStateProposal(SharedCrossSectionSignature(), proposal);
     }
     auto random = std::make_shared<siren::utilities::SIREN_random>(161803);
     siren::injection::Injector injector(
@@ -603,7 +603,7 @@ std::pair<int, int> GenerateTaggedCrossSectionCounts(bool use_phase_space) {
         EXPECT_EQ(tree.tree.size(), 1u);
         if (tree.tree.empty()) continue;
         InteractionRecord const & record = tree.tree.front()->record;
-        int tag = use_phase_space
+        int tag = use_proposal
             ? static_cast<int>(record.secondary_helicities.at(0))
             : static_cast<int>(
                   record.interaction_parameters.at("selected_process"));
@@ -621,7 +621,7 @@ TEST(ConcreteInteractionSelection, CrossSectionFallbackUsesSelectedModel) {
     EXPECT_EQ(slow_count + fast_count, 240);
 }
 
-TEST(ConcreteInteractionSelection, CrossSectionPhaseSpaceUsesSelectedMetadata) {
+TEST(ConcreteInteractionSelection, CrossSectionProposalUsesSelectedMetadata) {
     auto [slow_count, fast_count] = GenerateTaggedCrossSectionCounts(true);
     EXPECT_GT(slow_count, 30);
     EXPECT_LT(slow_count, 90);
@@ -675,7 +675,8 @@ TEST(ConcreteInteractionSelection, FixedDensityIsRateConditionalAndOrderIndepend
             detector, process, record,
             siren::injection::PhaseSpaceConvention{
                 PhaseSpaceTopology::Decay2Body,
-                PhaseSpaceMeasure::SolidAngleRest()});
+                PhaseSpaceMeasure::SolidAngleRest()},
+            nullptr);
         EXPECT_DOUBLE_EQ(density, 5.0);
         EXPECT_DOUBLE_EQ(
             siren::injection::FixedVertexSignatureProbability(
@@ -686,8 +687,9 @@ TEST(ConcreteInteractionSelection, FixedDensityIsRateConditionalAndOrderIndepend
 
 TEST(ConcreteInteractionSelection, FixedVertexGivesZeroForSignatureWithoutCandidate) {
     // The only model decays to the shared signature. The record carries a
-    // different signature, for which the process has a proposal. No model
-    // produces that signature, so the physical factor is zero in both modes.
+    // different signature, for which the injection process has a proposal.
+    // No model produces that signature, so the final-state factor is zero in
+    // both modes.
     auto detector = SelectionDetector();
     auto model = std::make_shared<TaggedDecay>(1, 1.0, 2.0);
     auto interactions =
@@ -700,21 +702,18 @@ TEST(ConcreteInteractionSelection, FixedVertexGivesZeroForSignatureWithoutCandid
         siren::dataclasses::ParticleType::EMinus,
         siren::dataclasses::ParticleType::EPlus};
 
+    auto proposal = std::make_shared<ConstantProposal>();
     for (bool fixed : {false, true}) {
-        siren::injection::PhysicalProcess process(
+        siren::injection::PrimaryInjectionProcess process(
             siren::dataclasses::ParticleType::NuMu, interactions);
-        process.SetPhaseSpace(
-            record.signature,
-            std::make_shared<MultiChannelPhaseSpace>(
-                std::vector<std::shared_ptr<PhaseSpaceChannel>>{
-                    std::make_shared<ConstantChannel>()}));
+        process.SetFinalStateProposal(record.signature, proposal);
         process.SetWeightingMode(
             fixed ? siren::dataclasses::VertexWeightingMode::Fixed()
                   : siren::dataclasses::VertexWeightingMode::Propagated());
         EXPECT_DOUBLE_EQ(
             siren::injection::ProcessFinalStateProbability(
-                detector, process, record,
-                siren::injection::ProcessFinalStateConvention(process, record)),
+                detector, process, record, proposal->Convention(),
+                proposal.get()),
             0.0) << (fixed ? "fixed" : "propagated");
     }
     EXPECT_DOUBLE_EQ(
@@ -962,8 +961,8 @@ TEST(CoreProbability, RecordOverloadUsesConfiguredProposal) {
         siren::dataclasses::ParticleType::NuMu,
         std::vector<std::shared_ptr<siren::interactions::Decay>>{decay});
     auto process = SelectionProcess(interactions);
-    process->SetPhaseSpace(SharedDecaySignature(), std::make_shared<MultiChannelPhaseSpace>(
-        std::vector<std::shared_ptr<PhaseSpaceChannel>>{std::make_shared<ConstantChannel>(0.25)}));
+    process->SetFinalStateProposal(SharedDecaySignature(), std::make_shared<MixtureProposal>(
+        std::vector<std::shared_ptr<FinalStateProposal>>{std::make_shared<ConstantProposal>(0.25)}));
     siren::injection::Injector injector(5, detector, process,
         std::make_shared<siren::utilities::SIREN_random>(1));
     auto record = SelectionRecord();

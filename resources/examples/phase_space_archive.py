@@ -42,10 +42,10 @@ injection.distributions = [
     dist.SphereVolumePositionDistribution(siren.geometry.Sphere(1.0, 0.0)),
 ]
 
-# 3. The proposal for the final state of each decay channel.
+# 3. The proposal for the final state of each decay signature.
 for signature in model.GetPossibleSignaturesFromParent(N4):
-    injection.SetPhaseSpace(signature, inj.MultiChannelPhaseSpace(
-        [inj.PhysicalDecayChannel(model, signature), inj.Isotropic2BodyChannel()],
+    injection.SetFinalStateProposal(signature, inj.MixtureProposal(
+        [inj.PhysicalDecayProposal(model, signature), inj.Isotropic2BodyProposal()],
         [PHYSICAL_FRACTION, 1.0 - PHYSICAL_FRACTION]))
 
 # 4. The physical process uses the same primary distributions, so only the
