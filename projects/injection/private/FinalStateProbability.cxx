@@ -358,12 +358,12 @@ double SignatureAndFinalStateProbabilityWithProposal(
 }
 
 // The convention of a process's final-state density for this record: that of
-// its proposal if it has one, otherwise that of its interaction models.
+// the proposal if one is given, otherwise that of the interaction models.
 PhaseSpaceConvention ProcessFinalStateConvention(
     PhysicalProcess const & process,
-    siren::dataclasses::InteractionRecord const & record)
+    siren::dataclasses::InteractionRecord const & record,
+    FinalStateProposal const * proposal)
 {
-    auto proposal = process.GetFinalStateProposal(record.signature);
     if (proposal) return proposal->Convention();
     if (!process.GetInteractions()) return PhaseSpaceConvention();
     return ConventionForSignature(process.GetInteractions(), record);
@@ -376,14 +376,14 @@ double ProcessFinalStateProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     PhysicalProcess const & process,
     siren::dataclasses::InteractionRecord const & record,
-    PhaseSpaceConvention const & convention)
+    PhaseSpaceConvention const & convention,
+    FinalStateProposal const * proposal)
 {
     auto interactions = process.GetInteractions();
-    auto proposal = process.GetFinalStateProposal(record.signature);
     if (process.GetWeightingMode().compute_interaction_probability) {
         CandidateInteractionDensities densities = SumCandidateInteractionDensities(detector_model, interactions, record);
         return SignatureAndFinalStateProbabilityInConvention(
-            detector_model, densities, record, proposal.get(), convention);
+            detector_model, densities, record, proposal, convention);
     }
     double density = proposal
         ? proposal->DensityIn(detector_model, record, convention)
@@ -398,7 +398,7 @@ double ProcessFinalStateProbability(
 // vertex, as the injector does when it selects a candidate.
 double ProcessGenerationProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
-    PhysicalProcess const & process,
+    InjectionProcess const & process,
     siren::dataclasses::InteractionRecord const & record)
 {
     auto proposal = process.GetFinalStateProposal(record.signature);

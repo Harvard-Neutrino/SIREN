@@ -371,17 +371,21 @@ PYBIND11_MODULE(injection,m) {
     .def_property("primary_type", &Process::GetPrimaryType, &Process::SetPrimaryType)
     .def_property("interactions", &Process::GetInteractions, cpp_function(&Process::SetInteractions, keep_alive<1, 2>()))
     .def_property("distributions", &PhysicalProcess::GetPhysicalDistributions, cpp_function(&PhysicalProcess::SetPhysicalDistributions, keep_alive<1, 2>()))
-    .def("SetFinalStateProposal", &PhysicalProcess::SetFinalStateProposal)
-    .def("GetFinalStateProposal", &PhysicalProcess::GetFinalStateProposal)
-    .def("GetFinalStateProposals", &PhysicalProcess::GetFinalStateProposals)
-    .def("HasFinalStateProposal", overload_cast<siren::dataclasses::InteractionSignature const &>(&PhysicalProcess::HasFinalStateProposal, const_))
-    .def("HasAnyFinalStateProposal", &PhysicalProcess::HasAnyFinalStateProposal)
     .def("SetWeightingMode", &PhysicalProcess::SetWeightingMode)
     .def("GetWeightingMode", &PhysicalProcess::GetWeightingMode)
     .def_property("weighting_mode", &PhysicalProcess::GetWeightingMode, &PhysicalProcess::SetWeightingMode)
     ;
 
-  class_<PrimaryInjectionProcess, std::shared_ptr<PrimaryInjectionProcess>, PhysicalProcess>(m, "PrimaryInjectionProcess")
+  // Base of the two injection processes: adds the final-state proposals.
+  class_<InjectionProcess, std::shared_ptr<InjectionProcess>, PhysicalProcess>(m, "InjectionProcess")
+    .def("SetFinalStateProposal", &InjectionProcess::SetFinalStateProposal)
+    .def("GetFinalStateProposal", &InjectionProcess::GetFinalStateProposal)
+    .def("GetFinalStateProposals", &InjectionProcess::GetFinalStateProposals)
+    .def("HasFinalStateProposal", &InjectionProcess::HasFinalStateProposal)
+    .def("HasAnyFinalStateProposal", &InjectionProcess::HasAnyFinalStateProposal)
+    ;
+
+  class_<PrimaryInjectionProcess, std::shared_ptr<PrimaryInjectionProcess>, InjectionProcess>(m, "PrimaryInjectionProcess")
     .def(init<>())
     .def(init<siren::dataclasses::ParticleType, std::shared_ptr<siren::interactions::InteractionCollection>>(), keep_alive<1, 3>())
     .def_property("primary_type", &Process::GetPrimaryType, &Process::SetPrimaryType)
@@ -389,7 +393,7 @@ PYBIND11_MODULE(injection,m) {
     .def_property("distributions", &PrimaryInjectionProcess::GetPrimaryInjectionDistributions, cpp_function(&PrimaryInjectionProcess::SetPrimaryInjectionDistributions, keep_alive<1, 2>()))
     ;
 
-  class_<SecondaryInjectionProcess, std::shared_ptr<SecondaryInjectionProcess>, PhysicalProcess>(m, "SecondaryInjectionProcess")
+  class_<SecondaryInjectionProcess, std::shared_ptr<SecondaryInjectionProcess>, InjectionProcess>(m, "SecondaryInjectionProcess")
     .def(init<>())
     .def(init<siren::dataclasses::ParticleType, std::shared_ptr<siren::interactions::InteractionCollection>>(), keep_alive<1, 3>())
     .def_property("secondary_type", &SecondaryInjectionProcess::GetSecondaryType, &SecondaryInjectionProcess::SetSecondaryType)

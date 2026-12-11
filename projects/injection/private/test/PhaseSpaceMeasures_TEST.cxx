@@ -573,7 +573,7 @@ TEST(WeightingConvention, LiftsNaturalFixedMassYIntoJointProposalMeasure) {
 
     EXPECT_NEAR(
         siren::injection::ProcessFinalStateProbability(
-            detector, process, record, joint_convention),
+            detector, process, record, joint_convention, nullptr),
         1.0 / (2.0 * M_PI), 1e-14);
 }
 
@@ -595,7 +595,7 @@ TEST(ProcessProposalValidation, SetFinalStateProposalChecksOnlyTheMixture) {
     // Registration cannot know which process the proposal will be weighted
     // against, so it accepts any internally consistent mixture.
     auto signature = SignatureWithSecondaries(2);
-    siren::injection::PhysicalProcess process(
+    siren::injection::PrimaryInjectionProcess process(
         siren::dataclasses::ParticleType::unknown,
         CollectionOf(std::make_shared<MixedSignatureCrossSection>(
             PhaseSpaceMeasure::FixedMassYPhi())));
@@ -626,11 +626,6 @@ TEST(ProcessProposalValidation, WeighterRejectsProposalWithoutCommonMeasure) {
         PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::MandelstamQ2Phi()));
     EXPECT_THROW(siren::injection::PrimaryProcessWeighter(physical, injection, nullptr),
                  siren::utilities::MeasureCompatibilityError);
-
-    // Registered on both processes, the proposal replaces the model density on
-    // both sides, so its chart need not match the model's.
-    physical->SetFinalStateProposal(signature, injection->GetFinalStateProposal(signature));
-    EXPECT_NO_THROW(siren::injection::PrimaryProcessWeighter(physical, injection, nullptr));
 }
 
 TEST(ProcessProposalValidation, WeighterLiftsPerCosThetaProposal) {
