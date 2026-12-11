@@ -384,3 +384,15 @@ def test_stationary_direction_is_marginalized(direction, moving_density):
         reweighter = inj._Weighter([generator], generator.GetDetectorModel(), physical)
         for event in events:
             assert reweighter.EventWeight(event) == pytest.approx(1 / 32, rel=1e-12, abs=0)
+
+
+def test_cross_section_probability_is_a_deprecated_alias():
+    model = xs.HNLDipoleDecay(1.0, 1e-6, xs.HNLDipoleDecay.ChiralNature.Majorana)
+    generator, _ = fixed_decay_setup(model, P.N4, 1.0, 1)
+    record = generator.GenerateEvent().tree[0].record
+    detector = siren.detector.DetectorModel()
+    collection = xs.InteractionCollection(P.N4, [model])
+    new = inj.SignatureAndFinalStateProbability(detector, collection, record)
+    with pytest.warns(DeprecationWarning, match='SignatureAndFinalStateProbability'):
+        old = inj.CrossSectionProbability(detector, collection, record)
+    assert old == new > 0

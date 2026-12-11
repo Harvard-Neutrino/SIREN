@@ -68,12 +68,23 @@ double SignatureProbability(
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record);
 
-// P(signature) for a vertex whose position is given: one if at most one
-// candidate exists.
+// P(signature) for a vertex whose position is given. Equal to
+// SignatureProbability, except that it is one if no candidate has a nonzero
+// interaction density at the vertex.
 double FixedVertexSignatureProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record);
+
+// Former name of SignatureAndFinalStateProbability.
+[[deprecated("use SignatureAndFinalStateProbability")]]
+inline double CrossSectionProbability(
+    std::shared_ptr<siren::detector::DetectorModel const> detector_model,
+    std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
+    siren::dataclasses::InteractionRecord const & record)
+{
+    return SignatureAndFinalStateProbability(detector_model, interactions, record);
+}
 
 } // namespace injection
 } // namespace siren
