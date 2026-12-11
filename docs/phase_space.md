@@ -3,7 +3,8 @@
 A final-state proposal is a distribution from which the injector draws the
 final state of one interaction signature. Register it on the injection process
 with `SetFinalStateProposal`. The weighter compares its density with the
-physical density in a common measure.
+physical density in a common measure. Only injection processes hold proposals.
+The physical density always comes from the interaction models.
 
 For a two-body decay, register a mixture on an existing injection process:
 

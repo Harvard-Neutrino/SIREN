@@ -338,7 +338,7 @@ void Injector::SampleMatchingFinalState(
 
 void Injector::SampleProcessFinalState(
     siren::dataclasses::InteractionRecord & record,
-    PhysicalProcess const & process) const
+    InjectionProcess const & process) const
 {
     // Draw one candidate (interaction and signature) in proportion to its
     // interaction density, then

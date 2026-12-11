@@ -128,6 +128,14 @@ def rest_cosine(record):
     return pz_rest / energy_rest
 
 
+def test_only_injection_processes_hold_proposals():
+    # The physical density always comes from the interaction models.
+    for process in (inj.PrimaryInjectionProcess(), inj.SecondaryInjectionProcess()):
+        assert isinstance(process, inj.InjectionProcess)
+        assert not process.HasAnyFinalStateProposal()
+    assert not hasattr(inj.PhysicalProcess(), "SetFinalStateProposal")
+
+
 def test_decay_mixture_matches_analytic_angular_density():
     generator, weighter = decay_setup(n=4096)
     events = [generator.GenerateEvent() for _ in range(4096)]

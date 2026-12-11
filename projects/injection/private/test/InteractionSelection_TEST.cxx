@@ -675,7 +675,8 @@ TEST(ConcreteInteractionSelection, FixedDensityIsRateConditionalAndOrderIndepend
             detector, process, record,
             siren::injection::PhaseSpaceConvention{
                 PhaseSpaceTopology::Decay2Body,
-                PhaseSpaceMeasure::SolidAngleRest()});
+                PhaseSpaceMeasure::SolidAngleRest()},
+            nullptr);
         EXPECT_DOUBLE_EQ(density, 5.0);
         EXPECT_DOUBLE_EQ(
             siren::injection::FixedVertexSignatureProbability(
@@ -686,8 +687,9 @@ TEST(ConcreteInteractionSelection, FixedDensityIsRateConditionalAndOrderIndepend
 
 TEST(ConcreteInteractionSelection, FixedVertexGivesZeroForSignatureWithoutCandidate) {
     // The only model decays to the shared signature. The record carries a
-    // different signature, for which the process has a proposal. No model
-    // produces that signature, so the physical factor is zero in both modes.
+    // different signature, for which the injection process has a proposal.
+    // No model produces that signature, so the final-state factor is zero in
+    // both modes.
     auto detector = SelectionDetector();
     auto model = std::make_shared<TaggedDecay>(1, 1.0, 2.0);
     auto interactions =
@@ -700,21 +702,18 @@ TEST(ConcreteInteractionSelection, FixedVertexGivesZeroForSignatureWithoutCandid
         siren::dataclasses::ParticleType::EMinus,
         siren::dataclasses::ParticleType::EPlus};
 
+    auto proposal = std::make_shared<ConstantProposal>();
     for (bool fixed : {false, true}) {
-        siren::injection::PhysicalProcess process(
+        siren::injection::PrimaryInjectionProcess process(
             siren::dataclasses::ParticleType::NuMu, interactions);
-        process.SetFinalStateProposal(
-            record.signature,
-            std::make_shared<MixtureProposal>(
-                std::vector<std::shared_ptr<FinalStateProposal>>{
-                    std::make_shared<ConstantProposal>()}));
+        process.SetFinalStateProposal(record.signature, proposal);
         process.SetWeightingMode(
             fixed ? siren::dataclasses::VertexWeightingMode::Fixed()
                   : siren::dataclasses::VertexWeightingMode::Propagated());
         EXPECT_DOUBLE_EQ(
             siren::injection::ProcessFinalStateProbability(
-                detector, process, record,
-                siren::injection::ProcessFinalStateConvention(process, record)),
+                detector, process, record, proposal->Convention(),
+                proposal.get()),
             0.0) << (fixed ? "fixed" : "propagated");
     }
     EXPECT_DOUBLE_EQ(

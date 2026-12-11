@@ -9,7 +9,6 @@
 #include <cmath>                                                  // for exp
 #include <initializer_list>                                       // for ini...
 #include <iostream>                                               // for ope...
-#include <set>                                                    // for set
 #include <sstream>                                                // for ost...
 #include <stdexcept>                                              // for out...
 #include <sstream>
@@ -129,16 +128,11 @@ void ProcessWeighter<ProcessType>::Initialize() {
         }
     }
 
-    // A proposal registered on either process must share a measure with the
-    // other process's density. Check each signature now, not at the first event.
-    std::set<siren::dataclasses::InteractionSignature> proposal_signatures;
-    for(auto const & entry : inj_process->GetFinalStateProposals())
-        proposal_signatures.insert(entry.first);
-    for(auto const & entry : phys_process->GetFinalStateProposals())
-        proposal_signatures.insert(entry.first);
-    for(auto const & signature : proposal_signatures) {
+    // A proposal must share a measure with the physical density of its
+    // signature. Check each signature now, not at the first event.
+    for(auto const & entry : inj_process->GetFinalStateProposals()) {
         siren::dataclasses::InteractionRecord record;
-        record.signature = signature;
+        record.signature = entry.first;
         WeightingConvention(record);
     }
 }
@@ -287,9 +281,10 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(std::tuple<siren::math:
 template<typename ProcessType>
 PhaseSpaceConvention ProcessWeighter<ProcessType>::WeightingConvention(
         siren::dataclasses::InteractionRecord const & record) const {
+    auto proposal = inj_process->GetFinalStateProposal(record.signature);
     return CommonConvention(
-        ProcessFinalStateConvention(*inj_process, record),
-        ProcessFinalStateConvention(*phys_process, record));
+        ProcessFinalStateConvention(*inj_process, record, proposal.get()),
+        ProcessFinalStateConvention(*phys_process, record, nullptr));
 }
 
 template<typename ProcessType>
@@ -318,8 +313,9 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
             physical_probability *= probability;
         }
     }
+    // The physical density always comes from the interaction models.
     physical_probability *= ProcessFinalStateProbability(
-        detector_model, *phys_process, record, convention);
+        detector_model, *phys_process, record, convention, nullptr);
     if(physical_probability < 0.0 || !std::isfinite(physical_probability))
         return physical_probability;
 
@@ -357,8 +353,9 @@ double ProcessWeighter<ProcessType>::GenerationProbability(
         siren::dataclasses::InteractionTreeDatum const & datum,
         PhaseSpaceConvention const & convention) const {
 
+    auto proposal = inj_process->GetFinalStateProposal(datum.record.signature);
     double gen_probability = ProcessFinalStateProbability(
-        detector_model, *inj_process, datum.record, convention);
+        detector_model, *inj_process, datum.record, convention, proposal.get());
     if(gen_probability < 0.0 || !std::isfinite(gen_probability))
         return gen_probability;
 

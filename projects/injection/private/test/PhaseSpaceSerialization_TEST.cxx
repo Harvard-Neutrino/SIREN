@@ -85,6 +85,7 @@ using siren::injection::PhaseSpaceTopology;
 using siren::injection::PhysicalCrossSectionProposal;
 using siren::injection::PhysicalDecayProposal;
 using siren::injection::PhysicalProcess;
+using siren::injection::PrimaryInjectionProcess;
 using siren::interactions::CharmMesonDecay;
 using siren::interactions::DummyCrossSection;
 using siren::interactions::InteractionCollection;
@@ -278,13 +279,13 @@ TEST(PhaseSpaceSerialization, MixtureInsideMixtureIsRestored) {
     EXPECT_EQ(loaded_inner->Weights(), inner->Weights());
 }
 
-TEST(PhaseSpaceSerialization, PhysicalProcessPreservesFinalStateProposals) {
+TEST(PhaseSpaceSerialization, InjectionProcessPreservesFinalStateProposals) {
     auto cross_section = std::make_shared<DummyCrossSection>();
     auto interactions = std::make_shared<InteractionCollection>(
         ParticleType::NuE,
         std::vector<std::shared_ptr<siren::interactions::CrossSection>>{
             cross_section});
-    auto process = std::make_shared<PhysicalProcess>(
+    auto process = std::make_shared<PrimaryInjectionProcess>(
         ParticleType::NuE, interactions);
 
     InteractionSignature first = DummySignature(ParticleType::NuE);
@@ -317,7 +318,7 @@ TEST(PhaseSpaceSerialization, PhysicalProcessPreservesFinalStateProposals) {
 }
 
 TEST(PhaseSpaceSerialization, PhysicalProcessVersion0FixtureLoadsDefaults) {
-    // Version 0 predates weighting modes and proposals.
+    // Version 0 has no weighting mode.
     constexpr char fixture[] = R"JSON({
         "PhysicalProcess": {
             "polymorphic_id": 1073741824,
@@ -402,8 +403,68 @@ TEST(PhaseSpaceSerialization, PhysicalProcessVersion0FixtureLoadsDefaults) {
     EXPECT_EQ(loaded->GetPhysicalDistributions().size(), 2u);
     ASSERT_NE(loaded->GetInteractions(), nullptr);
     EXPECT_EQ(loaded->GetInteractions()->GetCrossSections().size(), 1u);
+    EXPECT_EQ(
+        loaded->GetWeightingMode(),
+        siren::dataclasses::VertexWeightingMode::Propagated());
+}
+
+TEST(PhaseSpaceSerialization, InjectionProcessVersion0FixtureLoadsDefaults) {
+    // Version 0 of an injection process has no proposals, and its base in the
+    // archive is the version-0 physical process.
+    constexpr char fixture[] = R"JSON({
+        "PrimaryInjectionProcess": {
+            "polymorphic_id": 1073741824,
+            "ptr_wrapper": {
+                "id": 2147483649,
+                "data": {
+                    "cereal_class_version": 0,
+                    "PrimaryInjectionDistributions": [],
+                    "value0": {
+                        "cereal_class_version": 0,
+                        "PhysicalDistributions": [],
+                        "value0": {
+                            "cereal_class_version": 0,
+                            "PrimaryType": 14,
+                            "Interactions": {
+                                "polymorphic_id": 1073741824,
+                                "ptr_wrapper": {
+                                    "id": 2147483650,
+                                    "data": {
+                                        "cereal_class_version": 0,
+                                        "PrimaryType": 14,
+                                        "TargetTypes": [2000002112],
+                                        "CrossSections": [{
+                                            "polymorphic_id": 2147483649,
+                                            "polymorphic_name": "siren::interactions::DummyCrossSection",
+                                            "ptr_wrapper": {
+                                                "id": 2147483651,
+                                                "data": {
+                                                    "cereal_class_version": 0,
+                                                    "value0": {"cereal_class_version": 0}
+                                                }
+                                            }
+                                        }],
+                                        "Decays": []
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    })JSON";
+
+    std::stringstream stream(fixture);
+    std::shared_ptr<PrimaryInjectionProcess> loaded;
+    cereal::JSONInputArchive archive(stream);
+    archive(::cereal::make_nvp("PrimaryInjectionProcess", loaded));
+
+    ASSERT_NE(loaded, nullptr);
+    EXPECT_EQ(loaded->GetPrimaryType(), ParticleType::NuMu);
+    ASSERT_NE(loaded->GetInteractions(), nullptr);
+    EXPECT_EQ(loaded->GetInteractions()->GetCrossSections().size(), 1u);
     EXPECT_FALSE(loaded->HasAnyFinalStateProposal());
-    EXPECT_TRUE(loaded->GetFinalStateProposals().empty());
     EXPECT_EQ(
         loaded->GetWeightingMode(),
         siren::dataclasses::VertexWeightingMode::Propagated());
@@ -418,13 +479,13 @@ TEST(PhaseSpaceSerialization, CorruptRandomEngineStateIsRejected) {
     EXPECT_THROW(archive(random), std::runtime_error);
 }
 
-TEST(PhaseSpaceSerialization, PhysicalProcessPreservesDecayAliasing) {
+TEST(PhaseSpaceSerialization, InjectionProcessPreservesDecayAliasing) {
     auto decay = std::make_shared<CharmMesonDecay>(ParticleType::D0);
     InteractionSignature signature = CharmSignature(decay);
     auto interactions = std::make_shared<InteractionCollection>(
         ParticleType::D0,
         std::vector<std::shared_ptr<siren::interactions::Decay>>{decay});
-    auto process = std::make_shared<PhysicalProcess>(
+    auto process = std::make_shared<PrimaryInjectionProcess>(
         ParticleType::D0, interactions);
     auto physical_proposal = std::make_shared<PhysicalDecayProposal>(
         decay, signature);
