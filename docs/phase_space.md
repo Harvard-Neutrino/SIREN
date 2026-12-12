@@ -64,9 +64,6 @@ Three points follow from this:
   list the same distribution object in the physical process, as the example
   does. It is then left out of both sides.
 
-A third preset, `ExternalBounds()`, is not implemented yet and currently
-behaves like `Propagated()`.
-
 ## Densities and measures
 
 A proposal provides `Sample`, `Density`, `Topology` and `Measure`. A mixture

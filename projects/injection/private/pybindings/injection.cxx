@@ -72,25 +72,16 @@ PYBIND11_MODULE(injection,m) {
         arg("detector_model"), arg("interactions"), arg("record"));
 
   // Vertex weighting mode
-  using VWM = siren::dataclasses::VertexWeightingMode;
-
-  enum_<VWM::BoundSource>(m, "BoundSource")
-    .value("Geometry", VWM::BoundSource::Geometry)
-    .value("Distribution", VWM::BoundSource::Distribution)
-    // Exposed as "Unbounded": the C++ enumerator is None, but None is a Python
-    // keyword and unreachable through attribute access.
-    .value("Unbounded", VWM::BoundSource::None);
+  using VWM = siren::injection::VertexWeightingMode;
 
   class_<VWM>(m, "VertexWeightingMode")
     .def(init<>())
     .def_readwrite("compute_interaction_probability", &VWM::compute_interaction_probability)
     .def_readwrite("compute_position_probability", &VWM::compute_position_probability)
-    .def_readwrite("bound_source", &VWM::bound_source)
     .def("__eq__", &VWM::operator==)
     .def("__ne__", &VWM::operator!=)
     .def_static("Propagated", &VWM::Propagated)
     .def_static("Fixed", &VWM::Fixed)
-    .def_static("ExternalBounds", &VWM::ExternalBounds)
     ;
 
   // Final-state proposals

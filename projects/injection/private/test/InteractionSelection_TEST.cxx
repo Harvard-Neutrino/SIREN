@@ -675,8 +675,8 @@ TEST(ConcreteInteractionSelection, PhysicalFactorIsDensityWeightedMeanInBothMode
             siren::injection::PhysicalProcess process(
                 siren::dataclasses::ParticleType::NuMu, interactions);
             process.SetWeightingMode(
-                fixed ? siren::dataclasses::VertexWeightingMode::Fixed()
-                      : siren::dataclasses::VertexWeightingMode::Propagated());
+                fixed ? siren::injection::VertexWeightingMode::Fixed()
+                      : siren::injection::VertexWeightingMode::Propagated());
             double density = siren::injection::PhysicalFinalStateProbability(
                 detector, process, record,
                 siren::injection::PhaseSpaceConvention{
@@ -714,8 +714,8 @@ TEST(ConcreteInteractionSelection, SignatureWithoutCandidateGivesZero) {
             siren::dataclasses::ParticleType::NuMu, interactions);
         process.SetFinalStateProposal(record.signature, proposal);
         process.SetWeightingMode(
-            fixed ? siren::dataclasses::VertexWeightingMode::Fixed()
-                  : siren::dataclasses::VertexWeightingMode::Propagated());
+            fixed ? siren::injection::VertexWeightingMode::Fixed()
+                  : siren::injection::VertexWeightingMode::Propagated());
         EXPECT_DOUBLE_EQ(
             siren::injection::GenerationFinalStateProbability(
                 detector, process, record, proposal->Convention()),
@@ -747,8 +747,8 @@ TEST(ConcreteInteractionSelection, FinalStateFactorsAreZeroWithoutAnyCandidate) 
             siren::dataclasses::ParticleType::NuMu, interactions);
         process.SetFinalStateProposal(record.signature, proposal);
         process.SetWeightingMode(
-            fixed ? siren::dataclasses::VertexWeightingMode::Fixed()
-                  : siren::dataclasses::VertexWeightingMode::Propagated());
+            fixed ? siren::injection::VertexWeightingMode::Fixed()
+                  : siren::injection::VertexWeightingMode::Propagated());
         EXPECT_DOUBLE_EQ(
             siren::injection::GenerationFinalStateProbability(
                 detector, process, record, proposal->Convention()),
@@ -827,7 +827,7 @@ TEST(CoreAtRest, FixedWeightExplanationSkipsTransportQueries) {
     };
 
     using siren::dataclasses::ParticleType;
-    using siren::dataclasses::VertexWeightingMode;
+    using siren::injection::VertexWeightingMode;
 
     auto detector = SelectionDetector();
     auto decay = std::make_shared<CountingDecay>(1, 2.0, 5.0);
@@ -863,7 +863,7 @@ TEST(CoreAtRest, FixedWeightExplanationSkipsTransportQueries) {
 
 TEST(ConcreteInteractionSelection, SecondaryExplanationUsesOnlyEnabledTransport) {
     using siren::dataclasses::ParticleType;
-    using siren::dataclasses::VertexWeightingMode;
+    using siren::injection::VertexWeightingMode;
     using siren::injection::PhysicalProcess;
     using siren::injection::SecondaryInjectionProcess;
     using siren::interactions::Decay;

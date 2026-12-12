@@ -9,7 +9,7 @@
 #include "SIREN/dataclasses/InteractionRecord.h"
 #include "SIREN/dataclasses/ParticleType.h"
 #include "SIREN/dataclasses/PhaseSpaceConvention.h"
-#include "SIREN/dataclasses/VertexWeightingMode.h"
+#include "SIREN/injection/VertexWeightingMode.h"
 #include "SIREN/distributions/primary/direction/IsotropicDirection.h"
 #include "SIREN/distributions/primary/mass/PrimaryMass.h"
 #include "SIREN/geometry/Placement.h"
@@ -405,7 +405,7 @@ TEST(PhaseSpaceSerialization, PhysicalProcessVersion0FixtureLoadsDefaults) {
     EXPECT_EQ(loaded->GetInteractions()->GetCrossSections().size(), 1u);
     EXPECT_EQ(
         loaded->GetWeightingMode(),
-        siren::dataclasses::VertexWeightingMode::Propagated());
+        siren::injection::VertexWeightingMode::Propagated());
 }
 
 TEST(PhaseSpaceSerialization, InjectionProcessVersion0FixtureLoadsDefaults) {
@@ -467,7 +467,38 @@ TEST(PhaseSpaceSerialization, InjectionProcessVersion0FixtureLoadsDefaults) {
     EXPECT_FALSE(loaded->HasAnyFinalStateProposal());
     EXPECT_EQ(
         loaded->GetWeightingMode(),
-        siren::dataclasses::VertexWeightingMode::Propagated());
+        siren::injection::VertexWeightingMode::Propagated());
+}
+
+TEST(PhaseSpaceSerialization, WeightingModeVersion0IgnoresBoundSource) {
+    // Version 0 of the weighting mode stored a third field, "BoundSource".
+    std::stringstream stream(R"({
+        "mode": {
+            "cereal_class_version": 0,
+            "ComputeInteractionProbability": false,
+            "ComputePositionProbability": false,
+            "BoundSource": 2
+        }
+    })");
+    siren::injection::VertexWeightingMode mode;
+    {
+        cereal::JSONInputArchive archive(stream);
+        archive(cereal::make_nvp("mode", mode));
+    }
+    EXPECT_EQ(mode, siren::injection::VertexWeightingMode::Fixed());
+
+    std::stringstream saved;
+    {
+        cereal::JSONOutputArchive archive(saved);
+        archive(cereal::make_nvp("mode", mode));
+    }
+    EXPECT_EQ(saved.str().find("BoundSource"), std::string::npos);
+    siren::injection::VertexWeightingMode reloaded;
+    {
+        cereal::JSONInputArchive archive(saved);
+        archive(cereal::make_nvp("mode", reloaded));
+    }
+    EXPECT_EQ(reloaded, mode);
 }
 
 TEST(PhaseSpaceSerialization, CorruptRandomEngineStateIsRejected) {

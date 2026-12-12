@@ -10,7 +10,7 @@
 #include "SIREN/dataclasses/InteractionRecord.h"
 #include "SIREN/dataclasses/InteractionTree.h"
 #include "SIREN/dataclasses/Particle.h"
-#include "SIREN/dataclasses/VertexWeightingMode.h"
+#include "SIREN/injection/VertexWeightingMode.h"
 #include "SIREN/detector/ConstantDensityDistribution.h"
 #include "SIREN/detector/DetectorModel.h"
 #include "SIREN/distributions/Distributions.h"
@@ -186,13 +186,13 @@ WeighterGuardFixture BuildWeighterGuardFixture(unsigned int events_to_inject,
 
     std::shared_ptr<siren::injection::PrimaryInjectionProcess> primary_inj =
         std::make_shared<siren::injection::PrimaryInjectionProcess>(primary_type, int_col);
-    primary_inj->SetWeightingMode(siren::dataclasses::VertexWeightingMode::Fixed());
+    primary_inj->SetWeightingMode(siren::injection::VertexWeightingMode::Fixed());
     primary_inj->AddPrimaryInjectionDistribution(
         std::make_shared<GuardPositionDistribution>(generation_density));
 
     std::shared_ptr<siren::injection::PhysicalProcess> primary_phys =
         std::make_shared<siren::injection::PhysicalProcess>(primary_type, int_col);
-    primary_phys->SetWeightingMode(siren::dataclasses::VertexWeightingMode::Fixed());
+    primary_phys->SetWeightingMode(siren::injection::VertexWeightingMode::Fixed());
     primary_phys->AddPhysicalDistribution(
         std::make_shared<siren::distributions::NormalizationConstant>(physical_normalization));
 

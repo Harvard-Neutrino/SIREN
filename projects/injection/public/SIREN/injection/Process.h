@@ -21,7 +21,7 @@
 
 #include "SIREN/dataclasses/Particle.h"         // for Particle
 #include "SIREN/dataclasses/InteractionSignature.h"
-#include "SIREN/dataclasses/VertexWeightingMode.h"
+#include "SIREN/injection/VertexWeightingMode.h"
 #include "SIREN/distributions/Distributions.h"  // for InjectionDis...
 #include "SIREN/interactions/InteractionCollection.h"
 #include "SIREN/injection/FinalStateProposal.h"
@@ -63,7 +63,7 @@ public:
 class PhysicalProcess : public Process {
 protected:
     std::vector<std::shared_ptr<distributions::WeightableDistribution>> physical_distributions;
-    siren::dataclasses::VertexWeightingMode weighting_mode_;
+    siren::injection::VertexWeightingMode weighting_mode_;
 public:
     PhysicalProcess() = default;
     PhysicalProcess(siren::dataclasses::ParticleType _primary_type, std::shared_ptr<interactions::InteractionCollection> _interactions);
@@ -76,8 +76,8 @@ public:
     std::vector<std::shared_ptr<distributions::WeightableDistribution>> const & GetPhysicalDistributions() const;
     virtual void SetPhysicalDistributions(std::vector<std::shared_ptr<distributions::WeightableDistribution>> const & distributions);
 
-    void SetWeightingMode(siren::dataclasses::VertexWeightingMode mode) { weighting_mode_ = mode; }
-    siren::dataclasses::VertexWeightingMode GetWeightingMode() const { return weighting_mode_; }
+    void SetWeightingMode(siren::injection::VertexWeightingMode mode) { weighting_mode_ = mode; }
+    siren::injection::VertexWeightingMode GetWeightingMode() const { return weighting_mode_; }
 
     template<class Archive>
     void serialize(Archive & archive, std::uint32_t const version) {

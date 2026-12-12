@@ -577,7 +577,7 @@ TEST(WeightingConvention, LiftsNaturalFixedMassYIntoJointProposalMeasure) {
     detector->AddSector(world);
     siren::injection::PhysicalProcess process(
         siren::dataclasses::ParticleType::unknown, interactions);
-    process.SetWeightingMode(siren::dataclasses::VertexWeightingMode::Fixed());
+    process.SetWeightingMode(siren::injection::VertexWeightingMode::Fixed());
     siren::injection::PhaseSpaceConvention joint_convention;
     joint_convention.topology = PhaseSpaceTopology::Scatter2to2;
     joint_convention.measure = PhaseSpaceMeasure::FixedMassYPhi();
