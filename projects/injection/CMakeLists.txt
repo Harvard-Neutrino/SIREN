@@ -7,7 +7,7 @@ LIST (APPEND injection_SOURCES
     ${PROJECT_SOURCE_DIR}/projects/injection/private/FinalStateProbability.cxx
     ${PROJECT_SOURCE_DIR}/projects/injection/private/Weighter.cxx
     ${PROJECT_SOURCE_DIR}/projects/injection/private/PhaseSpaceDensity.cxx
-    ${PROJECT_SOURCE_DIR}/projects/injection/private/FinalStateProposal.cxx
+    ${PROJECT_SOURCE_DIR}/projects/injection/private/MixtureProposal.cxx
     ${PROJECT_SOURCE_DIR}/projects/injection/private/PhysicalProposals.cxx
     ${PROJECT_SOURCE_DIR}/projects/injection/private/Isotropic2BodyProposal.cxx
 )

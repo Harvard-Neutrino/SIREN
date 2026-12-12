@@ -1,4 +1,4 @@
-#include "SIREN/injection/FinalStateProposal.h"
+#include "SIREN/injection/MixtureProposal.h"
 #include "SIREN/injection/PhaseSpaceDensity.h"
 
 #include "SIREN/dataclasses/InteractionRecord.h"
@@ -12,8 +12,6 @@
 
 namespace siren {
 namespace injection {
-
-using MType = PhaseSpaceMeasure::Type;
 
 namespace {
 
@@ -45,19 +43,6 @@ double CheckedWeightSum(
 }
 
 } // anonymous namespace
-
-PhaseSpaceConvention FinalStateProposal::Convention() const {
-    return {Topology(), Measure()};
-}
-
-double FinalStateProposal::DensityIn(
-    std::shared_ptr<siren::detector::DetectorModel const> detector_model,
-    siren::dataclasses::InteractionRecord const & record,
-    PhaseSpaceConvention const & convention) const
-{
-    return ConvertPhaseSpaceDensity(
-        Density(detector_model, record), Convention(), convention, record);
-}
 
 MixtureProposal::MixtureProposal(
     std::vector<std::shared_ptr<FinalStateProposal>> proposals,

@@ -13,6 +13,7 @@
 #include "SIREN/geometry/Sphere.h"
 #include "SIREN/injection/Injector.h"
 #include "SIREN/injection/FinalStateProposal.h"
+#include "SIREN/injection/MixtureProposal.h"
 #include "SIREN/injection/Process.h"
 #include "SIREN/injection/FinalStateProbability.h"
 #include "SIREN/utilities/Constants.h"

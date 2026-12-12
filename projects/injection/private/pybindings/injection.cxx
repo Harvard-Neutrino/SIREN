@@ -17,6 +17,7 @@
 #include "../../public/SIREN/injection/Weighter.h"
 #include "../../public/SIREN/injection/FinalStateProbability.h"
 #include "../../public/SIREN/injection/FinalStateProposal.h"
+#include "../../public/SIREN/injection/MixtureProposal.h"
 #include "../../public/SIREN/injection/PhaseSpaceDensity.h"
 #include "../../public/SIREN/injection/Isotropic2BodyProposal.h"
 #include "../../public/SIREN/injection/PhysicalProposals.h"
