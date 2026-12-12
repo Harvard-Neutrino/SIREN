@@ -11,7 +11,6 @@
 #include "SIREN/utilities/Errors.h"
 #include "SIREN/utilities/Constants.h"
 #include "SIREN/utilities/Random.h"
-#include "SIREN/dataclasses/RecordKinematics.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -157,38 +156,6 @@ TEST(KinematicInjectionFailure, IsotropicTwoBodyAcceptsExactThreshold) {
         EXPECT_DOUBLE_EQ(record.secondary_momenta[i][3], 0.0);
     }
 }
-
-TEST(RecordKinematics, ReadWriteAndValidationUseOneLayout) {
-    InteractionRecord record = TwoBodyDecayRecord();
-    record.primary_momentum = {5.0, 1.0, 2.0, 3.0};
-    record.interaction_vertex = {4.0, 5.0, 6.0};
-
-    ASSERT_TRUE(siren::dataclasses::HasSecondaryStorage(record, 2));
-    auto primary = siren::dataclasses::PrimaryMomentum(record);
-    EXPECT_DOUBLE_EQ(primary.Energy(), 5.0);
-    EXPECT_DOUBLE_EQ(primary.Momentum().GetX(), 1.0);
-    EXPECT_DOUBLE_EQ(primary.Momentum().GetY(), 2.0);
-    EXPECT_DOUBLE_EQ(primary.Momentum().GetZ(), 3.0);
-    auto vertex = siren::dataclasses::InteractionVertex(record);
-    EXPECT_DOUBLE_EQ(vertex.GetX(), 4.0);
-    EXPECT_DOUBLE_EQ(vertex.GetY(), 5.0);
-    EXPECT_DOUBLE_EQ(vertex.GetZ(), 6.0);
-
-    siren::dataclasses::SetSecondaryMomentum(record, 1, siren::math::FourMomentum::FromComponents({7.0, 8.0, 9.0, 10.0}));
-    auto secondary = siren::dataclasses::SecondaryMomentum(record, 1);
-    EXPECT_DOUBLE_EQ(secondary.Energy(), 7.0);
-    EXPECT_DOUBLE_EQ(secondary.Momentum().GetX(), 8.0);
-    EXPECT_DOUBLE_EQ(secondary.Momentum().GetY(), 9.0);
-    EXPECT_DOUBLE_EQ(secondary.Momentum().GetZ(), 10.0);
-
-    record.secondary_momenta.pop_back();
-    EXPECT_FALSE(siren::dataclasses::HasSecondaryStorage(record, 2));
-    EXPECT_THROW(
-        siren::dataclasses::RequireSecondaryStorage(
-            record, 2, "test"),
-        std::runtime_error);
-}
-
 
 TEST(TwoBodyLabAngle, RejectsNaNAndClampsRoundoffAtAngularBoundary) {
     constexpr double parent_mass = 2.0;

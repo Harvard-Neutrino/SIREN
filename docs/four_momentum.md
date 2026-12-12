@@ -4,14 +4,14 @@
 backed by rk. Components are `(E, px, py, pz)` in GeV, with metric `(+,-,-,-)`.
 
 ```cpp
-#include "SIREN/dataclasses/RecordKinematics.h"
+#include "SIREN/dataclasses/InteractionRecord.h"
+#include "SIREN/math/FourMomentum.h"
 using siren::math::FourMomentum;
-using namespace siren::dataclasses;
 
-auto recorded = PrimaryMomentum(record);
+auto recorded = record.PrimaryFourMomentum();
 auto parent = FourMomentum::FromMass(record.primary_mass, recorded.Momentum());
 auto daughter = FourMomentum::FromMass(daughter_mass, rest_momentum);
-SetSecondaryMomentum(record, 0, daughter.BoostToLab(parent));
+record.SetSecondaryFourMomentum(0, daughter.BoostToLab(parent));
 ```
 
 Use `FromMass(mass, three_momentum)` for a particle whose mass is known. Use
@@ -19,5 +19,7 @@ Use `FromMass(mass, three_momentum)` for a particle whose mass is known. Use
 Boosts need a known mass for both the particle and the frame, so build both
 with `FromMass`.
 
-`RecordKinematics.h` provides `PrimaryMomentum`, `SecondaryMomentum`,
-`SetPrimaryMomentum`, `SetSecondaryMomentum` and `InteractionVertex`.
+`InteractionRecord` returns its momenta as four-vectors with
+`PrimaryFourMomentum()` and `SecondaryFourMomentum(i)`, and stores one with
+`SetSecondaryFourMomentum(i, momentum)`. The fields `primary_momentum` and
+`secondary_momenta` hold the same components as plain arrays.
