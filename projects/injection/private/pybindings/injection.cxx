@@ -22,17 +22,10 @@
 #include "../../public/SIREN/injection/Isotropic2BodyProposal.h"
 #include "../../public/SIREN/injection/PhysicalProposals.h"
 
-#include "../../../geometry/public/SIREN/geometry/Geometry.h"
-
-#include "../../../distributions/public/SIREN/distributions/primary/vertex/DepthFunction.h"
 #include "../../../utilities/public/SIREN/utilities/Random.h"
 #include "../../../utilities/public/SIREN/utilities/Errors.h"
 #include "../../../detector/public/SIREN/detector/DetectorModel.h"
 #include "../../../interactions/public/SIREN/interactions/InteractionCollection.h"
-#include "../../../interactions/public/SIREN/interactions/CharmMesonDecay.h"
-
-#include "../../../interactions/public/SIREN/interactions/pyDarkNewsCrossSection.h"
-#include "../../../interactions/public/SIREN/interactions/pyDarkNewsDecay.h"
 
 #include "../../../serialization/public/SIREN/serialization/ByteString.h"
 
@@ -313,7 +306,6 @@ PYBIND11_MODULE(injection,m) {
 //  class_<RangedSIREN, std::shared_ptr<RangedSIREN>, Injector>(m, "RangedSIREN")
 //    .def(init<unsigned int, std::shared_ptr<siren::detector::DetectorModel>, std::shared_ptr<PrimaryInjectionProcess>, std::vector<std::shared_ptr<SecondaryInjectionProcess>>, std::shared_ptr<siren::utilities::SIREN_random>, std::shared_ptr<siren::distributions::RangeFunction>, double, double>())
 //    .def("Name",&RangedSIREN::Name);
-
 
   // Weighter classes
 

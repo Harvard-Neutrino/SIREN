@@ -11,7 +11,6 @@
 #include <iostream>                                               // for ope...
 #include <sstream>                                                // for ost...
 #include <stdexcept>                                              // for out...
-#include <sstream>
 
 #include <type_traits>
 
@@ -33,13 +32,8 @@
 #include "SIREN/utilities/Errors.h"
 
 #include <tuple>
-#include <cassert>
 #include <fstream>
 #include <algorithm>
-
-#include "SIREN/injection/Injector.h"
-#include "SIREN/interactions/CrossSection.h"
-#include "SIREN/dataclasses/InteractionSignature.h"
 
 namespace siren {
 namespace injection {

@@ -29,12 +29,8 @@ LabFrameResult BoostToLab(double beta, double gamma, double p_rest, double E_res
 } // namespace
 
 // Physical constants (GeV)
-static const double M_N4 = 0.140;     // HNL mass
 static const double M_MU = 0.10566;   // muon mass
 static const double M_PION = 0.13957;  // charged pion mass
-static const double M_ELEC = 0.000511; // electron mass
-static const double M_Z  = 91.1876;   // Z boson mass
-static const double G_Z  = 2.4952;    // Z boson width
 
 // ================================================================== //
 //  TwoBodyKinematics tests                                            //
@@ -52,13 +48,9 @@ TEST(TwoBodyKinematics, KallenFunction) {
 }
 
 TEST(TwoBodyKinematics, RestMomentum) {
-    // N4 -> mu + pi
-    double p = TwoBodyRestMomentum(M_N4, M_MU, M_PION);
-    // Should be > 0 if M_N4 > M_MU + M_PION... but 0.140 < 0.105 + 0.140.
-    // This decay is kinematically forbidden!
-    // Use a heavier N4.
+    // N4 -> mu + pi for a 300 MeV N4, above the 245 MeV threshold.
     double M_heavy = 0.300;
-    p = TwoBodyRestMomentum(M_heavy, M_MU, M_PION);
+    double p = TwoBodyRestMomentum(M_heavy, M_MU, M_PION);
     EXPECT_GT(p, 0);
 
     double E_mu = TwoBodyRestEnergy(M_heavy, M_MU, M_PION);
