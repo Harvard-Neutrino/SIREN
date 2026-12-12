@@ -49,6 +49,8 @@ public:
     virtual double InteractionThreshold(dataclasses::InteractionRecord const &) const override;
     virtual double Q2Min(dataclasses::InteractionRecord const &) const;
     virtual double Q2Max(dataclasses::InteractionRecord const &) const;
+    double KinematicTargetMass(dataclasses::InteractionRecord const & record) const override;
+    dataclasses::PhaseSpaceMeasure Measure() const override;
     virtual double TargetMass(dataclasses::ParticleType const &) const;
     virtual std::vector<double> SecondaryMasses(std::vector<dataclasses::ParticleType> const &) const override;
     virtual std::vector<double> SecondaryHelicities(dataclasses::InteractionRecord const &) const override;
