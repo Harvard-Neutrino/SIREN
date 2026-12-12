@@ -19,7 +19,8 @@ enum class PhaseSpaceTopology {
     Decay2Body,       // P -> A + B                (2 orientational DOF)
     Decay3Body,       // P -> A + B + C            (5 DOF)
     DecayNBody,       // P -> n particles, n >= 4  (3n-4 DOF)
-    Scatter2to2,      // A + B -> C + D            (2 DOF, assuming fixed final-state masses)
+    Scatter2to2,      // A + B -> C + D            (2 DOF for fixed final-state masses; 3 for a
+                      //   variable hadronic mass, as in deep inelastic scattering)
     Scatter2to3,      // A + B -> C + D + E        (5 DOF, assuming fixed final-state masses)
     Unspecified       // opaque to the framework
 };
@@ -41,41 +42,42 @@ struct PhaseSpaceMeasure {
     // A model with an isotropic orientation puts the uniform factor in its
     // density, for example 1/(4*pi) per isotropic solid angle.
     //
-    // CosThetaRest, MandelstamQ2, FixedMassY, BjorkenXY and MandelstamQ2Y
+    // CosThetaRest, Q2, FixedMassY, BjorkenXY and Q2Y
     // omit an azimuth phi that their partner (SolidAngleRest or the *Phi
     // measure) keeps. Declaring one of these asserts that phi is uniform, so
-    // p(x, phi) = p(x) / (2*pi). Transforming from SolidAndleRest or the *Phi
-    // distributions that are differential in phi to a measure that ommits phi
+    // p(x, phi) = p(x) / (2*pi). Transforming from SolidAngleRest or the *Phi
+    // distributions that are differential in phi to a measure that omits phi
     // is refused. We never perform integration over an omitted dimension.
     // A model whose omitted azimuth is not uniform, or not known, should
     // declare "Unspecified".
     enum class Type {
         SolidAngleRest,   // dOmega_rest
+        CosThetaRest,     // dcos(theta_rest), uniform azimuth integrated out
         SolidAngleLab,    // dOmega_lab
         Recursive2Body,   // ds_pair dOmega_pair dOmega_sub
-        DalitzPair,       // ds_12 ds_23 (orientation coordinates shared)
+        DalitzPair,       // ds_pair ds_spectator_first dOmega_pair dphi_sub
         HelicityAngles,   // ds_pair dOmega_hel dOmega_sub
-        MandelstamQ2,     // dQ^2, azimuth integrated with a uniform conditional
-        MandelstamQ2Phi,  // dQ^2 dphi
+        Q2,               // dQ^2, azimuth integrated with a uniform conditional
+        Q2Phi,            // dQ^2 dphi
         FixedMassY,       // dy, azimuth integrated with a uniform conditional
         FixedMassYPhi,    // dy dphi for fixed-mass 2->2 scattering
         BjorkenXY,        // dx dy, azimuth integrated with a uniform conditional
         BjorkenXYPhi,     // dx dy dphi
-        MandelstamQ2Y,    // dQ^2 dy, azimuth integrated with a uniform conditional
-        MandelstamQ2YPhi, // dQ^2 dy dphi
-        Unspecified,     // model-specific, no auto-conversion
-        CosThetaRest     // dcos(theta_rest), uniform azimuth integrated out
+        Q2Y,              // dQ^2 dy, azimuth integrated with a uniform conditional
+        Q2YPhi,           // dQ^2 dy dphi
+        Unspecified       // model-specific, no auto-conversion
     };
 
     Type type = Type::Unspecified;
 
-    // Secondary-momenta/masses indices. For SolidAngleLab, `spectator`
-    // identifies the daughter whose lab angle defines the measure. All three
-    // fields describe the factorization for Recursive2Body, DalitzPair, and
-    // HelicityAngles. Ignored for other types.
+    // Indices into the record's secondaries. spectator, pair_first and
+    // pair_second give the factorization of Recursive2Body, DalitzPair and
+    // HelicityAngles. daughter is the daughter whose lab angle defines
+    // SolidAngleLab. Each is ignored for the other types.
     int spectator = 0;
     int pair_first = 1;
     int pair_second = 2;
+    int daughter = 0;
 
     bool operator==(PhaseSpaceMeasure const & o) const;
     bool operator!=(PhaseSpaceMeasure const & o) const { return !(*this == o); }
@@ -87,6 +89,7 @@ struct PhaseSpaceMeasure {
             archive(::cereal::make_nvp("Spectator", spectator));
             archive(::cereal::make_nvp("PairFirst", pair_first));
             archive(::cereal::make_nvp("PairSecond", pair_second));
+            archive(::cereal::make_nvp("Daughter", daughter));
         } else {
             throw std::runtime_error(
                 "PhaseSpaceMeasure only supports version <= 0!");
@@ -100,26 +103,28 @@ struct PhaseSpaceMeasure {
             int loaded_spectator;
             int loaded_pair_first;
             int loaded_pair_second;
+            int loaded_daughter;
             archive(::cereal::make_nvp("Type", type_int));
             archive(::cereal::make_nvp("Spectator", loaded_spectator));
             archive(::cereal::make_nvp("PairFirst", loaded_pair_first));
             archive(::cereal::make_nvp("PairSecond", loaded_pair_second));
+            archive(::cereal::make_nvp("Daughter", loaded_daughter));
 
             switch (static_cast<Type>(type_int)) {
-                case Type::CosThetaRest:
                 case Type::SolidAngleRest:
+                case Type::CosThetaRest:
                 case Type::SolidAngleLab:
                 case Type::Recursive2Body:
                 case Type::DalitzPair:
                 case Type::HelicityAngles:
-                case Type::MandelstamQ2:
-                case Type::MandelstamQ2Phi:
+                case Type::Q2:
+                case Type::Q2Phi:
                 case Type::FixedMassY:
                 case Type::FixedMassYPhi:
                 case Type::BjorkenXY:
                 case Type::BjorkenXYPhi:
-                case Type::MandelstamQ2Y:
-                case Type::MandelstamQ2YPhi:
+                case Type::Q2Y:
+                case Type::Q2YPhi:
                 case Type::Unspecified:
                     break;
                 default:
@@ -132,6 +137,7 @@ struct PhaseSpaceMeasure {
             spectator = loaded_spectator;
             pair_first = loaded_pair_first;
             pair_second = loaded_pair_second;
+            daughter = loaded_daughter;
         } else {
             throw std::runtime_error(
                 "PhaseSpaceMeasure only supports version <= 0!");
@@ -139,9 +145,9 @@ struct PhaseSpaceMeasure {
     }
 
     // Convenience factories
-    static PhaseSpaceMeasure CosThetaRest();
     static PhaseSpaceMeasure SolidAngleRest();
-    static PhaseSpaceMeasure SolidAngleLab(int daughter_index = 0);
+    static PhaseSpaceMeasure CosThetaRest();
+    static PhaseSpaceMeasure SolidAngleLab(int daughter = 0);
     static PhaseSpaceMeasure Recursive2Body(int spectator = 0,
                                             int pair_first = 1,
                                             int pair_second = 2);
@@ -151,14 +157,14 @@ struct PhaseSpaceMeasure {
     static PhaseSpaceMeasure HelicityAngles(int spectator = 0,
                                             int pair_first = 1,
                                             int pair_second = 2);
-    static PhaseSpaceMeasure MandelstamQ2();
-    static PhaseSpaceMeasure MandelstamQ2Phi();
+    static PhaseSpaceMeasure Q2();
+    static PhaseSpaceMeasure Q2Phi();
     static PhaseSpaceMeasure FixedMassY();
     static PhaseSpaceMeasure FixedMassYPhi();
     static PhaseSpaceMeasure BjorkenXY();
     static PhaseSpaceMeasure BjorkenXYPhi();
-    static PhaseSpaceMeasure MandelstamQ2Y();
-    static PhaseSpaceMeasure MandelstamQ2YPhi();
+    static PhaseSpaceMeasure Q2Y();
+    static PhaseSpaceMeasure Q2YPhi();
     static PhaseSpaceMeasure Unspecified();
 };
 

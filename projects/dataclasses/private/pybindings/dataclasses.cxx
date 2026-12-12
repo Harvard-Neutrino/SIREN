@@ -305,9 +305,10 @@ PYBIND11_MODULE(dataclasses, m) {
              "Topology not declared; blocks mixing with typed proposals.");
 
     py::enum_<PhaseSpaceMeasure::Type>(m, "PhaseSpaceMeasureType")
-      .value("CosThetaRest", PhaseSpaceMeasure::Type::CosThetaRest)
       .value("SolidAngleRest", PhaseSpaceMeasure::Type::SolidAngleRest,
              "Rest-frame solid angle.")
+      .value("CosThetaRest", PhaseSpaceMeasure::Type::CosThetaRest,
+             "Rest-frame cos(theta) with a uniform azimuth integrated out.")
       .value("SolidAngleLab", PhaseSpaceMeasure::Type::SolidAngleLab,
              "Lab-frame solid angle.")
       .value("Recursive2Body", PhaseSpaceMeasure::Type::Recursive2Body,
@@ -316,9 +317,9 @@ PYBIND11_MODULE(dataclasses, m) {
              "Dalitz variables over a chosen pair.")
       .value("HelicityAngles", PhaseSpaceMeasure::Type::HelicityAngles,
              "Helicity-frame angles.")
-      .value("MandelstamQ2", PhaseSpaceMeasure::Type::MandelstamQ2,
+      .value("Q2", PhaseSpaceMeasure::Type::Q2,
              "Momentum-transfer Q^2 with a uniform azimuth integrated out.")
-      .value("MandelstamQ2Phi", PhaseSpaceMeasure::Type::MandelstamQ2Phi,
+      .value("Q2Phi", PhaseSpaceMeasure::Type::Q2Phi,
              "Momentum-transfer Q^2 and explicit beam-axis azimuth.")
       .value("BjorkenXY", PhaseSpaceMeasure::Type::BjorkenXY,
              "Bjorken x,y with a uniform azimuth integrated out.")
@@ -328,9 +329,9 @@ PYBIND11_MODULE(dataclasses, m) {
              "Fixed-mass y with a uniform azimuth integrated out.")
       .value("FixedMassYPhi", PhaseSpaceMeasure::Type::FixedMassYPhi,
              "Fixed-mass y and explicit beam-axis azimuth.")
-      .value("MandelstamQ2Y", PhaseSpaceMeasure::Type::MandelstamQ2Y,
+      .value("Q2Y", PhaseSpaceMeasure::Type::Q2Y,
              "Momentum-transfer Q^2 and y with a uniform azimuth integrated out.")
-      .value("MandelstamQ2YPhi", PhaseSpaceMeasure::Type::MandelstamQ2YPhi,
+      .value("Q2YPhi", PhaseSpaceMeasure::Type::Q2YPhi,
              "Momentum-transfer Q^2, y, and explicit beam-axis azimuth.")
       .value("Unspecified", PhaseSpaceMeasure::Type::Unspecified,
              "No measure declared.");
@@ -341,6 +342,7 @@ PYBIND11_MODULE(dataclasses, m) {
       .def_readwrite("spectator", &PhaseSpaceMeasure::spectator)
       .def_readwrite("pair_first", &PhaseSpaceMeasure::pair_first)
       .def_readwrite("pair_second", &PhaseSpaceMeasure::pair_second)
+      .def_readwrite("daughter", &PhaseSpaceMeasure::daughter)
       .def("__eq__", &PhaseSpaceMeasure::operator==)
       .def("__ne__", &PhaseSpaceMeasure::operator!=)
       .def("__hash__", [](PhaseSpaceMeasure const & m) {
@@ -351,6 +353,8 @@ PYBIND11_MODULE(dataclasses, m) {
               m.type == PhaseSpaceMeasure::Type::Recursive2Body ||
               m.type == PhaseSpaceMeasure::Type::DalitzPair ||
               m.type == PhaseSpaceMeasure::Type::HelicityAngles;
+          if (m.type == PhaseSpaceMeasure::Type::SolidAngleLab)
+              h ^= std::hash<int>()(m.daughter) + 0x9e3779b9 + (h << 6) + (h >> 2);
           if (indices_relevant) {
               h ^= std::hash<int>()(m.spectator) + 0x9e3779b9 + (h << 6) + (h >> 2);
               h ^= std::hash<int>()(m.pair_first) + 0x9e3779b9 + (h << 6) + (h >> 2);
@@ -363,7 +367,7 @@ PYBIND11_MODULE(dataclasses, m) {
       .def_static("SolidAngleRest", &PhaseSpaceMeasure::SolidAngleRest,
            "Rest-frame solid angle measure.")
       .def_static("SolidAngleLab", &PhaseSpaceMeasure::SolidAngleLab,
-           py::arg("daughter_index") = 0,
+           py::arg("daughter") = 0,
            "Lab-frame solid angle measure of the indexed daughter.")
       .def_static("Recursive2Body", &PhaseSpaceMeasure::Recursive2Body,
            py::arg("spectator") = 0, py::arg("pair_first") = 1, py::arg("pair_second") = 2,
@@ -374,9 +378,9 @@ PYBIND11_MODULE(dataclasses, m) {
       .def_static("HelicityAngles", &PhaseSpaceMeasure::HelicityAngles,
            py::arg("spectator") = 0, py::arg("pair_first") = 1, py::arg("pair_second") = 2,
            "Helicity-frame angle measure.")
-      .def_static("MandelstamQ2", &PhaseSpaceMeasure::MandelstamQ2,
+      .def_static("Q2", &PhaseSpaceMeasure::Q2,
            "Momentum-transfer Q^2 measure with uniform azimuth integrated out.")
-      .def_static("MandelstamQ2Phi", &PhaseSpaceMeasure::MandelstamQ2Phi,
+      .def_static("Q2Phi", &PhaseSpaceMeasure::Q2Phi,
            "Momentum-transfer Q^2 and explicit beam-axis azimuth measure.")
       .def_static("BjorkenXY", &PhaseSpaceMeasure::BjorkenXY,
            "Bjorken x,y measure with uniform azimuth integrated out.")
@@ -386,9 +390,9 @@ PYBIND11_MODULE(dataclasses, m) {
            "Fixed-mass y measure with uniform azimuth integrated out.")
       .def_static("FixedMassYPhi", &PhaseSpaceMeasure::FixedMassYPhi,
            "Fixed-mass y and explicit beam-axis azimuth measure.")
-      .def_static("MandelstamQ2Y", &PhaseSpaceMeasure::MandelstamQ2Y,
+      .def_static("Q2Y", &PhaseSpaceMeasure::Q2Y,
            "Momentum-transfer Q^2 and y measure with uniform azimuth integrated out.")
-      .def_static("MandelstamQ2YPhi", &PhaseSpaceMeasure::MandelstamQ2YPhi,
+      .def_static("Q2YPhi", &PhaseSpaceMeasure::Q2YPhi,
            "Momentum-transfer Q^2, y, and explicit beam-axis azimuth measure.")
       .def_static("Unspecified", &PhaseSpaceMeasure::Unspecified,
            "No measure declared.")

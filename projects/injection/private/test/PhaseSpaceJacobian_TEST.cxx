@@ -243,7 +243,7 @@ TEST(JacobianInvertibility, BjorkenQ2JacobianProductIsUnity) {
     }
 }
 
-TEST(JacobianInvertibility, SolidAngleMandelstamJacobianProductIsUnity) {
+TEST(JacobianInvertibility, SolidAngleQ2PhiJacobianProductIsUnity) {
     // Several (s, m_beam, m_target) configurations
     struct Config {
         double s, m_beam, m_target;
@@ -259,14 +259,14 @@ TEST(JacobianInvertibility, SolidAngleMandelstamJacobianProductIsUnity) {
 
     for (auto const & c : configs) {
         double j_fwd =
-            siren::injection::phase_space_jacobian::SolidAngleRestToMandelstamQ2AbsJacobian(
+            siren::injection::phase_space_jacobian::SolidAngleRestToQ2AbsJacobian(
                 c.s, c.m_beam, c.m_target);
         double j_inv =
-            siren::injection::phase_space_jacobian::MandelstamQ2ToSolidAngleRestAbsJacobian(
+            siren::injection::phase_space_jacobian::Q2ToSolidAngleRestAbsJacobian(
                 c.s, c.m_beam, c.m_target);
         if (j_fwd > 0.0 && j_inv > 0.0) {
             EXPECT_NEAR(j_fwd * j_inv, 1.0, 1e-12)
-                << "SolidAngle-Mandelstam product != 1 at s=" << c.s
+                << "SolidAngle-Q2Phi product != 1 at s=" << c.s
                 << " m_beam=" << c.m_beam << " m_target=" << c.m_target;
         }
     }
@@ -277,31 +277,31 @@ TEST(JacobianInvertibility, SolidAngleMandelstamJacobianProductIsUnity) {
 // ================================================================== //
 
 TEST(ScatteringJacobian, ResolvesThresholdAndMasslessLegs) {
-    using siren::injection::phase_space_jacobian::SolidAngleRestToMandelstamQ2AbsJacobian;
+    using siren::injection::phase_space_jacobian::SolidAngleRestToQ2AbsJacobian;
     double s = 4e16;
     double cm = std::sqrt(s), heavy = cm * (1.0 - std::ldexp(1., -35));
     double incoming = (s - 1.0) / (2.0 * cm);
     double outgoing = (cm - heavy) * (cm + heavy) / (2.0 * cm);
     double expected = 2.0 * incoming * outgoing;
-    EXPECT_NEAR(SolidAngleRestToMandelstamQ2AbsJacobian(s, 0., 1., heavy, 0.),
+    EXPECT_NEAR(SolidAngleRestToQ2AbsJacobian(s, 0., 1., heavy, 0.),
                 expected, 1e-14 * expected);
-    EXPECT_NEAR(SolidAngleRestToMandelstamQ2AbsJacobian(s, 0., heavy, 1., 0.),
+    EXPECT_NEAR(SolidAngleRestToQ2AbsJacobian(s, 0., heavy, 1., 0.),
                 expected, 1e-14 * expected);
     double open = std::nextafter(1., 2.);
     ASSERT_EQ(std::sqrt(open), 1.);
-    EXPECT_DOUBLE_EQ(SolidAngleRestToMandelstamQ2AbsJacobian(open, 0., 0., 1., 0.),
+    EXPECT_DOUBLE_EQ(SolidAngleRestToQ2AbsJacobian(open, 0., 0., 1., 0.),
                      (open - 1.) / 2.);
     for (double scale : {1e-250, 1., 1e250})
-        EXPECT_NEAR(SolidAngleRestToMandelstamQ2AbsJacobian(scale, 0., 0., 0., 0.),
+        EXPECT_NEAR(SolidAngleRestToQ2AbsJacobian(scale, 0., 0., 0., 0.),
                     scale / 2., 1e-14 * scale);
     for (double energy_sq : {0., -1., std::numeric_limits<double>::infinity()})
-        EXPECT_EQ(SolidAngleRestToMandelstamQ2AbsJacobian(energy_sq, 0., 0., 0., 0.), 0.);
-    EXPECT_EQ(SolidAngleRestToMandelstamQ2AbsJacobian(4., 1., 1., 0., 0.), 0.);
-    EXPECT_EQ(SolidAngleRestToMandelstamQ2AbsJacobian(4., 0., 0., 3., 0.), 0.);
-    EXPECT_EQ(SolidAngleRestToMandelstamQ2AbsJacobian(4., -1., 0., 0., 0.), 0.);
+        EXPECT_EQ(SolidAngleRestToQ2AbsJacobian(energy_sq, 0., 0., 0., 0.), 0.);
+    EXPECT_EQ(SolidAngleRestToQ2AbsJacobian(4., 1., 1., 0., 0.), 0.);
+    EXPECT_EQ(SolidAngleRestToQ2AbsJacobian(4., 0., 0., 3., 0.), 0.);
+    EXPECT_EQ(SolidAngleRestToQ2AbsJacobian(4., -1., 0., 0., 0.), 0.);
 }
 
-TEST(JacobianIntegrals, SolidAngleRestToMandelstamQ2PhiIntegralAgreement) {
+TEST(JacobianIntegrals, SolidAngleRestToQ2PhiIntegralAgreement) {
     // 2->2 scattering: m_beam=0.008, m_target=37.215, E_beam=1.0
     // In the lab frame the target is at rest.
     double m_beam = 0.008;
@@ -318,12 +318,12 @@ TEST(JacobianIntegrals, SolidAngleRestToMandelstamQ2PhiIntegralAgreement) {
     // The converted density is constant (does not depend on Q2), so
     // the integral is simply rho_Q2_phi * Q2_max * 2*pi.
     double rho_Q2_phi =
-        siren::injection::phase_space_jacobian::SolidAngleRestDensityToMandelstamQ2PhiDensity(
+        siren::injection::phase_space_jacobian::SolidAngleRestDensityToQ2PhiDensity(
             rho_omega, s, m_beam, m_target);
     double integral = rho_Q2_phi * Q2_max * 2.0 * M_PI;
 
     EXPECT_NEAR(integral, 1.0, 5e-3)
-        << "SolidAngle->MandelstamQ2 integral = " << integral;
+        << "SolidAngle->Q2 integral = " << integral;
 }
 
 TEST(JacobianIntegrals, NonTrivialAngularDistributionIntegralAgreement) {
@@ -350,7 +350,7 @@ TEST(JacobianIntegrals, NonTrivialAngularDistributionIntegralAgreement) {
 
         // Convert to Q2 density using the Jacobian
         double f_Q2 = siren::injection::phase_space_jacobian::
-            SolidAngleRestDensityToMandelstamQ2PhiDensity(
+            SolidAngleRestDensityToQ2PhiDensity(
                 f_omega, s, m_beam, m_target);
 
         integral += f_Q2 * dQ2 * 2.0 * M_PI;

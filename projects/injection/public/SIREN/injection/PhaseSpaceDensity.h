@@ -28,13 +28,13 @@ bool MeasureHasExplicitAzimuth(
     siren::dataclasses::PhaseSpaceMeasure const & measure);
 
 // True when the measure integrates the azimuth with a declared uniform
-// conditional (CosThetaRest, MandelstamQ2, FixedMassY, BjorkenXY,
-// MandelstamQ2Y).
+// conditional (CosThetaRest, Q2, FixedMassY, BjorkenXY,
+// Q2Y).
 bool MeasureIntegratesAzimuth(
     siren::dataclasses::PhaseSpaceMeasure const & measure);
 
 // The explicit-azimuth partner of an azimuth-integrated measure
-// (CosThetaRest -> SolidAngleRest, MandelstamQ2 -> MandelstamQ2Phi and so
+// (CosThetaRest -> SolidAngleRest, Q2 -> Q2Phi and so
 // on). Identity for every other measure.
 siren::dataclasses::PhaseSpaceMeasure MeasureWithExplicitAzimuth(
     siren::dataclasses::PhaseSpaceMeasure const & measure);

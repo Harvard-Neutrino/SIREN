@@ -185,6 +185,14 @@ def test_density_conversion_rejects_indices_outside_the_record():
                 1.0, bad, good, dc.PhaseSpaceTopology.Decay3Body, record)
 
 
+def test_lab_angle_measures_differ_by_daughter_in_equality_and_hash():
+    first = dc.PhaseSpaceMeasure.SolidAngleLab(daughter=0)
+    second = dc.PhaseSpaceMeasure.SolidAngleLab(daughter=1)
+    assert second.daughter == 1
+    assert first != second
+    assert len({first, second, dc.PhaseSpaceMeasure.SolidAngleLab(0)}) == 2
+
+
 def test_density_breakdown_gives_the_weighted_term_of_each_proposal():
     isotropic = inj.Isotropic2BodyProposal()
     mixture = inj.MixtureProposal([isotropic, inj.Isotropic2BodyProposal()], [1.0, 3.0])

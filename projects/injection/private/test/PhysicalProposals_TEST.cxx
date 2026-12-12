@@ -133,12 +133,12 @@ TEST(PhysicalAdapterSignature, PinsCrossSectionTopologyAndMeasure) {
     siren::injection::PhysicalCrossSectionProposal pinned_two(
         cross_section, two_body);
     EXPECT_EQ(pinned_two.Topology(), PhaseSpaceTopology::Scatter2to2);
-    EXPECT_EQ(pinned_two.Measure(), PhaseSpaceMeasure::MandelstamQ2());
+    EXPECT_EQ(pinned_two.Measure(), PhaseSpaceMeasure::Q2());
 
     siren::injection::PhysicalCrossSectionProposal pinned_three(
         cross_section, three_body);
     EXPECT_EQ(pinned_three.Topology(), PhaseSpaceTopology::Scatter2to3);
-    EXPECT_EQ(pinned_three.Measure(), PhaseSpaceMeasure::MandelstamQ2());
+    EXPECT_EQ(pinned_three.Measure(), PhaseSpaceMeasure::Q2());
 }
 
 TEST(PhysicalProposals, AcceptExplicitSignatureConventionOverride) {
@@ -146,7 +146,7 @@ TEST(PhysicalProposals, AcceptExplicitSignatureConventionOverride) {
     auto cross_section = std::make_shared<MixedSignatureCrossSection>();
     siren::injection::PhaseSpaceConvention scatter_convention{
         PhaseSpaceTopology::Scatter2to2,
-        PhaseSpaceMeasure::MandelstamQ2Phi()};
+        PhaseSpaceMeasure::Q2Phi()};
 
     siren::injection::PhysicalCrossSectionProposal scatter(
         cross_section, scatter_signature, scatter_convention);

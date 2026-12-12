@@ -164,14 +164,14 @@ std::vector<PhaseSpaceMeasure> EveryMeasure() {
         PhaseSpaceMeasure::DalitzPair(1, 0, 2),
         PhaseSpaceMeasure::HelicityAngles(0, 1, 2),
         PhaseSpaceMeasure::HelicityAngles(1, 0, 2),
-        PhaseSpaceMeasure::MandelstamQ2(),
-        PhaseSpaceMeasure::MandelstamQ2Phi(),
+        PhaseSpaceMeasure::Q2(),
+        PhaseSpaceMeasure::Q2Phi(),
         PhaseSpaceMeasure::FixedMassY(),
         PhaseSpaceMeasure::FixedMassYPhi(),
         PhaseSpaceMeasure::BjorkenXY(),
         PhaseSpaceMeasure::BjorkenXYPhi(),
-        PhaseSpaceMeasure::MandelstamQ2Y(),
-        PhaseSpaceMeasure::MandelstamQ2YPhi(),
+        PhaseSpaceMeasure::Q2Y(),
+        PhaseSpaceMeasure::Q2YPhi(),
         PhaseSpaceMeasure::Unspecified(),
     };
 }
@@ -209,7 +209,7 @@ TEST(ConvertibilityGroups, ExhaustiveTable) {
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Decay2Body,
               PhaseSpaceMeasure::HelicityAngles()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Decay2Body,
-              PhaseSpaceMeasure::MandelstamQ2()), -1);
+              PhaseSpaceMeasure::Q2()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Decay2Body,
               PhaseSpaceMeasure::BjorkenXY()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Decay2Body,
@@ -227,7 +227,7 @@ TEST(ConvertibilityGroups, ExhaustiveTable) {
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Decay3Body,
               PhaseSpaceMeasure::SolidAngleLab()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Decay3Body,
-              PhaseSpaceMeasure::MandelstamQ2()), -1);
+              PhaseSpaceMeasure::Q2()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Decay3Body,
               PhaseSpaceMeasure::BjorkenXY()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Decay3Body,
@@ -245,7 +245,7 @@ TEST(ConvertibilityGroups, ExhaustiveTable) {
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::DecayNBody,
               PhaseSpaceMeasure::HelicityAngles()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::DecayNBody,
-              PhaseSpaceMeasure::MandelstamQ2()), -1);
+              PhaseSpaceMeasure::Q2()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::DecayNBody,
               PhaseSpaceMeasure::BjorkenXY()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::DecayNBody,
@@ -259,9 +259,9 @@ TEST(ConvertibilityGroups, ExhaustiveTable) {
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Scatter2to2,
               PhaseSpaceMeasure::SolidAngleLab()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Scatter2to2,
-              PhaseSpaceMeasure::MandelstamQ2()), 0);
+              PhaseSpaceMeasure::Q2()), 0);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Scatter2to2,
-              PhaseSpaceMeasure::MandelstamQ2Phi()), 0);
+              PhaseSpaceMeasure::Q2Phi()), 0);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Scatter2to2,
               PhaseSpaceMeasure::FixedMassY()), 0);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Scatter2to2,
@@ -271,9 +271,9 @@ TEST(ConvertibilityGroups, ExhaustiveTable) {
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Scatter2to2,
               PhaseSpaceMeasure::BjorkenXYPhi()), 1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Scatter2to2,
-              PhaseSpaceMeasure::MandelstamQ2Y()), 1);
+              PhaseSpaceMeasure::Q2Y()), 1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Scatter2to2,
-              PhaseSpaceMeasure::MandelstamQ2YPhi()), 1);
+              PhaseSpaceMeasure::Q2YPhi()), 1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Scatter2to2,
               PhaseSpaceMeasure::Recursive2Body()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Scatter2to2,
@@ -295,7 +295,7 @@ TEST(ConvertibilityGroups, ExhaustiveTable) {
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Scatter2to3,
               PhaseSpaceMeasure::HelicityAngles()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Scatter2to3,
-              PhaseSpaceMeasure::MandelstamQ2()), -1);
+              PhaseSpaceMeasure::Q2()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Scatter2to3,
               PhaseSpaceMeasure::BjorkenXY()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Scatter2to3,
@@ -313,7 +313,7 @@ TEST(ConvertibilityGroups, ExhaustiveTable) {
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Unspecified,
               PhaseSpaceMeasure::HelicityAngles()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Unspecified,
-              PhaseSpaceMeasure::MandelstamQ2()), -1);
+              PhaseSpaceMeasure::Q2()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Unspecified,
               PhaseSpaceMeasure::BjorkenXY()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Unspecified,
@@ -336,7 +336,7 @@ TEST(ConvertibilityGroups, DensityConversionIsDirectional) {
     EXPECT_TRUE(PhaseSpaceDensityConvertible(
         PhaseSpaceTopology::Scatter2to2,
         PhaseSpaceMeasure::FixedMassYPhi(),
-        PhaseSpaceMeasure::MandelstamQ2Phi()));
+        PhaseSpaceMeasure::Q2Phi()));
     EXPECT_FALSE(PhaseSpaceDensityConvertible(
         PhaseSpaceTopology::Scatter2to2,
         PhaseSpaceMeasure::FixedMassY(),
@@ -353,10 +353,10 @@ TEST(AzimuthTaxonomy, PredicatesAndCompletionsAgree) {
     using siren::injection::MeasureWithExplicitAzimuth;
 
     std::pair<PhaseSpaceMeasure, PhaseSpaceMeasure> lifts[] = {
-        {PhaseSpaceMeasure::MandelstamQ2(), PhaseSpaceMeasure::MandelstamQ2Phi()},
+        {PhaseSpaceMeasure::Q2(), PhaseSpaceMeasure::Q2Phi()},
         {PhaseSpaceMeasure::FixedMassY(), PhaseSpaceMeasure::FixedMassYPhi()},
         {PhaseSpaceMeasure::BjorkenXY(), PhaseSpaceMeasure::BjorkenXYPhi()},
-        {PhaseSpaceMeasure::MandelstamQ2Y(), PhaseSpaceMeasure::MandelstamQ2YPhi()},
+        {PhaseSpaceMeasure::Q2Y(), PhaseSpaceMeasure::Q2YPhi()},
     };
     for (auto const & [marginal, joint] : lifts) {
         EXPECT_TRUE(MeasureIntegratesAzimuth(marginal));
@@ -455,7 +455,7 @@ TEST(ConvertPhaseSpaceDensity, ThrowsOnUnsupportedMeasurePair) {
     EXPECT_THROW(
         siren::injection::ConvertPhaseSpaceDensity(
             1.0, PhaseSpaceMeasure::SolidAngleRest(),
-            PhaseSpaceMeasure::MandelstamQ2(), PhaseSpaceTopology::Decay2Body, record),
+            PhaseSpaceMeasure::Q2(), PhaseSpaceTopology::Decay2Body, record),
         siren::utilities::MeasureCompatibilityError);
 }
 
@@ -475,7 +475,7 @@ TEST(ConvertPhaseSpaceDensity, SameMeasureMixtureDoesNotConvertOrThrow) {
     EXPECT_NEAR(d, 1.0, 1e-12);
 }
 
-TEST(ConvertDensityTopology, SolidAngleRestToMandelstamQ2PhiHonorsScatterTopology) {
+TEST(ConvertDensityTopology, SolidAngleRestToQ2PhiHonorsScatterTopology) {
     using siren::injection::ConvertPhaseSpaceDensity;
     namespace J = siren::injection::phase_space_jacobian;
 
@@ -502,7 +502,7 @@ TEST(ConvertDensityTopology, SolidAngleRestToMandelstamQ2PhiHonorsScatterTopolog
     double density_rest = 1.0 / (4.0 * M_PI);      // isotropic per dOmega_rest
 
     // Expected Scatter2to2 conversion value, computed from the kinematics.
-    double expected_Q2 = J::SolidAngleRestDensityToMandelstamQ2PhiDensity(
+    double expected_Q2 = J::SolidAngleRestDensityToQ2PhiDensity(
         density_rest, s, m_beam, m_target);
     double closed_form = density_rest / (2.0 * p_cm_sq);
     ASSERT_NEAR(expected_Q2, closed_form, 1e-12);
@@ -511,12 +511,12 @@ TEST(ConvertDensityTopology, SolidAngleRestToMandelstamQ2PhiHonorsScatterTopolog
     double got_scatter = ConvertPhaseSpaceDensity(
         density_rest,
         PhaseSpaceMeasure::SolidAngleRest(),
-        PhaseSpaceMeasure::MandelstamQ2Phi(),
+        PhaseSpaceMeasure::Q2Phi(),
         PhaseSpaceTopology::Scatter2to2,
         record);
     EXPECT_TRUE(std::isfinite(got_scatter));
     EXPECT_NEAR(got_scatter, expected_Q2, 1e-9)
-        << "Scatter2to2 SolidAngleRest->MandelstamQ2Phi must equal "
+        << "Scatter2to2 SolidAngleRest->Q2Phi must equal "
         << expected_Q2 << " but got " << got_scatter;
 
     // Under Decay2Body the SAME measure pair is unconvertible -- proving the
@@ -525,15 +525,15 @@ TEST(ConvertDensityTopology, SolidAngleRestToMandelstamQ2PhiHonorsScatterTopolog
         ConvertPhaseSpaceDensity(
             density_rest,
             PhaseSpaceMeasure::SolidAngleRest(),
-            PhaseSpaceMeasure::MandelstamQ2Phi(),
+            PhaseSpaceMeasure::Q2Phi(),
             PhaseSpaceTopology::Decay2Body,
             record),
         std::runtime_error);
 }
 
-// Companion pin: the reverse direction (MandelstamQ2Phi -> SolidAngleRest) is the
+// Companion pin: the reverse direction (Q2Phi -> SolidAngleRest) is the
 // exact inverse under Scatter2to2, and round-trips to the input.
-TEST(ConvertDensityTopology, MandelstamQ2PhiRoundTripUnderScatterTopology) {
+TEST(ConvertDensityTopology, Q2PhiRoundTripUnderScatterTopology) {
     using siren::injection::ConvertPhaseSpaceDensity;
 
     double m_beam = 0.1, m_target = 1.0, E_beam = 2.0;
@@ -553,11 +553,11 @@ TEST(ConvertDensityTopology, MandelstamQ2PhiRoundTripUnderScatterTopology) {
     double to_q2 = ConvertPhaseSpaceDensity(
         density_rest,
         PhaseSpaceMeasure::SolidAngleRest(),
-        PhaseSpaceMeasure::MandelstamQ2Phi(),
+        PhaseSpaceMeasure::Q2Phi(),
         PhaseSpaceTopology::Scatter2to2, record);
     double back = ConvertPhaseSpaceDensity(
         to_q2,
-        PhaseSpaceMeasure::MandelstamQ2Phi(),
+        PhaseSpaceMeasure::Q2Phi(),
         PhaseSpaceMeasure::SolidAngleRest(),
         PhaseSpaceTopology::Scatter2to2, record);
 
@@ -596,10 +596,10 @@ TEST(ConvertDensityTopology, Scatter2to2SolidAngleLabThrowsUnconvertible) {
         ConvertPhaseSpaceDensity(
             density_lab,
             PhaseSpaceMeasure::SolidAngleLab(),
-            PhaseSpaceMeasure::MandelstamQ2(),
+            PhaseSpaceMeasure::Q2(),
             PhaseSpaceTopology::Scatter2to2,
             record);
-        FAIL() << "Scatter2to2 SolidAngleLab->MandelstamQ2 must throw as "
+        FAIL() << "Scatter2to2 SolidAngleLab->Q2 must throw as "
                   "unconvertible, not return a value";
     } catch (std::runtime_error const & e) {
         std::string msg = e.what();
@@ -855,9 +855,9 @@ TEST(ScatteringMeasureConversion, UsesIncomingAndOutgoingCmMomenta) {
         s, m_outgoing * m_outgoing, m_recoil * m_recoil) / (4.0 * s);
     double expected = 2.0 * std::sqrt(p_in_sq * p_out_sq);
 
-    EXPECT_DOUBLE_EQ(J::SolidAngleRestToMandelstamQ2AbsJacobian(
+    EXPECT_DOUBLE_EQ(J::SolidAngleRestToQ2AbsJacobian(
         s, m_beam, m_target, m_outgoing, m_recoil), expected);
-    EXPECT_NE(J::SolidAngleRestToMandelstamQ2AbsJacobian(
+    EXPECT_NE(J::SolidAngleRestToQ2AbsJacobian(
         s, m_beam, m_target), expected);
 }
 
@@ -868,7 +868,7 @@ TEST(ScatteringMeasureConversion, MixtureProposalUsesInelasticJacobian) {
             PhaseSpaceMeasure::SolidAngleRest()),
         std::make_shared<ConstantProposal>(
             5.0, PhaseSpaceTopology::Scatter2to2,
-            PhaseSpaceMeasure::MandelstamQ2())}, {0.5, 0.5});
+            PhaseSpaceMeasure::Q2())}, {0.5, 0.5});
 
     InteractionRecord record;
     record.primary_mass = 0.5;
@@ -879,7 +879,7 @@ TEST(ScatteringMeasureConversion, MixtureProposalUsesInelasticJacobian) {
              + record.target_mass * record.target_mass
              + 2.0 * record.target_mass * record.primary_momentum[0];
     double jacobian = siren::injection::phase_space_jacobian::
-        SolidAngleRestToMandelstamQ2AbsJacobian(
+        SolidAngleRestToQ2AbsJacobian(
             s, record.primary_mass, record.target_mass,
             record.secondary_masses[0], record.secondary_masses[1]);
 
@@ -900,7 +900,7 @@ TEST(ScatteringMeasureConversion, MixedFixedMassYAndQ2HasNoInverseYInflation) {
             PhaseSpaceMeasure::FixedMassY()),
         std::make_shared<ConstantProposal>(
             q2_density, PhaseSpaceTopology::Scatter2to2,
-            PhaseSpaceMeasure::MandelstamQ2())}, {0.5, 0.5});
+            PhaseSpaceMeasure::Q2())}, {0.5, 0.5});
 
     InteractionRecord record;
     record.target_mass = target_mass;
@@ -920,17 +920,17 @@ TEST(ScatteringMeasureConversion, ExplicitAzimuthWinsAndLiftsMarginal) {
     MixtureProposal mixture({
         std::make_shared<ConstantProposal>(
             marginal_density, PhaseSpaceTopology::Scatter2to2,
-            PhaseSpaceMeasure::MandelstamQ2()),
+            PhaseSpaceMeasure::Q2()),
         std::make_shared<ConstantProposal>(
             marginal_density, PhaseSpaceTopology::Scatter2to2,
-            PhaseSpaceMeasure::MandelstamQ2()),
+            PhaseSpaceMeasure::Q2()),
         std::make_shared<ConstantProposal>(
             joint_density, PhaseSpaceTopology::Scatter2to2,
-            PhaseSpaceMeasure::MandelstamQ2Phi())}, {0.25, 0.25, 0.5});
+            PhaseSpaceMeasure::Q2Phi())}, {0.25, 0.25, 0.5});
 
     InteractionRecord record;
     EXPECT_EQ(mixture.Measure(),
-              PhaseSpaceMeasure::MandelstamQ2Phi());
+              PhaseSpaceMeasure::Q2Phi());
     EXPECT_NEAR(
         mixture.Density(nullptr, record),
         0.5 * marginal_density / (2.0 * M_PI) + 0.5 * joint_density,
@@ -938,7 +938,7 @@ TEST(ScatteringMeasureConversion, ExplicitAzimuthWinsAndLiftsMarginal) {
 
     siren::injection::PhaseSpaceConvention common = mixture.Convention();
     EXPECT_EQ(common.topology, PhaseSpaceTopology::Scatter2to2);
-    EXPECT_EQ(common.measure, PhaseSpaceMeasure::MandelstamQ2Phi());
+    EXPECT_EQ(common.measure, PhaseSpaceMeasure::Q2Phi());
     EXPECT_DOUBLE_EQ(mixture.DensityIn(nullptr, record, common),
                      mixture.Density(nullptr, record));
 
@@ -978,7 +978,7 @@ TEST(ScatteringMeasureConversion, BjorkenXYConvertsOnlyToQ2Y) {
     double converted = siren::injection::ConvertPhaseSpaceDensity(
         3.0,
         PhaseSpaceMeasure::BjorkenXY(),
-        PhaseSpaceMeasure::MandelstamQ2Y(),
+        PhaseSpaceMeasure::Q2Y(),
         PhaseSpaceTopology::Scatter2to2,
         record);
     EXPECT_GT(converted, 0.0);
@@ -986,7 +986,7 @@ TEST(ScatteringMeasureConversion, BjorkenXYConvertsOnlyToQ2Y) {
         siren::injection::ConvertPhaseSpaceDensity(
             3.0,
             PhaseSpaceMeasure::BjorkenXY(),
-            PhaseSpaceMeasure::MandelstamQ2(),
+            PhaseSpaceMeasure::Q2(),
             PhaseSpaceTopology::Scatter2to2,
             record),
         siren::utilities::MeasureCompatibilityError);
@@ -1034,7 +1034,7 @@ TEST(CommonMeasure, FollowsTheOrderOfPreferenceInAnyListOrder) {
     // No common measure: different groups, or a measure with no conversion.
     auto scatter = PhaseSpaceTopology::Scatter2to2;
     EXPECT_FALSE(CommonMeasure(scatter, {
-        PhaseSpaceMeasure::MandelstamQ2Phi(), PhaseSpaceMeasure::BjorkenXYPhi()}));
+        PhaseSpaceMeasure::Q2Phi(), PhaseSpaceMeasure::BjorkenXYPhi()}));
     EXPECT_FALSE(CommonMeasure(decay, {rest, PhaseSpaceMeasure::Unspecified()}));
 }
 
@@ -1084,10 +1084,10 @@ TEST(CommonMeasure, AllUnspecifiedProposalsRemainUnspecified) {
 TEST(WeightingConvention, ElectsOneCommonConventionForBothDirections) {
     siren::injection::PhaseSpaceConvention marginal{
         PhaseSpaceTopology::Scatter2to2,
-        PhaseSpaceMeasure::MandelstamQ2()};
+        PhaseSpaceMeasure::Q2()};
     siren::injection::PhaseSpaceConvention joint{
         PhaseSpaceTopology::Scatter2to2,
-        PhaseSpaceMeasure::MandelstamQ2Phi()};
+        PhaseSpaceMeasure::Q2Phi()};
 
     EXPECT_EQ(
         siren::injection::CommonConvention({marginal, joint}),
@@ -1418,7 +1418,7 @@ Coordinates FixedMassCmAngles(InteractionRecord const & record) {
     return {angles[0], angles[1]};
 }
 
-// MandelstamQ2Phi: (Q^2, phi) with Q^2 = -(k - k')^2. In the centre-of-mass
+// Q2Phi: (Q^2, phi) with Q^2 = -(k - k')^2. In the centre-of-mass
 // frame Q^2 = 2 E_b E_o - m_b^2 - m_o^2 - 2 p_in p_out cos theta.
 InteractionRecord FixedMassFromQ2(Coordinates const & v) {
     FourVector beam_cm = Boost(Beam(), Scaled(CentreOfMassVelocity(), -1.0));
@@ -1457,8 +1457,8 @@ Coordinates FixedMassY(InteractionRecord const & record) {
 KinematicCase FixedMassScatterCase() {
     return {"Scatter2to2, fixed final masses", PhaseSpaceTopology::Scatter2to2,
         {{PhaseSpaceMeasure::SolidAngleRest(), false, {0}, FixedMassCmAngles, FixedMassFromCmAngles},
-         {PhaseSpaceMeasure::MandelstamQ2(), true, {}, FixedMassQ2, FixedMassFromQ2},
-         {PhaseSpaceMeasure::MandelstamQ2Phi(), false, {}, FixedMassQ2, FixedMassFromQ2},
+         {PhaseSpaceMeasure::Q2(), true, {}, FixedMassQ2, FixedMassFromQ2},
+         {PhaseSpaceMeasure::Q2Phi(), false, {}, FixedMassQ2, FixedMassFromQ2},
          {PhaseSpaceMeasure::FixedMassY(), true, {}, FixedMassY, FixedMassFromY},
          {PhaseSpaceMeasure::FixedMassYPhi(), false, {}, FixedMassY, FixedMassFromY}},
         [](std::mt19937_64 & engine) -> std::optional<InteractionRecord> {
@@ -1497,7 +1497,7 @@ Coordinates InclusiveXY(InteractionRecord const & record) {
             Angles(FixedAxes(), Spatial(record.secondary_momenta[0]))[1]};
 }
 
-// MandelstamQ2YPhi: (Q^2, y, phi), with x = Q^2 / (2 M nu).
+// Q2YPhi: (Q^2, y, phi), with x = Q^2 / (2 M nu).
 InteractionRecord InclusiveFromQ2Y(Coordinates const & v) {
     return InclusiveFromXY({v[0] / (2.0 * kTargetMass * kBeamEnergy * v[1]), v[1], v[2]});
 }
@@ -1511,8 +1511,8 @@ KinematicCase InclusiveScatterCase() {
     return {"Scatter2to2, variable hadronic mass", PhaseSpaceTopology::Scatter2to2,
         {{PhaseSpaceMeasure::BjorkenXY(), true, {}, InclusiveXY, InclusiveFromXY},
          {PhaseSpaceMeasure::BjorkenXYPhi(), false, {}, InclusiveXY, InclusiveFromXY},
-         {PhaseSpaceMeasure::MandelstamQ2Y(), true, {}, InclusiveQ2Y, InclusiveFromQ2Y},
-         {PhaseSpaceMeasure::MandelstamQ2YPhi(), false, {}, InclusiveQ2Y, InclusiveFromQ2Y}},
+         {PhaseSpaceMeasure::Q2Y(), true, {}, InclusiveQ2Y, InclusiveFromQ2Y},
+         {PhaseSpaceMeasure::Q2YPhi(), false, {}, InclusiveQ2Y, InclusiveFromQ2Y}},
         [](std::mt19937_64 & engine) -> std::optional<InteractionRecord> {
             InteractionRecord record = InclusiveFromXY({Uniform(engine, 0.1, 0.9),
                 Uniform(engine, 0.1, 0.9), Uniform(engine, -M_PI, M_PI)});

@@ -173,7 +173,7 @@ inline double Q2YDensityToBjorkenXYDensity(
 }
 
 // ------------------------------------------------------------------ //
-//  Fixed-mass y <-> MandelstamQ2  (Scatter2to2 topology)             //
+//  Fixed-mass y <-> Q2  (Scatter2to2 topology)             //
 // ------------------------------------------------------------------ //
 //
 // For a target initially at rest and a fixed-mass 2->2 final state,
@@ -188,41 +188,41 @@ inline double Q2YDensityToBjorkenXYDensity(
 // The conversion touches no azimuth coordinate, so the same functions apply
 // per azimuth slice to the explicit-azimuth (Phi) joint measures.
 
-inline double FixedMassYToMandelstamQ2AbsJacobian(
+inline double FixedMassYToQ2AbsJacobian(
     double target_mass,
     double incident_energy)
 {
     return std::abs(2.0 * target_mass * incident_energy);
 }
 
-inline double MandelstamQ2ToFixedMassYAbsJacobian(
+inline double Q2ToFixedMassYAbsJacobian(
     double target_mass,
     double incident_energy)
 {
-    return SafeInverse(FixedMassYToMandelstamQ2AbsJacobian(
+    return SafeInverse(FixedMassYToQ2AbsJacobian(
         target_mass, incident_energy));
 }
 
-inline double FixedMassYDensityToMandelstamQ2Density(
+inline double FixedMassYDensityToQ2Density(
     double y_density,
     double target_mass,
     double incident_energy)
 {
-    return y_density * MandelstamQ2ToFixedMassYAbsJacobian(
+    return y_density * Q2ToFixedMassYAbsJacobian(
         target_mass, incident_energy);
 }
 
-inline double MandelstamQ2DensityToFixedMassYDensity(
+inline double Q2DensityToFixedMassYDensity(
     double q2_density,
     double target_mass,
     double incident_energy)
 {
-    return q2_density * FixedMassYToMandelstamQ2AbsJacobian(
+    return q2_density * FixedMassYToQ2AbsJacobian(
         target_mass, incident_energy);
 }
 
 // ------------------------------------------------------------------ //
-//  SolidAngleRest <-> MandelstamQ2Phi  (Scatter2to2 topology)         //
+//  SolidAngleRest <-> Q2Phi  (Scatter2to2 topology)         //
 // ------------------------------------------------------------------ //
 //
 // For 2->2 scattering in the CM frame:
@@ -240,7 +240,7 @@ inline double MandelstamQ2DensityToFixedMassYDensity(
 // completion explicitly: a marginal with a declared uniform azimuth is lifted
 // to dQ^2 dphi by dividing by 2*pi.
 
-inline double SolidAngleRestToMandelstamQ2AbsJacobian(
+inline double SolidAngleRestToQ2AbsJacobian(
     double s,
     double m_beam,
     double m_target,
@@ -253,38 +253,38 @@ inline double SolidAngleRestToMandelstamQ2AbsJacobian(
 }
 
 // Elastic scattering: the outgoing masses equal the incoming ones.
-inline double SolidAngleRestToMandelstamQ2AbsJacobian(
+inline double SolidAngleRestToQ2AbsJacobian(
     double s,
     double m_beam,
     double m_target)
 {
-    return SolidAngleRestToMandelstamQ2AbsJacobian(
+    return SolidAngleRestToQ2AbsJacobian(
         s, m_beam, m_target, m_beam, m_target);
 }
 
-inline double MandelstamQ2ToSolidAngleRestAbsJacobian(
+inline double Q2ToSolidAngleRestAbsJacobian(
     double s,
     double m_beam,
     double m_target,
     double m_outgoing,
     double m_recoil)
 {
-    return SafeInverse(SolidAngleRestToMandelstamQ2AbsJacobian(
+    return SafeInverse(SolidAngleRestToQ2AbsJacobian(
         s, m_beam, m_target, m_outgoing, m_recoil));
 }
 
-inline double MandelstamQ2ToSolidAngleRestAbsJacobian(
+inline double Q2ToSolidAngleRestAbsJacobian(
     double s,
     double m_beam,
     double m_target)
 {
-    return MandelstamQ2ToSolidAngleRestAbsJacobian(
+    return Q2ToSolidAngleRestAbsJacobian(
         s, m_beam, m_target, m_beam, m_target);
 }
 
 // Density conversions with azimuth retained.
 
-inline double SolidAngleRestDensityToMandelstamQ2PhiDensity(
+inline double SolidAngleRestDensityToQ2PhiDensity(
     double solid_angle_density,
     double s,
     double m_beam,
@@ -292,23 +292,23 @@ inline double SolidAngleRestDensityToMandelstamQ2PhiDensity(
     double m_outgoing,
     double m_recoil)
 {
-    double jacobian = SolidAngleRestToMandelstamQ2AbsJacobian(
+    double jacobian = SolidAngleRestToQ2AbsJacobian(
         s, m_beam, m_target, m_outgoing, m_recoil);
     if (jacobian <= 0.0) return 0.0;
     return solid_angle_density / jacobian;
 }
 
-inline double SolidAngleRestDensityToMandelstamQ2PhiDensity(
+inline double SolidAngleRestDensityToQ2PhiDensity(
     double solid_angle_density,
     double s,
     double m_beam,
     double m_target)
 {
-    return SolidAngleRestDensityToMandelstamQ2PhiDensity(
+    return SolidAngleRestDensityToQ2PhiDensity(
         solid_angle_density, s, m_beam, m_target, m_beam, m_target);
 }
 
-inline double MandelstamQ2PhiDensityToSolidAngleRestDensity(
+inline double Q2PhiDensityToSolidAngleRestDensity(
     double q2_density,
     double s,
     double m_beam,
@@ -316,18 +316,18 @@ inline double MandelstamQ2PhiDensityToSolidAngleRestDensity(
     double m_outgoing,
     double m_recoil)
 {
-    double jacobian = SolidAngleRestToMandelstamQ2AbsJacobian(
+    double jacobian = SolidAngleRestToQ2AbsJacobian(
         s, m_beam, m_target, m_outgoing, m_recoil);
     return q2_density * jacobian;
 }
 
-inline double MandelstamQ2PhiDensityToSolidAngleRestDensity(
+inline double Q2PhiDensityToSolidAngleRestDensity(
     double q2_density,
     double s,
     double m_beam,
     double m_target)
 {
-    return MandelstamQ2PhiDensityToSolidAngleRestDensity(
+    return Q2PhiDensityToSolidAngleRestDensity(
         q2_density, s, m_beam, m_target, m_beam, m_target);
 }
 

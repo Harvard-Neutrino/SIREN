@@ -361,12 +361,12 @@ TEST(MixtureProposalConventions, DensityEvaluatesEachConventionOnce) {
 
 TEST(MixtureProposalConventions, DensityUsesChangedConvention) {
     auto proposal = std::make_shared<ConstantProposal>(
-        2.0, PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::MandelstamQ2());
+        2.0, PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::Q2());
     MixtureProposal mixture({proposal});
     InteractionRecord record;
 
     EXPECT_DOUBLE_EQ(mixture.Density(nullptr, record), 2.0);
-    EXPECT_EQ(mixture.Measure(), PhaseSpaceMeasure::MandelstamQ2());
+    EXPECT_EQ(mixture.Measure(), PhaseSpaceMeasure::Q2());
 
     proposal->SetConvention(PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::FixedMassY());
     EXPECT_EQ(mixture.Measure(), PhaseSpaceMeasure::FixedMassY());
@@ -375,9 +375,9 @@ TEST(MixtureProposalConventions, DensityUsesChangedConvention) {
 
 TEST(MixtureProposalConventions, ScatteringLabAngleMixtureIsFatalNotConvertible) {
     auto first = std::make_shared<ConstantProposal>(
-        1.0, PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::MandelstamQ2());
+        1.0, PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::Q2());
     auto second = std::make_shared<ConstantProposal>(
-        1.0, PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::MandelstamQ2());
+        1.0, PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::Q2());
     MixtureProposal mixture({first, second});
     second->SetConvention(PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::SolidAngleLab());
 
@@ -409,7 +409,7 @@ TEST(MixtureProposalCompat, NonConvertibleMeasuresThrow) {
             std::make_shared<ConfigurableProposal>(
                 PhaseSpaceTopology::Decay2Body, PhaseSpaceMeasure::SolidAngleRest()),
             std::make_shared<ConfigurableProposal>(
-                PhaseSpaceTopology::Decay2Body, PhaseSpaceMeasure::MandelstamQ2())}),
+                PhaseSpaceTopology::Decay2Body, PhaseSpaceMeasure::Q2())}),
         siren::utilities::MeasureCompatibilityError);
 }
 
@@ -431,9 +431,9 @@ TEST(MixtureProposalCompat, RejectsChangedConventionsThroughInnerMixture) {
                      siren::utilities::MeasureCompatibilityError);
     };
 
-    changing->SetConvention(PhaseSpaceTopology::Decay2Body, PhaseSpaceMeasure::MandelstamQ2());
+    changing->SetConvention(PhaseSpaceTopology::Decay2Body, PhaseSpaceMeasure::Q2());
     expect_incompatible();
-    changing->SetConvention(PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::MandelstamQ2());
+    changing->SetConvention(PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::Q2());
     expect_incompatible();
     changing->SetConvention(PhaseSpaceTopology::Decay2Body, PhaseSpaceMeasure::SolidAngleRest());
     EXPECT_NO_THROW(outer.Sample(random, nullptr, record));
@@ -585,7 +585,7 @@ TEST(AutoConversion, Scatter2to2Q2PlusSolidAngleClosure) {
     // We test this by computing the conversion manually and checking
     // it matches:
     namespace J = siren::injection::phase_space_jacobian;
-    double converted_back = J::MandelstamQ2PhiDensityToSolidAngleRestDensity(
+    double converted_back = J::Q2PhiDensityToSolidAngleRestDensity(
         density_Q2 / (2.0 * M_PI), s, m_beam, m_target);
 
     EXPECT_NEAR(converted_back, density_rest, 1e-10)
@@ -747,7 +747,7 @@ TEST(ProcessProposalValidation, SetFinalStateProposalChecksOnlyTheMixture) {
     auto second = std::make_shared<ConstantProposal>();
     auto inconsistent = std::make_shared<MixtureProposal>(
         std::vector<std::shared_ptr<FinalStateProposal>>{first, second});
-    second->SetConvention(PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::MandelstamQ2Phi());
+    second->SetConvention(PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::Q2Phi());
     EXPECT_THROW(process.SetFinalStateProposal(signature, inconsistent),
                  siren::utilities::MeasureCompatibilityError);
 }
@@ -762,7 +762,7 @@ TEST(ProcessProposalValidation, WeighterRejectsProposalWithoutCommonMeasure) {
     auto physical = std::make_shared<siren::injection::PhysicalProcess>(
         siren::dataclasses::ParticleType::unknown, interactions);
     injection->SetFinalStateProposal(signature, ConstantMixture(
-        PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::MandelstamQ2Phi()));
+        PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::Q2Phi()));
     EXPECT_THROW(siren::injection::PrimaryProcessWeighter(physical, injection, nullptr),
                  siren::utilities::MeasureCompatibilityError);
 }

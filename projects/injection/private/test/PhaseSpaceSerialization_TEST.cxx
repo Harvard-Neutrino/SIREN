@@ -215,6 +215,14 @@ TEST(PhaseSpaceSerialization, ConventionRoundTripsInJsonAndBinary) {
         cereal::BinaryInputArchive>(convention);
     EXPECT_EQ(json_loaded, convention);
     EXPECT_EQ(binary_loaded, convention);
+
+    // The lab-angle daughter is stored on its own.
+    convention.measure = siren::dataclasses::PhaseSpaceMeasure::SolidAngleLab(1);
+    auto lab_loaded = RoundTripEqual<
+        cereal::JSONOutputArchive,
+        cereal::JSONInputArchive>(convention);
+    EXPECT_EQ(lab_loaded.measure.daughter, 1);
+    EXPECT_EQ(lab_loaded, convention);
 }
 
 TEST(PhaseSpaceSerialization, TamperedConventionTopologyIsRejected) {
@@ -291,7 +299,7 @@ TEST(PhaseSpaceSerialization, MixtureIsValidatedOnLoad) {
         std::vector<ProposalPtr>{fixed, changed});
     std::string compatible = SaveToString<cereal::BinaryOutputArchive>(pair);
     EXPECT_NO_THROW((LoadFromString<cereal::BinaryInputArchive, Loaded>(compatible)));
-    changed->measure = siren::dataclasses::PhaseSpaceMeasure::MandelstamQ2();
+    changed->measure = siren::dataclasses::PhaseSpaceMeasure::Q2();
     std::string incompatible = SaveToString<cereal::BinaryOutputArchive>(pair);
     EXPECT_THROW(
         (LoadFromString<cereal::BinaryInputArchive, Loaded>(incompatible)),
@@ -561,7 +569,8 @@ TEST(PhaseSpaceSerialization, TamperedMeasureIsRejected) {
         "Type": 999,
         "Spectator": 0,
         "PairFirst": 1,
-        "PairSecond": 2
+        "PairSecond": 2,
+        "Daughter": 0
     })JSON";
     siren::dataclasses::PhaseSpaceMeasure measure;
     std::stringstream stream(fixture);

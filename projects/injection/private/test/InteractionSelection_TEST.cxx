@@ -344,7 +344,7 @@ public:
         return siren::dataclasses::PhaseSpaceTopology::Scatter2to2;
     }
     siren::dataclasses::PhaseSpaceMeasure Measure() const override {
-        return siren::dataclasses::PhaseSpaceMeasure::MandelstamQ2();
+        return siren::dataclasses::PhaseSpaceMeasure::Q2();
     }
     int Tag() const { return tag_; }
 
@@ -590,7 +590,7 @@ std::pair<int, int> GenerateTaggedCrossSectionCounts(bool use_proposal) {
         auto proposal = std::make_shared<MixtureProposal>(
             std::vector<std::shared_ptr<FinalStateProposal>>{std::make_shared<ConstantProposal>(
             1.0, PhaseSpaceTopology::Scatter2to2,
-            PhaseSpaceMeasure::MandelstamQ2())});
+            PhaseSpaceMeasure::Q2())});
         process->SetFinalStateProposal(SharedCrossSectionSignature(), proposal);
     }
     auto random = std::make_shared<siren::utilities::SIREN_random>(161803);

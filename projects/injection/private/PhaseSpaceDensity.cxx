@@ -69,15 +69,15 @@ int MeasureConvertibilityGroup(PhaseSpaceTopology topology,
         // promise an auto-conversion that throws at evaluation time.
         switch (measure.type) {
             case T::SolidAngleRest:
-            case T::MandelstamQ2:
-            case T::MandelstamQ2Phi:
+            case T::Q2:
+            case T::Q2Phi:
             case T::FixedMassY:
             case T::FixedMassYPhi:
                 return 0;
             case T::BjorkenXY:
             case T::BjorkenXYPhi:
-            case T::MandelstamQ2Y:
-            case T::MandelstamQ2YPhi:
+            case T::Q2Y:
+            case T::Q2YPhi:
                 return 1;
             default: return -1;
         }
@@ -103,10 +103,10 @@ bool MeasureHasExplicitAzimuth(PhaseSpaceMeasure const & measure) {
     switch (measure.type) {
         case T::SolidAngleRest:
         case T::SolidAngleLab:
-        case T::MandelstamQ2Phi:
+        case T::Q2Phi:
         case T::FixedMassYPhi:
         case T::BjorkenXYPhi:
-        case T::MandelstamQ2YPhi:
+        case T::Q2YPhi:
             return true;
         default:
             return false;
@@ -117,10 +117,10 @@ bool MeasureIntegratesAzimuth(PhaseSpaceMeasure const & measure) {
     using T = PhaseSpaceMeasure::Type;
     switch (measure.type) {
         case T::CosThetaRest:
-        case T::MandelstamQ2:
+        case T::Q2:
         case T::FixedMassY:
         case T::BjorkenXY:
-        case T::MandelstamQ2Y:
+        case T::Q2Y:
             return true;
         default:
             return false;
@@ -131,10 +131,10 @@ PhaseSpaceMeasure MeasureWithExplicitAzimuth(PhaseSpaceMeasure const & measure) 
     using T = PhaseSpaceMeasure::Type;
     switch (measure.type) {
         case T::CosThetaRest: return PhaseSpaceMeasure::SolidAngleRest();
-        case T::MandelstamQ2:  return PhaseSpaceMeasure::MandelstamQ2Phi();
+        case T::Q2:  return PhaseSpaceMeasure::Q2Phi();
         case T::FixedMassY:    return PhaseSpaceMeasure::FixedMassYPhi();
         case T::BjorkenXY:     return PhaseSpaceMeasure::BjorkenXYPhi();
-        case T::MandelstamQ2Y: return PhaseSpaceMeasure::MandelstamQ2YPhi();
+        case T::Q2Y: return PhaseSpaceMeasure::Q2YPhi();
         default:               return measure;
     }
 }
@@ -176,13 +176,13 @@ std::optional<PhaseSpaceMeasure> CommonMeasure(
     static const MType preference[] = {
         MType::SolidAngleRest,
         MType::Recursive2Body,
-        MType::MandelstamQ2Phi,
+        MType::Q2Phi,
         MType::FixedMassYPhi,
-        MType::MandelstamQ2YPhi,
+        MType::Q2YPhi,
         MType::BjorkenXYPhi,
-        MType::MandelstamQ2,
+        MType::Q2,
         MType::FixedMassY,
-        MType::MandelstamQ2Y,
+        MType::Q2Y,
         MType::BjorkenXY,
         MType::HelicityAngles,
         MType::DalitzPair,
@@ -203,10 +203,10 @@ std::optional<PhaseSpaceMeasure> CommonMeasure(
                 });
             if (!receives_all) continue;
             if (!common ||
-                std::tie(candidate.spectator, candidate.pair_first,
-                         candidate.pair_second)
-                < std::tie(common->spectator, common->pair_first,
-                           common->pair_second)) {
+                std::tie(candidate.daughter, candidate.spectator,
+                         candidate.pair_first, candidate.pair_second)
+                < std::tie(common->daughter, common->spectator,
+                           common->pair_first, common->pair_second)) {
                 common = candidate;
             }
         }
@@ -359,7 +359,7 @@ double ConvertPhaseSpaceDensity(
 
         PhaseSpaceMeasure const & lab_measure =
             from.type == MType::SolidAngleLab ? from : to;
-        int daughter_index = lab_measure.spectator;
+        int daughter_index = lab_measure.daughter;
         if (daughter_index < 0 || daughter_index > 1)
             ThrowUnconvertible(
                 "Decay2Body SolidAngleLab daughter index must be 0 or 1",
@@ -463,12 +463,12 @@ double ConvertPhaseSpaceDensity(
 
         // Bjorken (x,y) <-> (Q2,y). These measures have two non-azimuthal
         // coordinates; they are intentionally distinct from one-dimensional
-        // MandelstamQ2.
+        // Q2.
         bool bjorken_to_q2y =
             (from.type == MType::BjorkenXY &&
-             to.type == MType::MandelstamQ2Y) ||
+             to.type == MType::Q2Y) ||
             (from.type == MType::BjorkenXYPhi &&
-             to.type == MType::MandelstamQ2YPhi);
+             to.type == MType::Q2YPhi);
         if (bjorken_to_q2y) {
             auto it = record.interaction_parameters.find("bjorken_y");
             if (it == record.interaction_parameters.end())
@@ -482,9 +482,9 @@ double ConvertPhaseSpaceDensity(
                 record.primary_momentum[0]);
         }
         bool q2y_to_bjorken =
-            (from.type == MType::MandelstamQ2Y &&
+            (from.type == MType::Q2Y &&
              to.type == MType::BjorkenXY) ||
-            (from.type == MType::MandelstamQ2YPhi &&
+            (from.type == MType::Q2YPhi &&
              to.type == MType::BjorkenXYPhi);
         if (q2y_to_bjorken) {
             auto it = record.interaction_parameters.find("bjorken_y");
@@ -499,54 +499,54 @@ double ConvertPhaseSpaceDensity(
                 record.primary_momentum[0]);
         }
 
-        // MandelstamQ2 <-> fixed-mass one-dimensional y. Unlike Bjorken
+        // Q2 <-> fixed-mass one-dimensional y. Unlike Bjorken
         // (x,y), this Jacobian has no extra factor of y.
         bool y_to_q2 =
             (from.type == MType::FixedMassY &&
-             to.type == MType::MandelstamQ2) ||
+             to.type == MType::Q2) ||
             (from.type == MType::FixedMassYPhi &&
-             to.type == MType::MandelstamQ2Phi);
+             to.type == MType::Q2Phi);
         if (y_to_q2) {
-            return J::FixedMassYDensityToMandelstamQ2Density(
+            return J::FixedMassYDensityToQ2Density(
                 density, record.target_mass, record.primary_momentum[0]);
         }
         bool q2_to_y =
-            (from.type == MType::MandelstamQ2 &&
+            (from.type == MType::Q2 &&
              to.type == MType::FixedMassY) ||
-            (from.type == MType::MandelstamQ2Phi &&
+            (from.type == MType::Q2Phi &&
              to.type == MType::FixedMassYPhi);
         if (q2_to_y) {
-            return J::MandelstamQ2DensityToFixedMassYDensity(
+            return J::Q2DensityToFixedMassYDensity(
                 density, record.target_mass, record.primary_momentum[0]);
         }
 
-        // SolidAngleRest <-> MandelstamQ2Phi retains azimuth and is therefore
+        // SolidAngleRest <-> Q2Phi retains azimuth and is therefore
         // an ordinary pointwise Jacobian with no 2*pi factor.
         if (from.type == MType::SolidAngleRest &&
-            to.type == MType::MandelstamQ2Phi) {
+            to.type == MType::Q2Phi) {
             if (record.secondary_masses.size() < 2)
                 ThrowUnconvertible(
-                    "SolidAngleRest<->MandelstamQ2Phi requires 2 secondary masses",
+                    "SolidAngleRest<->Q2Phi requires 2 secondary masses",
                     from, to, topology);
             double E = record.primary_momentum[0];
             double s = record.primary_mass * record.primary_mass
                      + record.target_mass * record.target_mass
                      + 2.0 * record.target_mass * E;
-            return J::SolidAngleRestDensityToMandelstamQ2PhiDensity(
+            return J::SolidAngleRestDensityToQ2PhiDensity(
                 density, s, record.primary_mass, record.target_mass,
                 record.secondary_masses[0], record.secondary_masses[1]);
         }
-        if (from.type == MType::MandelstamQ2Phi &&
+        if (from.type == MType::Q2Phi &&
             to.type == MType::SolidAngleRest) {
             if (record.secondary_masses.size() < 2)
                 ThrowUnconvertible(
-                    "SolidAngleRest<->MandelstamQ2Phi requires 2 secondary masses",
+                    "SolidAngleRest<->Q2Phi requires 2 secondary masses",
                     from, to, topology);
             double E = record.primary_momentum[0];
             double s = record.primary_mass * record.primary_mass
                      + record.target_mass * record.target_mass
                      + 2.0 * record.target_mass * E;
-            return J::MandelstamQ2PhiDensityToSolidAngleRestDensity(
+            return J::Q2PhiDensityToSolidAngleRestDensity(
                 density, s, record.primary_mass, record.target_mass,
                 record.secondary_masses[0], record.secondary_masses[1]);
         }
@@ -554,24 +554,24 @@ double ConvertPhaseSpaceDensity(
         // Compose the remaining fixed-mass measures through a Q2 coordinate
         // with the same azimuth treatment.
         auto fixed_marginal = [](MType type) {
-            return type == MType::MandelstamQ2
+            return type == MType::Q2
                 || type == MType::FixedMassY;
         };
         if (fixed_marginal(from.type) && fixed_marginal(to.type)) {
             double d = ConvertPhaseSpaceDensity(density, from,
-                PhaseSpaceMeasure::MandelstamQ2(), topology, record);
-            return ConvertPhaseSpaceDensity(d, PhaseSpaceMeasure::MandelstamQ2(),
+                PhaseSpaceMeasure::Q2(), topology, record);
+            return ConvertPhaseSpaceDensity(d, PhaseSpaceMeasure::Q2(),
                 to, topology, record);
         }
         auto fixed_joint = [](MType type) {
             return type == MType::SolidAngleRest
-                || type == MType::MandelstamQ2Phi
+                || type == MType::Q2Phi
                 || type == MType::FixedMassYPhi;
         };
         if (fixed_joint(from.type) && fixed_joint(to.type)) {
             double d = ConvertPhaseSpaceDensity(density, from,
-                PhaseSpaceMeasure::MandelstamQ2Phi(), topology, record);
-            return ConvertPhaseSpaceDensity(d, PhaseSpaceMeasure::MandelstamQ2Phi(),
+                PhaseSpaceMeasure::Q2Phi(), topology, record);
+            return ConvertPhaseSpaceDensity(d, PhaseSpaceMeasure::Q2Phi(),
                 to, topology, record);
         }
 

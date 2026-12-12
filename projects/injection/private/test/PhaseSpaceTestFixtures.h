@@ -144,7 +144,7 @@ class MixedSignatureCrossSection final
     : public siren::interactions::CrossSection {
 public:
     explicit MixedSignatureCrossSection(
-        PhaseSpaceMeasure measure = PhaseSpaceMeasure::MandelstamQ2())
+        PhaseSpaceMeasure measure = PhaseSpaceMeasure::Q2())
         : signatures_{SignatureWithSecondaries(2), SignatureWithSecondaries(3)}
         , measure_(measure) {}
 
