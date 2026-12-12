@@ -186,7 +186,6 @@ WeighterGuardFixture BuildWeighterGuardFixture(unsigned int events_to_inject,
 
     std::shared_ptr<siren::injection::PrimaryInjectionProcess> primary_inj =
         std::make_shared<siren::injection::PrimaryInjectionProcess>(primary_type, int_col);
-    primary_inj->SetWeightingMode(siren::injection::VertexWeightingMode::Fixed());
     primary_inj->AddPrimaryInjectionDistribution(
         std::make_shared<GuardPositionDistribution>(generation_density));
 

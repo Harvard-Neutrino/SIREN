@@ -29,11 +29,9 @@ interactions = xs.InteractionCollection(N4, [model])
 detector = siren.detector.DetectorModel()
 
 # 2. Injection: a parent along +z that decays inside a sphere of radius 1 m.
-#    Fixed() means the decay is given, so the weight has no decay probability.
 injection = inj.PrimaryInjectionProcess()
 injection.primary_type = N4
 injection.interactions = interactions
-injection.weighting_mode = inj.VertexWeightingMode.Fixed()
 injection.distributions = [
     dist.PrimaryMass(HNL_MASS),
     dist.Monoenergetic(HNL_ENERGY),
@@ -49,7 +47,8 @@ for signature in model.GetPossibleSignaturesFromParent(N4):
         [PHYSICAL_FRACTION, 1.0 - PHYSICAL_FRACTION]))
 
 # 4. The physical process uses the same primary distributions, so only the
-#    final-state density differs between injection and physics.
+#    final-state density differs between injection and physics. Fixed()
+#    means the decay is given, so the weight has no decay probability.
 physical = inj.PhysicalProcess()
 physical.primary_type = N4
 physical.interactions = interactions

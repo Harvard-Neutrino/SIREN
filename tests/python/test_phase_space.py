@@ -86,7 +86,6 @@ def fixed_decay_setup(model, parent, mass, n, propose=None, energy=None, directi
     process = inj.PrimaryInjectionProcess()
     process.primary_type = parent
     process.interactions = collection
-    process.weighting_mode = inj.VertexWeightingMode.Fixed()
     process.distributions = [
         dist.PrimaryMass(mass), dist.Monoenergetic(2.0 * mass if energy is None else energy),
         dist.PrimaryNeutrinoHelicityDistribution(),
@@ -325,7 +324,6 @@ def test_pooled_injectors_skip_volumes_that_cannot_produce_the_event():
         process = inj.PrimaryInjectionProcess()
         process.primary_type = P.N4
         process.interactions = collection
-        process.weighting_mode = inj.VertexWeightingMode.Fixed()
         process.distributions = shared + [dist.SphereVolumePositionDistribution(sphere)]
         generators.append(inj._Injector(n, detector, process, utilities.SIREN_random(seed)))
         volume += 4.0 / 3.0 * math.pi * radius**3
@@ -359,7 +357,6 @@ def test_pooled_fixed_vertex_injector_without_candidate_adds_nothing():
         process = inj.PrimaryInjectionProcess()
         process.primary_type = P.N4
         process.interactions = xs.InteractionCollection(P.N4, [model])
-        process.weighting_mode = inj.VertexWeightingMode.Fixed()
         process.distributions = distributions
         for signature in model.GetPossibleSignaturesFromParent(P.N4):
             process.SetFinalStateProposal(signature, inj.Isotropic2BodyProposal())

@@ -28,7 +28,6 @@ def injector(positions):
     process = injection.PrimaryInjectionProcess()
     process.primary_type = parent
     process.interactions = interactions.InteractionCollection(parent, [decay])
-    process.weighting_mode = injection.VertexWeightingMode.Fixed()
     process.distributions = [
         distributions.PrimaryMass(1.), distributions.Monoenergetic(2.),
         distributions.PrimaryNeutrinoHelicityDistribution(),
