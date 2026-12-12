@@ -671,12 +671,11 @@ TEST(ConcreteInteractionSelection, FixedDensityIsRateConditionalAndOrderIndepend
         siren::injection::PhysicalProcess process(
             siren::dataclasses::ParticleType::NuMu, interactions);
         process.SetWeightingMode(siren::dataclasses::VertexWeightingMode::Fixed());
-        double density = siren::injection::ProcessFinalStateProbability(
+        double density = siren::injection::PhysicalFinalStateProbability(
             detector, process, record,
             siren::injection::PhaseSpaceConvention{
                 PhaseSpaceTopology::Decay2Body,
-                PhaseSpaceMeasure::SolidAngleRest()},
-            nullptr);
+                PhaseSpaceMeasure::SolidAngleRest()});
         EXPECT_DOUBLE_EQ(density, 5.0);
         EXPECT_DOUBLE_EQ(
             siren::injection::FixedVertexSignatureProbability(
@@ -685,11 +684,11 @@ TEST(ConcreteInteractionSelection, FixedDensityIsRateConditionalAndOrderIndepend
     }
 }
 
-TEST(ConcreteInteractionSelection, FixedVertexGivesZeroForSignatureWithoutCandidate) {
+TEST(ConcreteInteractionSelection, SignatureWithoutCandidateGivesZero) {
     // The only model decays to the shared signature. The record carries a
     // different signature, for which the injection process has a proposal.
-    // No model produces that signature, so the final-state factor is zero in
-    // both modes.
+    // No model produces that signature, so the generation factor is zero in
+    // both modes, and so is the signature probability at a fixed vertex.
     auto detector = SelectionDetector();
     auto model = std::make_shared<TaggedDecay>(1, 1.0, 2.0);
     auto interactions =
@@ -711,15 +710,42 @@ TEST(ConcreteInteractionSelection, FixedVertexGivesZeroForSignatureWithoutCandid
             fixed ? siren::dataclasses::VertexWeightingMode::Fixed()
                   : siren::dataclasses::VertexWeightingMode::Propagated());
         EXPECT_DOUBLE_EQ(
-            siren::injection::ProcessFinalStateProbability(
-                detector, process, record, proposal->Convention(),
-                proposal.get()),
+            siren::injection::GenerationFinalStateProbability(
+                detector, process, record, proposal->Convention()),
             0.0) << (fixed ? "fixed" : "propagated");
     }
     EXPECT_DOUBLE_EQ(
         siren::injection::FixedVertexSignatureProbability(
             detector, interactions, record),
         0.0);
+}
+
+TEST(ConcreteInteractionSelection, GenerationFactorIsZeroWithoutAnyCandidate) {
+    // The only model has zero width, so there is no candidate at the vertex
+    // and the injector fails there in every mode. The generation factor must
+    // then be zero in every mode, also with a proposal for the signature.
+    auto detector = SelectionDetector();
+    auto model = std::make_shared<TaggedDecay>(1, 0.0, 2.0);
+    auto interactions =
+        std::make_shared<siren::interactions::InteractionCollection>(
+            siren::dataclasses::ParticleType::NuMu,
+            std::vector<std::shared_ptr<siren::interactions::Decay>>{model});
+    InteractionRecord record = SelectionRecord();
+    record.signature = SharedDecaySignature();
+
+    auto proposal = std::make_shared<ConstantProposal>();
+    for (bool fixed : {false, true}) {
+        siren::injection::PrimaryInjectionProcess process(
+            siren::dataclasses::ParticleType::NuMu, interactions);
+        process.SetFinalStateProposal(record.signature, proposal);
+        process.SetWeightingMode(
+            fixed ? siren::dataclasses::VertexWeightingMode::Fixed()
+                  : siren::dataclasses::VertexWeightingMode::Propagated());
+        EXPECT_DOUBLE_EQ(
+            siren::injection::GenerationFinalStateProbability(
+                detector, process, record, proposal->Convention()),
+            0.0) << (fixed ? "fixed" : "propagated");
+    }
 }
 
 TEST(KinematicInjectionFailure, InjectorCountsFailureAsAnAttempt) {

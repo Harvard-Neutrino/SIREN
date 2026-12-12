@@ -572,8 +572,8 @@ TEST(WeightingConvention, LiftsNaturalFixedMassYIntoJointProposalMeasure) {
     joint_convention.measure = PhaseSpaceMeasure::FixedMassYPhi();
 
     EXPECT_NEAR(
-        siren::injection::ProcessFinalStateProbability(
-            detector, process, record, joint_convention, nullptr),
+        siren::injection::PhysicalFinalStateProbability(
+            detector, process, record, joint_convention),
         1.0 / (2.0 * M_PI), 1e-14);
 }
 

@@ -110,8 +110,6 @@ struct VertexWeightingMode {
     }
 };
 
-std::string VertexWeightingModeName(VertexWeightingMode const & mode);
-
 } // namespace dataclasses
 } // namespace siren
 

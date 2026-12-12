@@ -281,10 +281,9 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(std::tuple<siren::math:
 template<typename ProcessType>
 PhaseSpaceConvention ProcessWeighter<ProcessType>::WeightingConvention(
         siren::dataclasses::InteractionRecord const & record) const {
-    auto proposal = inj_process->GetFinalStateProposal(record.signature);
     return CommonConvention(
-        ProcessFinalStateConvention(*inj_process, record, proposal.get()),
-        ProcessFinalStateConvention(*phys_process, record, nullptr));
+        GenerationFinalStateConvention(*inj_process, record),
+        PhysicalFinalStateConvention(*phys_process, record));
 }
 
 template<typename ProcessType>
@@ -313,9 +312,8 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
             physical_probability *= probability;
         }
     }
-    // The physical density always comes from the interaction models.
-    physical_probability *= ProcessFinalStateProbability(
-        detector_model, *phys_process, record, convention, nullptr);
+    physical_probability *= PhysicalFinalStateProbability(
+        detector_model, *phys_process, record, convention);
     if(physical_probability < 0.0 || !std::isfinite(physical_probability))
         return physical_probability;
 
@@ -353,9 +351,8 @@ double ProcessWeighter<ProcessType>::GenerationProbability(
         siren::dataclasses::InteractionTreeDatum const & datum,
         PhaseSpaceConvention const & convention) const {
 
-    auto proposal = inj_process->GetFinalStateProposal(datum.record.signature);
-    double gen_probability = ProcessFinalStateProbability(
-        detector_model, *inj_process, datum.record, convention, proposal.get());
+    double gen_probability = GenerationFinalStateProbability(
+        detector_model, *inj_process, datum.record, convention);
     if(gen_probability < 0.0 || !std::isfinite(gen_probability))
         return gen_probability;
 

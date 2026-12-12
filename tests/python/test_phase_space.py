@@ -220,6 +220,48 @@ def test_pooled_injectors_skip_volumes_that_cannot_produce_the_event():
     assert total == pytest.approx(volume, rel=1e-12, abs=0)
 
 
+def test_pooled_fixed_vertex_injector_without_candidate_adds_nothing():
+    # The second injector has a decay model with zero coupling. No candidate
+    # exists at any vertex, so each of its attempts fails and it cannot
+    # produce an event. Pooling it must leave every weight unchanged.
+    detector = siren.detector.DetectorModel()
+    distributions = [
+        dist.PrimaryMass(1.0), dist.Monoenergetic(2.0),
+        dist.PrimaryNeutrinoHelicityDistribution(),
+        dist.FixedDirection(Vector3D(0, 0, 1)),
+        dist.SphereVolumePositionDistribution(siren.geometry.Sphere(1.0, 0.0)),
+    ]
+    n = 32
+
+    def fixed_vertex_injector(coupling, seed):
+        model = xs.HNLDipoleDecay(1.0, coupling, xs.HNLDipoleDecay.ChiralNature.Dirac)
+        process = inj.PrimaryInjectionProcess()
+        process.primary_type = P.N4
+        process.interactions = xs.InteractionCollection(P.N4, [model])
+        process.weighting_mode = inj.VertexWeightingMode.Fixed()
+        process.distributions = distributions
+        for signature in model.GetPossibleSignaturesFromParent(P.N4):
+            process.SetFinalStateProposal(signature, inj.Isotropic2BodyProposal())
+        return model, inj._Injector(n, detector, process, utilities.SIREN_random(seed))
+
+    model, working = fixed_vertex_injector(1e-6, 31)
+    _, without_candidate = fixed_vertex_injector(0.0, 32)
+    events = [working.GenerateEvent() for _ in range(n)]
+    assert all(len(event.tree) == 1 for event in events)
+    assert all(len(without_candidate.GenerateEvent().tree) == 0 for _ in range(n))
+
+    physical = inj.PhysicalProcess()
+    physical.primary_type = P.N4
+    physical.interactions = xs.InteractionCollection(P.N4, [model])
+    physical.weighting_mode = inj.VertexWeightingMode.Fixed()
+    physical.distributions = distributions
+    alone = inj._Weighter([working], detector, physical)
+    pooled = inj._Weighter([working, without_candidate], detector, physical)
+    for event in events:
+        assert pooled.EventWeight(event) == pytest.approx(
+            alone.EventWeight(event), rel=1e-12, abs=0)
+
+
 def test_decay_archive_and_pickle_continue_rng_and_weights(tmp_path):
     generator, weighter = decay_setup()
     for _ in range(7):
