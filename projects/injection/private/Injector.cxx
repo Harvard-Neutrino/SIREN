@@ -204,7 +204,7 @@ std::shared_ptr<siren::interactions::Interaction> Injector::SelectCandidate(
     double total_interaction_density = 0.0;
     std::vector<detail::InteractionCandidate> candidates =
         detail::EnumerateInteractionCandidates(
-            detector_model, interactions, record);
+            detector_model, interactions, record, true);
     std::vector<double> cumulative_interaction_density;
     cumulative_interaction_density.reserve(candidates.size());
     for (detail::InteractionCandidate const & candidate : candidates) {

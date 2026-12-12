@@ -3,6 +3,7 @@
 #include "SIREN/injection/PhaseSpaceDensity.h"
 #include "SIREN/injection/Process.h"
 #include "InteractionSelection.h"
+#include "SIREN/utilities/Constants.h"
 
 #include <vector>                                                 // for vector
 #include <sstream>
@@ -137,16 +138,17 @@ struct CandidateInteractionDensities {
 };
 
 // Enumerate the candidates at the record's vertex and sum their interaction
-// densities.
+// densities. With for_generation, only the decay signatures selected for
+// generation are candidates.
 
 CandidateInteractionDensities SumCandidateInteractionDensities(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
-    siren::dataclasses::InteractionRecord const & record)
+    siren::dataclasses::InteractionRecord const & record, bool for_generation = false)
 {
     CandidateInteractionDensities densities;
     densities.candidates = detail::EnumerateInteractionCandidates(
-        detector_model, interactions, record);
+        detector_model, interactions, record, for_generation);
     for (detail::InteractionCandidate const & candidate : densities.candidates) {
         densities.total += candidate.interaction_density;
         if (candidate.signature == record.signature) {
@@ -208,6 +210,40 @@ double SignatureAndFinalStateProbabilityInConvention(
     }
     return SumWeightedFinalStateDensity(densities.candidates, record, convention)
         / densities.total;
+}
+
+double ModeledBranchFraction(
+    std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
+    siren::dataclasses::InteractionRecord const & record, double parent_width,
+    CandidateInteractionDensities const & densities)
+{
+    double modeled_width = 0;
+    auto candidate_record = record;
+    for (auto const & candidate : densities.candidates) {
+        auto decay = std::dynamic_pointer_cast<siren::interactions::Decay>(candidate.interaction);
+        if (!decay) continue;
+        candidate_record.signature = candidate.signature;
+        double width = decay->TotalDecayWidth(candidate_record);
+        if (!std::isfinite(width) || width < 0)
+            throw siren::utilities::WeightCalculationError("Invalid modeled decay width");
+        modeled_width += width;
+    }
+    if (modeled_width > parent_width*(1+1e-12))
+        throw siren::utilities::WeightCalculationError("Modeled decay widths exceed parent width");
+    double missing_width = std::max(0.0, parent_width-modeled_width);
+    if (missing_width == 0) return 1.0;
+    // With no material competition the common boost cancels exactly, including
+    // the stationary limit. This also avoids subtracting tiny rare branches.
+    if (!interactions->HasCrossSections()) return modeled_width / parent_width;
+    auto const & p = record.primary_momentum;
+    double momentum = std::hypot(p[1],p[2],p[3]);
+    if (momentum == 0) return modeled_width / parent_width;
+    double missing_rate = missing_width * record.primary_mass / momentum
+        * siren::utilities::Constants::cm / siren::utilities::Constants::hbarc;
+    double probability = densities.total / (densities.total+missing_rate);
+    if (!std::isfinite(probability))
+        throw siren::utilities::WeightCalculationError("Nonfinite modeled interaction probability");
+    return probability;
 }
 
 // One convention in which every model that can produce the record's
@@ -288,10 +324,18 @@ double PhysicalFinalStateProbability(
     siren::dataclasses::InteractionRecord const & record,
     PhaseSpaceConvention const & convention)
 {
+    auto interactions = process.GetInteractions();
     CandidateInteractionDensities densities = SumCandidateInteractionDensities(
-        detector_model, process.GetInteractions(), record);
-    return SignatureAndFinalStateProbabilityInConvention(
+        detector_model, interactions, record);
+    double probability = SignatureAndFinalStateProbabilityInConvention(
         detector_model, densities, record, nullptr, convention);
+    double parent_width = interactions->ParentDecayWidth(record);
+    if(parent_width > 0.0) {
+        if(!(densities.total > 0.0) || !std::isfinite(densities.total))
+            throw siren::utilities::WeightCalculationError("Invalid modeled interaction rate");
+        probability *= ModeledBranchFraction(interactions, record, parent_width, densities);
+    }
+    return probability;
 }
 
 // ---- The generation side of the weight ----
@@ -320,8 +364,12 @@ double GenerationFinalStateProbability(
     PhaseSpaceConvention const & convention)
 {
     auto proposal = process.GetFinalStateProposal(record.signature);
+    auto interactions = process.GetInteractions();
+    // The injector draws among the decay signatures selected for generation.
     CandidateInteractionDensities densities = SumCandidateInteractionDensities(
-        detector_model, process.GetInteractions(), record);
+        detector_model, interactions, record, true);
+    if(interactions->HasDecayChannels() && !std::isfinite(densities.total))
+        throw siren::utilities::WeightCalculationError("Nonfinite selected decay generation rate");
     return SignatureAndFinalStateProbabilityInConvention(
         detector_model, densities, record, proposal.get(), convention);
 }
