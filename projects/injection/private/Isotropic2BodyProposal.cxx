@@ -1,11 +1,11 @@
 #include "SIREN/injection/Isotropic2BodyProposal.h"
 
-#include "OnShellDecayKinematics.h"
-#include "SIREN/injection/TwoBodyKinematics.h"
+#include "OnShellParent.h"
 
 #include "SIREN/dataclasses/InteractionRecord.h"
 #include "SIREN/utilities/Errors.h"
 #include "SIREN/utilities/Random.h"
+#include "SIREN/math/TwoBodyKinematics.h"
 #include "SIREN/math/Vector3D.h"
 
 #include <cmath>
@@ -61,7 +61,7 @@ void Isotropic2BodyProposal::Sample(
             "phase space");
     }
 
-    double p_rest = TwoBodyRestMomentum(M_parent, m_A, m_B);
+    double p_rest = siren::math::TwoBodyRestMomentum(M_parent, m_A, m_B);
 
     // Sample isotropic direction in rest frame
     double cos_theta = 2.0 * random->Uniform(0, 1) - 1.0;

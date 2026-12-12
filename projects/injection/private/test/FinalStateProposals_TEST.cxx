@@ -1,5 +1,4 @@
 #include <gtest/gtest.h>
-#include "SIREN/math/Kinematics.h"
 
 #include "SIREN/dataclasses/InteractionRecord.h"
 #include "SIREN/dataclasses/ParticleType.h"
@@ -10,13 +9,14 @@
 #include "SIREN/injection/PhaseSpaceDensity.h"
 #include "SIREN/injection/PhaseSpaceJacobian.h"
 #include "SIREN/injection/PhysicalProposals.h"
-#include "SIREN/injection/TwoBodyKinematics.h"
+#include "SIREN/math/TwoBodyKinematics.h"
 #include "SIREN/interactions/Decay.h"
 #include "SIREN/math/Vector3D.h"
 #include "SIREN/utilities/Constants.h"
 #include "SIREN/utilities/Errors.h"
 #include "SIREN/utilities/Random.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -31,12 +31,29 @@ using siren::injection::MixtureProposal;
 using siren::injection::PhaseSpaceTopology;
 using siren::injection::PhaseSpaceMeasure;
 using siren::injection::PhysicalDecayProposal;
-using siren::injection::TwoBodyRestMomentum;
-using siren::injection::TwoBodyRestEnergy;
+using siren::math::TwoBodyRestMomentum;
+using siren::math::TwoBodyRestEnergy;
 using siren::math::Vector3D;
 
 
 namespace {
+
+// Daughter emitted at cos_theta_rest to the parent direction, boosted to the
+// laboratory with the textbook formulas. Independent of SolveLabAngle.
+struct LabFrameResult {
+    double cos_theta_lab;
+    double p_lab;
+    double E_lab;
+};
+
+LabFrameResult BoostToLab(double beta, double gamma, double p_rest, double E_rest,
+                          double cos_theta_rest) {
+    double p_parallel = gamma * (p_rest * cos_theta_rest + beta * E_rest);
+    double p_perp = p_rest * std::sqrt(std::max(0.0, 1.0 - cos_theta_rest * cos_theta_rest));
+    double p_lab = std::hypot(p_parallel, p_perp);
+    return {p_lab > 0.0 ? p_parallel / p_lab : 1.0, p_lab,
+            gamma * (E_rest + beta * p_rest * cos_theta_rest)};
+}
 
 double SpatialMagnitude(std::array<double, 4> const & p) {
     return std::sqrt(p[1] * p[1] + p[2] * p[2] + p[3] * p[3]);
@@ -254,8 +271,8 @@ TEST(PhaseSpaceJacobians, RestFrameAndLabSolidAngleIntegralsAgree) {
     double gamma = E / M;
     double m_a = 0.1;
     double m_b = 0.2;
-    double p_rest = siren::injection::TwoBodyRestMomentum(M, m_a, m_b);
-    double e_rest = siren::injection::TwoBodyRestEnergy(M, m_a, m_b);
+    double p_rest = siren::math::TwoBodyRestMomentum(M, m_a, m_b);
+    double e_rest = siren::math::TwoBodyRestEnergy(M, m_a, m_b);
     double f_rest = 1.0 / (4.0 * M_PI);
 
     int N = 4000;
@@ -349,14 +366,14 @@ TEST(JacobianInvertibility, RestLabRoundTrip) {
 
     for (auto const & c : configs) {
         double beta = std::sqrt(1.0 - 1.0 / (c.gamma * c.gamma));
-        double p_rest = siren::injection::TwoBodyRestMomentum(c.M, c.mA, c.mB);
-        double e_rest = siren::injection::TwoBodyRestEnergy(c.M, c.mA, c.mB);
+        double p_rest = siren::math::TwoBodyRestMomentum(c.M, c.mA, c.mB);
+        double e_rest = siren::math::TwoBodyRestEnergy(c.M, c.mA, c.mB);
 
         for (int i = 0; i < 10; ++i) {
             double cos_theta_rest = -1.0 + (i + 0.5) * 2.0 / 10.0;
-            auto lab = siren::injection::BoostToLab(
+            auto lab = BoostToLab(
                 beta, c.gamma, p_rest, e_rest, cos_theta_rest);
-            auto solutions = siren::injection::SolveLabAngle(
+            auto solutions = siren::math::SolveLabAngle(
                 beta, c.gamma, p_rest, e_rest, c.mA, lab.cos_theta_lab);
 
             bool found = false;
@@ -390,16 +407,16 @@ TEST(JacobianInvertibility, JacobianProductIsUnity) {
 
     for (auto const & c : configs) {
         double beta = std::sqrt(1.0 - 1.0 / (c.gamma * c.gamma));
-        double p_rest = siren::injection::TwoBodyRestMomentum(c.M, c.mA, c.mB);
-        double e_rest = siren::injection::TwoBodyRestEnergy(c.M, c.mA, c.mB);
+        double p_rest = siren::math::TwoBodyRestMomentum(c.M, c.mA, c.mB);
+        double e_rest = siren::math::TwoBodyRestEnergy(c.M, c.mA, c.mB);
 
         for (int i = 0; i < 10; ++i) {
             double cos_theta_rest = -1.0 + (i + 0.5) * 2.0 / 10.0;
-            auto lab = siren::injection::BoostToLab(
+            auto lab = BoostToLab(
                 beta, c.gamma, p_rest, e_rest, cos_theta_rest);
 
             // Find which solution matches
-            auto solutions = siren::injection::SolveLabAngle(
+            auto solutions = siren::math::SolveLabAngle(
                 beta, c.gamma, p_rest, e_rest, c.mA, lab.cos_theta_lab);
             for (int s = 0; s < 2; ++s) {
                 if (!solutions[s].valid) continue;
@@ -522,7 +539,7 @@ TEST(JacobianIntegrals, SolidAngleRestToMandelstamQ2PhiIntegralAgreement) {
     double m_target = 37.215;
     double E_beam = 1.0;
     double s = m_beam * m_beam + m_target * m_target + 2.0 * m_target * E_beam;
-    double p_CM_sq = siren::injection::Kallen(
+    double p_CM_sq = siren::math::Kallen(
         s, m_beam * m_beam, m_target * m_target) / (4.0 * s);
     ASSERT_GT(p_CM_sq, 0.0);
     double Q2_max = 4.0 * p_CM_sq;  // backward scattering: cos_theta = -1
@@ -550,8 +567,8 @@ TEST(JacobianBoundary, ZeroBoostJacobianIsUnity) {
     double M = 1.0;
     double mA = 0.3;
     double mB = 0.4;
-    double p_rest = siren::injection::TwoBodyRestMomentum(M, mA, mB);
-    double e_rest = siren::injection::TwoBodyRestEnergy(M, mA, mB);
+    double p_rest = siren::math::TwoBodyRestMomentum(M, mA, mB);
+    double e_rest = siren::math::TwoBodyRestEnergy(M, mA, mB);
 
     for (int i = 0; i < 20; ++i) {
         double cos_theta = -1.0 + (i + 0.5) * 2.0 / 20.0;
@@ -568,14 +585,14 @@ TEST(JacobianBoundary, MasslessDaughterNoCriticalAngle) {
     double M = 2.0;
     double mA = 0.0;
     double mB = 0.5;
-    double p_rest = siren::injection::TwoBodyRestMomentum(M, mA, mB);
-    double e_rest = siren::injection::TwoBodyRestEnergy(M, mA, mB);
+    double p_rest = siren::math::TwoBodyRestMomentum(M, mA, mB);
+    double e_rest = siren::math::TwoBodyRestEnergy(M, mA, mB);
 
     // Several boost values
     double gammas[] = {1.5, 3.0, 10.0, 100.0};
     for (double gamma : gammas) {
         double beta = std::sqrt(1.0 - 1.0 / (gamma * gamma));
-        double cos_crit = siren::injection::CriticalCosTheta(
+        double cos_crit = siren::math::CriticalCosTheta(
             beta, gamma, p_rest, e_rest, mA);
         EXPECT_DOUBLE_EQ(cos_crit, -1.0)
             << "Massless daughter should have cos_crit=-1 at gamma=" << gamma;
@@ -586,21 +603,21 @@ TEST(JacobianBoundary, ThresholdDecaySmallMomentum) {
     double mA = 0.3;
     double mB = 0.4;
     double M = mA + mB + 1e-6;  // barely above threshold
-    double p_rest = siren::injection::TwoBodyRestMomentum(M, mA, mB);
+    double p_rest = siren::math::TwoBodyRestMomentum(M, mA, mB);
     EXPECT_GT(p_rest, 0.0);
     EXPECT_LT(p_rest, 1e-2);  // should be very small
 
-    double e_rest = siren::injection::TwoBodyRestEnergy(M, mA, mB);
+    double e_rest = siren::math::TwoBodyRestEnergy(M, mA, mB);
     double gamma = 2.0;
     double beta = std::sqrt(1.0 - 1.0 / (gamma * gamma));
 
     // SolveLabAngle should not produce NaN even at threshold
-    auto lab = siren::injection::BoostToLab(
+    auto lab = BoostToLab(
         beta, gamma, p_rest, e_rest, 0.0);
     EXPECT_TRUE(std::isfinite(lab.cos_theta_lab));
     EXPECT_TRUE(std::isfinite(lab.p_lab));
 
-    auto solutions = siren::injection::SolveLabAngle(
+    auto solutions = siren::math::SolveLabAngle(
         beta, gamma, p_rest, e_rest, mA, lab.cos_theta_lab);
     for (int s = 0; s < 2; ++s) {
         if (solutions[s].valid) {
@@ -617,8 +634,8 @@ TEST(JacobianBoundary, CriticalAngleMergePoint) {
     double M = 1.0;
     double mA = 0.9;   // heavy daughter
     double mB = 0.05;
-    double p_rest = siren::injection::TwoBodyRestMomentum(M, mA, mB);
-    double e_rest = siren::injection::TwoBodyRestEnergy(M, mA, mB);
+    double p_rest = siren::math::TwoBodyRestMomentum(M, mA, mB);
+    double e_rest = siren::math::TwoBodyRestEnergy(M, mA, mB);
     double beta_daughter_rest = p_rest / e_rest;
 
     // Need beta_parent > beta_daughter_rest
@@ -627,7 +644,7 @@ TEST(JacobianBoundary, CriticalAngleMergePoint) {
     ASSERT_GT(beta, beta_daughter_rest)
         << "Test requires beta_parent > beta_daughter_rest";
 
-    double cos_crit = siren::injection::CriticalCosTheta(
+    double cos_crit = siren::math::CriticalCosTheta(
         beta, gamma, p_rest, e_rest, mA);
     ASSERT_GT(cos_crit, -1.0) << "Expected a finite critical angle";
 
@@ -637,7 +654,7 @@ TEST(JacobianBoundary, CriticalAngleMergePoint) {
         double cos_near = cos_crit + eps;
         if (cos_near > 1.0) cos_near = 1.0;
 
-        auto solutions = siren::injection::SolveLabAngle(
+        auto solutions = siren::math::SolveLabAngle(
             beta, gamma, p_rest, e_rest, mA, cos_near);
         int n_valid = 0;
         for (int s = 0; s < 2; ++s) {
@@ -665,17 +682,17 @@ TEST(JacobianBoundary, ForwardBackwardAngles) {
     double mB = 0.5;
     double gamma = 4.0;
     double beta = std::sqrt(1.0 - 1.0 / (gamma * gamma));
-    double p_rest = siren::injection::TwoBodyRestMomentum(M, mA, mB);
-    double e_rest = siren::injection::TwoBodyRestEnergy(M, mA, mB);
+    double p_rest = siren::math::TwoBodyRestMomentum(M, mA, mB);
+    double e_rest = siren::math::TwoBodyRestEnergy(M, mA, mB);
 
     // Forward: cos_theta_rest = +1
     {
-        auto lab = siren::injection::BoostToLab(
+        auto lab = BoostToLab(
             beta, gamma, p_rest, e_rest, 1.0);
         EXPECT_TRUE(std::isfinite(lab.cos_theta_lab));
         EXPECT_TRUE(std::isfinite(lab.p_lab));
 
-        auto solutions = siren::injection::SolveLabAngle(
+        auto solutions = siren::math::SolveLabAngle(
             beta, gamma, p_rest, e_rest, mA, lab.cos_theta_lab);
         bool found_forward = false;
         for (int s = 0; s < 2; ++s) {
@@ -690,12 +707,12 @@ TEST(JacobianBoundary, ForwardBackwardAngles) {
 
     // Backward: cos_theta_rest = -1
     {
-        auto lab = siren::injection::BoostToLab(
+        auto lab = BoostToLab(
             beta, gamma, p_rest, e_rest, -1.0);
         EXPECT_TRUE(std::isfinite(lab.cos_theta_lab));
         EXPECT_TRUE(std::isfinite(lab.p_lab));
 
-        auto solutions = siren::injection::SolveLabAngle(
+        auto solutions = siren::math::SolveLabAngle(
             beta, gamma, p_rest, e_rest, mA, lab.cos_theta_lab);
         bool found_backward = false;
         for (int s = 0; s < 2; ++s) {
@@ -880,11 +897,11 @@ TEST(JacobianAnalytic, KnownRestToLabValue) {
     double gamma = E_parent / M;
     double beta = std::sqrt(1.0 - 1.0 / (gamma * gamma));
 
-    double p_rest = siren::injection::TwoBodyRestMomentum(M, mA, mB);
-    double e_rest = siren::injection::TwoBodyRestEnergy(M, mA, mB);
+    double p_rest = siren::math::TwoBodyRestMomentum(M, mA, mB);
+    double e_rest = siren::math::TwoBodyRestEnergy(M, mA, mB);
 
     double cos_theta_rest = 0.0;
-    auto lab = siren::injection::BoostToLab(
+    auto lab = BoostToLab(
         beta, gamma, p_rest, e_rest, cos_theta_rest);
 
     double p_lab_par_expected = gamma * beta * e_rest;
@@ -900,7 +917,7 @@ TEST(JacobianAnalytic, KnownRestToLabValue) {
     double jac_analytic = gamma * p_rest * dp_factor / (lab.p_lab * lab.p_lab);
 
     // Get the framework Jacobian
-    auto solutions = siren::injection::SolveLabAngle(
+    auto solutions = siren::math::SolveLabAngle(
         beta, gamma, p_rest, e_rest, mA, lab.cos_theta_lab);
 
     bool found = false;
@@ -922,7 +939,7 @@ TEST(JacobianIntegrals, NonTrivialAngularDistributionIntegralAgreement) {
     double m_target = 0.938;
     double E_beam = 3.0;
     double s = m_beam * m_beam + m_target * m_target + 2.0 * m_target * E_beam;
-    double p_CM_sq = siren::injection::Kallen(
+    double p_CM_sq = siren::math::Kallen(
         s, m_beam * m_beam, m_target * m_target) / (4.0 * s);
     ASSERT_GT(p_CM_sq, 0.0);
     double Q2_max = 4.0 * p_CM_sq;
@@ -1024,7 +1041,7 @@ public:
         double p_par_rest = gamma * (p_par_lab - beta * E_A_lab);
         double cos_rest_actual = (p_rest > 0) ? p_par_rest / p_rest : 0.0;
 
-        auto solutions = siren::injection::SolveLabAngle(
+        auto solutions = siren::math::SolveLabAngle(
             beta, gamma, p_rest, E_rest, m_A, cos_theta_lab);
 
         // |dOmega_lab/dOmega_rest| for the correct solution
@@ -1147,7 +1164,7 @@ TEST(AutoConversion, Scatter2to2Q2PlusSolidAngleClosure) {
     double m_target = 1.0;
     double E_lab = 2.0;
     double s = m_beam*m_beam + m_target*m_target + 2.0*m_target*E_lab;
-    double p_CM_sq = siren::injection::Kallen(s, m_beam*m_beam, m_target*m_target) / (4.0 * s);
+    double p_CM_sq = siren::math::Kallen(s, m_beam*m_beam, m_target*m_target) / (4.0 * s);
     double Q2_max = 4.0 * p_CM_sq;
 
 
@@ -1474,7 +1491,7 @@ TEST(ConvertDensityTopology, SolidAngleRestToMandelstamQ2PhiHonorsScatterTopolog
     double m_target = 1.0;
     double E_beam = 2.0;
     double s = m_beam * m_beam + m_target * m_target + 2.0 * m_target * E_beam;
-    double p_cm_sq = siren::injection::Kallen(
+    double p_cm_sq = siren::math::Kallen(
         s, m_beam * m_beam, m_target * m_target) / (4.0 * s);
     ASSERT_GT(p_cm_sq, 0.0);
 

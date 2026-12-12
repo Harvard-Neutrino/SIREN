@@ -2,11 +2,10 @@
 
 #include "PhaseSpaceTestFixtures.h"
 #include "SIREN/math/FourMomentum.h"
-#include "SIREN/math/Kinematics.h"
 #include "SIREN/dataclasses/InteractionRecord.h"
 #include "SIREN/injection/Isotropic2BodyProposal.h"
 #include "SIREN/injection/PhaseSpaceDensity.h"
-#include "SIREN/injection/TwoBodyKinematics.h"
+#include "SIREN/math/TwoBodyKinematics.h"
 #include "SIREN/math/Vector3D.h"
 #include "SIREN/utilities/Errors.h"
 #include "SIREN/utilities/Constants.h"
@@ -163,12 +162,12 @@ TEST(TwoBodyLabAngle, RejectsNaNAndClampsRoundoffAtAngularBoundary) {
     constexpr double other_mass = 0.5;
     constexpr double beta = 0.5;
     const double gamma = 1.0 / std::sqrt(1.0 - beta * beta);
-    const double p_rest = siren::injection::TwoBodyRestMomentum(
+    const double p_rest = siren::math::TwoBodyRestMomentum(
         parent_mass, daughter_mass, other_mass);
-    const double E_rest = siren::injection::TwoBodyRestEnergy(
+    const double E_rest = siren::math::TwoBodyRestEnergy(
         parent_mass, daughter_mass, other_mass);
 
-    auto invalid = siren::injection::SolveLabAngle(
+    auto invalid = siren::math::SolveLabAngle(
         beta, gamma, p_rest, E_rest, daughter_mass,
         std::numeric_limits<double>::quiet_NaN());
     for (auto const & solution : invalid) {
@@ -178,7 +177,7 @@ TEST(TwoBodyLabAngle, RejectsNaNAndClampsRoundoffAtAngularBoundary) {
         EXPECT_TRUE(std::isfinite(solution.jacobian));
     }
 
-    auto rounded = siren::injection::SolveLabAngle(
+    auto rounded = siren::math::SolveLabAngle(
         beta, gamma, p_rest, E_rest, daughter_mass,
         std::nextafter(1.0, 2.0));
     EXPECT_TRUE(rounded[0].valid || rounded[1].valid);
@@ -190,22 +189,15 @@ TEST(TwoBodyLabAngle, RejectsNaNAndClampsRoundoffAtAngularBoundary) {
     }
 }
 
-TEST(SharedKinematics, StableBreakupMomentumBacksInjectionWrapper) {
+TEST(TwoBodyRestMomentum, StaysPositiveJustAboveThreshold) {
     constexpr double mass_a = 0.001;
     constexpr double mass_b = 300.0;
     const double parent_mass = mass_a + mass_b + 1e-10;
-    double canonical = siren::math::TwoBodyRestMomentum(
+    double momentum = siren::math::TwoBodyRestMomentum(
         parent_mass, mass_a, mass_b);
 
-    EXPECT_TRUE(std::isfinite(canonical));
-    EXPECT_GT(canonical, 0.0);
-    EXPECT_DOUBLE_EQ(
-        siren::injection::TwoBodyRestMomentum(
-            parent_mass, mass_a, mass_b),
-        canonical);
-    EXPECT_DOUBLE_EQ(
-        siren::injection::Kallen(7.0, 2.0, 1.0),
-        siren::math::Kallen(7.0, 2.0, 1.0));
+    EXPECT_TRUE(std::isfinite(momentum));
+    EXPECT_GT(momentum, 0.0);
     EXPECT_DOUBLE_EQ(
         siren::math::TwoBodyRestMomentum(
             mass_a + mass_b, mass_a, mass_b),

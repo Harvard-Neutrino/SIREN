@@ -1,10 +1,10 @@
 #include "SIREN/injection/PhaseSpaceDensity.h"
 
-#include "OnShellDecayKinematics.h"
+#include "OnShellParent.h"
 
 #include "SIREN/dataclasses/InteractionRecord.h"
 #include "SIREN/injection/PhaseSpaceJacobian.h"
-#include "TwoBodyKinematicsDetail.h"
+#include "SIREN/math/TwoBodyKinematics.h"
 #include "SIREN/utilities/Errors.h"
 
 #include <algorithm>
@@ -111,8 +111,8 @@ double ConvertPhaseSpaceDensity(
         double M = record.primary_mass;
         double m_A = record.secondary_masses[daughter_index];
         double m_B = record.secondary_masses[other_index];
-        double p_rest = TwoBodyRestMomentum(M, m_A, m_B);
-        double E_rest = TwoBodyRestEnergy(M, m_A, m_B);
+        double p_rest = siren::math::TwoBodyRestMomentum(M, m_A, m_B);
+        double E_rest = siren::math::TwoBodyRestEnergy(M, m_A, m_B);
 
         if (!detail::OnShellParentValid(record))
             ThrowUnconvertible("invalid on-shell two-body decay parent", from, to, topology);
@@ -148,7 +148,7 @@ double ConvertPhaseSpaceDensity(
         if (!std::isfinite(daughter_momentum[0]))
             ThrowUnconvertible("daughter energy must be finite", from, to, topology);
 
-        auto solutions = detail::SolveLabAngleFromMomenta(
+        auto solutions = siren::math::SolveLabAngleFromMomenta(
             beta_parent, gamma_parent, p_rest, E_rest, m_A,
             {px, py, pz}, {px_A, py_A, pz_A});
 

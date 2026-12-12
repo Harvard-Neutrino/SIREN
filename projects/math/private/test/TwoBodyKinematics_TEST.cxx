@@ -1,10 +1,32 @@
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 
-#include "SIREN/injection/TwoBodyKinematics.h"
+#include "SIREN/math/TwoBodyKinematics.h"
 
-using namespace siren::injection;
+using namespace siren::math;
+
+namespace {
+
+// Daughter emitted at cos_theta_rest to the parent direction, boosted to the
+// laboratory with the textbook formulas. Independent of SolveLabAngle.
+struct LabFrameResult {
+    double cos_theta_lab;
+    double p_lab;
+    double E_lab;
+};
+
+LabFrameResult BoostToLab(double beta, double gamma, double p_rest, double E_rest,
+                          double cos_theta_rest) {
+    double p_parallel = gamma * (p_rest * cos_theta_rest + beta * E_rest);
+    double p_perp = p_rest * std::sqrt(std::max(0.0, 1.0 - cos_theta_rest * cos_theta_rest));
+    double p_lab = std::hypot(p_parallel, p_perp);
+    return {p_lab > 0.0 ? p_parallel / p_lab : 1.0, p_lab,
+            gamma * (E_rest + beta * p_rest * cos_theta_rest)};
+}
+
+} // namespace
 
 // Physical constants (GeV)
 static const double M_N4 = 0.140;     // HNL mass

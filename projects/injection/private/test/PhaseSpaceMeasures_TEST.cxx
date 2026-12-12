@@ -12,7 +12,7 @@
 #include "SIREN/injection/PhaseSpaceJacobian.h"
 #include "SIREN/injection/PhysicalProposals.h"
 #include "SIREN/injection/Process.h"
-#include "SIREN/injection/TwoBodyKinematics.h"
+#include "SIREN/math/TwoBodyKinematics.h"
 #include "SIREN/injection/FinalStateProbability.h"
 #include "SIREN/injection/Weighter.h"
 #include "SIREN/interactions/CrossSection.h"
@@ -69,15 +69,15 @@ InteractionRecord BoostedAsymmetricTwoBodyDecayRecord() {
     double beta = std::sqrt(1.0 - 1.0 / (gamma * gamma));
     constexpr double daughter_1_cos_rest = 0.35;
 
-    double p_rest = siren::injection::TwoBodyRestMomentum(
+    double p_rest = siren::math::TwoBodyRestMomentum(
         parent_mass, daughter_1_mass, daughter_0_mass);
     double sin_rest = std::sqrt(
         1.0 - daughter_1_cos_rest * daughter_1_cos_rest);
     double px_1_rest = p_rest * sin_rest;
     double pz_1_rest = p_rest * daughter_1_cos_rest;
-    double E_1_rest = siren::injection::TwoBodyRestEnergy(
+    double E_1_rest = siren::math::TwoBodyRestEnergy(
         parent_mass, daughter_1_mass, daughter_0_mass);
-    double E_0_rest = siren::injection::TwoBodyRestEnergy(
+    double E_0_rest = siren::math::TwoBodyRestEnergy(
         parent_mass, daughter_0_mass, daughter_1_mass);
 
     auto boost = [beta](double E_rest, double px_rest, double pz_rest) {
@@ -115,9 +115,9 @@ double DecayLabJacobian(
     double gamma = parent_E / record.primary_mass;
     double daughter_mass = record.secondary_masses[daughter_index];
     double other_mass = record.secondary_masses[other_index];
-    double p_rest = siren::injection::TwoBodyRestMomentum(
+    double p_rest = siren::math::TwoBodyRestMomentum(
         record.primary_mass, daughter_mass, other_mass);
-    double E_rest = siren::injection::TwoBodyRestEnergy(
+    double E_rest = siren::math::TwoBodyRestEnergy(
         record.primary_mass, daughter_mass, other_mass);
     auto const & momentum = record.secondary_momenta[daughter_index];
     double p_lab = std::sqrt(
@@ -126,7 +126,7 @@ double DecayLabJacobian(
         momentum[3] * momentum[3]);
     double cos_lab = momentum[3] / p_lab;
 
-    auto solutions = siren::injection::SolveLabAngle(
+    auto solutions = siren::math::SolveLabAngle(
         beta, gamma, p_rest, E_rest, daughter_mass, cos_lab);
     double best_jacobian = 0.0;
     double best_distance = std::numeric_limits<double>::infinity();
@@ -915,9 +915,9 @@ TEST(ScatteringMeasureConversion, UsesIncomingAndOutgoingCmMomenta) {
     constexpr double m_outgoing = 2.0;
     constexpr double m_recoil = 0.75;
 
-    double p_in_sq = siren::injection::Kallen(
+    double p_in_sq = siren::math::Kallen(
         s, m_beam * m_beam, m_target * m_target) / (4.0 * s);
-    double p_out_sq = siren::injection::Kallen(
+    double p_out_sq = siren::math::Kallen(
         s, m_outgoing * m_outgoing, m_recoil * m_recoil) / (4.0 * s);
     double expected = 2.0 * std::sqrt(p_in_sq * p_out_sq);
 

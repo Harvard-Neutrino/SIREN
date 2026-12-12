@@ -1,6 +1,6 @@
 #pragma once
-#ifndef SIREN_Injection_OnShellDecayKinematics_H
-#define SIREN_Injection_OnShellDecayKinematics_H
+#ifndef SIREN_Injection_OnShellParent_H
+#define SIREN_Injection_OnShellParent_H
 
 #include <cmath>
 
@@ -48,4 +48,4 @@ inline void RequireOnShellParent(siren::dataclasses::InteractionRecord const & r
 } // namespace injection
 } // namespace siren
 
-#endif // SIREN_Injection_OnShellDecayKinematics_H
+#endif // SIREN_Injection_OnShellParent_H

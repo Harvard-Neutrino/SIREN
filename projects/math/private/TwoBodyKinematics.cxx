@@ -1,11 +1,11 @@
-#include "TwoBodyKinematicsDetail.h"
+#include "SIREN/math/TwoBodyKinematics.h"
 
 #include <cmath>
 #include <algorithm>
 #include <limits>
 
 namespace siren {
-namespace injection {
+namespace math {
 
 namespace {
 std::array<TwoBodyLabSolution, 2> SolveLabAngleWithComplement(
@@ -102,7 +102,7 @@ std::array<TwoBodyLabSolution, 2> SolveLabAngle(
                                        std::max(0.0, 1.0 - std::abs(cosine)));
 }
 
-std::array<TwoBodyLabSolution, 2> detail::SolveLabAngleFromMomenta(
+std::array<TwoBodyLabSolution, 2> SolveLabAngleFromMomenta(
     double beta, double gamma, double p_rest, double E_rest, double mass,
     std::array<double, 3> parent, std::array<double, 3> daughter)
 {
@@ -168,35 +168,5 @@ double CriticalCosTheta(
     return std::clamp(cos_critical, -1.0, 1.0);
 }
 
-LabFrameResult BoostToLab(
-    double beta,
-    double gamma,
-    double p_rest,
-    double E_rest,
-    double cos_theta_rest)
-{
-    LabFrameResult result;
-
-    // Parallel and perpendicular components in rest frame
-    double p_parallel = p_rest * cos_theta_rest;
-    double sin_theta_rest = std::sqrt(std::max(0.0, 1.0 - cos_theta_rest * cos_theta_rest));
-    double p_perp = p_rest * sin_theta_rest;
-
-    // Boost: p_lab_parallel = gamma * (p_parallel + beta * E_rest)
-    double p_lab_parallel = gamma * (p_parallel + beta * E_rest);
-    double p_lab_perp = p_perp;
-
-    result.p_lab = std::sqrt(p_lab_parallel * p_lab_parallel + p_lab_perp * p_lab_perp);
-    result.E_lab = gamma * (E_rest + beta * p_parallel);
-
-    if (result.p_lab > 0) {
-        result.cos_theta_lab = p_lab_parallel / result.p_lab;
-    } else {
-        result.cos_theta_lab = 1.0;
-    }
-
-    return result;
-}
-
-} // namespace injection
+} // namespace math
 } // namespace siren
