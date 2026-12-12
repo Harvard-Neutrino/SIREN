@@ -138,7 +138,7 @@ static void RecordMixtureDiagnostics(VertexWeightFactors & factors,
         auto proposal = inj_process->GetFinalStateProposal(record.signature);
         factors.proposal_convention = proposal->Convention();
         if(!evaluate_densities) {
-            factors.flags.push_back("proposal densities not evaluated (no usable proposal)");
+            factors.flags.push_back("proposal densities not evaluated: this injector does not contribute");
             return;
         }
         // A mixture reports each of its proposals, any other proposal itself.
@@ -315,9 +315,13 @@ EventWeightBreakdown Weighter::PoolEventWeight(
             breakdown.vertices.back().flags.push_back("injector has made no attempts");
         }
         if(generation == 0.0 || invalid_generation_density || attempts == 0) {
+            std::string const reason = invalid_generation_density
+                ? "the generation density is unusable"
+                : generation == 0.0 ? "this injector cannot produce the event"
+                : "this injector has made no attempts";
             for(std::size_t v = first_vertex; v < breakdown.vertices.size(); ++v) {
                 auto & factors = breakdown.vertices[v];
-                factors.flags.push_back("physical factors not evaluated (no usable proposal)");
+                factors.flags.push_back("physical factors not evaluated: " + reason);
                 if(with_diagnostics)
                     RecordVertexDiagnostics(idx, tree.tree[v - first_vertex], factors, false);
             }
@@ -420,7 +424,7 @@ std::string VertexWeightFactors::Print() const {
         std::vector<std::vector<std::string>> rows;
         for(WeightTerm const & term : terms)
             rows.push_back({term.name, number(term.value),
-                            term.unit.empty() ? "[unit not declared]" : term.unit});
+                            !term.value ? "" : term.unit.empty() ? "[unit not declared]" : term.unit});
         return rows;
     };
     std::string const weighting_unit = PhaseSpaceDensityUnit(weighting_convention.measure);
