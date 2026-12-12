@@ -177,41 +177,6 @@ struct PhaseSpaceConvention {
     }
 };
 
-// ------------------------------------------------------------------ //
-//  Azimuth-integrated and explicit-azimuth measures                   //
-// ------------------------------------------------------------------ //
-
-// True when the measure carries the azimuth as an explicit coordinate
-// (the solid angles and the *Phi scattering measures).
-bool MeasureHasExplicitAzimuth(PhaseSpaceMeasure const & measure);
-
-// True when the measure integrates the azimuth with a declared uniform
-// conditional (CosThetaRest, MandelstamQ2, FixedMassY, BjorkenXY,
-// MandelstamQ2Y).
-bool MeasureIntegratesAzimuth(PhaseSpaceMeasure const & measure);
-
-// The explicit-azimuth partner of an azimuth-integrated measure
-// (CosThetaRest -> SolidAngleRest, MandelstamQ2 -> MandelstamQ2Phi and so
-// on). Identity for every other measure.
-PhaseSpaceMeasure MeasureWithExplicitAzimuth(PhaseSpaceMeasure const & measure);
-
-// ------------------------------------------------------------------ //
-//  Convertibility                                                     //
-// ------------------------------------------------------------------ //
-
-// Measures in the same group of a topology are related by a known change of
-// variables. -1 means the measure has no conversions in that topology.
-int MeasureConvertibilityGroup(PhaseSpaceTopology topology,
-                               PhaseSpaceMeasure const & measure);
-
-// Return whether a density in `from` can be evaluated pointwise in `to`.
-// This is intentionally directional: an azimuth-integrated density has a
-// declared uniform lift to an explicit-azimuth density, while a general joint
-// density cannot be marginalized by a pointwise conversion.
-bool PhaseSpaceDensityConvertible(PhaseSpaceTopology topology,
-                                  PhaseSpaceMeasure const & from,
-                                  PhaseSpaceMeasure const & to);
-
 } // namespace dataclasses
 } // namespace siren
 

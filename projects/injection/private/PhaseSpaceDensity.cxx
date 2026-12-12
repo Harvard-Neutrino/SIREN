@@ -1,9 +1,9 @@
 #include "SIREN/injection/PhaseSpaceDensity.h"
 
 #include "OnShellParent.h"
+#include "PhaseSpaceJacobian.h"
 
 #include "SIREN/dataclasses/InteractionRecord.h"
-#include "SIREN/injection/PhaseSpaceJacobian.h"
 #include "SIREN/math/TwoBodyKinematics.h"
 #include "SIREN/utilities/Errors.h"
 
@@ -20,8 +20,140 @@ using siren::dataclasses::PhaseSpaceMeasure;
 using siren::dataclasses::PhaseSpaceTopology;
 using siren::dataclasses::PhaseSpaceMeasureName;
 using siren::dataclasses::PhaseSpaceTopologyName;
-using siren::dataclasses::PhaseSpaceDensityConvertible;
 using MType = PhaseSpaceMeasure::Type;
+
+// ================================================================ //
+//  Table of allowed conversions                                      //
+// ================================================================ //
+
+int MeasureConvertibilityGroup(PhaseSpaceTopology topology,
+                               PhaseSpaceMeasure const & measure)
+{
+    using T = PhaseSpaceMeasure::Type;
+    if (measure.type == T::Unspecified) return -1;
+
+    switch (topology) {
+
+    case PhaseSpaceTopology::Decay2Body:
+        switch (measure.type) {
+            case T::CosThetaRest:
+            case T::SolidAngleRest:
+            case T::SolidAngleLab:
+                return 0;
+            default: return -1;
+        }
+
+    case PhaseSpaceTopology::Decay3Body:
+        switch (measure.type) {
+            case T::Recursive2Body:
+            case T::DalitzPair:
+            case T::HelicityAngles:
+                return 0;
+            case T::SolidAngleRest:
+                return 1;
+            default: return -1;
+        }
+
+    case PhaseSpaceTopology::DecayNBody:
+        switch (measure.type) {
+            case T::SolidAngleRest:
+                return 0;
+            default: return -1;
+        }
+
+    case PhaseSpaceTopology::Scatter2to2:
+        // SolidAngleLab is excluded: ConvertPhaseSpaceDensity implements the
+        // rest<->lab boost only for Decay2Body, so listing it here would
+        // promise an auto-conversion that throws at evaluation time.
+        switch (measure.type) {
+            case T::SolidAngleRest:
+            case T::MandelstamQ2:
+            case T::MandelstamQ2Phi:
+            case T::FixedMassY:
+            case T::FixedMassYPhi:
+                return 0;
+            case T::BjorkenXY:
+            case T::BjorkenXYPhi:
+            case T::MandelstamQ2Y:
+            case T::MandelstamQ2YPhi:
+                return 1;
+            default: return -1;
+        }
+
+    case PhaseSpaceTopology::Scatter2to3:
+        switch (measure.type) {
+            case T::Recursive2Body:
+            case T::DalitzPair:
+                return 0;
+            case T::SolidAngleRest:
+                return 1;
+            default: return -1;
+        }
+
+    case PhaseSpaceTopology::Unspecified:
+        return -1;
+    }
+    return -1;
+}
+
+bool MeasureHasExplicitAzimuth(PhaseSpaceMeasure const & measure) {
+    using T = PhaseSpaceMeasure::Type;
+    switch (measure.type) {
+        case T::SolidAngleRest:
+        case T::SolidAngleLab:
+        case T::MandelstamQ2Phi:
+        case T::FixedMassYPhi:
+        case T::BjorkenXYPhi:
+        case T::MandelstamQ2YPhi:
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool MeasureIntegratesAzimuth(PhaseSpaceMeasure const & measure) {
+    using T = PhaseSpaceMeasure::Type;
+    switch (measure.type) {
+        case T::CosThetaRest:
+        case T::MandelstamQ2:
+        case T::FixedMassY:
+        case T::BjorkenXY:
+        case T::MandelstamQ2Y:
+            return true;
+        default:
+            return false;
+    }
+}
+
+PhaseSpaceMeasure MeasureWithExplicitAzimuth(PhaseSpaceMeasure const & measure) {
+    using T = PhaseSpaceMeasure::Type;
+    switch (measure.type) {
+        case T::CosThetaRest: return PhaseSpaceMeasure::SolidAngleRest();
+        case T::MandelstamQ2:  return PhaseSpaceMeasure::MandelstamQ2Phi();
+        case T::FixedMassY:    return PhaseSpaceMeasure::FixedMassYPhi();
+        case T::BjorkenXY:     return PhaseSpaceMeasure::BjorkenXYPhi();
+        case T::MandelstamQ2Y: return PhaseSpaceMeasure::MandelstamQ2YPhi();
+        default:               return measure;
+    }
+}
+
+bool PhaseSpaceDensityConvertible(PhaseSpaceTopology topology,
+                                  PhaseSpaceMeasure const & from,
+                                  PhaseSpaceMeasure const & to)
+{
+    if (from == to) return true;
+
+    int from_family = MeasureConvertibilityGroup(topology, from);
+    int to_family = MeasureConvertibilityGroup(topology, to);
+    if (from_family < 0 || from_family != to_family) return false;
+
+    // A pointwise conversion can lift a declared-uniform azimuth but never
+    // integrate an explicit one.
+    if (MeasureHasExplicitAzimuth(from) && MeasureIntegratesAzimuth(to)) {
+        return false;
+    }
+    return true;
+}
 
 // ================================================================ //
 //  Measure conversion (density Jacobians)                            //
@@ -183,10 +315,6 @@ double ConvertPhaseSpaceDensity(
     // ---- Scatter2to2 conversions ----
 
     if (topology == PhaseSpaceTopology::Scatter2to2) {
-        using siren::dataclasses::MeasureHasExplicitAzimuth;
-        using siren::dataclasses::MeasureIntegratesAzimuth;
-        using siren::dataclasses::MeasureWithExplicitAzimuth;
-
         if (MeasureHasExplicitAzimuth(from) &&
             MeasureIntegratesAzimuth(to)) {
             ThrowUnconvertible(

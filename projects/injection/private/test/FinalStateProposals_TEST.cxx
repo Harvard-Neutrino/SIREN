@@ -7,7 +7,7 @@
 #include "SIREN/injection/Isotropic2BodyProposal.h"
 #include "SIREN/injection/FinalStateProposal.h"
 #include "SIREN/injection/PhaseSpaceDensity.h"
-#include "SIREN/injection/PhaseSpaceJacobian.h"
+#include "../PhaseSpaceJacobian.h"
 #include "SIREN/injection/PhysicalProposals.h"
 #include "SIREN/math/TwoBodyKinematics.h"
 #include "SIREN/interactions/Decay.h"
@@ -733,7 +733,7 @@ TEST(JacobianBoundary, ForwardBackwardAngles) {
 TEST(ConvertibilityGroups, ExhaustiveTable) {
     using siren::dataclasses::PhaseSpaceTopology;
     using siren::dataclasses::PhaseSpaceMeasure;
-    using siren::dataclasses::MeasureConvertibilityGroup;
+    using siren::injection::MeasureConvertibilityGroup;
 
     // Decay2Body
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Decay2Body,
@@ -861,7 +861,7 @@ TEST(ConvertibilityGroups, ExhaustiveTable) {
 TEST(ConvertibilityGroups, DensityConversionIsDirectional) {
     using siren::dataclasses::PhaseSpaceTopology;
     using siren::dataclasses::PhaseSpaceMeasure;
-    using siren::dataclasses::PhaseSpaceDensityConvertible;
+    using siren::injection::PhaseSpaceDensityConvertible;
 
     EXPECT_TRUE(PhaseSpaceDensityConvertible(
         PhaseSpaceTopology::Scatter2to2,
@@ -1298,7 +1298,7 @@ TEST(AutoConversion, CrossFactorizationRecursive2Body) {
     PhaseSpaceMeasure meas_B = PhaseSpaceMeasure::Recursive2Body(2, 0, 1);
 
     EXPECT_NE(meas_A, meas_B);
-    EXPECT_TRUE(PhaseSpaceDensityConvertible(
+    EXPECT_TRUE(siren::injection::PhaseSpaceDensityConvertible(
         PhaseSpaceTopology::Decay3Body, meas_A, meas_B));
 
 

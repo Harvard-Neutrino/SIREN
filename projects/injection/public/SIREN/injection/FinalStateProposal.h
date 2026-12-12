@@ -34,8 +34,6 @@ using PhaseSpaceMeasure = siren::dataclasses::PhaseSpaceMeasure;
 using PhaseSpaceConvention = siren::dataclasses::PhaseSpaceConvention;
 using siren::dataclasses::PhaseSpaceTopologyName;
 using siren::dataclasses::PhaseSpaceMeasureName;
-using siren::dataclasses::MeasureConvertibilityGroup;
-using siren::dataclasses::PhaseSpaceDensityConvertible;
 
 // A distribution from which the injector draws the final state of one
 // signature. Sample() fills the secondary momenta of the record, and Density()

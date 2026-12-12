@@ -9,7 +9,7 @@
 #include "SIREN/injection/Isotropic2BodyProposal.h"
 #include "SIREN/injection/FinalStateProposal.h"
 #include "SIREN/injection/PhaseSpaceDensity.h"
-#include "SIREN/injection/PhaseSpaceJacobian.h"
+#include "../PhaseSpaceJacobian.h"
 #include "SIREN/injection/PhysicalProposals.h"
 #include "SIREN/injection/Process.h"
 #include "SIREN/math/TwoBodyKinematics.h"
@@ -31,6 +31,7 @@
 #include <set>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -447,9 +448,9 @@ TEST(InteractionMeasureDeclaration, UndeclaredMeasuresAreUnspecified) {
 }
 
 TEST(AzimuthTaxonomy, PredicatesAndCompletionsAgree) {
-    using siren::dataclasses::MeasureHasExplicitAzimuth;
-    using siren::dataclasses::MeasureIntegratesAzimuth;
-    using siren::dataclasses::MeasureWithExplicitAzimuth;
+    using siren::injection::MeasureHasExplicitAzimuth;
+    using siren::injection::MeasureIntegratesAzimuth;
+    using siren::injection::MeasureWithExplicitAzimuth;
 
     std::pair<PhaseSpaceMeasure, PhaseSpaceMeasure> lifts[] = {
         {PhaseSpaceMeasure::MandelstamQ2(), PhaseSpaceMeasure::MandelstamQ2Phi()},
@@ -473,7 +474,7 @@ TEST(AzimuthTaxonomy, PredicatesAndCompletionsAgree) {
         EXPECT_TRUE(MeasureHasExplicitAzimuth(solid_angle));
         EXPECT_FALSE(MeasureIntegratesAzimuth(solid_angle));
         EXPECT_EQ(MeasureWithExplicitAzimuth(solid_angle), solid_angle);
-        EXPECT_FALSE(siren::dataclasses::PhaseSpaceDensityConvertible(
+        EXPECT_FALSE(siren::injection::PhaseSpaceDensityConvertible(
             PhaseSpaceTopology::Decay2Body, solid_angle, PhaseSpaceMeasure::CosThetaRest()));
     }
     EXPECT_FALSE(MeasureHasExplicitAzimuth(PhaseSpaceMeasure::Unspecified()));
@@ -1082,6 +1083,96 @@ TEST(CoreMixture, InvalidComponentCannotBeMaskedByPositivePeer) {
     EXPECT_THROW(MixtureProposal({nullptr}), siren::utilities::ConfigurationError);
     EXPECT_THROW(MixtureProposal({std::make_shared<ConstantProposal>(),
         std::make_shared<ConstantProposal>()}, {1e308, 1e308}), siren::utilities::ConfigurationError);
+}
+
+// Every pair of measures that the table of allowed conversions accepts must
+// have a formula in ConvertPhaseSpaceDensity. The records hold physical
+// kinematics, so each conversion must return a finite positive density.
+TEST(ConversionTable, EveryAllowedPairConverts) {
+    using siren::injection::ConvertPhaseSpaceDensity;
+    using siren::injection::PhaseSpaceDensityConvertible;
+
+    // Scatter2to2: massless beam of 10 GeV on a 1 GeV target at rest.
+    InteractionRecord scatter_2to2 = ScatteringRecord(10.0, 1.0, 0.1, 1.2);
+    scatter_2to2.interaction_parameters["bjorken_y"] = 0.3;
+
+    // Scatter2to3: the three-body state of the decay record, boosted along z
+    // from the centre-of-mass frame of a massless beam and a 1 GeV target.
+    InteractionRecord scatter_2to3 = AsymmetricThreeBodyDecayRecord();
+    {
+        double sqrt_s = scatter_2to3.primary_mass;
+        double target_mass = 1.0;
+        double beam_energy =
+            (sqrt_s * sqrt_s - target_mass * target_mass) / (2.0 * target_mass);
+        double gamma = (beam_energy + target_mass) / sqrt_s;
+        double beta = beam_energy / (beam_energy + target_mass);
+        for (auto & momentum : scatter_2to3.secondary_momenta) {
+            double energy = momentum[0];
+            double pz = momentum[3];
+            momentum[0] = gamma * (energy + beta * pz);
+            momentum[3] = gamma * (pz + beta * energy);
+        }
+        scatter_2to3.primary_mass = 0.0;
+        scatter_2to3.primary_momentum = {beam_energy, 0.0, 0.0, beam_energy};
+        scatter_2to3.target_mass = target_mass;
+    }
+
+    std::vector<std::pair<PhaseSpaceTopology, InteractionRecord>> cases = {
+        {PhaseSpaceTopology::Decay2Body, BoostedAsymmetricTwoBodyDecayRecord()},
+        {PhaseSpaceTopology::Decay3Body, AsymmetricThreeBodyDecayRecord()},
+        {PhaseSpaceTopology::DecayNBody, AsymmetricThreeBodyDecayRecord()},
+        {PhaseSpaceTopology::Scatter2to2, scatter_2to2},
+        {PhaseSpaceTopology::Scatter2to3, scatter_2to3},
+        {PhaseSpaceTopology::Unspecified, TwoBodyDecayRecord()},
+    };
+
+    // Every measure type, with two index choices where the indices matter.
+    std::vector<PhaseSpaceMeasure> measures = {
+        PhaseSpaceMeasure::CosThetaRest(),
+        PhaseSpaceMeasure::SolidAngleRest(),
+        PhaseSpaceMeasure::SolidAngleLab(0),
+        PhaseSpaceMeasure::SolidAngleLab(1),
+        PhaseSpaceMeasure::Recursive2Body(0, 1, 2),
+        PhaseSpaceMeasure::Recursive2Body(1, 0, 2),
+        PhaseSpaceMeasure::DalitzPair(0, 1, 2),
+        PhaseSpaceMeasure::DalitzPair(1, 0, 2),
+        PhaseSpaceMeasure::HelicityAngles(0, 1, 2),
+        PhaseSpaceMeasure::HelicityAngles(1, 0, 2),
+        PhaseSpaceMeasure::MandelstamQ2(),
+        PhaseSpaceMeasure::MandelstamQ2Phi(),
+        PhaseSpaceMeasure::FixedMassY(),
+        PhaseSpaceMeasure::FixedMassYPhi(),
+        PhaseSpaceMeasure::BjorkenXY(),
+        PhaseSpaceMeasure::BjorkenXYPhi(),
+        PhaseSpaceMeasure::MandelstamQ2Y(),
+        PhaseSpaceMeasure::MandelstamQ2YPhi(),
+        PhaseSpaceMeasure::Unspecified(),
+    };
+
+    int allowed_pairs = 0;
+    for (auto const & topology_and_record : cases) {
+        PhaseSpaceTopology topology = topology_and_record.first;
+        InteractionRecord const & record = topology_and_record.second;
+        for (auto const & from : measures) {
+            for (auto const & to : measures) {
+                if (!PhaseSpaceDensityConvertible(topology, from, to)) continue;
+                ++allowed_pairs;
+                SCOPED_TRACE(
+                    siren::dataclasses::PhaseSpaceTopologyName(topology)
+                    + ": " + siren::dataclasses::PhaseSpaceMeasureName(from)
+                    + "[" + std::to_string(from.spectator) + "] -> "
+                    + siren::dataclasses::PhaseSpaceMeasureName(to)
+                    + "[" + std::to_string(to.spectator) + "]");
+                double converted = 0.0;
+                EXPECT_NO_THROW(converted = ConvertPhaseSpaceDensity(
+                    1.0, from, to, topology, record));
+                EXPECT_TRUE(std::isfinite(converted));
+                EXPECT_GT(converted, 0.0);
+            }
+        }
+    }
+    // The diagonal alone gives 19 pairs for each of the six topologies.
+    EXPECT_GT(allowed_pairs, 6 * 19);
 }
 
 TEST(CoreMeasure, RestCosThetaLiftsUniformAzimuthButCannotMarginalize) {
