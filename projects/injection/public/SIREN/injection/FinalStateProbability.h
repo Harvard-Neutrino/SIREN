@@ -16,7 +16,6 @@ namespace injection {
 
 class PhysicalProcess;
 class InjectionProcess;
-class FinalStateProposal;
 
 using PhaseSpaceConvention = siren::dataclasses::PhaseSpaceConvention;
 
@@ -33,7 +32,7 @@ PhaseSpaceConvention PhysicalFinalStateConvention(
 // interaction models. It does not depend on the weighting mode. The result is
 // zero if no candidate has an interaction density at the vertex, because the
 // event cannot occur there.
-double PhysicalFinalStateProbability(
+double PhysicalSignatureAndFinalStateProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     PhysicalProcess const & process,
     siren::dataclasses::InteractionRecord const & record,
@@ -55,7 +54,7 @@ PhaseSpaceConvention GenerationFinalStateConvention(
 // injector draws its candidate that way in every weighting mode. The result
 // is zero if no candidate has an interaction density there, since the
 // injector fails at such a vertex.
-double GenerationFinalStateProbability(
+double GenerationSignatureAndFinalStateProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     InjectionProcess const & process,
     siren::dataclasses::InteractionRecord const & record,
@@ -67,13 +66,6 @@ double SignatureAndFinalStateProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record);
-
-// The same, with the density taken from a proposal.
-double SignatureAndFinalStateProbabilityWithProposal(
-    std::shared_ptr<siren::detector::DetectorModel const> detector_model,
-    std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
-    siren::dataclasses::InteractionRecord const & record,
-    FinalStateProposal const & proposal);
 
 // P(signature): the interaction density of the candidates with the record's
 // signature over that of all candidates at the vertex. Zero if no candidate

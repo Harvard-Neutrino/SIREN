@@ -313,7 +313,7 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
             physical_probability *= probability;
         }
     }
-    physical_probability *= PhysicalFinalStateProbability(
+    physical_probability *= PhysicalSignatureAndFinalStateProbability(
         detector_model, *phys_process, record, convention);
     if(physical_probability < 0.0 || !std::isfinite(physical_probability))
         return physical_probability;
@@ -352,7 +352,7 @@ double ProcessWeighter<ProcessType>::GenerationProbability(
         siren::dataclasses::InteractionTreeDatum const & datum,
         PhaseSpaceConvention const & convention) const {
 
-    double gen_probability = GenerationFinalStateProbability(
+    double gen_probability = GenerationSignatureAndFinalStateProbability(
         detector_model, *inj_process, datum.record, convention);
     if(gen_probability < 0.0 || !std::isfinite(gen_probability))
         return gen_probability;
@@ -396,7 +396,7 @@ void ProcessWeighter<ProcessType>::ListWeightTerms(
     bool const shared_left_out = SharedDistributionsApply();
 
     auto & generation = factors.generation_terms;
-    generation.push_back({final_state_name, GenerationFinalStateProbability(
+    generation.push_back({final_state_name, GenerationSignatureAndFinalStateProbability(
         detector_model, *inj_process, record, convention), final_state_unit});
     for(auto const & distribution : unique_gen_distributions)
         generation.push_back({distribution->Name(), distribution->GenerationProbability(
@@ -410,7 +410,7 @@ void ProcessWeighter<ProcessType>::ListWeightTerms(
     auto & physical = factors.physical_terms;
     physical.push_back({"interaction probability, 1 - exp(-tau)", factors.interaction_prob, "[1]"});
     physical.push_back({"vertex position along the path", factors.position_prob, "per dl [m^-1]"});
-    physical.push_back({final_state_name, PhysicalFinalStateProbability(
+    physical.push_back({final_state_name, PhysicalSignatureAndFinalStateProbability(
         detector_model, *phys_process, record, convention), final_state_unit});
     for(auto const & distribution : unique_phys_distributions)
         physical.push_back({distribution->Name(), distribution->PhysicalDensity(

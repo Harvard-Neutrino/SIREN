@@ -678,7 +678,7 @@ TEST(ConcreteInteractionSelection, PhysicalFactorIsDensityWeightedMeanInBothMode
             process.SetWeightingMode(
                 fixed ? siren::injection::VertexWeightingMode::Fixed()
                       : siren::injection::VertexWeightingMode::Propagated());
-            double density = siren::injection::PhysicalFinalStateProbability(
+            double density = siren::injection::PhysicalSignatureAndFinalStateProbability(
                 detector, process, record,
                 siren::injection::PhaseSpaceConvention{
                     PhaseSpaceTopology::Decay2Body,
@@ -718,7 +718,7 @@ TEST(ConcreteInteractionSelection, SignatureWithoutCandidateGivesZero) {
             fixed ? siren::injection::VertexWeightingMode::Fixed()
                   : siren::injection::VertexWeightingMode::Propagated());
         EXPECT_DOUBLE_EQ(
-            siren::injection::GenerationFinalStateProbability(
+            siren::injection::GenerationSignatureAndFinalStateProbability(
                 detector, process, record, proposal->Convention()),
             0.0) << (fixed ? "fixed" : "propagated");
     }
@@ -751,7 +751,7 @@ TEST(ConcreteInteractionSelection, FinalStateFactorsAreZeroWithoutAnyCandidate) 
             fixed ? siren::injection::VertexWeightingMode::Fixed()
                   : siren::injection::VertexWeightingMode::Propagated());
         EXPECT_DOUBLE_EQ(
-            siren::injection::GenerationFinalStateProbability(
+            siren::injection::GenerationSignatureAndFinalStateProbability(
                 detector, process, record, proposal->Convention()),
             0.0) << (fixed ? "fixed" : "propagated");
 
@@ -759,7 +759,7 @@ TEST(ConcreteInteractionSelection, FinalStateFactorsAreZeroWithoutAnyCandidate) 
             siren::dataclasses::ParticleType::NuMu, interactions);
         physical.SetWeightingMode(process.GetWeightingMode());
         EXPECT_DOUBLE_EQ(
-            siren::injection::PhysicalFinalStateProbability(
+            siren::injection::PhysicalSignatureAndFinalStateProbability(
                 detector, physical, record,
                 siren::injection::PhysicalFinalStateConvention(physical, record)),
             0.0) << (fixed ? "fixed" : "propagated");

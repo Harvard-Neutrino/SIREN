@@ -1119,7 +1119,7 @@ TEST(WeightingConvention, LiftsNaturalFixedMassYIntoJointProposalMeasure) {
     // P(signature) = 1/2. Its density is 1 per unit y, which is 1 / (2 pi)
     // per unit y and phi.
     EXPECT_NEAR(
-        siren::injection::PhysicalFinalStateProbability(
+        siren::injection::PhysicalSignatureAndFinalStateProbability(
             detector, process, record, joint_convention),
         0.5 / (2.0 * M_PI), 1e-14);
 }

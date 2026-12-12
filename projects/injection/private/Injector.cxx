@@ -472,7 +472,7 @@ double Injector::SecondaryGenerationProbability(std::shared_ptr<siren::dataclass
         double prob = dist->GenerationProbability(detector_model, process->GetInteractions(), datum->record);
         probability *= prob;
     }
-    probability *= GenerationFinalStateProbability(
+    probability *= GenerationSignatureAndFinalStateProbability(
         detector_model, *process, datum->record,
         GenerationFinalStateConvention(*process, datum->record));
     return probability;
@@ -501,7 +501,7 @@ double Injector::GenerationProbability(std::shared_ptr<siren::dataclasses::Inter
         double prob = dist->GenerationProbability(detector_model, process->GetInteractions(), datum->record);
         probability *= prob;
     }
-    probability *= GenerationFinalStateProbability(
+    probability *= GenerationSignatureAndFinalStateProbability(
         detector_model, *process, datum->record,
         GenerationFinalStateConvention(*process, datum->record));
     return probability;
@@ -519,7 +519,7 @@ double Injector::GenerationProbability(siren::dataclasses::InteractionRecord con
         double prob = dist->GenerationProbability(detector_model, process->GetInteractions(), record);
         probability *= prob;
     }
-    probability *= GenerationFinalStateProbability(
+    probability *= GenerationSignatureAndFinalStateProbability(
         detector_model, *process, record,
         GenerationFinalStateConvention(*process, record));
     return probability;
