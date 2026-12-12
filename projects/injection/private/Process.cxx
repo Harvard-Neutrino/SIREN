@@ -108,8 +108,13 @@ void InjectionProcess::SetFinalStateProposal(
 {
     // A mixture whose proposals have no common measure throws here. Whether
     // the measure agrees with the physical process is checked by the
-    // weighter, which sees both processes.
-    if (proposal) proposal->Convention();
+    // weighter, which sees both processes. A null proposal removes the entry,
+    // so the signature is drawn from its interaction model again.
+    if (!proposal) {
+        final_state_proposals_.erase(sig);
+        return;
+    }
+    proposal->Convention();
     final_state_proposals_[sig] = proposal;
 }
 
@@ -124,11 +129,7 @@ std::shared_ptr<FinalStateProposal> InjectionProcess::GetFinalStateProposal(
 bool InjectionProcess::HasFinalStateProposal(
     siren::dataclasses::InteractionSignature const & sig) const
 {
-    return final_state_proposals_.find(sig) != final_state_proposals_.end();
-}
-
-bool InjectionProcess::HasAnyFinalStateProposal() const {
-    return !final_state_proposals_.empty();
+    return GetFinalStateProposal(sig) != nullptr;
 }
 
 PrimaryInjectionProcess::PrimaryInjectionProcess(siren::dataclasses::ParticleType _primary_type, std::shared_ptr<interactions::InteractionCollection> _interactions) : InjectionProcess(_primary_type, _interactions) {};

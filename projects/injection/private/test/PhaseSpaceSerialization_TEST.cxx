@@ -506,7 +506,7 @@ TEST(PhaseSpaceSerialization, InjectionProcessVersion0FixtureLoadsDefaults) {
     EXPECT_EQ(loaded->GetPrimaryType(), ParticleType::NuMu);
     ASSERT_NE(loaded->GetInteractions(), nullptr);
     EXPECT_EQ(loaded->GetInteractions()->GetCrossSections().size(), 1u);
-    EXPECT_FALSE(loaded->HasAnyFinalStateProposal());
+    EXPECT_TRUE(loaded->GetFinalStateProposals().empty());
     EXPECT_EQ(
         loaded->GetWeightingMode(),
         siren::injection::VertexWeightingMode::Propagated());

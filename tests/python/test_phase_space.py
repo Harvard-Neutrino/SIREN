@@ -136,7 +136,7 @@ def test_only_injection_processes_hold_proposals():
     # The physical density always comes from the interaction models.
     for process in (inj.PrimaryInjectionProcess(), inj.SecondaryInjectionProcess()):
         assert isinstance(process, inj.InjectionProcess)
-        assert not process.HasAnyFinalStateProposal()
+        assert len(process.GetFinalStateProposals()) == 0
     assert not hasattr(inj.PhysicalProcess(), "SetFinalStateProposal")
 
 
@@ -153,6 +153,22 @@ def test_process_returns_the_proposal_set_for_a_signature():
     for signature in without:
         assert not process.HasFinalStateProposal(signature)
         assert process.GetFinalStateProposal(signature) is None
+
+
+def test_setting_no_proposal_removes_it_and_weights_from_the_model():
+    generator, weighter = decay_setup(n=16)
+    process = generator.GetPrimaryProcess()
+    signatures = list(process.GetFinalStateProposals())
+    assert signatures
+    for signature in signatures:
+        process.SetFinalStateProposal(signature, None)
+        assert not process.HasFinalStateProposal(signature)
+    assert len(process.GetFinalStateProposals()) == 0
+
+    # Final states now come from the decay model, so each weight is 1 / N.
+    events = [generator.GenerateEvent() for _ in range(16)]
+    for event in events:
+        assert weighter.EventWeight(event) == pytest.approx(1 / 16, rel=1e-12, abs=0)
 
 
 def test_density_breakdown_gives_the_weighted_term_of_each_proposal():

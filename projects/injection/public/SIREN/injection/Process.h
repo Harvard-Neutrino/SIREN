@@ -108,13 +108,13 @@ public:
     virtual ~InjectionProcess() = default;
 
     // The proposal that draws the final state for a signature. A signature
-    // without one is drawn from its interaction model.
+    // without one is drawn from its interaction model. Setting a null
+    // proposal removes the entry.
     void SetFinalStateProposal(siren::dataclasses::InteractionSignature const & sig,
                                std::shared_ptr<FinalStateProposal> proposal);
     std::shared_ptr<FinalStateProposal> GetFinalStateProposal(
         siren::dataclasses::InteractionSignature const & sig) const;
     bool HasFinalStateProposal(siren::dataclasses::InteractionSignature const & sig) const;
-    bool HasAnyFinalStateProposal() const;
 
     std::map<siren::dataclasses::InteractionSignature,
              std::shared_ptr<FinalStateProposal>> const &

@@ -235,7 +235,6 @@ PYBIND11_MODULE(injection,m) {
     .def("GetFinalStateProposal", &InjectionProcess::GetFinalStateProposal)
     .def("GetFinalStateProposals", &InjectionProcess::GetFinalStateProposals)
     .def("HasFinalStateProposal", &InjectionProcess::HasFinalStateProposal)
-    .def("HasAnyFinalStateProposal", &InjectionProcess::HasAnyFinalStateProposal)
     ;
 
   class_<PrimaryInjectionProcess, std::shared_ptr<PrimaryInjectionProcess>, InjectionProcess>(m, "PrimaryInjectionProcess")
