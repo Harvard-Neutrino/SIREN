@@ -44,7 +44,7 @@
 namespace siren {
 namespace injection {
 
-double one_minus_exp_of_negative(double x) {
+inline double one_minus_exp_of_negative(double x) {
     if(x < 1e-1) {
         return std::exp(std::log(x) - x/2.0 + x*x/24.0 - x*x*x*x/2880.0);
     } else {
@@ -53,13 +53,13 @@ double one_minus_exp_of_negative(double x) {
 }
 
 // 1 - exp(-depth), with the linear limit for a small interaction depth.
-double interaction_probability_from_depth(double total_interaction_depth) {
+inline double interaction_probability_from_depth(double total_interaction_depth) {
     if(total_interaction_depth < 1e-6)
         return total_interaction_depth;
     return one_minus_exp_of_negative(total_interaction_depth);
 }
 
-double log_one_minus_exp_of_negative(double x) {
+inline double log_one_minus_exp_of_negative(double x) {
     if(x < 1e-1) {
         return std::log(x) - x/2.0 + x*x/24.0 - x*x*x*x/2880.0;
     } else if(x > 3) {
@@ -461,12 +461,12 @@ ProcessWeighter<ProcessType>::ProcessWeighter(std::shared_ptr<siren::injection::
 
 
 template<>
-std::vector<std::shared_ptr<siren::distributions::PrimaryInjectionDistribution>> const & PrimaryProcessWeighter::GetInjectionDistributions() {
+inline std::vector<std::shared_ptr<siren::distributions::PrimaryInjectionDistribution>> const & PrimaryProcessWeighter::GetInjectionDistributions() {
     return inj_process->GetPrimaryInjectionDistributions();
 }
 
 template<>
-std::vector<std::shared_ptr<siren::distributions::SecondaryInjectionDistribution>> const & SecondaryProcessWeighter::GetInjectionDistributions() {
+inline std::vector<std::shared_ptr<siren::distributions::SecondaryInjectionDistribution>> const & SecondaryProcessWeighter::GetInjectionDistributions() {
     return inj_process->GetSecondaryInjectionDistributions();
 }
 
