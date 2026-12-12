@@ -5,12 +5,9 @@
 #include "InteractionSelection.h"
 
 #include <vector>                                                 // for vector
-#include <cmath>                                                  // for isfinite
-#include <cstddef>                                                // for size_t
-#include <string>                                                 // for to_string
 #include <sstream>
 
-#include "SIREN/utilities/Errors.h"                     // for WeightCalculationError
+#include "SIREN/utilities/Errors.h"                     // for MeasureCompatibilityError
 #include "SIREN/interactions/CrossSection.h"            // for Cro...
 #include "SIREN/interactions/InteractionCollection.h"  // for Cro...
 #include "SIREN/interactions/Decay.h"                   // for Decay
@@ -256,46 +253,6 @@ PhaseSpaceConvention CommonConvention(
     throw siren::utilities::MeasureCompatibilityError(oss.str());
 }
 
-namespace {
-
-// p(final state | signature) from the interaction models, in `convention`.
-double FinalStateDensityGivenSignature(
-    std::shared_ptr<siren::detector::DetectorModel const> detector_model,
-    std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
-    siren::dataclasses::InteractionRecord const & record,
-    PhaseSpaceConvention const & convention)
-{
-    // If one model produces the signature, its density is the answer and no
-    // interaction densities are needed. If several do, the answer is their
-    // mean, weighted by interaction density.
-    std::size_t matching_count = 0;
-    double direct_density = 0.0;
-    ForEachModelWithSignature(interactions, record, [&](auto const & model) {
-        ++matching_count;
-        direct_density = ModelDensityInConvention(
-            model, record.signature, record, convention);
-    });
-    if (matching_count <= 1) return matching_count == 1 ? direct_density : 0.0;
-
-    CandidateInteractionDensities densities = SumCandidateInteractionDensities(detector_model, interactions, record);
-    if (densities.matching_signature <= 0.0 || !std::isfinite(densities.matching_signature)) {
-        throw siren::utilities::WeightCalculationError(
-            "FinalStateDensityGivenSignature: the interaction density of the "
-            "record's signature is " + std::to_string(densities.matching_signature)
-            + " 1/cm; cannot form the weighted mean density");
-    }
-    double conditional_density = SumWeightedFinalStateDensity(
-        densities.candidates, record, convention) / densities.matching_signature;
-    if (!std::isfinite(conditional_density)) {
-        throw siren::utilities::WeightCalculationError(
-            "FinalStateDensityGivenSignature: the weighted mean density is "
-            "non-finite");
-    }
-    return conditional_density;
-}
-
-} // anonymous namespace
-
 // P(signature): the interaction density of the candidates with the record's
 // signature over that of all candidates. Zero if there is no candidate.
 double SignatureProbability(
@@ -307,30 +264,6 @@ double SignatureProbability(
         SumCandidateInteractionDensities(detector_model, interactions, record);
     if (densities.total == 0) return 0.0;
     return densities.matching_signature / densities.total;
-}
-
-// P(signature) for a vertex whose position is given. It differs from
-// SignatureProbability in one case: if no candidate has a nonzero interaction
-// density at the vertex, nothing competes and the factor is one. A fixed
-// vertex may lie where the detector model has no material.
-double FixedVertexSignatureProbability(
-    std::shared_ptr<siren::detector::DetectorModel const> detector_model,
-    std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
-    siren::dataclasses::InteractionRecord const & record)
-{
-    CandidateInteractionDensities densities =
-        SumCandidateInteractionDensities(detector_model, interactions, record);
-    if (densities.candidates.empty()) return 1.0;
-
-    double probability = densities.matching_signature / densities.total;
-    if (not std::isfinite(probability)) {
-        throw siren::utilities::WeightCalculationError(
-            "FixedVertexSignatureProbability: non-finite probability "
-            "(matching interaction density "
-            + std::to_string(densities.matching_signature) + " 1/cm, total "
-            + std::to_string(densities.total) + " 1/cm).");
-    }
-    return probability;
 }
 
 // P(signature) * p(final state | signature) from the interaction models.
@@ -369,25 +302,20 @@ PhaseSpaceConvention PhysicalFinalStateConvention(
     return ConventionForSignature(process.GetInteractions(), record);
 }
 
-// The physical final-state factor, in `convention`. A propagated vertex uses
-// the interaction densities at the vertex. A fixed vertex multiplies the
-// density by FixedVertexSignatureProbability.
+// The physical final-state factor for the record, in `convention`:
+// P(signature) * p(final state | signature) from the interaction models. It
+// does not depend on the weighting mode. It is zero if no candidate has an
+// interaction density at the vertex, because the event cannot occur there.
 double PhysicalFinalStateProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     PhysicalProcess const & process,
     siren::dataclasses::InteractionRecord const & record,
     PhaseSpaceConvention const & convention)
 {
-    auto interactions = process.GetInteractions();
-    if (process.GetWeightingMode().compute_interaction_probability) {
-        CandidateInteractionDensities densities = SumCandidateInteractionDensities(detector_model, interactions, record);
-        return SignatureAndFinalStateProbabilityInConvention(
-            detector_model, densities, record, nullptr, convention);
-    }
-    double density = FinalStateDensityGivenSignature(
-        detector_model, interactions, record, convention);
-    return density * FixedVertexSignatureProbability(
-        detector_model, interactions, record);
+    CandidateInteractionDensities densities = SumCandidateInteractionDensities(
+        detector_model, process.GetInteractions(), record);
+    return SignatureAndFinalStateProbabilityInConvention(
+        detector_model, densities, record, nullptr, convention);
 }
 
 // ---- The generation side of the weight ----

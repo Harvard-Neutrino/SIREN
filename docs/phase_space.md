@@ -46,6 +46,9 @@ and a study of the final state alone. The weight omits both position factors.
 It keeps the probability of the signature. This is the interaction density of
 the candidates with that signature, divided by that of all candidates.
 
+In both modes the weight is zero if no candidate has an interaction density at
+the vertex. The event cannot occur there.
+
 Three points follow from this:
 
 - A primary vertex read from an external table (`PrimaryExternalDistribution`)

@@ -34,9 +34,9 @@ PhaseSpaceConvention PhysicalFinalStateConvention(
 
 // The physical final-state factor in the requested convention:
 // P(signature) * p(final state | signature), with the density of the
-// interaction models. A propagated vertex takes P(signature) from the
-// interaction densities at the vertex. A fixed vertex uses
-// FixedVertexSignatureProbability.
+// interaction models. It does not depend on the weighting mode. The result is
+// zero if no candidate has an interaction density at the vertex, because the
+// event cannot occur there.
 double PhysicalFinalStateProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     PhysicalProcess const & process,
@@ -80,16 +80,9 @@ double SignatureAndFinalStateProbabilityWithProposal(
     FinalStateProposal const & proposal);
 
 // P(signature): the interaction density of the candidates with the record's
-// signature over that of all candidates at the vertex.
+// signature over that of all candidates at the vertex. Zero if no candidate
+// has an interaction density there.
 double SignatureProbability(
-    std::shared_ptr<siren::detector::DetectorModel const> detector_model,
-    std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
-    siren::dataclasses::InteractionRecord const & record);
-
-// P(signature) for a vertex whose position is given. Equal to
-// SignatureProbability, except that it is one if no candidate has a nonzero
-// interaction density at the vertex.
-double FixedVertexSignatureProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record);

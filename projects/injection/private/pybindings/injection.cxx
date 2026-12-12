@@ -71,12 +71,6 @@ PYBIND11_MODULE(injection,m) {
         arg("detector_model"), arg("interactions"), arg("record"), arg("proposal"));
   m.def("SignatureProbability", &SignatureProbability,
         arg("detector_model"), arg("interactions"), arg("record"));
-  m.def("FixedVertexSignatureProbability", &FixedVertexSignatureProbability,
-        arg("detector_model"), arg("interactions"), arg("record"),
-        "P(signature) for a vertex whose position is given: the interaction "
-        "density of the candidates with the record's signature over that of "
-        "all candidates, or 1 if no candidate has a nonzero interaction "
-        "density. Raises WeightCalculationError if the ratio is not finite.");
 
   // Vertex weighting mode
   using VWM = siren::dataclasses::VertexWeightingMode;
