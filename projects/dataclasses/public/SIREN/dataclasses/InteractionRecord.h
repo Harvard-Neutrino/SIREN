@@ -2,6 +2,7 @@
 #ifndef SIREN_InteractionRecord_H
 #define SIREN_InteractionRecord_H
 
+#include <cstddef>                                            // for size_t
 #include <array>                                              // for array
 #include <iosfwd>                                             // for ostream
 #include <vector>                                             // for vector
@@ -25,6 +26,7 @@
 #include "SIREN/dataclasses/ParticleType.h"
 #include "SIREN/dataclasses/InteractionSignature.h"
 
+namespace siren { namespace math { class FourMomentum; } }
 namespace siren { namespace dataclasses { class InteractionRecord; } }
 namespace siren { namespace dataclasses { class PrimaryDistributionRecord; } }
 namespace siren { namespace dataclasses { class SecondaryParticleRecord; } }
@@ -323,6 +325,19 @@ public:
     std::vector<double> secondary_helicities;
     std::vector<double> secondary_times;
     std::map<std::string, double> interaction_parameters;
+
+    // The momenta as four-vectors (E, px, py, pz) in GeV. A caller includes
+    // SIREN/math/FourMomentum.h. The secondary index is range-checked.
+    siren::math::FourMomentum PrimaryFourMomentum() const;
+    void SetPrimaryFourMomentum(siren::math::FourMomentum const & momentum);
+    siren::math::FourMomentum SecondaryFourMomentum(std::size_t index) const;
+    void SetSecondaryFourMomentum(std::size_t index, siren::math::FourMomentum const & momentum);
+
+    // True if the secondary types, masses and momenta each have `count`
+    // entries. RequireSecondaries raises std::runtime_error otherwise;
+    // `context` names the caller in the message.
+    bool HasSecondaries(std::size_t count) const;
+    void RequireSecondaries(std::size_t count, char const * context) const;
 
     bool operator==(InteractionRecord const & other) const;
     bool operator<(InteractionRecord const & other) const;
