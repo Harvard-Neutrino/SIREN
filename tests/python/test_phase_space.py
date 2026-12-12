@@ -140,6 +140,60 @@ def test_only_injection_processes_hold_proposals():
     assert not hasattr(inj.PhysicalProcess(), "SetFinalStateProposal")
 
 
+def test_process_returns_the_proposal_set_for_a_signature():
+    model = xs.HNLDipoleDecay(1.0, 1e-6, xs.HNLDipoleDecay.ChiralNature.Dirac)
+    with_proposal, *without = model.GetPossibleSignaturesFromParent(P.N4)
+    process = inj.PrimaryInjectionProcess()
+    process.SetFinalStateProposal(with_proposal, inj.Isotropic2BodyProposal())
+
+    assert process.HasFinalStateProposal(with_proposal)
+    assert isinstance(
+        process.GetFinalStateProposal(with_proposal), inj.Isotropic2BodyProposal)
+    assert without
+    for signature in without:
+        assert not process.HasFinalStateProposal(signature)
+        assert process.GetFinalStateProposal(signature) is None
+
+
+def test_density_breakdown_gives_the_weighted_term_of_each_proposal():
+    isotropic = inj.Isotropic2BodyProposal()
+    mixture = inj.MixtureProposal([isotropic, inj.Isotropic2BodyProposal()], [1.0, 3.0])
+    record = dc.InteractionRecord()
+    record.signature.primary_type = P.N4
+    record.signature.secondary_types = [P.Gamma, P.NuMu]
+    record.primary_mass = 1.0
+    record.primary_momentum = [1.0, 0.0, 0.0, 0.0]
+    record.secondary_masses = [0.0, 0.0]
+    record.secondary_momenta = [[0.0] * 4 for _ in range(2)]
+    mixture.Sample(utilities.SIREN_random(7), None, record)
+
+    density = isotropic.Density(None, record)
+    terms = mixture.DensityBreakdown(None, record)
+    assert density == pytest.approx(1.0 / (4.0 * math.pi))
+    assert terms == pytest.approx([0.25 * density, 0.75 * density])
+    assert sum(terms) == pytest.approx(mixture.Density(None, record))
+
+
+def test_signature_probability_is_the_share_of_the_total_decay_width():
+    # At a fixed vertex the interaction density of a decay signature is
+    # proportional to its partial width.
+    generator, _ = decay_setup(n=1, mixture=False)
+    record = generator.GenerateEvent().tree[0].record
+    detector = generator.GetDetectorModel()
+    collection = generator.GetPrimaryProcess().interactions
+    model = collection.GetDecays()[0]
+
+    total_width = model.TotalDecayWidthAllFinalStates(record)
+    shares = []
+    for signature in model.GetPossibleSignaturesFromParent(P.N4):
+        record.signature = signature
+        share = inj.SignatureProbability(detector, collection, record)
+        assert share == pytest.approx(model.TotalDecayWidth(record) / total_width)
+        shares.append(share)
+    assert len(shares) == 3
+    assert sum(shares) == pytest.approx(1.0)
+
+
 def test_decay_mixture_matches_analytic_angular_density():
     generator, weighter = decay_setup(n=4096)
     events = [generator.GenerateEvent() for _ in range(4096)]

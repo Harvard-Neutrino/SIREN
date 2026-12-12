@@ -67,8 +67,6 @@ PYBIND11_MODULE(injection,m) {
             return SignatureAndFinalStateProbability(detector_model, interactions, record);
         },
         arg("detector_model"), arg("interactions"), arg("record"));
-  m.def("SignatureAndFinalStateProbabilityWithProposal", &SignatureAndFinalStateProbabilityWithProposal,
-        arg("detector_model"), arg("interactions"), arg("record"), arg("proposal"));
   m.def("SignatureProbability", &SignatureProbability,
         arg("detector_model"), arg("interactions"), arg("record"));
 
@@ -87,131 +85,6 @@ PYBIND11_MODULE(injection,m) {
 
   // Final-state proposals
 
-  enum_<PhaseSpaceTopology>(m, "PhaseSpaceTopology")
-    .value("Decay2Body", PhaseSpaceTopology::Decay2Body,
-           "Two-body final state from a single parent.")
-    .value("Decay3Body", PhaseSpaceTopology::Decay3Body,
-           "Three-body final state from a single parent.")
-    .value("DecayNBody", PhaseSpaceTopology::DecayNBody,
-           "N-body decay final state.")
-    .value("Scatter2to2", PhaseSpaceTopology::Scatter2to2,
-           "2->2 scattering (two incoming, two outgoing).")
-    .value("Scatter2to3", PhaseSpaceTopology::Scatter2to3,
-           "2->3 scattering.")
-    .value("Unspecified", PhaseSpaceTopology::Unspecified,
-           "Topology not declared; blocks mixing with typed proposals.");
-
-  enum_<siren::utilities::FailureReason>(m, "FailureReason")
-    .value("Unspecified", siren::utilities::FailureReason::Unspecified)
-    .value("NoPathThroughVolume", siren::utilities::FailureReason::NoPathThroughVolume)
-    .value("NoTargetsOnPath", siren::utilities::FailureReason::NoTargetsOnPath)
-    .value("NoColumnDepthSolution", siren::utilities::FailureReason::NoColumnDepthSolution)
-    .value("KinematicallyForbidden", siren::utilities::FailureReason::KinematicallyForbidden);
-
-  enum_<PhaseSpaceMeasure::Type>(m, "PhaseSpaceMeasureType")
-    .value("CosThetaRest", PhaseSpaceMeasure::Type::CosThetaRest)
-    .value("SolidAngleRest", PhaseSpaceMeasure::Type::SolidAngleRest,
-           "Rest-frame solid angle.")
-    .value("SolidAngleLab", PhaseSpaceMeasure::Type::SolidAngleLab,
-           "Lab-frame solid angle.")
-    .value("Recursive2Body", PhaseSpaceMeasure::Type::Recursive2Body,
-           "Recursive two-body decomposition with spectator/pair indices.")
-    .value("DalitzPair", PhaseSpaceMeasure::Type::DalitzPair,
-           "Dalitz variables over a chosen pair.")
-    .value("HelicityAngles", PhaseSpaceMeasure::Type::HelicityAngles,
-           "Helicity-frame angles.")
-    .value("MandelstamQ2", PhaseSpaceMeasure::Type::MandelstamQ2,
-           "Momentum-transfer Q^2 with a uniform azimuth integrated out.")
-    .value("MandelstamQ2Phi", PhaseSpaceMeasure::Type::MandelstamQ2Phi,
-           "Momentum-transfer Q^2 and explicit beam-axis azimuth.")
-    .value("BjorkenXY", PhaseSpaceMeasure::Type::BjorkenXY,
-           "Bjorken x,y with a uniform azimuth integrated out.")
-    .value("BjorkenXYPhi", PhaseSpaceMeasure::Type::BjorkenXYPhi,
-           "Bjorken x,y and explicit beam-axis azimuth.")
-    .value("FixedMassY", PhaseSpaceMeasure::Type::FixedMassY,
-           "Fixed-mass y with a uniform azimuth integrated out.")
-    .value("FixedMassYPhi", PhaseSpaceMeasure::Type::FixedMassYPhi,
-           "Fixed-mass y and explicit beam-axis azimuth.")
-    .value("MandelstamQ2Y", PhaseSpaceMeasure::Type::MandelstamQ2Y,
-           "Momentum-transfer Q^2 and y with a uniform azimuth integrated out.")
-    .value("MandelstamQ2YPhi", PhaseSpaceMeasure::Type::MandelstamQ2YPhi,
-           "Momentum-transfer Q^2, y, and explicit beam-axis azimuth.")
-    .value("Unspecified", PhaseSpaceMeasure::Type::Unspecified,
-           "No measure declared.");
-
-  class_<PhaseSpaceMeasure>(m, "PhaseSpaceMeasure")
-    .def(init<>())
-    .def_readwrite("type", &PhaseSpaceMeasure::type)
-    .def_readwrite("spectator", &PhaseSpaceMeasure::spectator)
-    .def_readwrite("pair_first", &PhaseSpaceMeasure::pair_first)
-    .def_readwrite("pair_second", &PhaseSpaceMeasure::pair_second)
-    .def("__eq__", &PhaseSpaceMeasure::operator==)
-    .def("__ne__", &PhaseSpaceMeasure::operator!=)
-    .def("__hash__", [](PhaseSpaceMeasure const & m) {
-        // Mirror operator==: the factorization indices only participate in
-        // equality (and therefore in the hash) for the index-relevant types.
-        size_t h = std::hash<int>()(static_cast<int>(m.type));
-        bool indices_relevant =
-            m.type == PhaseSpaceMeasure::Type::Recursive2Body ||
-            m.type == PhaseSpaceMeasure::Type::DalitzPair ||
-            m.type == PhaseSpaceMeasure::Type::HelicityAngles;
-        if (indices_relevant) {
-            h ^= std::hash<int>()(m.spectator) + 0x9e3779b9 + (h << 6) + (h >> 2);
-            h ^= std::hash<int>()(m.pair_first) + 0x9e3779b9 + (h << 6) + (h >> 2);
-            h ^= std::hash<int>()(m.pair_second) + 0x9e3779b9 + (h << 6) + (h >> 2);
-        }
-        return h;
-    })
-    .def_static("CosThetaRest", &PhaseSpaceMeasure::CosThetaRest,
-         "Rest-frame cos(theta) measure with uniform azimuth integrated out.")
-    .def_static("SolidAngleRest", &PhaseSpaceMeasure::SolidAngleRest,
-         "Rest-frame solid angle measure.")
-    .def_static("SolidAngleLab", &PhaseSpaceMeasure::SolidAngleLab,
-         arg("daughter_index") = 0,
-         "Lab-frame solid angle measure of the indexed daughter.")
-    .def_static("Recursive2Body", &PhaseSpaceMeasure::Recursive2Body,
-         arg("spectator") = 0, arg("pair_first") = 1, arg("pair_second") = 2,
-         "Recursive two-body decomposition measure with spectator/pair indices.")
-    .def_static("DalitzPair", &PhaseSpaceMeasure::DalitzPair,
-         arg("spectator") = 0, arg("pair_first") = 1, arg("pair_second") = 2,
-         "Dalitz-variable measure over the chosen pair.")
-    .def_static("HelicityAngles", &PhaseSpaceMeasure::HelicityAngles,
-         arg("spectator") = 0, arg("pair_first") = 1, arg("pair_second") = 2,
-         "Helicity-frame angle measure.")
-    .def_static("MandelstamQ2", &PhaseSpaceMeasure::MandelstamQ2,
-         "Momentum-transfer Q^2 measure with uniform azimuth integrated out.")
-    .def_static("MandelstamQ2Phi", &PhaseSpaceMeasure::MandelstamQ2Phi,
-         "Momentum-transfer Q^2 and explicit beam-axis azimuth measure.")
-    .def_static("BjorkenXY", &PhaseSpaceMeasure::BjorkenXY,
-         "Bjorken x,y measure with uniform azimuth integrated out.")
-    .def_static("BjorkenXYPhi", &PhaseSpaceMeasure::BjorkenXYPhi,
-         "Bjorken x,y and explicit beam-axis azimuth measure.")
-    .def_static("FixedMassY", &PhaseSpaceMeasure::FixedMassY,
-         "Fixed-mass y measure with uniform azimuth integrated out.")
-    .def_static("FixedMassYPhi", &PhaseSpaceMeasure::FixedMassYPhi,
-         "Fixed-mass y and explicit beam-axis azimuth measure.")
-    .def_static("MandelstamQ2Y", &PhaseSpaceMeasure::MandelstamQ2Y,
-         "Momentum-transfer Q^2 and y measure with uniform azimuth integrated out.")
-    .def_static("MandelstamQ2YPhi", &PhaseSpaceMeasure::MandelstamQ2YPhi,
-         "Momentum-transfer Q^2, y, and explicit beam-axis azimuth measure.")
-    .def_static("Unspecified", &PhaseSpaceMeasure::Unspecified,
-         "No measure declared.")
-    ;
-
-  class_<PhaseSpaceConvention>(m, "PhaseSpaceConvention")
-    .def(init<>())
-    .def(init([](PhaseSpaceTopology topology, PhaseSpaceMeasure measure) {
-             return PhaseSpaceConvention{topology, measure};
-         }),
-         arg("topology"), arg("measure"))
-    .def_readwrite("topology", &PhaseSpaceConvention::topology)
-    .def_readwrite("measure", &PhaseSpaceConvention::measure)
-    .def("__eq__", &PhaseSpaceConvention::operator==)
-    .def("__ne__", &PhaseSpaceConvention::operator!=)
-    ;
-
-  m.def("PhaseSpaceTopologyName", &PhaseSpaceTopologyName);
-  m.def("PhaseSpaceMeasureName", &PhaseSpaceMeasureName);
   m.def("PhaseSpaceDensityConvertible", &PhaseSpaceDensityConvertible,
         arg("topology"), arg("from_measure"), arg("to_measure"),
         "Return whether a density can be converted pointwise in the requested direction.");
@@ -350,7 +223,6 @@ PYBIND11_MODULE(injection,m) {
     .def_property("primary_type", &Process::GetPrimaryType, &Process::SetPrimaryType)
     .def_property("interactions", &Process::GetInteractions, cpp_function(&Process::SetInteractions, keep_alive<1, 2>()))
     .def_property("distributions", &PhysicalProcess::GetPhysicalDistributions, cpp_function(&PhysicalProcess::SetPhysicalDistributions, keep_alive<1, 2>()))
-    .def("SetWeightingMode", &PhysicalProcess::SetWeightingMode)
     .def("GetWeightingMode", &PhysicalProcess::GetWeightingMode)
     .def_property("weighting_mode", &PhysicalProcess::GetWeightingMode, &PhysicalProcess::SetWeightingMode)
     ;
@@ -384,7 +256,6 @@ PYBIND11_MODULE(injection,m) {
 
   class_<FailureLedger>(m, "FailureLedger")
     .def(init<>())
-    .def("Clear", &FailureLedger::Clear)
     .def("entries", [](FailureLedger const & ledger) {
         pybind11::dict out;
         for(auto const & item : ledger.entries) {
@@ -425,7 +296,6 @@ PYBIND11_MODULE(injection,m) {
     .def("__len__", &Injector::EventsToInject)
     .def("FailedEvents",&Injector::FailedEvents)
     .def("UnregisteredSecondaryCount",&Injector::UnregisteredSecondaryCount)
-    .def("GetLastFailureMessage",&Injector::GetLastFailureMessage)
     .def("GetLastFailedTree",&Injector::GetLastFailedTree, pybind11::return_value_policy::reference_internal)
     .def("GetFailureLedger",&Injector::GetFailureLedger, pybind11::return_value_policy::reference_internal)
     .def("ResetInjectedEvents",overload_cast<unsigned int>(&Injector::ResetInjectedEvents))

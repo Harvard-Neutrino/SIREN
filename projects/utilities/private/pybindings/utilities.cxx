@@ -26,6 +26,14 @@ PYBIND11_MODULE(utilities,m) {
   pybind11::register_exception<MeasureCompatibilityError>(m, "MeasureCompatibilityError", PyExc_RuntimeError);
   pybind11::register_exception<WeightCalculationError>(m, "WeightCalculationError", PyExc_RuntimeError);
 
+  // Why an injection attempt gave no event.
+  enum_<FailureReason>(m, "FailureReason")
+    .value("Unspecified", FailureReason::Unspecified)
+    .value("NoPathThroughVolume", FailureReason::NoPathThroughVolume)
+    .value("NoTargetsOnPath", FailureReason::NoTargetsOnPath)
+    .value("NoColumnDepthSolution", FailureReason::NoColumnDepthSolution)
+    .value("KinematicallyForbidden", FailureReason::KinematicallyForbidden);
+
   auto constants_mod = m.def_submodule("Constants");
   // geometry
   constants_mod.attr("pi") = Constants::pi;
