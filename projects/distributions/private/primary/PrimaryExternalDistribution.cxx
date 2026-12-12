@@ -7,6 +7,9 @@
 #include <sstream>                                         // for stringstream
 #include <string>                                          // for basic_string
 #include <stdexcept>                                       // for runtime_error
+#include "SIREN/geometry/Geometry.h"
+#include "SIREN/interactions/InteractionCollection.h"
+#include <limits>
 #include <map>
 #include <set>                                             // for set
 #include <tuple>                                           // for tie
@@ -135,10 +138,11 @@ void PrimaryExternalDistribution::ValidateTable() const {
 }
 
 std::string PrimaryExternalDistribution::RowLayoutMismatch(PrimaryExternalDistribution const & other) const {
+    if (segment_column_.empty() != other.segment_column_.empty()) return "point and segment modes differ";
     if (input_data.size() != other.input_data.size()) return "row counts differ";
     std::map<std::string, size_t> columns, other_columns;
-    for (size_t i = 0; i < keys.size(); ++i) if (keys[i] != "weight") columns[keys[i]] = i;
-    for (size_t i = 0; i < other.keys.size(); ++i) if (other.keys[i] != "weight") other_columns[other.keys[i]] = i;
+    for (size_t i = 0; i < keys.size(); ++i) if (keys[i] != "weight" && keys[i] != segment_column_) columns[keys[i]] = i;
+    for (size_t i = 0; i < other.keys.size(); ++i) if (other.keys[i] != "weight" && other.keys[i] != other.segment_column_) other_columns[other.keys[i]] = i;
     if (columns.size() != other_columns.size()) return "columns differ";
     for (auto const & column : columns) {
         auto it = other_columns.find(column.first);
@@ -150,6 +154,126 @@ std::string PrimaryExternalDistribution::RowLayoutMismatch(PrimaryExternalDistri
     return "";
 }
 
+void PrimaryExternalDistribution::SetSegmentColumn(std::string const & column) {
+    if (!column.empty()) {
+        static const std::set<std::string> reserved{"E", "m", "px", "py", "pz", "x", "y", "z", "x0", "y0", "z0", "t0", "weight", "source_file_id", "source_entry", "source_sampling_probability"};
+        auto field = std::find(keys.begin(), keys.end(), column);
+        if (field == keys.end()) throw std::runtime_error("Segment length column not found: " + column);
+        if (reserved.count(column)) throw std::runtime_error(column + " cannot be the segment length column");
+        if (!init_pos_set || !mom_set || vertex_set)
+            throw std::runtime_error("Segment mode requires x0, y0, z0 and px, py, pz and is incompatible with x, y, z columns");
+        size_t index = static_cast<size_t>(field - keys.begin());
+        auto index_of = [&](std::string const & name) { return std::find(keys.begin(), keys.end(), name) - keys.begin(); };
+        std::array<size_t, 3> starts, momenta;
+        for (size_t k = 0; k < 3; ++k) {
+            std::string axis(1, "xyz"[k]);
+            starts[k] = index_of(axis + "0");
+            momenta[k] = index_of("p" + axis);
+        }
+        for (auto const & row : input_data) {
+            double length = row[index];
+            if (!(length > 0) || !std::isfinite(length))
+                throw std::runtime_error("Segment lengths must be finite and positive (metres)");
+            double norm = std::hypot(row[momenta[0]], row[momenta[1]], row[momenta[2]]);
+            if (!(norm > 0) || !std::isfinite(norm))
+                throw std::runtime_error("Segment rows need a finite non-zero momentum direction");
+            bool distinct = false;
+            for (size_t k = 0; k < 3; ++k) {
+                double end = row[starts[k]] + (row[momenta[k]] / norm) * length;
+                if (!std::isfinite(end)) throw std::runtime_error("Segment endpoint is not finite");
+                distinct |= end != row[starts[k]];
+            }
+            if (!distinct) throw std::runtime_error("Segment endpoints coincide at double precision");
+        }
+        length_index_ = index;
+    }
+    segment_column_ = column;
+    ComputeProvidedVariables();
+}
+
+void PrimaryExternalDistribution::ValidateScatteringLengths() const {
+    if (!ProvidesExternalBounds()) return;
+    for (size_t i = 0; i < input_data.size(); ++i) {
+        if (!sampling_weights_.empty() && sampling_weights_[i] == 0) continue;
+        if (input_data[i][length_index_] <= siren::geometry::Geometry::GEOMETRY_PRECISION)
+            throw siren::utilities::ConfigurationError("Scattering segment is shorter than or equal to the geometry tolerance");
+    }
+}
+
+void PrimaryExternalDistribution::ValidateSegmentCoverage(
+        std::vector<std::shared_ptr<PrimaryExternalDistribution const>> const & proposals) const {
+    if (!ProvidesExternalBounds() || GetNormalization() == 0) return;
+    for (size_t i = 0; i < input_data.size(); ++i) {
+        if (!physical_weights_.empty() && physical_weights_[i] == 0) continue;
+        double physical_length = input_data[i][length_index_];
+        bool covered = std::any_of(proposals.begin(), proposals.end(), [&](auto const & proposal) {
+            return proposal && proposal->ProvidesExternalBounds() && i < proposal->input_data.size()
+                && (proposal->sampling_weights_.empty() || proposal->sampling_weights_[i] > 0)
+                && proposal->input_data[i][proposal->length_index_] >= physical_length;
+        });
+        if (!covered) throw siren::utilities::ConfigurationError(
+            "Segment proposals do not cover physical row " + std::to_string(i));
+    }
+}
+
+bool PrimaryExternalDistribution::OnOwnSegment(siren::dataclasses::InteractionRecord const & record, double & length) const {
+    auto row_it = record.interaction_parameters.find("PrimaryExternalDistribution_row");
+    if (row_it == record.interaction_parameters.end()) {
+        throw siren::utilities::WeightCalculationError(
+            "PrimaryExternalDistribution: segment mode requires the cached "
+            "\"PrimaryExternalDistribution_row\" interaction parameter");
+    }
+    double row_value = row_it->second;
+    if (!std::isfinite(row_value) || row_value < 0 || std::floor(row_value) != row_value)
+        throw siren::utilities::WeightCalculationError("Invalid external table row index");
+    if (row_value >= input_data.size()) return false;
+    auto const & row = input_data[static_cast<size_t>(row_value)];
+    std::array<double, 3> start{0.0, 0.0, 0.0}, dir{0.0, 0.0, 0.0};
+    for (size_t k = 0; k < keys.size(); ++k) {
+        std::string const & key = keys[k];
+        if (key == "x0") start[0] = row[k];
+        else if (key == "y0") start[1] = row[k];
+        else if (key == "z0") start[2] = row[k];
+        else if (key == "px") dir[0] = row[k];
+        else if (key == "py") dir[1] = row[k];
+        else if (key == "pz") dir[2] = row[k];
+    }
+    double norm = std::hypot(dir[0], dir[1], dir[2]);
+    if (!(norm > 0) || !std::isfinite(norm)) return false;
+    for (double & d : dir) d /= norm;
+    length = row[length_index_];
+    for (size_t k = 0; k < 3; ++k) {
+        if (!std::isfinite(record.interaction_vertex[k]) || !std::isfinite(record.primary_initial_position[k]))
+            throw siren::utilities::WeightCalculationError("PrimaryExternalDistribution: non-finite segment coordinates");
+        if (record.primary_initial_position[k] != start[k]) return false;
+    }
+    double p_rec = std::hypot(record.primary_momentum[1], record.primary_momentum[2],
+                              record.primary_momentum[3]);
+    if (!(p_rec > 0) || !std::isfinite(p_rec)) return false;
+    for (size_t k = 0; k < 3; ++k) {
+        if (std::abs(record.primary_momentum[k+1] / p_rec - dir[k]) > 1e-9) return false;
+    }
+    if (std::abs(p_rec - norm) > 1e-9 * std::max(1.0, norm)) return false;
+    // Intersect the coordinate-wise constraints on the flight distance.
+    double lower = 0.0, upper = length;
+    for (size_t k = 0; k < 3; ++k) {
+        double vertex = record.interaction_vertex[k];
+        double delta = vertex - start[k];
+        double tolerance = 4 * std::numeric_limits<double>::epsilon() *
+            std::max({std::abs(vertex), std::abs(start[k]), std::abs(length * dir[k])});
+        if (dir[k] == 0) {
+            if (delta != 0) return false;
+            continue;
+        }
+        double a = (delta - tolerance) / dir[k];
+        double b = (delta + tolerance) / dir[k];
+        lower = std::max(lower, std::min(a, b));
+        upper = std::min(upper, std::max(a, b));
+        if (lower > upper) return false;
+    }
+    return true;
+}
+
 void PrimaryExternalDistribution::ComputeProvidedVariables() {
     auto has = [&](std::string const & key) { return std::find(keys.begin(), keys.end(), key) != keys.end(); };
     init_pos_set = has("x0") && has("y0") && has("z0");
@@ -157,6 +281,7 @@ void PrimaryExternalDistribution::ComputeProvidedVariables() {
     mom_set = has("px") && has("py") && has("pz");
     // Compute provided_variables_ from the column headers
     provided_variables_.clear();
+    if (!segment_column_.empty()) provided_variables_.insert(DistributionVariable::InteractionVertex);
     for (auto const & k : keys) {
         if (k == "E") provided_variables_.insert(DistributionVariable::PrimaryEnergy);
         else if (k == "m") provided_variables_.insert(DistributionVariable::PrimaryMass);
@@ -461,6 +586,23 @@ void PrimaryExternalDistribution::Sample(
         record.SetInteractionVertex(_vertex);
         if(!init_pos_set) record.SetInitialPosition(_vertex);
     }
+    if(ProvidesExternalBounds()) {
+        double L = input_data[i][length_index_];
+        double norm = std::hypot(_momentum[0], _momentum[1], _momentum[2]);
+        if (!(norm > 0) || !std::isfinite(norm)) {
+            throw std::runtime_error("PrimaryExternalDistribution: segment rows need a non-zero momentum direction");
+        }
+        if (detector_model && interactions && interactions->HasCrossSections()
+            && L <= siren::geometry::Geometry::GEOMETRY_PRECISION) {
+            throw siren::utilities::ConfigurationError(
+                "PrimaryExternalDistribution: scattering segment length must exceed the 1e-9 m geometry resolution");
+        }
+        double u = rand->Uniform();
+        for (size_t k = 0; k < 3; ++k) {
+            _vertex[k] = _initial_position[k] + (u * L) * (_momentum[k] / norm);
+        }
+        record.SetInteractionVertex(_vertex);
+    }
 }
 
 std::tuple<siren::math::Vector3D, siren::math::Vector3D> PrimaryExternalDistribution::SamplePosition(
@@ -477,6 +619,30 @@ std::tuple<siren::math::Vector3D, siren::math::Vector3D> PrimaryExternalDistribu
         std::shared_ptr<siren::detector::DetectorModel const> detector_model,
         std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
         siren::dataclasses::InteractionRecord const & interaction) const {
+    if (!segment_column_.empty()) {
+        siren::math::Vector3D start(interaction.primary_initial_position[0],
+                                    interaction.primary_initial_position[1],
+                                    interaction.primary_initial_position[2]);
+        siren::math::Vector3D dir(interaction.primary_momentum[1],
+                                  interaction.primary_momentum[2],
+                                  interaction.primary_momentum[3]);
+        double norm = std::hypot(dir.GetX(), dir.GetY(), dir.GetZ());
+        if (!(norm > 0) || !std::isfinite(norm)) {
+            throw siren::utilities::WeightCalculationError(
+                "PrimaryExternalDistribution: segment bounds need a non-zero primary momentum");
+        }
+        dir = siren::math::Vector3D(dir.GetX() / norm, dir.GetY() / norm, dir.GetZ() / norm);
+        double length = 0.0;
+        if (!OnOwnSegment(interaction, length)) {
+
+            siren::math::Vector3D vertex(interaction.interaction_vertex[0],
+                                          interaction.interaction_vertex[1],
+                                          interaction.interaction_vertex[2]);
+            return std::make_tuple(vertex, vertex);
+        }
+        siren::math::Vector3D end = start + dir * length;
+        return std::make_tuple(start, end);
+    }
     siren::math::Vector3D pos(interaction.interaction_vertex[0],
                                interaction.interaction_vertex[1],
                                interaction.interaction_vertex[2]);
@@ -485,7 +651,20 @@ std::tuple<siren::math::Vector3D, siren::math::Vector3D> PrimaryExternalDistribu
 }
 
 std::vector<std::string> PrimaryExternalDistribution::DensityVariables() const {
+    if (!segment_column_.empty()) {
+
+        return std::vector<std::string>{"External", "PrimaryPositionLongitudinal"};
+    }
     return std::vector<std::string>{"External"};
+}
+
+std::vector<std::string> PrimaryExternalDistribution::PhysicalDensityVariables() const {
+
+    return std::vector<std::string>{"External"};
+}
+
+bool PrimaryExternalDistribution::ProvidesExternalBounds() const {
+    return !segment_column_.empty();
 }
 
 std::set<DistributionVariable> PrimaryExternalDistribution::ProvidedVariables() const {
@@ -503,6 +682,14 @@ std::string PrimaryExternalDistribution::Name() const {
 double PrimaryExternalDistribution::GenerationProbability(std::shared_ptr<siren::detector::DetectorModel const> detector_model,
                                                           std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
                                                           siren::dataclasses::InteractionRecord const & record) const {
+    double length = 1;
+    if (ProvidesExternalBounds() && !OnOwnSegment(record, length)) return 0;
+    double density = RowSamplingDensity(record) / length;
+    if (!std::isfinite(density)) throw siren::utilities::WeightCalculationError("Unrepresentable segment proposal density");
+    return density;
+}
+
+double PrimaryExternalDistribution::RowSamplingDensity(siren::dataclasses::InteractionRecord const & record) const {
     double energy = record.primary_momentum[0];
     if (!std::isfinite(energy)) return 0;
     // The SAMPLING density over the supplied rows, relative to the
@@ -562,8 +749,10 @@ double PrimaryExternalDistribution::GenerationProbability(std::shared_ptr<siren:
 double PrimaryExternalDistribution::PhysicalDensity(std::shared_ptr<siren::detector::DetectorModel const> detector_model,
                                                     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
                                                     siren::dataclasses::InteractionRecord const & record) const {
+    double length;
+    if (ProvidesExternalBounds() && !OnOwnSegment(record, length)) return 0;
     if (physical_weights_.empty()) {
-        double proposal = GenerationProbability(detector_model, interactions, record);
+        double proposal = RowSamplingDensity(record);
         return sampling_weights_.empty() ? proposal : (proposal > 0 ? 1.0 : 0.0);
     }
     double energy = record.primary_momentum[0];
@@ -596,7 +785,7 @@ double PrimaryExternalDistribution::PhysicalDensity(std::shared_ptr<siren::detec
 }
 
 bool PrimaryExternalDistribution::PhysicalDensityDiffers() const {
-    return !physical_weights_.empty() || !sampling_weights_.empty();
+    return ProvidesExternalBounds() || !physical_weights_.empty() || !sampling_weights_.empty();
 }
 
 std::shared_ptr<PrimaryInjectionDistribution> PrimaryExternalDistribution::clone() const {
@@ -611,17 +800,16 @@ bool PrimaryExternalDistribution::equal(WeightableDistribution const & other) co
         && keys == x->keys
         && input_data == x->input_data
         && sampling_weights_ == x->sampling_weights_
-        && physical_weight_column_ == x->physical_weight_column_;
+        && physical_weight_column_ == x->physical_weight_column_ && segment_column_ == x->segment_column_;
 }
 
 bool PrimaryExternalDistribution::less(WeightableDistribution const & other) const {
     const PrimaryExternalDistribution* x = dynamic_cast<const PrimaryExternalDistribution*>(&other);
     if(!x)
         return false;
-    return std::tie(emin, keys, input_data, sampling_weights_, physical_weight_column_)
-        < std::tie(x->emin, x->keys, x->input_data, x->sampling_weights_, x->physical_weight_column_);
+    return std::tie(emin, keys, input_data, sampling_weights_, physical_weight_column_, segment_column_)
+        < std::tie(x->emin, x->keys, x->input_data, x->sampling_weights_, x->physical_weight_column_, x->segment_column_);
 }
-
 
 } // namespace distributions
 } // namespace siren

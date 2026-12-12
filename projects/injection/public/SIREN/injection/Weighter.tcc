@@ -24,6 +24,7 @@
 #include "SIREN/dataclasses/InteractionSignature.h"      // for Int...
 #include "SIREN/detector/DetectorModel.h"                   // for Ear...
 #include "SIREN/detector/Coordinates.h"
+#include "SIREN/distributions/primary/PrimaryExternalDistribution.h"
 #include "SIREN/distributions/Distributions.h"           // for Inj...
 #include "SIREN/geometry/Geometry.h"                     // for Geo...
 #include "SIREN/injection/Injector.h"                // for Inj...
@@ -109,6 +110,11 @@ void ProcessWeighter<ProcessType>::Initialize() {
     bool const same_interactions = gen_interactions && phys_interactions
         && (gen_interactions == phys_interactions || *gen_interactions == *phys_interactions);
     unique_gen_distributions = GetInjectionDistributions();
+    bounds_from_distribution = false;
+    for(auto const & distribution : unique_gen_distributions) {
+        auto vertex = dynamic_cast<siren::distributions::VertexPositionDistribution const *>(distribution.get());
+        if(vertex && vertex->ProvidesExternalBounds()) bounds_from_distribution = true;
+    }
     unique_phys_distributions = phys_process->GetPhysicalDistributions();
     shared_distributions.clear();
     cancelled_distribution_names.clear();
@@ -216,7 +222,10 @@ double ProcessWeighter<ProcessType>::InteractionDepth(
 // Probability to interact or decay between the bounds: 1 - exp(-depth).
 template<typename ProcessType>
 double ProcessWeighter<ProcessType>::InteractionProbability(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionRecord const & record) const {
-    return interaction_probability_from_depth(InteractionDepth(bounds, record));
+    double total_interaction_depth = InteractionDepth(bounds, record);
+    if (bounds_from_distribution)
+        return -std::expm1(-total_interaction_depth);
+    return interaction_probability_from_depth(total_interaction_depth);
 }
 
 template<typename ProcessType>
@@ -260,6 +269,20 @@ double ProcessWeighter<ProcessType>::NormalizedPositionProbabilityFromInputs(
         inputs.intersections, inputs.vertex, inputs.targets,
         inputs.total_cross_sections, inputs.total_decay_length); // m^-1
 
+    if (bounds_from_distribution) {
+        if (interaction_density == 0) return 0;
+        if (!(interaction_density > 0) || !std::isfinite(interaction_density) ||
+            !(total_interaction_depth > 0) || !(traversed_interaction_depth >= 0))
+            throw siren::utilities::WeightCalculationError("Invalid interaction density or depth on segment");
+        double log_density = std::log(interaction_density) - traversed_interaction_depth
+            - std::log(-std::expm1(-total_interaction_depth));
+        double position_density = std::exp(log_density);
+        if (position_density == 0)
+            throw siren::utilities::WeightCalculationError("Positive segment position density underflowed");
+        if (!std::isfinite(position_density))
+            throw siren::utilities::WeightCalculationError("Unrepresentable segment position density");
+        return position_density;
+    }
     double prob_density;
     // This is equivalent to equation 11 of the SIREN paper
     // Reach out to the authors if you disagree and we can send the derivation :)
@@ -330,30 +353,59 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
 
     double physical_probability = 1.0;
     auto mode = phys_process->GetWeightingMode();
+    bool const segment = bounds_from_distribution;
+    auto multiply = [&](double first, double second) {
+        double product = first * second;
+        if (segment && first > 0 && second > 0 && product == 0) {
+            if (!factors) throw siren::utilities::WeightCalculationError("Positive segment weight product underflowed");
+            factors->flags.emplace_back("Positive segment weight product underflowed");
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+        return product;
+    };
+    if (segment) {
+        for (auto const & dist : unique_phys_distributions) {
+            auto table = dynamic_cast<siren::distributions::PrimaryExternalDistribution const *>(dist.get());
+            if (table && table->PhysicalDensity(detector_model, phys_process->GetInteractions(), record) == 0)
+                return 0;
+        }
+    }
     if (mode.compute_interaction_probability || mode.compute_position_probability) {
         // Both transport factors use the same cross sections, intersections
         // and total interaction depth, so these are computed once.
         TransportInputs inputs = BuildTransportInputs(record);
         double total_interaction_depth = InteractionDepthFromInputs(bounds, inputs);
         if (mode.compute_interaction_probability) {
-            double probability = interaction_probability_from_depth(total_interaction_depth);
+            double probability;
+            if (segment)
+                probability = -std::expm1(-total_interaction_depth);
+            else
+                probability = interaction_probability_from_depth(total_interaction_depth);
             if (factors) factors->interaction_prob = probability;
-            physical_probability *= probability;
+            physical_probability = multiply(physical_probability, probability);
         }
         if (mode.compute_position_probability) {
-            double probability = NormalizedPositionProbabilityFromInputs(
-                bounds, inputs, total_interaction_depth);
+            double probability;
+            try {
+                probability = NormalizedPositionProbabilityFromInputs(
+                    bounds, inputs, total_interaction_depth);
+            } catch (siren::utilities::WeightCalculationError const & error) {
+                if (!factors) throw;
+                factors->flags.push_back(error.what());
+                factors->position_prob = std::numeric_limits<double>::quiet_NaN();
+                return factors->position_prob;
+            }
             if (factors) factors->position_prob = probability;
-            physical_probability *= probability;
+            physical_probability = multiply(physical_probability, probability);
         }
     }
     if (mode.survival_from_creation) {
         double probability = CreationSurvival(bounds, record);
         if (factors) factors->survival = probability;
-        physical_probability *= probability;
+        physical_probability = multiply(physical_probability, probability);
     }
-    physical_probability *= PhysicalFinalStateProbability(
-        detector_model, *phys_process, record, convention);
+    physical_probability = multiply(physical_probability, PhysicalFinalStateProbability(
+        detector_model, *phys_process, record, convention));
     if(physical_probability < 0.0 || !std::isfinite(physical_probability))
         return physical_probability;
 
@@ -361,7 +413,7 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
         double density = physical_dist->PhysicalDensity(detector_model, phys_process->GetInteractions(), record);
         if(density < 0.0 || !std::isfinite(density))
             return density;
-        physical_probability *= density;
+        physical_probability = multiply(physical_probability, density);
     }
     if(!std::isfinite(physical_probability))
         return physical_probability;
@@ -372,12 +424,12 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
             double density = distribution->PhysicalDensity(detector_model, phys_process->GetInteractions(), record);
             if(density < 0.0 || !std::isfinite(density))
                 return density;
-            physical_probability *= density;
+            physical_probability = multiply(physical_probability, density);
         }
     }
     if(normalization < 0.0 || !std::isfinite(normalization))
         return normalization;
-    return normalization * physical_probability;
+    return multiply(normalization, physical_probability);
 }
 
 template<typename ProcessType>
