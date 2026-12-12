@@ -55,19 +55,8 @@ double FinalStateProposal::DensityIn(
     siren::dataclasses::InteractionRecord const & record,
     PhaseSpaceConvention const & convention) const
 {
-    PhaseSpaceConvention own = Convention();
-    if (own.topology != convention.topology) {
-        std::ostringstream oss;
-        oss << "Proposal " << Name() << " has topology "
-            << PhaseSpaceTopologyName(own.topology)
-            << ", but the density was requested for "
-            << PhaseSpaceTopologyName(convention.topology)
-            << " [siren-docs: errors#measure-compat]";
-        throw siren::utilities::MeasureCompatibilityError(oss.str());
-    }
     return ConvertPhaseSpaceDensity(
-        Density(detector_model, record), own.measure, convention.measure,
-        convention.topology, record);
+        Density(detector_model, record), Convention(), convention, record);
 }
 
 MixtureProposal::MixtureProposal(

@@ -73,6 +73,14 @@ double ConvertPhaseSpaceDensity(
     siren::dataclasses::PhaseSpaceTopology topology,
     siren::dataclasses::InteractionRecord const & record);
 
+// The same conversion between two conventions. Throws
+// MeasureCompatibilityError when their topologies differ.
+double ConvertPhaseSpaceDensity(
+    double density,
+    siren::dataclasses::PhaseSpaceConvention const & from,
+    siren::dataclasses::PhaseSpaceConvention const & to,
+    siren::dataclasses::InteractionRecord const & record);
+
 } // namespace injection
 } // namespace siren
 

@@ -83,25 +83,6 @@ PhaseSpaceConvention CommonConvention(
 
 namespace {
 
-// Express a model's density in the `target` convention. Raises if the
-// topologies differ or the measures have no known conversion.
-double ConvertFinalStateDensity(
-    double density,
-    siren::dataclasses::PhaseSpaceTopology source_topology,
-    siren::dataclasses::PhaseSpaceMeasure const & source_measure,
-    PhaseSpaceConvention const & target,
-    siren::dataclasses::InteractionRecord const & record)
-{
-    if (source_topology != target.topology) {
-        throw siren::utilities::MeasureCompatibilityError(
-            "Final-state topology does not match the requested weighting "
-            "convention [siren-docs: errors#measure-compat]");
-    }
-    if (source_measure == target.measure) return density;
-    return ConvertPhaseSpaceDensity(
-        density, source_measure, target.measure, source_topology, record);
-}
-
 // A model's final-state density for the record, expressed in `convention`.
 // Model is Decay or CrossSection. The two classes have these methods under
 // the same names but share no base class that declares them.
@@ -112,10 +93,10 @@ double ModelDensityInConvention(
     siren::dataclasses::InteractionRecord const & record,
     PhaseSpaceConvention const & convention)
 {
-    return ConvertFinalStateDensity(
+    return ConvertPhaseSpaceDensity(
         model.FinalStateProbability(record),
-        model.TopologyForSignature(signature),
-        model.MeasureForSignature(signature),
+        {model.TopologyForSignature(signature),
+         model.MeasureForSignature(signature)},
         convention, record);
 }
 

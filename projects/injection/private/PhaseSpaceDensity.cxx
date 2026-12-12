@@ -638,5 +638,26 @@ double ConvertPhaseSpaceDensity(
         from, to, topology);
 }
 
+double ConvertPhaseSpaceDensity(
+    double density,
+    siren::dataclasses::PhaseSpaceConvention const & from,
+    siren::dataclasses::PhaseSpaceConvention const & to,
+    siren::dataclasses::InteractionRecord const & record)
+{
+    if (from.topology != to.topology) {
+        std::ostringstream oss;
+        oss << "ConvertPhaseSpaceDensity: the density is given for the "
+            << PhaseSpaceTopologyName(from.topology)
+            << " topology (measure " << PhaseSpaceMeasureName(from.measure)
+            << "), but it was requested for the "
+            << PhaseSpaceTopologyName(to.topology)
+            << " topology (measure " << PhaseSpaceMeasureName(to.measure)
+            << ") [siren-docs: errors#measure-compat]";
+        throw siren::utilities::MeasureCompatibilityError(oss.str());
+    }
+    return ConvertPhaseSpaceDensity(
+        density, from.measure, to.measure, to.topology, record);
+}
+
 } // namespace injection
 } // namespace siren
