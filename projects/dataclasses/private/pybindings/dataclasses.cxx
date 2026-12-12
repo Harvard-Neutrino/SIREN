@@ -9,6 +9,7 @@
 #include "../../public/SIREN/dataclasses/InteractionSignature.h"
 #include "../../public/SIREN/dataclasses/InteractionRecord.h"
 #include "../../public/SIREN/dataclasses/InteractionTree.h"
+#include "../../public/SIREN/dataclasses/PhaseSpaceConvention.h"
 #include "../../../serialization/public/SIREN/serialization/ByteString.h"
 
 #include "SIREN/dataclasses/serializable.h"
@@ -142,7 +143,7 @@ PYBIND11_MODULE(dataclasses, m) {
         .def("finalize", &SecondaryParticleRecord::Finalize)
         ;
 
-    py::class_<CrossSectionDistributionRecord, std::shared_ptr<CrossSectionDistributionRecord>>(m, "CrossSectionDistributionRecord")
+    py::class_<CrossSectionDistributionRecord>(m, "CrossSectionDistributionRecord")
         .def(py::init<InteractionRecord const &>())
         .def("__str__", [](CrossSectionDistributionRecord const & cdr) { return to_str(cdr); })
         .def("__repr__", [](CrossSectionDistributionRecord const & cdr) { return to_repr(cdr); })
@@ -213,6 +214,7 @@ PYBIND11_MODULE(dataclasses, m) {
 
     py::class_<InteractionRecord, std::shared_ptr<InteractionRecord>>(m, "InteractionRecord")
         .def(py::init<>())
+        .def(py::init<InteractionRecord const &>())
         .def("__str__", [](InteractionRecord const & r) { return to_str(r); })
         .def("__repr__", [](InteractionRecord const & r) { return to_repr(r); })
         .def_readwrite("signature",&InteractionRecord::signature)
@@ -285,5 +287,123 @@ PYBIND11_MODULE(dataclasses, m) {
     m.attr("kNoParent") = pybind11::int_(siren::dataclasses::kNoParent);
 
     m.def("GetParticleMass", &GetParticleMass, py::arg("particle_type"));
+
+    // Phase-space topology, measure and convention
+
+    py::enum_<PhaseSpaceTopology>(m, "PhaseSpaceTopology")
+      .value("Decay2Body", PhaseSpaceTopology::Decay2Body,
+             "Two-body final state from a single parent.")
+      .value("Decay3Body", PhaseSpaceTopology::Decay3Body,
+             "Three-body final state from a single parent.")
+      .value("DecayNBody", PhaseSpaceTopology::DecayNBody,
+             "N-body decay final state.")
+      .value("Scatter2to2", PhaseSpaceTopology::Scatter2to2,
+             "2->2 scattering (two incoming, two outgoing).")
+      .value("Scatter2to3", PhaseSpaceTopology::Scatter2to3,
+             "2->3 scattering.")
+      .value("Unspecified", PhaseSpaceTopology::Unspecified,
+             "Topology not declared; blocks mixing with typed proposals.");
+
+    py::enum_<PhaseSpaceMeasure::Type>(m, "PhaseSpaceMeasureType")
+      .value("CosThetaRest", PhaseSpaceMeasure::Type::CosThetaRest)
+      .value("SolidAngleRest", PhaseSpaceMeasure::Type::SolidAngleRest,
+             "Rest-frame solid angle.")
+      .value("SolidAngleLab", PhaseSpaceMeasure::Type::SolidAngleLab,
+             "Lab-frame solid angle.")
+      .value("Recursive2Body", PhaseSpaceMeasure::Type::Recursive2Body,
+             "Recursive two-body decomposition with spectator/pair indices.")
+      .value("DalitzPair", PhaseSpaceMeasure::Type::DalitzPair,
+             "Dalitz variables over a chosen pair.")
+      .value("HelicityAngles", PhaseSpaceMeasure::Type::HelicityAngles,
+             "Helicity-frame angles.")
+      .value("MandelstamQ2", PhaseSpaceMeasure::Type::MandelstamQ2,
+             "Momentum-transfer Q^2 with a uniform azimuth integrated out.")
+      .value("MandelstamQ2Phi", PhaseSpaceMeasure::Type::MandelstamQ2Phi,
+             "Momentum-transfer Q^2 and explicit beam-axis azimuth.")
+      .value("BjorkenXY", PhaseSpaceMeasure::Type::BjorkenXY,
+             "Bjorken x,y with a uniform azimuth integrated out.")
+      .value("BjorkenXYPhi", PhaseSpaceMeasure::Type::BjorkenXYPhi,
+             "Bjorken x,y and explicit beam-axis azimuth.")
+      .value("FixedMassY", PhaseSpaceMeasure::Type::FixedMassY,
+             "Fixed-mass y with a uniform azimuth integrated out.")
+      .value("FixedMassYPhi", PhaseSpaceMeasure::Type::FixedMassYPhi,
+             "Fixed-mass y and explicit beam-axis azimuth.")
+      .value("MandelstamQ2Y", PhaseSpaceMeasure::Type::MandelstamQ2Y,
+             "Momentum-transfer Q^2 and y with a uniform azimuth integrated out.")
+      .value("MandelstamQ2YPhi", PhaseSpaceMeasure::Type::MandelstamQ2YPhi,
+             "Momentum-transfer Q^2, y, and explicit beam-axis azimuth.")
+      .value("Unspecified", PhaseSpaceMeasure::Type::Unspecified,
+             "No measure declared.");
+
+    py::class_<PhaseSpaceMeasure>(m, "PhaseSpaceMeasure")
+      .def(py::init<>())
+      .def_readwrite("type", &PhaseSpaceMeasure::type)
+      .def_readwrite("spectator", &PhaseSpaceMeasure::spectator)
+      .def_readwrite("pair_first", &PhaseSpaceMeasure::pair_first)
+      .def_readwrite("pair_second", &PhaseSpaceMeasure::pair_second)
+      .def("__eq__", &PhaseSpaceMeasure::operator==)
+      .def("__ne__", &PhaseSpaceMeasure::operator!=)
+      .def("__hash__", [](PhaseSpaceMeasure const & m) {
+          // Mirror operator==: the factorization indices only participate in
+          // equality (and therefore in the hash) for the index-relevant types.
+          size_t h = std::hash<int>()(static_cast<int>(m.type));
+          bool indices_relevant =
+              m.type == PhaseSpaceMeasure::Type::Recursive2Body ||
+              m.type == PhaseSpaceMeasure::Type::DalitzPair ||
+              m.type == PhaseSpaceMeasure::Type::HelicityAngles;
+          if (indices_relevant) {
+              h ^= std::hash<int>()(m.spectator) + 0x9e3779b9 + (h << 6) + (h >> 2);
+              h ^= std::hash<int>()(m.pair_first) + 0x9e3779b9 + (h << 6) + (h >> 2);
+              h ^= std::hash<int>()(m.pair_second) + 0x9e3779b9 + (h << 6) + (h >> 2);
+          }
+          return h;
+      })
+      .def_static("CosThetaRest", &PhaseSpaceMeasure::CosThetaRest,
+           "Rest-frame cos(theta) measure with uniform azimuth integrated out.")
+      .def_static("SolidAngleRest", &PhaseSpaceMeasure::SolidAngleRest,
+           "Rest-frame solid angle measure.")
+      .def_static("SolidAngleLab", &PhaseSpaceMeasure::SolidAngleLab,
+           py::arg("daughter_index") = 0,
+           "Lab-frame solid angle measure of the indexed daughter.")
+      .def_static("Recursive2Body", &PhaseSpaceMeasure::Recursive2Body,
+           py::arg("spectator") = 0, py::arg("pair_first") = 1, py::arg("pair_second") = 2,
+           "Recursive two-body decomposition measure with spectator/pair indices.")
+      .def_static("DalitzPair", &PhaseSpaceMeasure::DalitzPair,
+           py::arg("spectator") = 0, py::arg("pair_first") = 1, py::arg("pair_second") = 2,
+           "Dalitz-variable measure over the chosen pair.")
+      .def_static("HelicityAngles", &PhaseSpaceMeasure::HelicityAngles,
+           py::arg("spectator") = 0, py::arg("pair_first") = 1, py::arg("pair_second") = 2,
+           "Helicity-frame angle measure.")
+      .def_static("MandelstamQ2", &PhaseSpaceMeasure::MandelstamQ2,
+           "Momentum-transfer Q^2 measure with uniform azimuth integrated out.")
+      .def_static("MandelstamQ2Phi", &PhaseSpaceMeasure::MandelstamQ2Phi,
+           "Momentum-transfer Q^2 and explicit beam-axis azimuth measure.")
+      .def_static("BjorkenXY", &PhaseSpaceMeasure::BjorkenXY,
+           "Bjorken x,y measure with uniform azimuth integrated out.")
+      .def_static("BjorkenXYPhi", &PhaseSpaceMeasure::BjorkenXYPhi,
+           "Bjorken x,y and explicit beam-axis azimuth measure.")
+      .def_static("FixedMassY", &PhaseSpaceMeasure::FixedMassY,
+           "Fixed-mass y measure with uniform azimuth integrated out.")
+      .def_static("FixedMassYPhi", &PhaseSpaceMeasure::FixedMassYPhi,
+           "Fixed-mass y and explicit beam-axis azimuth measure.")
+      .def_static("MandelstamQ2Y", &PhaseSpaceMeasure::MandelstamQ2Y,
+           "Momentum-transfer Q^2 and y measure with uniform azimuth integrated out.")
+      .def_static("MandelstamQ2YPhi", &PhaseSpaceMeasure::MandelstamQ2YPhi,
+           "Momentum-transfer Q^2, y, and explicit beam-axis azimuth measure.")
+      .def_static("Unspecified", &PhaseSpaceMeasure::Unspecified,
+           "No measure declared.")
+      ;
+
+    py::class_<PhaseSpaceConvention>(m, "PhaseSpaceConvention")
+      .def(py::init<>())
+      .def(py::init([](PhaseSpaceTopology topology, PhaseSpaceMeasure measure) {
+               return PhaseSpaceConvention{topology, measure};
+           }),
+           py::arg("topology"), py::arg("measure"))
+      .def_readwrite("topology", &PhaseSpaceConvention::topology)
+      .def_readwrite("measure", &PhaseSpaceConvention::measure)
+      .def("__eq__", &PhaseSpaceConvention::operator==)
+      .def("__ne__", &PhaseSpaceConvention::operator!=)
+      ;
 
 }

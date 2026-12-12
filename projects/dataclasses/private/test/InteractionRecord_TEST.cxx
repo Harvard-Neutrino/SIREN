@@ -17,6 +17,7 @@
 #include "SIREN/dataclasses/Particle.h"
 #include "SIREN/dataclasses/ParticleID.h"
 #include "SIREN/dataclasses/ParticleType.h"
+#include "SIREN/math/FourMomentum.h"
 #include "SIREN/utilities/Constants.h"
 
 using namespace siren::dataclasses;
@@ -309,6 +310,49 @@ TEST(InteractionRecord_Serialization, Version0_LoadsWithDefaultTimes) {
     ASSERT_EQ(out.secondary_times.size(), in.secondary_momenta.size());
     EXPECT_DOUBLE_EQ(out.secondary_times.at(0), 0.0);
     EXPECT_DOUBLE_EQ(out.secondary_times.at(1), 0.0);
+}
+
+TEST(InteractionRecord_FourMomentum, ReadsAndWritesTheStoredComponents) {
+    siren::dataclasses::InteractionRecord record;
+    record.primary_mass = 9.0;
+    record.primary_momentum = {5.0, 1.0, 2.0, 3.0};
+    record.secondary_momenta = {{-2.0, 0.0, 0.0, 0.0}, {0.0, 0.0, 0.0, 0.0}};
+
+    // Reading returns a copy: changing it leaves the record as it was.
+    auto primary = record.PrimaryFourMomentum();
+    EXPECT_DOUBLE_EQ(primary.Energy(), 5.0);
+    EXPECT_DOUBLE_EQ(primary.Momentum().GetX(), 1.0);
+    EXPECT_DOUBLE_EQ(primary.Momentum().GetY(), 2.0);
+    EXPECT_DOUBLE_EQ(primary.Momentum().GetZ(), 3.0);
+    primary = primary + primary;
+    EXPECT_DOUBLE_EQ(record.primary_momentum[0], 5.0);
+
+    auto secondary = record.SecondaryFourMomentum(0);
+    record.SetSecondaryFourMomentum(0, secondary + secondary);
+    EXPECT_DOUBLE_EQ(record.secondary_momenta[0][0], -4.0);
+    record.SetSecondaryFourMomentum(
+        1, siren::math::FourMomentum::FromComponents({7.0, 8.0, 9.0, 10.0}));
+    EXPECT_DOUBLE_EQ(record.SecondaryFourMomentum(1).Energy(), 7.0);
+    EXPECT_DOUBLE_EQ(record.SecondaryFourMomentum(1).Momentum().GetZ(), 10.0);
+
+    // Writing a momentum does not change a mass, and the index is checked.
+    EXPECT_DOUBLE_EQ(record.primary_mass, 9.0);
+    EXPECT_THROW(record.SecondaryFourMomentum(2), std::out_of_range);
+    EXPECT_THROW(record.SetSecondaryFourMomentum(2, primary), std::out_of_range);
+}
+
+TEST(InteractionRecord_FourMomentum, SecondaryCheckNeedsTypesMassesAndMomenta) {
+    siren::dataclasses::InteractionRecord record;
+    record.signature.secondary_types.assign(
+        2, siren::dataclasses::ParticleType::unknown);
+    record.secondary_masses = {0.0, 0.0};
+    record.secondary_momenta.resize(2);
+    EXPECT_TRUE(record.HasSecondaries(2));
+    EXPECT_NO_THROW(record.RequireSecondaries(2, "test"));
+
+    record.secondary_momenta.pop_back();
+    EXPECT_FALSE(record.HasSecondaries(2));
+    EXPECT_THROW(record.RequireSecondaries(2, "test"), std::runtime_error);
 }
 
 TEST(InteractionRecord_Strings, ToStrAndToReprAreNonEmpty) {

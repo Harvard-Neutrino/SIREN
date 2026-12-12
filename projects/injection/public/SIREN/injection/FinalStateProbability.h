@@ -1,0 +1,96 @@
+#pragma once
+#ifndef SIREN_FinalStateProbability_H
+#define SIREN_FinalStateProbability_H
+
+#include <memory>
+#include <vector>
+
+#include "SIREN/dataclasses/PhaseSpaceConvention.h"
+
+namespace siren { namespace dataclasses { class InteractionRecord; } }
+namespace siren { namespace detector { class DetectorModel; } }
+namespace siren { namespace interactions { class InteractionCollection; } }
+
+namespace siren {
+namespace injection {
+
+class PhysicalProcess;
+class InjectionProcess;
+class FinalStateProposal;
+
+using PhaseSpaceConvention = siren::dataclasses::PhaseSpaceConvention;
+
+// The convention in which densities given in `conventions` can be compared:
+// their common topology and the measure chosen by CommonMeasure
+// (PhaseSpaceDensity.h). Raises if the list is empty, the topologies differ
+// or no common measure exists.
+PhaseSpaceConvention CommonConvention(
+    std::vector<PhaseSpaceConvention> const & conventions);
+
+// ---- The physical side of the weight ----
+
+// The convention of the physical final-state density for this record: that of
+// the interaction models with the record's signature.
+PhaseSpaceConvention PhysicalFinalStateConvention(
+    PhysicalProcess const & process,
+    siren::dataclasses::InteractionRecord const & record);
+
+// The physical final-state factor in the requested convention:
+// P(signature) * p(final state | signature), with the density of the
+// interaction models. It does not depend on the weighting mode. The result is
+// zero if no candidate has an interaction density at the vertex, because the
+// event cannot occur there.
+double PhysicalFinalStateProbability(
+    std::shared_ptr<siren::detector::DetectorModel const> detector_model,
+    PhysicalProcess const & process,
+    siren::dataclasses::InteractionRecord const & record,
+    PhaseSpaceConvention const & convention);
+
+// ---- The generation side of the weight ----
+
+// The convention of the density from which an injection process draws the
+// final state of this record: that of its proposal for the signature, or
+// else that of the interaction models.
+PhaseSpaceConvention GenerationFinalStateConvention(
+    InjectionProcess const & process,
+    siren::dataclasses::InteractionRecord const & record);
+
+// The final-state factor with which an injection process generates the
+// record, in the requested convention: P(signature) * p(final state |
+// signature), with the density of the proposal if there is one. P(signature)
+// always comes from the interaction densities at the vertex, because the
+// injector draws its candidate that way in every weighting mode. The result
+// is zero if no candidate has an interaction density there, since the
+// injector fails at such a vertex.
+double GenerationFinalStateProbability(
+    std::shared_ptr<siren::detector::DetectorModel const> detector_model,
+    InjectionProcess const & process,
+    siren::dataclasses::InteractionRecord const & record,
+    PhaseSpaceConvention const & convention);
+
+// P(signature) * p(final state | signature) from the interaction models of a
+// collection. Applies to decays as well as cross sections.
+double SignatureAndFinalStateProbability(
+    std::shared_ptr<siren::detector::DetectorModel const> detector_model,
+    std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
+    siren::dataclasses::InteractionRecord const & record);
+
+// The same, with the density taken from a proposal.
+double SignatureAndFinalStateProbabilityWithProposal(
+    std::shared_ptr<siren::detector::DetectorModel const> detector_model,
+    std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
+    siren::dataclasses::InteractionRecord const & record,
+    FinalStateProposal const & proposal);
+
+// P(signature): the interaction density of the candidates with the record's
+// signature over that of all candidates at the vertex. Zero if no candidate
+// has an interaction density there.
+double SignatureProbability(
+    std::shared_ptr<siren::detector::DetectorModel const> detector_model,
+    std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
+    siren::dataclasses::InteractionRecord const & record);
+
+} // namespace injection
+} // namespace siren
+
+#endif // SIREN_FinalStateProbability_H

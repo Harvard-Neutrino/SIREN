@@ -1,5 +1,7 @@
 #include "SIREN/injection/Process.h"
 
+#include "SIREN/utilities/Errors.h"
+
 #include <tuple>
 
 namespace siren {
@@ -54,30 +56,25 @@ bool Process::operator==(Process const & other) const {
 
 bool Process::MatchesHead(std::shared_ptr<Process> const & other) const {
     return primary_type==other->primary_type;
-    // return std::tie(
-    //     primary_type,
-    //     interactions)
-    //     ==
-    //     std::tie(
-    //     other->primary_type,
-    //     other->interactions);
 }
 
 PhysicalProcess::PhysicalProcess(siren::dataclasses::ParticleType _primary_type, std::shared_ptr<interactions::InteractionCollection> _interactions) : Process(_primary_type, _interactions) {};
 
-PhysicalProcess::PhysicalProcess(PhysicalProcess const & other) : Process(other), physical_distributions(other.physical_distributions) {};
+PhysicalProcess::PhysicalProcess(PhysicalProcess const & other) : Process(other), physical_distributions(other.physical_distributions), weighting_mode_(other.weighting_mode_) {};
 
-PhysicalProcess::PhysicalProcess(PhysicalProcess && other) : Process(other), physical_distributions(other.physical_distributions) {};
+PhysicalProcess::PhysicalProcess(PhysicalProcess && other) : Process(other), physical_distributions(std::move(other.physical_distributions)), weighting_mode_(other.weighting_mode_) {};
 
 PhysicalProcess & PhysicalProcess::operator=(PhysicalProcess const & other) {
     Process::operator=(other);
     physical_distributions = other.physical_distributions;
+    weighting_mode_ = other.weighting_mode_;
     return *this;
 };
 
 PhysicalProcess & PhysicalProcess::operator=(PhysicalProcess && other) {
     Process::operator=(other);
-    physical_distributions = other.physical_distributions;
+    physical_distributions = std::move(other.physical_distributions);
+    weighting_mode_ = other.weighting_mode_;
     return *this;
 };
 
@@ -103,20 +100,51 @@ void PhysicalProcess::SetPhysicalDistributions(std::vector<std::shared_ptr<distr
     physical_distributions = distributions;
 }
 
-PrimaryInjectionProcess::PrimaryInjectionProcess(siren::dataclasses::ParticleType _primary_type, std::shared_ptr<interactions::InteractionCollection> _interactions) : PhysicalProcess(_primary_type, _interactions) {};
+InjectionProcess::InjectionProcess(siren::dataclasses::ParticleType _primary_type, std::shared_ptr<interactions::InteractionCollection> _interactions) : PhysicalProcess(_primary_type, _interactions) {};
 
-PrimaryInjectionProcess::PrimaryInjectionProcess(PrimaryInjectionProcess const & other) : PhysicalProcess(other), primary_injection_distributions(other.primary_injection_distributions) {};
+void InjectionProcess::SetFinalStateProposal(
+    siren::dataclasses::InteractionSignature const & sig,
+    std::shared_ptr<FinalStateProposal> proposal)
+{
+    // A mixture whose proposals have no common measure throws here. Whether
+    // the measure agrees with the physical process is checked by the
+    // weighter, which sees both processes.
+    if (proposal) proposal->Convention();
+    final_state_proposals_[sig] = proposal;
+}
 
-PrimaryInjectionProcess::PrimaryInjectionProcess(PrimaryInjectionProcess && other) : PhysicalProcess(other), primary_injection_distributions(other.primary_injection_distributions) {};
+std::shared_ptr<FinalStateProposal> InjectionProcess::GetFinalStateProposal(
+    siren::dataclasses::InteractionSignature const & sig) const
+{
+    auto it = final_state_proposals_.find(sig);
+    if (it != final_state_proposals_.end()) return it->second;
+    return nullptr;
+}
+
+bool InjectionProcess::HasFinalStateProposal(
+    siren::dataclasses::InteractionSignature const & sig) const
+{
+    return final_state_proposals_.find(sig) != final_state_proposals_.end();
+}
+
+bool InjectionProcess::HasAnyFinalStateProposal() const {
+    return !final_state_proposals_.empty();
+}
+
+PrimaryInjectionProcess::PrimaryInjectionProcess(siren::dataclasses::ParticleType _primary_type, std::shared_ptr<interactions::InteractionCollection> _interactions) : InjectionProcess(_primary_type, _interactions) {};
+
+PrimaryInjectionProcess::PrimaryInjectionProcess(PrimaryInjectionProcess const & other) : InjectionProcess(other), primary_injection_distributions(other.primary_injection_distributions) {};
+
+PrimaryInjectionProcess::PrimaryInjectionProcess(PrimaryInjectionProcess && other) : InjectionProcess(other), primary_injection_distributions(other.primary_injection_distributions) {};
 
 PrimaryInjectionProcess & PrimaryInjectionProcess::operator=(PrimaryInjectionProcess const & other) {
-    PhysicalProcess::operator=(other);
+    InjectionProcess::operator=(other);
     primary_injection_distributions = other.primary_injection_distributions;
     return *this;
 };
 
 PrimaryInjectionProcess & PrimaryInjectionProcess::operator=(PrimaryInjectionProcess && other) {
-    PhysicalProcess::operator=(other);
+    InjectionProcess::operator=(other);
     primary_injection_distributions = other.primary_injection_distributions;
     return *this;
 };
@@ -153,20 +181,20 @@ std::vector<std::shared_ptr<distributions::PrimaryInjectionDistribution>> const 
 
 /////////////////////////////////////////////
 
-SecondaryInjectionProcess::SecondaryInjectionProcess(siren::dataclasses::ParticleType _primary_type, std::shared_ptr<interactions::InteractionCollection> _interactions) : PhysicalProcess(_primary_type, _interactions) {};
+SecondaryInjectionProcess::SecondaryInjectionProcess(siren::dataclasses::ParticleType _primary_type, std::shared_ptr<interactions::InteractionCollection> _interactions) : InjectionProcess(_primary_type, _interactions) {};
 
-SecondaryInjectionProcess::SecondaryInjectionProcess(SecondaryInjectionProcess const & other) : PhysicalProcess(other), secondary_injection_distributions(other.secondary_injection_distributions) {};
+SecondaryInjectionProcess::SecondaryInjectionProcess(SecondaryInjectionProcess const & other) : InjectionProcess(other), secondary_injection_distributions(other.secondary_injection_distributions) {};
 
-SecondaryInjectionProcess::SecondaryInjectionProcess(SecondaryInjectionProcess && other) : PhysicalProcess(other), secondary_injection_distributions(other.secondary_injection_distributions) {};
+SecondaryInjectionProcess::SecondaryInjectionProcess(SecondaryInjectionProcess && other) : InjectionProcess(other), secondary_injection_distributions(other.secondary_injection_distributions) {};
 
 SecondaryInjectionProcess & SecondaryInjectionProcess::operator=(SecondaryInjectionProcess const & other) {
-    PhysicalProcess::operator=(other);
+    InjectionProcess::operator=(other);
     secondary_injection_distributions = other.secondary_injection_distributions;
     return *this;
 };
 
 SecondaryInjectionProcess & SecondaryInjectionProcess::operator=(SecondaryInjectionProcess && other) {
-    PhysicalProcess::operator=(other);
+    InjectionProcess::operator=(other);
     secondary_injection_distributions = other.secondary_injection_distributions;
     return *this;
 };
