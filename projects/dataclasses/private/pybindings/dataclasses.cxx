@@ -315,8 +315,6 @@ PYBIND11_MODULE(dataclasses, m) {
              "Recursive two-body decomposition with spectator/pair indices.")
       .value("DalitzPair", PhaseSpaceMeasure::Type::DalitzPair,
              "Dalitz variables over a chosen pair.")
-      .value("HelicityAngles", PhaseSpaceMeasure::Type::HelicityAngles,
-             "Helicity-frame angles.")
       .value("Q2", PhaseSpaceMeasure::Type::Q2,
              "Momentum-transfer Q^2 with a uniform azimuth integrated out.")
       .value("Q2Phi", PhaseSpaceMeasure::Type::Q2Phi,
@@ -351,8 +349,7 @@ PYBIND11_MODULE(dataclasses, m) {
           size_t h = std::hash<int>()(static_cast<int>(m.type));
           bool indices_relevant =
               m.type == PhaseSpaceMeasure::Type::Recursive2Body ||
-              m.type == PhaseSpaceMeasure::Type::DalitzPair ||
-              m.type == PhaseSpaceMeasure::Type::HelicityAngles;
+              m.type == PhaseSpaceMeasure::Type::DalitzPair;
           if (m.type == PhaseSpaceMeasure::Type::SolidAngleLab)
               h ^= std::hash<int>()(m.daughter) + 0x9e3779b9 + (h << 6) + (h >> 2);
           if (indices_relevant) {
@@ -375,9 +372,6 @@ PYBIND11_MODULE(dataclasses, m) {
       .def_static("DalitzPair", &PhaseSpaceMeasure::DalitzPair,
            py::arg("spectator") = 0, py::arg("pair_first") = 1, py::arg("pair_second") = 2,
            "Dalitz-variable measure over the chosen pair.")
-      .def_static("HelicityAngles", &PhaseSpaceMeasure::HelicityAngles,
-           py::arg("spectator") = 0, py::arg("pair_first") = 1, py::arg("pair_second") = 2,
-           "Helicity-frame angle measure.")
       .def_static("Q2", &PhaseSpaceMeasure::Q2,
            "Momentum-transfer Q^2 measure with uniform azimuth integrated out.")
       .def_static("Q2Phi", &PhaseSpaceMeasure::Q2Phi,

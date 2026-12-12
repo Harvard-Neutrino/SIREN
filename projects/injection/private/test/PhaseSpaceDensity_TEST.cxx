@@ -162,8 +162,6 @@ std::vector<PhaseSpaceMeasure> EveryMeasure() {
         PhaseSpaceMeasure::Recursive2Body(1, 0, 2),
         PhaseSpaceMeasure::DalitzPair(0, 1, 2),
         PhaseSpaceMeasure::DalitzPair(1, 0, 2),
-        PhaseSpaceMeasure::HelicityAngles(0, 1, 2),
-        PhaseSpaceMeasure::HelicityAngles(1, 0, 2),
         PhaseSpaceMeasure::Q2(),
         PhaseSpaceMeasure::Q2Phi(),
         PhaseSpaceMeasure::FixedMassY(),
@@ -207,8 +205,6 @@ TEST(ConvertibilityGroups, ExhaustiveTable) {
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Decay2Body,
               PhaseSpaceMeasure::DalitzPair()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Decay2Body,
-              PhaseSpaceMeasure::HelicityAngles()), -1);
-    EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Decay2Body,
               PhaseSpaceMeasure::Q2()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Decay2Body,
               PhaseSpaceMeasure::BjorkenXY()), -1);
@@ -220,8 +216,6 @@ TEST(ConvertibilityGroups, ExhaustiveTable) {
               PhaseSpaceMeasure::Recursive2Body()), 0);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Decay3Body,
               PhaseSpaceMeasure::DalitzPair()), 0);
-    EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Decay3Body,
-              PhaseSpaceMeasure::HelicityAngles()), 0);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Decay3Body,
               PhaseSpaceMeasure::SolidAngleRest()), 1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Decay3Body,
@@ -242,8 +236,6 @@ TEST(ConvertibilityGroups, ExhaustiveTable) {
               PhaseSpaceMeasure::Recursive2Body()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::DecayNBody,
               PhaseSpaceMeasure::DalitzPair()), -1);
-    EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::DecayNBody,
-              PhaseSpaceMeasure::HelicityAngles()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::DecayNBody,
               PhaseSpaceMeasure::Q2()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::DecayNBody,
@@ -279,8 +271,6 @@ TEST(ConvertibilityGroups, ExhaustiveTable) {
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Scatter2to2,
               PhaseSpaceMeasure::DalitzPair()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Scatter2to2,
-              PhaseSpaceMeasure::HelicityAngles()), -1);
-    EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Scatter2to2,
               PhaseSpaceMeasure::Unspecified()), -1);
 
     // Scatter2to3
@@ -292,8 +282,6 @@ TEST(ConvertibilityGroups, ExhaustiveTable) {
               PhaseSpaceMeasure::SolidAngleRest()), 1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Scatter2to3,
               PhaseSpaceMeasure::SolidAngleLab()), -1);
-    EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Scatter2to3,
-              PhaseSpaceMeasure::HelicityAngles()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Scatter2to3,
               PhaseSpaceMeasure::Q2()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Scatter2to3,
@@ -310,8 +298,6 @@ TEST(ConvertibilityGroups, ExhaustiveTable) {
               PhaseSpaceMeasure::Recursive2Body()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Unspecified,
               PhaseSpaceMeasure::DalitzPair()), -1);
-    EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Unspecified,
-              PhaseSpaceMeasure::HelicityAngles()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Unspecified,
               PhaseSpaceMeasure::Q2()), -1);
     EXPECT_EQ(MeasureConvertibilityGroup(PhaseSpaceTopology::Unspecified,
@@ -829,9 +815,9 @@ TEST(ThreeBodyMeasureConversion, RejectsIndicesOutsideTheRecordOrRepeated) {
     for (PhaseSpaceMeasure const & bad : {
              PhaseSpaceMeasure::Recursive2Body(5, 1, 2),
              PhaseSpaceMeasure::Recursive2Body(0, -1, 2),
-             PhaseSpaceMeasure::HelicityAngles(0, 1, 3),
+             PhaseSpaceMeasure::Recursive2Body(0, 1, 3),
              PhaseSpaceMeasure::Recursive2Body(1, 1, 2),
-             PhaseSpaceMeasure::HelicityAngles(2, 0, 2)}) {
+             PhaseSpaceMeasure::Recursive2Body(2, 0, 2)}) {
         EXPECT_THROW(siren::injection::ConvertPhaseSpaceDensity(1.0, bad, good,
                          PhaseSpaceTopology::Decay3Body, record),
                      siren::utilities::MeasureCompatibilityError);
@@ -1616,14 +1602,8 @@ InteractionRecord ThreeBodyFromRecursive(PhaseSpaceTopology topology, Factorizat
                              Direction(FixedAxes(), v[3], v[4]));
 }
 
-// HelicityAngles: the same, with the angles of a measured in AxesAlong(n).
-Coordinates HelicityCoordinates(PhaseSpaceTopology topology, Factorization f,
-                                InteractionRecord const & record) {
-    PairView view = ViewPair(topology, f, record);
-    auto pair_angles = Angles(FixedAxes(), view.n);
-    auto a_angles = Angles(AxesAlong(view.n), view.a);
-    return {view.s_ab, pair_angles[0], pair_angles[1], a_angles[0], a_angles[1]};
-}
+// The same coordinates with the angles of a measured in AxesAlong(n), the
+// helicity frame of the pair. DalitzPair takes its azimuth from this frame.
 InteractionRecord ThreeBodyFromHelicity(PhaseSpaceTopology topology, Factorization f,
                                         Coordinates const & v) {
     ThreeVector n = Direction(FixedAxes(), v[1], v[2]);
@@ -1668,12 +1648,6 @@ KinematicCase ThreeBodyCase(PhaseSpaceTopology topology) {
             false, {2},
             [=](InteractionRecord const & r) { return DalitzCoordinates(topology, f, r); },
             [=](Coordinates const & v) { return ThreeBodyFromDalitz(topology, f, v); }});
-        if (topology == PhaseSpaceTopology::Decay3Body) {
-            maps.push_back({PhaseSpaceMeasure::HelicityAngles(f.spectator, f.first, f.second),
-                false, {1, 3},
-                [=](InteractionRecord const & r) { return HelicityCoordinates(topology, f, r); },
-                [=](Coordinates const & v) { return ThreeBodyFromHelicity(topology, f, v); }});
-        }
     }
     auto draw = [topology](std::mt19937_64 & engine) -> std::optional<InteractionRecord> {
         Factorization f{0, 1, 2};
@@ -1688,7 +1662,8 @@ KinematicCase ThreeBodyCase(PhaseSpaceTopology topology) {
         // collinear, so the helicity angle of every pair is 0 or pi there.
         for (Factorization g : {Factorization{0, 1, 2}, Factorization{1, 0, 2},
                                 Factorization{2, 0, 1}}) {
-            if (!(std::abs(HelicityCoordinates(topology, g, record)[3]) < 0.95))
+            PairView view = ViewPair(topology, g, record);
+            if (!(std::abs(Angles(AxesAlong(view.n), view.a)[0]) < 0.95))
                 return std::nullopt;
         }
         return record;
@@ -1878,6 +1853,6 @@ TEST(ConversionJacobian, MatchesFiniteDifferenceForEveryAllowedPair) {
             }
         }
     }
-    // Decay2Body 9, Decay3Body 30, Scatter2to2 14 + 8, Scatter2to3 12.
-    EXPECT_EQ(checked_pairs, 73);
+    // Decay2Body 9, Decay3Body 12, Scatter2to2 14 + 8, Scatter2to3 12.
+    EXPECT_EQ(checked_pairs, 55);
 }

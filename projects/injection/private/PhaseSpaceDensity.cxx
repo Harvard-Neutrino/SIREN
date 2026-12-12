@@ -49,7 +49,6 @@ int MeasureConvertibilityGroup(PhaseSpaceTopology topology,
         switch (measure.type) {
             case T::Recursive2Body:
             case T::DalitzPair:
-            case T::HelicityAngles:
                 return 0;
             case T::SolidAngleRest:
                 return 1;
@@ -184,7 +183,6 @@ std::optional<PhaseSpaceMeasure> CommonMeasure(
         MType::FixedMassY,
         MType::Q2Y,
         MType::BjorkenXY,
-        MType::HelicityAngles,
         MType::DalitzPair,
         MType::SolidAngleLab,
         MType::CosThetaRest,
@@ -304,11 +302,10 @@ double ConvertPhaseSpaceDensity(
         PhaseSpaceDensityConvertible(topology, from, to)) {
         return density;
     }
-    // Recursive2Body and HelicityAngles name the spectator and the pair by
-    // their index among the record's secondaries: three distinct particles.
+    // Recursive2Body names the spectator and the pair by their index among
+    // the record's secondaries: three distinct particles.
     for (PhaseSpaceMeasure const * measure : {&from, &to}) {
-        if (measure->type != MType::Recursive2Body &&
-            measure->type != MType::HelicityAngles)
+        if (measure->type != MType::Recursive2Body)
             continue;
         int const n = static_cast<int>(std::min(
             record.secondary_masses.size(), record.secondary_momenta.size()));
@@ -620,7 +617,7 @@ double ConvertPhaseSpaceDensity(
             return E*E - px*px - py*py - pz*pz;
         };
 
-        // Same recursive/helicity type, different indices:
+        // Same type, different indices:
         // cross-factorization conversion through Dalitz.
         if (from.type == to.type && from != to) {
             // Step 1: convert from's Recursive2Body to Dalitz using from's indices
@@ -648,20 +645,6 @@ double ConvertPhaseSpaceDensity(
                 record.secondary_masses[to.pair_second], s_pair_to);
         }
 
-        // Recursive2Body and HelicityAngles share their coordinates, so the
-        // conversion is the identity only for the same spectator and pair.
-        // Other factorizations go through the Dalitz invariants as above.
-        if ((from.type == MType::Recursive2Body && to.type == MType::HelicityAngles) ||
-            (from.type == MType::HelicityAngles && to.type == MType::Recursive2Body)) {
-            PhaseSpaceMeasure recursive_from = PhaseSpaceMeasure::Recursive2Body(
-                from.spectator, from.pair_first, from.pair_second);
-            PhaseSpaceMeasure recursive_to = PhaseSpaceMeasure::Recursive2Body(
-                to.spectator, to.pair_first, to.pair_second);
-            if (recursive_from == recursive_to) return density;
-            return ConvertPhaseSpaceDensity(
-                density, recursive_from, recursive_to, topology, record);
-        }
-
         // Recursive2Body <-> DalitzPair
         if (from.type == MType::Recursive2Body && to.type == MType::DalitzPair) {
             double s_pair = compute_s_pair(from);
@@ -686,18 +669,6 @@ double ConvertPhaseSpaceDensity(
                 record.secondary_masses[to.spectator],
                 record.secondary_masses[to.pair_first],
                 record.secondary_masses[to.pair_second], s_pair);
-        }
-
-        // HelicityAngles <-> DalitzPair: compose through Recursive2Body
-        if (from.type == MType::HelicityAngles && to.type == MType::DalitzPair) {
-            PhaseSpaceMeasure intermediate = PhaseSpaceMeasure::Recursive2Body(
-                from.spectator, from.pair_first, from.pair_second);
-            return ConvertPhaseSpaceDensity(density, intermediate, to, topology, record);
-        }
-        if (from.type == MType::DalitzPair && to.type == MType::HelicityAngles) {
-            PhaseSpaceMeasure intermediate = PhaseSpaceMeasure::Recursive2Body(
-                to.spectator, to.pair_first, to.pair_second);
-            return ConvertPhaseSpaceDensity(density, from, intermediate, topology, record);
         }
     }
 

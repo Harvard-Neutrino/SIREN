@@ -133,7 +133,7 @@ public:
         siren::dataclasses::InteractionSignature const & signature) const override {
         return signature.secondary_types.size() == 2
             ? PhaseSpaceMeasure::SolidAngleRest()
-            : PhaseSpaceMeasure::HelicityAngles();
+            : PhaseSpaceMeasure::Recursive2Body();
     }
 
 private:

@@ -77,7 +77,7 @@ public:
         siren::dataclasses::InteractionSignature const & signature) const override {
         return signature.secondary_types.size() == 2
             ? PhaseSpaceMeasure::SolidAngleRest()
-            : PhaseSpaceMeasure::HelicityAngles();
+            : PhaseSpaceMeasure::Recursive2Body();
     }
 
     static siren::dataclasses::InteractionSignature TwoBodySignature() {
@@ -118,7 +118,7 @@ TEST(PhysicalAdapterSignature, PinsDecayTopologyAndMeasure) {
 
     siren::injection::PhysicalDecayProposal pinned_three(decay, three_body);
     EXPECT_EQ(pinned_three.Topology(), PhaseSpaceTopology::Decay3Body);
-    EXPECT_EQ(pinned_three.Measure(), PhaseSpaceMeasure::HelicityAngles());
+    EXPECT_EQ(pinned_three.Measure(), PhaseSpaceMeasure::Recursive2Body());
 }
 
 TEST(PhysicalAdapterSignature, PinsCrossSectionTopologyAndMeasure) {
@@ -193,7 +193,7 @@ TEST(PhysicalProposals, PhysicalDecayMeasureFromModel) {
     // the signature constructors use the per-signature declaration.
     EXPECT_EQ(generic.Measure().type, PhaseSpaceMeasure::Type::Unspecified);
     EXPECT_EQ(two_body.Measure(), PhaseSpaceMeasure::SolidAngleRest());
-    EXPECT_EQ(three_body.Measure(), PhaseSpaceMeasure::HelicityAngles());
+    EXPECT_EQ(three_body.Measure(), PhaseSpaceMeasure::Recursive2Body());
 
 }
 

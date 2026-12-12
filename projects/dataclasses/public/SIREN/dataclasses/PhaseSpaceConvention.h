@@ -37,7 +37,7 @@ struct PhaseSpaceMeasure {
     // measures below omit a coordinate in their density, and in those cases
     // the distribution is assumed to be uniform in azimuth.
     //
-    // The three-body measures (Recursive2Body, DalitzPair, HelicityAngles)
+    // The three-body measures (Recursive2Body, DalitzPair)
     // cover all five coordinates of P -> A + B + C, orientation included.
     // A model with an isotropic orientation puts the uniform factor in its
     // density, for example 1/(4*pi) per isotropic solid angle.
@@ -56,7 +56,6 @@ struct PhaseSpaceMeasure {
         SolidAngleLab,    // dOmega_lab
         Recursive2Body,   // ds_pair dOmega_pair dOmega_sub
         DalitzPair,       // ds_pair ds_spectator_first dOmega_pair dphi_sub
-        HelicityAngles,   // ds_pair dOmega_hel dOmega_sub
         Q2,               // dQ^2, azimuth integrated with a uniform conditional
         Q2Phi,            // dQ^2 dphi
         FixedMassY,       // dy, azimuth integrated with a uniform conditional
@@ -71,8 +70,8 @@ struct PhaseSpaceMeasure {
     Type type = Type::Unspecified;
 
     // Indices into the record's secondaries. spectator, pair_first and
-    // pair_second give the factorization of Recursive2Body, DalitzPair and
-    // HelicityAngles. daughter is the daughter whose lab angle defines
+    // pair_second give the factorization of Recursive2Body and DalitzPair.
+    // daughter is the daughter whose lab angle defines
     // SolidAngleLab. Each is ignored for the other types.
     int spectator = 0;
     int pair_first = 1;
@@ -116,7 +115,6 @@ struct PhaseSpaceMeasure {
                 case Type::SolidAngleLab:
                 case Type::Recursive2Body:
                 case Type::DalitzPair:
-                case Type::HelicityAngles:
                 case Type::Q2:
                 case Type::Q2Phi:
                 case Type::FixedMassY:
@@ -154,9 +152,6 @@ struct PhaseSpaceMeasure {
     static PhaseSpaceMeasure DalitzPair(int spectator = 0,
                                         int pair_first = 1,
                                         int pair_second = 2);
-    static PhaseSpaceMeasure HelicityAngles(int spectator = 0,
-                                            int pair_first = 1,
-                                            int pair_second = 2);
     static PhaseSpaceMeasure Q2();
     static PhaseSpaceMeasure Q2Phi();
     static PhaseSpaceMeasure FixedMassY();

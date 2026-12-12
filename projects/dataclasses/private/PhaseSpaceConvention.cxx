@@ -26,8 +26,7 @@ std::string PhaseSpaceTopologyName(PhaseSpaceTopology topology) {
 namespace {
 bool IndicesRelevant(PhaseSpaceMeasure::Type t) {
     return t == PhaseSpaceMeasure::Type::Recursive2Body
-        || t == PhaseSpaceMeasure::Type::DalitzPair
-        || t == PhaseSpaceMeasure::Type::HelicityAngles;
+        || t == PhaseSpaceMeasure::Type::DalitzPair;
 }
 } // anonymous namespace
 
@@ -54,9 +53,6 @@ PhaseSpaceMeasure PhaseSpaceMeasure::Recursive2Body(int s, int f, int sec) {
 }
 PhaseSpaceMeasure PhaseSpaceMeasure::DalitzPair(int s, int f, int sec) {
     return {Type::DalitzPair, s, f, sec};
-}
-PhaseSpaceMeasure PhaseSpaceMeasure::HelicityAngles(int s, int f, int sec) {
-    return {Type::HelicityAngles, s, f, sec};
 }
 PhaseSpaceMeasure PhaseSpaceMeasure::Q2() {
     return {Type::Q2, 0, 1, 2};
@@ -93,7 +89,6 @@ std::string PhaseSpaceMeasureName(PhaseSpaceMeasure const & measure) {
         case PhaseSpaceMeasure::Type::SolidAngleLab:   return "SolidAngleLab";
         case PhaseSpaceMeasure::Type::Recursive2Body:  return "Recursive2Body";
         case PhaseSpaceMeasure::Type::DalitzPair:      return "DalitzPair";
-        case PhaseSpaceMeasure::Type::HelicityAngles:  return "HelicityAngles";
         case PhaseSpaceMeasure::Type::Q2:    return "Q2";
         case PhaseSpaceMeasure::Type::Q2Phi: return "Q2Phi";
         case PhaseSpaceMeasure::Type::FixedMassY:      return "FixedMassY";
@@ -115,7 +110,6 @@ std::string PhaseSpaceDensityUnit(PhaseSpaceMeasure const & measure) {
         case T::SolidAngleLab:    return "per dOmega_lab [sr^-1]";
         case T::Recursive2Body:   return "per ds_pair dOmega_pair dOmega_sub [GeV^-2 sr^-2]";
         case T::DalitzPair:       return "per ds_pair ds_spectator_first dOmega_pair dphi_sub [GeV^-4 sr^-1 rad^-1]";
-        case T::HelicityAngles:   return "per ds_pair dOmega_hel dOmega_sub [GeV^-2 sr^-2]";
         case T::Q2:     return "per dQ^2 [GeV^-2]";
         case T::Q2Phi:  return "per dQ^2 dphi [GeV^-2 rad^-1]";
         case T::FixedMassY:       return "per dy [1]";
