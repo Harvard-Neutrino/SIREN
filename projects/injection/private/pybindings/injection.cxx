@@ -53,6 +53,9 @@ using namespace pybind11;
 PYBIND11_MODULE(injection,m) {
   using namespace siren::injection;
 
+  m.def("_detector_state",
+        &(siren::serialization::pickle_save<siren::detector::DetectorModel>));
+
   // Probabilities of a record's signature and final state for a collection.
   m.def("SignatureAndFinalStateProbability", &SignatureAndFinalStateProbability,
         arg("detector_model"), arg("interactions"), arg("record"),
