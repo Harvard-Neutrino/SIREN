@@ -129,3 +129,35 @@ TEST(CharmSerialization, WeighterWithCharmDecaySaveLoad) {
     std::remove((base + ".siren_weighter").c_str());
     std::remove((base2 + ".siren_weighter").c_str());
 }
+
+// A weighter file written by the main branch holds the version-0 archive with
+// no header word. It still loads, through the constructor and LoadWeighter.
+TEST(CharmSerialization, WeighterFileWithoutHeaderLoads) {
+    auto detector_model = std::make_shared<DetectorModel>();
+    std::shared_ptr<Decay> decay = std::make_shared<CharmMesonDecay>(ParticleType::D0);
+    auto ic = std::make_shared<InteractionCollection>(
+        ParticleType::D0, std::vector<std::shared_ptr<Decay>>{decay});
+    auto phys = std::make_shared<PhysicalProcess>(ParticleType::D0, ic);
+    std::vector<std::shared_ptr<Injector>> no_injectors;
+    Weighter w(no_injectors, detector_model, phys,
+               std::vector<std::shared_ptr<PhysicalProcess>>{});
+
+    std::string base = "/tmp/siren_weighter_without_header_test";
+    {
+        std::ofstream os(base + ".siren_weighter", std::ios::binary);
+        cereal::BinaryOutputArchive archive(os);
+        w.save(archive, 0);
+    }
+    Weighter loaded(no_injectors, base);
+    ASSERT_NE(loaded.GetPrimaryPhysicalProcess(), nullptr);
+    EXPECT_EQ(loaded.GetPrimaryPhysicalProcess()->GetPrimaryType(), ParticleType::D0);
+    EXPECT_NO_THROW(loaded.LoadWeighter(base));
+    std::remove((base + ".siren_weighter").c_str());
+
+    try {
+        loaded.LoadWeighter(base);
+        FAIL() << "Expected a missing file to be reported";
+    } catch(std::runtime_error const & e) {
+        EXPECT_NE(std::string(e.what()).find(base + ".siren_weighter"), std::string::npos);
+    }
+}

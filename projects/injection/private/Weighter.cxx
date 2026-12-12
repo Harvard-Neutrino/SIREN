@@ -559,9 +559,33 @@ std::vector<double> Weighter::GetSurvivalProbabilities(siren::dataclasses::Inter
 }
 
 namespace {
-// Header word marking a version-stamped weighter archive; headerless archives
-// begin directly with the Injectors payload.
+// A weighter file starts with this header word and the class version,
+// followed by the archive. A file written by the main branch holds only the
+// version-0 archive, which begins with the injectors.
 constexpr std::uint32_t kWeighterArchiveMagic = 0x53575447; // "SWGT"
+
+// Reads the weighter file at path, in either format, into weighter.
+void ReadWeighterFile(std::string const & path, Weighter & weighter) {
+    try {
+        std::ifstream is(path, std::ios::binary);
+        if(!is)
+            throw std::runtime_error("cannot open file");
+        ::cereal::BinaryInputArchive archive(is);
+        std::uint32_t first_word = 0;
+        archive(first_word);
+        if(first_word == kWeighterArchiveMagic) {
+            std::uint32_t version = 0;
+            archive(version);
+            weighter.load(archive, version);
+        } else {
+            is.seekg(0);
+            weighter.load(archive, 0);
+        }
+    } catch(std::exception const & e) {
+        throw std::runtime_error(
+            "Failed to load weighter archive '" + path + "': " + e.what());
+    }
+}
 } // anonymous namespace
 
 void Weighter::SaveWeighter(std::string const & filename) const {
@@ -582,54 +606,15 @@ void Weighter::SaveWeighter(std::string const & filename) const {
 
 void Weighter::LoadWeighter(std::string const & filename) {
     std::string const path = filename + ".siren_weighter";
-    // A missing file otherwise surfaces as a cryptic cereal stream error; name it.
-    {
-        std::ifstream is(path, std::ios::binary);
-        if(!is) {
-            throw std::runtime_error(
-                "Failed to load weighter archive '" + path + "': cannot open file");
-        }
-    }
-    {
-        std::ifstream is(path, std::ios::binary);
-        ::cereal::BinaryInputArchive archive(is);
-        std::uint32_t magic = 0;
-        try {
-            archive(magic);
-        } catch(...) {
-            // Too short to hold a magic word; fall through to the headerless path.
-            magic = 0;
-        }
-        if(magic == kWeighterArchiveMagic) {
-            try {
-                std::uint32_t version = 0;
-                archive(version);
-                Weighter temp;
-                temp.load(archive, version);
-                temp.Initialize();
-                *this = std::move(temp);
-            } catch(std::exception const & e) {
-                throw std::runtime_error(
-                    "Failed to load weighter archive '" + path + "': " + e.what());
-            }
-            return;
-        }
-    }
-    // Headerless (legacy version-0) archive: the first word was the Injectors
-    // payload, not a magic word. Reparse the whole stream from the start as the
-    // version-0 schema, again into a temporary.
+    Weighter temp;
+    ReadWeighterFile(path, temp);
     try {
-        std::ifstream is(path, std::ios::binary);
-        ::cereal::BinaryInputArchive archive(is);
-        Weighter temp;
-        temp.load(archive, 0);
         temp.Initialize();
-        *this = std::move(temp);
     } catch(std::exception const & e) {
         throw std::runtime_error(
-            "Failed to load weighter archive '" + path
-            + "': not a headered archive, and reading it as version 0 failed: " + e.what());
+            "Failed to load weighter archive '" + path + "': " + e.what());
     }
+    *this = std::move(temp);
 }
 
 Weighter::Weighter(std::vector<std::shared_ptr<Injector>> injectors, std::shared_ptr<siren::detector::DetectorModel> detector_model, std::shared_ptr<siren::injection::PhysicalProcess> primary_physical_process, std::vector<std::shared_ptr<siren::injection::PhysicalProcess>> secondary_physical_processes)
@@ -651,7 +636,7 @@ Weighter::Weighter(std::vector<std::shared_ptr<Injector>> injectors, std::shared
 }
 
 Weighter::Weighter(std::vector<std::shared_ptr<Injector>> _injectors, std::string filename) {
-    LoadWeighter(filename);
+    ReadWeighterFile(filename + ".siren_weighter", *this);
     if(_injectors.size() > 0) {
         // overwrite the serialized injectors if the user have provided any
         injectors = _injectors;
