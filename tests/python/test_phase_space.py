@@ -171,6 +171,21 @@ def test_setting_no_proposal_removes_it_and_weights_from_the_model():
         assert weighter.EventWeight(event) == pytest.approx(1 / 16, rel=1e-12, abs=0)
 
 
+def test_density_conversion_rejects_indices_outside_the_record():
+    record = dc.InteractionRecord()
+    record.primary_mass = 3.0
+    record.primary_momentum = [3.0, 0.0, 0.0, 0.0]
+    record.secondary_masses = [0.0, 0.0, 0.0]
+    record.secondary_momenta = [[1.0, 1.0, 0.0, 0.0], [1.0, -0.5, 0.5, 0.0],
+                                [1.0, -0.5, -0.5, 0.0]]
+    good = dc.PhaseSpaceMeasure.Recursive2Body(0, 1, 2)
+    for bad in (dc.PhaseSpaceMeasure.Recursive2Body(5, 1, 2),
+                dc.PhaseSpaceMeasure.Recursive2Body(1, 1, 2)):
+        with pytest.raises(utilities.MeasureCompatibilityError):
+            inj.ConvertPhaseSpaceDensity(
+                1.0, bad, good, dc.PhaseSpaceTopology.Decay3Body, record)
+
+
 def test_density_breakdown_gives_the_weighted_term_of_each_proposal():
     isotropic = inj.Isotropic2BodyProposal()
     mixture = inj.MixtureProposal([isotropic, inj.Isotropic2BodyProposal()], [1.0, 3.0])

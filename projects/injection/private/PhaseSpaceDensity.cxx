@@ -304,6 +304,26 @@ double ConvertPhaseSpaceDensity(
         PhaseSpaceDensityConvertible(topology, from, to)) {
         return density;
     }
+    // Recursive2Body and HelicityAngles name the spectator and the pair by
+    // their index among the record's secondaries: three distinct particles.
+    for (PhaseSpaceMeasure const * measure : {&from, &to}) {
+        if (measure->type != MType::Recursive2Body &&
+            measure->type != MType::HelicityAngles)
+            continue;
+        int const n = static_cast<int>(std::min(
+            record.secondary_masses.size(), record.secondary_momenta.size()));
+        int const i = measure->spectator;
+        int const j = measure->pair_first;
+        int const k = measure->pair_second;
+        if (i < 0 || j < 0 || k < 0 || i >= n || j >= n || k >= n)
+            ThrowUnconvertible(
+                "factorization index outside the record's secondaries",
+                from, to, topology);
+        if (i == j || i == k || j == k)
+            ThrowUnconvertible(
+                "factorization indices must name three distinct secondaries",
+                from, to, topology);
+    }
     if (topology == PhaseSpaceTopology::Decay2Body &&
         from.type == MType::CosThetaRest &&
         (to.type == MType::SolidAngleRest || to.type == MType::SolidAngleLab)) {
@@ -591,15 +611,8 @@ double ConvertPhaseSpaceDensity(
         }
 
         auto compute_s_pair = [&](PhaseSpaceMeasure const & m) -> double {
-            int i1 = m.pair_first;
-            int i2 = m.pair_second;
-            if (i1 < 0 || i2 < 0 ||
-                i1 >= static_cast<int>(record.secondary_momenta.size()) ||
-                i2 >= static_cast<int>(record.secondary_momenta.size())) {
-                return -1.0;
-            }
-            auto const & p1 = record.secondary_momenta[i1];
-            auto const & p2 = record.secondary_momenta[i2];
+            auto const & p1 = record.secondary_momenta[m.pair_first];
+            auto const & p2 = record.secondary_momenta[m.pair_second];
             double E = p1[0] + p2[0];
             double px = p1[1] + p2[1];
             double py = p1[2] + p2[2];
@@ -614,7 +627,7 @@ double ConvertPhaseSpaceDensity(
             double s_pair_from = compute_s_pair(from);
             if (s_pair_from < 0)
                 ThrowUnconvertible(
-                    "invalid 'from' pair invariant mass (bad factorization indices)",
+                    "negative 'from' pair invariant mass",
                     from, to, topology);
             double dalitz_density = J::Recursive2BodyDensityToDalitzDensity(
                 density, parent_mass,
@@ -626,7 +639,7 @@ double ConvertPhaseSpaceDensity(
             double s_pair_to = compute_s_pair(to);
             if (s_pair_to < 0)
                 ThrowUnconvertible(
-                    "invalid 'to' pair invariant mass (bad factorization indices)",
+                    "negative 'to' pair invariant mass",
                     from, to, topology);
             return J::DalitzDensityToRecursive2BodyDensity(
                 dalitz_density, parent_mass,
@@ -654,7 +667,7 @@ double ConvertPhaseSpaceDensity(
             double s_pair = compute_s_pair(from);
             if (s_pair < 0)
                 ThrowUnconvertible(
-                    "invalid pair invariant mass (bad factorization indices)",
+                    "negative pair invariant mass",
                     from, to, topology);
             return J::Recursive2BodyDensityToDalitzDensity(
                 density, parent_mass,
@@ -666,7 +679,7 @@ double ConvertPhaseSpaceDensity(
             double s_pair = compute_s_pair(to);
             if (s_pair < 0)
                 ThrowUnconvertible(
-                    "invalid pair invariant mass (bad factorization indices)",
+                    "negative pair invariant mass",
                     from, to, topology);
             return J::DalitzDensityToRecursive2BodyDensity(
                 density, parent_mass,

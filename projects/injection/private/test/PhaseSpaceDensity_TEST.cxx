@@ -821,6 +821,26 @@ TEST(ThreeBodyMeasureConversion, DalitzCrossFactorizationHasUnitJacobian) {
     }
 }
 
+// The spectator and pair indices must name three distinct secondaries of the
+// record, in either measure of the conversion.
+TEST(ThreeBodyMeasureConversion, RejectsIndicesOutsideTheRecordOrRepeated) {
+    InteractionRecord record = AsymmetricThreeBodyDecayRecord();
+    PhaseSpaceMeasure const good = PhaseSpaceMeasure::Recursive2Body(0, 1, 2);
+    for (PhaseSpaceMeasure const & bad : {
+             PhaseSpaceMeasure::Recursive2Body(5, 1, 2),
+             PhaseSpaceMeasure::Recursive2Body(0, -1, 2),
+             PhaseSpaceMeasure::HelicityAngles(0, 1, 3),
+             PhaseSpaceMeasure::Recursive2Body(1, 1, 2),
+             PhaseSpaceMeasure::HelicityAngles(2, 0, 2)}) {
+        EXPECT_THROW(siren::injection::ConvertPhaseSpaceDensity(1.0, bad, good,
+                         PhaseSpaceTopology::Decay3Body, record),
+                     siren::utilities::MeasureCompatibilityError);
+        EXPECT_THROW(siren::injection::ConvertPhaseSpaceDensity(1.0, good, bad,
+                         PhaseSpaceTopology::Decay3Body, record),
+                     siren::utilities::MeasureCompatibilityError);
+    }
+}
+
 TEST(ScatteringMeasureConversion, UsesIncomingAndOutgoingCmMomenta) {
     namespace J = siren::injection::phase_space_jacobian;
     constexpr double s = 25.0;
