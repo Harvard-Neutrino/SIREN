@@ -138,3 +138,6 @@ Momentum values and record conversions are described in
 
 Selected decay channels, inclusive parent widths and the optional upstream
 survival are described in [decay accounting](native_decay_accounting.md).
+
+Directed decay and scattering proposals, fixed mappings and tiling are described in
+[directed sampling](directed_sampling.md).
