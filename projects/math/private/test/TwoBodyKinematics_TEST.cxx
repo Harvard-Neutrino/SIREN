@@ -2,9 +2,33 @@
 #include <cmath>
 #include <iostream>
 
-#include "SIREN/injection/TwoBodyKinematics.h"
+#include <algorithm>
 
-using namespace siren::injection;
+#include "SIREN/math/TwoBodyKinematics.h"
+
+using namespace siren::math;
+
+namespace {
+// Lab angle, momentum and energy of a daughter with a given rest-frame
+// angle. The tests use it as the inverse of SolveLabAngle.
+struct LabFrameResult {
+    double cos_theta_lab;
+    double p_lab;
+    double E_lab;
+};
+
+LabFrameResult BoostToLab(
+    double beta, double gamma, double p_rest, double E_rest, double cos_theta_rest)
+{
+    double p_parallel = gamma * (p_rest * cos_theta_rest + beta * E_rest);
+    double p_perp = p_rest * std::sqrt(std::max(0.0, 1.0 - cos_theta_rest * cos_theta_rest));
+    LabFrameResult result;
+    result.p_lab = std::hypot(p_parallel, p_perp);
+    result.E_lab = gamma * (E_rest + beta * p_rest * cos_theta_rest);
+    result.cos_theta_lab = result.p_lab > 0 ? p_parallel / result.p_lab : 1.0;
+    return result;
+}
+} // namespace
 
 // Physical constants (GeV)
 static const double M_N4 = 0.140;     // HNL mass

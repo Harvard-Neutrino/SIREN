@@ -6,7 +6,6 @@ LIST (APPEND injection_SOURCES
     ${PROJECT_SOURCE_DIR}/projects/injection/private/InteractionSelection.cxx
     ${PROJECT_SOURCE_DIR}/projects/injection/private/FinalStateProbability.cxx
     ${PROJECT_SOURCE_DIR}/projects/injection/private/Weighter.cxx
-    ${PROJECT_SOURCE_DIR}/projects/injection/private/TwoBodyKinematics.cxx
     ${PROJECT_SOURCE_DIR}/projects/injection/private/PhaseSpaceDensity.cxx
     ${PROJECT_SOURCE_DIR}/projects/injection/private/FinalStateProposal.cxx
     ${PROJECT_SOURCE_DIR}/projects/injection/private/PhysicalProposals.cxx
@@ -68,7 +67,6 @@ package_add_test(UnitTest_CharmSerialization ${PROJECT_SOURCE_DIR}/projects/inje
 target_link_libraries(UnitTest_Injector pybind11::headers)
 target_link_libraries(UnitTest_CharmSerialization pybind11::headers)
 endif()
-package_add_test(UnitTest_TwoBodyKinematics ${PROJECT_SOURCE_DIR}/projects/injection/private/test/TwoBodyKinematics_TEST.cxx)
 package_add_test(UnitTest_FinalStateProposals ${PROJECT_SOURCE_DIR}/projects/injection/private/test/FinalStateProposals_TEST.cxx)
 package_add_test(UnitTest_PhaseSpaceSerialization ${PROJECT_SOURCE_DIR}/projects/injection/private/test/PhaseSpaceSerialization_TEST.cxx)
 if(NOT CIBUILDWHEEL AND NOT DEFINED SKBUILD)

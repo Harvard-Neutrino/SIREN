@@ -20,7 +20,6 @@
 #include "../../public/SIREN/injection/PhaseSpaceDensity.h"
 #include "../../public/SIREN/injection/Isotropic2BodyProposal.h"
 #include "../../public/SIREN/injection/PhysicalProposals.h"
-#include "../../public/SIREN/injection/TwoBodyKinematics.h"
 
 #include "../../../geometry/public/SIREN/geometry/Geometry.h"
 
@@ -340,12 +339,6 @@ PYBIND11_MODULE(injection,m) {
         &(siren::serialization::pickle_load<PhysicalCrossSectionProposal>)
     ))
     ;
-
-  // Two-body kinematics utilities
-
-  m.def("TwoBodyRestMomentum", &TwoBodyRestMomentum);
-  m.def("TwoBodyRestEnergy", &TwoBodyRestEnergy);
-  m.def("Kallen", &Kallen);
 
   // Process
 
