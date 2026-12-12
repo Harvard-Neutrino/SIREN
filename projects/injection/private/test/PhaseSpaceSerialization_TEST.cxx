@@ -529,15 +529,6 @@ TEST(PhaseSpaceSerialization, WeightingModeRoundTripsItsTwoSwitches) {
     EXPECT_EQ(reloaded, mode);
 }
 
-TEST(PhaseSpaceSerialization, CorruptRandomEngineStateIsRejected) {
-    std::stringstream stream(R"JSON({
-        "value0": {"cereal_class_version": 1, "Seed": 5, "EngineState": "1 2 3"}
-    })JSON");
-    cereal::JSONInputArchive archive(stream);
-    siren::utilities::SIREN_random random(7);
-    EXPECT_THROW(archive(random), std::runtime_error);
-}
-
 TEST(PhaseSpaceSerialization, InjectionProcessPreservesDecayAliasing) {
     auto decay = std::make_shared<CharmMesonDecay>(ParticleType::D0);
     InteractionSignature signature = CharmSignature(decay);
