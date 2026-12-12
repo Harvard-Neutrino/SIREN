@@ -79,6 +79,7 @@ double log_one_minus_exp_of_negative(double x) {
 // class ProcessWeighter
 //---------------
 
+
 // The shared distributions were found for the interactions that the two
 // processes held at Initialize. If either process has been given another
 // collection since, each side evaluates them again.
@@ -95,7 +96,7 @@ void ProcessWeighter<ProcessType>::Initialize() {
         const siren::distributions::PhysicallyNormalizedDistribution* p = dynamic_cast<const siren::distributions::PhysicallyNormalizedDistribution*>(physical_dist.get());
         if(p) {
             if(p->IsNormalizationSet()) {
-                normalization *= p->GetNormalization();
+                normalization = CheckedProbabilityProduct(normalization, p->GetNormalization());
             }
         }
     }
@@ -338,22 +339,22 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
         if (mode.compute_interaction_probability) {
             double probability = interaction_probability_from_depth(total_interaction_depth);
             if (factors) factors->interaction_prob = probability;
-            physical_probability *= probability;
+            physical_probability = CheckedProbabilityProduct(physical_probability, probability);
         }
         if (mode.compute_position_probability) {
             double probability = NormalizedPositionProbabilityFromInputs(
                 bounds, inputs, total_interaction_depth);
             if (factors) factors->position_prob = probability;
-            physical_probability *= probability;
+            physical_probability = CheckedProbabilityProduct(physical_probability, probability);
         }
     }
     if (mode.survival_from_creation) {
         double probability = CreationSurvival(bounds, record);
         if (factors) factors->survival = probability;
-        physical_probability *= probability;
+        physical_probability = CheckedProbabilityProduct(physical_probability, probability);
     }
-    physical_probability *= PhysicalFinalStateProbability(
-        detector_model, *phys_process, record, convention);
+    physical_probability = CheckedProbabilityProduct(physical_probability, PhysicalFinalStateProbability(
+        detector_model, *phys_process, record, convention));
     if(physical_probability < 0.0 || !std::isfinite(physical_probability))
         return physical_probability;
 
@@ -361,7 +362,7 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
         double density = physical_dist->PhysicalDensity(detector_model, phys_process->GetInteractions(), record);
         if(density < 0.0 || !std::isfinite(density))
             return density;
-        physical_probability *= density;
+        physical_probability = CheckedProbabilityProduct(physical_probability, density);
     }
     if(!std::isfinite(physical_probability))
         return physical_probability;
@@ -372,12 +373,12 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
             double density = distribution->PhysicalDensity(detector_model, phys_process->GetInteractions(), record);
             if(density < 0.0 || !std::isfinite(density))
                 return density;
-            physical_probability *= density;
+            physical_probability = CheckedProbabilityProduct(physical_probability, density);
         }
     }
     if(normalization < 0.0 || !std::isfinite(normalization))
         return normalization;
-    return normalization * physical_probability;
+    return CheckedProbabilityProduct(normalization, physical_probability);
 }
 
 template<typename ProcessType>
@@ -400,7 +401,7 @@ double ProcessWeighter<ProcessType>::GenerationProbability(
         double density = gen_dist->GenerationProbability(detector_model, inj_process->GetInteractions(), datum.record);
         if(density < 0.0 || !std::isfinite(density))
             return density;
-        gen_probability *= density;
+        gen_probability = CheckedProbabilityProduct(gen_probability, density);
     }
     if(!std::isfinite(gen_probability))
         return gen_probability;
@@ -412,7 +413,7 @@ double ProcessWeighter<ProcessType>::GenerationProbability(
         if(density < 0.0 || !std::isfinite(density))
             return density;
         if(!shared)
-            gen_probability *= density;
+            gen_probability = CheckedProbabilityProduct(gen_probability, density);
         else if(density == 0.0)
             gen_probability = 0.0;
     }
@@ -436,7 +437,7 @@ double ProcessWeighter<ProcessType>::EventWeight(std::tuple<siren::math::Vector3
         throw siren::utilities::WeightCalculationError(oss.str());
     }
     double weight = physical / generation;
-    if(!std::isfinite(weight) || weight < 0.0) {
+    if(!std::isfinite(weight) || weight < 0.0 || (physical > 0 && weight == 0)) {
         std::ostringstream oss;
         oss << "ProcessWeighter::EventWeight: unusable event weight=" << weight
             << " for primary type " << datum.record.signature.primary_type

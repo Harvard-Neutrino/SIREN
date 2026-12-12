@@ -20,6 +20,8 @@ class FinalStateProposal;
 
 using PhaseSpaceConvention = siren::dataclasses::PhaseSpaceConvention;
 
+double CheckedProbabilityProduct(double a, double b);
+
 // The convention in which densities given in `conventions` can be compared:
 // their common topology and the measure chosen by CommonMeasure
 // (PhaseSpaceDensity.h). Raises if the list is empty, the topologies differ

@@ -156,12 +156,22 @@ PYBIND11_MODULE(injection,m) {
          arg("detector_model"), arg("record"),
          "The terms weights[i] * g_i(x) of the density at record, one per "
          "proposal.")
+    .def("Accumulate", &MixtureProposal::Accumulate,
+         arg("detector"), arg("record"), arg("weight"), arg("recurse") = true)
+    .def("UpdateWeights", &MixtureProposal::UpdateWeights,
+         arg("rule") = "alpha_sqrt_W", arg("damping") = 0.5,
+         arg("min_weight") = 0.001, arg("recurse") = true)
+    .def("ResetAccumulators", &MixtureProposal::ResetAccumulators,
+         arg("recurse") = true)
+    .def_property_readonly("tuning_count", &MixtureProposal::TuningCount)
     .def("MeasureDiagnostics", &MixtureProposal::MeasureDiagnostics)
     .def(pybind11::pickle(
         &(siren::serialization::pickle_save<MixtureProposal>),
         &(siren::serialization::pickle_load<MixtureProposal>)
     ))
     ;
+
+  m.def("_copy_tuned_weights", &CopyTunedWeights, arg("destination"), arg("source"));
 
   m.def("ValidateMixtureDensities", &ValidateMixtureDensities,
         arg("mixture"), arg("random"), arg("detector_model"), arg("template_record"),
@@ -317,6 +327,11 @@ PYBIND11_MODULE(injection,m) {
         if(snapshot->HasStoppingCondition()) snapshot->SetStoppingCondition({});
         return siren::serialization::pickle_save<Injector>(snapshot);
     }, "Internal facade pickle helper; the facade stores the callback separately.")
+    .def("_copy_without_callback", [](Injector const & self) {
+        auto snapshot = std::make_shared<Injector>(self);
+        if(snapshot->HasStoppingCondition()) snapshot->SetStoppingCondition({});
+        return snapshot;
+    }, "Internal graph snapshot helper; retains shared model identity before archiving.")
     .def("GetStoppingCondition",&Injector::GetStoppingCondition)
     .def("SetPrimaryProcess",&Injector::SetPrimaryProcess, keep_alive<1, 2>())
     .def("AddSecondaryProcess",&Injector::AddSecondaryProcess, keep_alive<1, 2>())

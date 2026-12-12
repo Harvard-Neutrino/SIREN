@@ -32,7 +32,8 @@ PYBIND11_MODULE(utilities,m) {
     .value("NoPathThroughVolume", FailureReason::NoPathThroughVolume)
     .value("NoTargetsOnPath", FailureReason::NoTargetsOnPath)
     .value("NoColumnDepthSolution", FailureReason::NoColumnDepthSolution)
-    .value("KinematicallyForbidden", FailureReason::KinematicallyForbidden);
+    .value("KinematicallyForbidden", FailureReason::KinematicallyForbidden)
+    .value("UnregisteredSecondaryType", FailureReason::UnregisteredSecondaryType);
 
   auto constants_mod = m.def_submodule("Constants");
   // geometry
