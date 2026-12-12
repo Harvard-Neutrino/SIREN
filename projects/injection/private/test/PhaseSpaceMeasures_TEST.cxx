@@ -2,7 +2,9 @@
 
 #include "PhaseSpaceTestFixtures.h"
 #include "SIREN/dataclasses/InteractionRecord.h"
+#include "SIREN/detector/ConstantDensityDistribution.h"
 #include "SIREN/detector/DetectorModel.h"
+#include "SIREN/geometry/Sphere.h"
 #include "SIREN/injection/Injector.h"
 #include "SIREN/injection/Isotropic2BodyProposal.h"
 #include "SIREN/injection/FinalStateProposal.h"
@@ -269,7 +271,7 @@ public:
         siren::dataclasses::CrossSectionDistributionRecord &,
         std::shared_ptr<siren::utilities::SIREN_random>) const override {}
     std::vector<siren::dataclasses::ParticleType> GetPossibleTargets() const override {
-        return {siren::dataclasses::ParticleType::unknown};
+        return {siren::dataclasses::ParticleType::Nucleon};
     }
     std::vector<siren::dataclasses::ParticleType> GetPossibleTargetsFromPrimary(
         siren::dataclasses::ParticleType) const override {
@@ -563,7 +565,16 @@ TEST(WeightingConvention, LiftsNaturalFixedMassYIntoJointProposalMeasure) {
     InteractionRecord record;
     record.signature = signature;
     record.primary_momentum = {1.0, 0.0, 0.0, 1.0};
+    // The vertex lies in material, so the cross section is a candidate there.
     auto detector = std::make_shared<siren::detector::DetectorModel>();
+    detector->ClearSectors();
+    siren::detector::DetectorSector world;
+    world.name = "world";
+    world.material_id = 0;
+    world.level = 0;
+    world.geo = siren::geometry::Sphere(100.0, 0.0).create();
+    world.density = siren::detector::ConstantDensityDistribution(1.0).create();
+    detector->AddSector(world);
     siren::injection::PhysicalProcess process(
         siren::dataclasses::ParticleType::unknown, interactions);
     process.SetWeightingMode(siren::dataclasses::VertexWeightingMode::Fixed());
@@ -571,10 +582,13 @@ TEST(WeightingConvention, LiftsNaturalFixedMassYIntoJointProposalMeasure) {
     joint_convention.topology = PhaseSpaceTopology::Scatter2to2;
     joint_convention.measure = PhaseSpaceMeasure::FixedMassYPhi();
 
+    // The model's two signatures have equal cross sections, so
+    // P(signature) = 1/2. Its density is 1 per unit y, which is 1 / (2 pi)
+    // per unit y and phi.
     EXPECT_NEAR(
         siren::injection::PhysicalFinalStateProbability(
             detector, process, record, joint_convention),
-        1.0 / (2.0 * M_PI), 1e-14);
+        0.5 / (2.0 * M_PI), 1e-14);
 }
 
 std::shared_ptr<siren::interactions::InteractionCollection> CollectionOf(

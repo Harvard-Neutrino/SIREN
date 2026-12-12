@@ -73,11 +73,13 @@ def test_mixture_inside_mixture_samples_and_pickles():
     assert restored.Density(None, record) == outer.Density(None, record)
 
 
-def fixed_decay_setup(model, parent, mass, n, propose=None, energy=None, direction=None):
+def fixed_decay_setup(model, parent, mass, n, propose=None, energy=None, direction=None,
+                      physical_model=None):
     """Fixed-vertex decays, defaulting to E = 2 * mass and the +z direction.
 
     propose(signature) returns the proposal for a signature, or None to sample
-    the physical decay.
+    the physical decay. The weighter uses physical_model, by default the model
+    that generates.
     """
     detector = siren.detector.DetectorModel()
     collection = xs.InteractionCollection(parent, [model])
@@ -99,7 +101,9 @@ def fixed_decay_setup(model, parent, mass, n, propose=None, energy=None, directi
     generator = inj._Injector(n, detector, process, utilities.SIREN_random(6217))
     physical = inj.PhysicalProcess()
     physical.primary_type = parent
-    physical.interactions = collection
+    physical.interactions = (
+        collection if physical_model is None
+        else xs.InteractionCollection(parent, [physical_model]))
     physical.weighting_mode = inj.VertexWeightingMode.Fixed()
     physical.distributions = process.distributions
     weighter = inj._Weighter([generator], detector, physical)
@@ -260,6 +264,22 @@ def test_pooled_fixed_vertex_injector_without_candidate_adds_nothing():
     for event in events:
         assert pooled.EventWeight(event) == pytest.approx(
             alone.EventWeight(event), rel=1e-12, abs=0)
+
+
+def test_fixed_vertex_event_without_physical_candidate_has_zero_weight():
+    # The events are generated with a nonzero dipole coupling. The physical
+    # model has zero coupling, so no candidate exists at the vertex and the
+    # event cannot occur. Its weight must be zero, also at a fixed vertex.
+    dirac = xs.HNLDipoleDecay.ChiralNature.Dirac
+    n = 8
+    generator, weighter = fixed_decay_setup(
+        xs.HNLDipoleDecay(1.0, 1e-6, dirac), P.N4, 1.0, n,
+        propose=lambda signature: inj.Isotropic2BodyProposal(),
+        physical_model=xs.HNLDipoleDecay(1.0, 0.0, dirac))
+    for _ in range(n):
+        event = generator.GenerateEvent()
+        assert len(event.tree) == 1
+        assert weighter.EventWeight(event) == 0.0
 
 
 def test_decay_archive_and_pickle_continue_rng_and_weights(tmp_path):
