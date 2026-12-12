@@ -20,13 +20,6 @@ class FinalStateProposal;
 
 using PhaseSpaceConvention = siren::dataclasses::PhaseSpaceConvention;
 
-// The convention in which densities given in `conventions` can be compared:
-// their common topology and the measure chosen by CommonMeasure
-// (PhaseSpaceDensity.h). Raises if the list is empty, the topologies differ
-// or no common measure exists.
-PhaseSpaceConvention CommonConvention(
-    std::vector<PhaseSpaceConvention> const & conventions);
-
 // ---- The physical side of the weight ----
 
 // The convention of the physical final-state density for this record: that of

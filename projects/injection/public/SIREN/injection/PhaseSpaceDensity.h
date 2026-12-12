@@ -57,6 +57,12 @@ std::optional<siren::dataclasses::PhaseSpaceMeasure> CommonMeasure(
     siren::dataclasses::PhaseSpaceTopology topology,
     std::vector<siren::dataclasses::PhaseSpaceMeasure> const & measures);
 
+// The convention in which densities given in `conventions` can be compared:
+// their common topology and the measure chosen by CommonMeasure. Raises if
+// the list is empty, the topologies differ or no common measure exists.
+siren::dataclasses::PhaseSpaceConvention CommonConvention(
+    std::vector<siren::dataclasses::PhaseSpaceConvention> const & conventions);
+
 // ------------------------------------------------------------------ //
 //  Conversion                                                         //
 // ------------------------------------------------------------------ //

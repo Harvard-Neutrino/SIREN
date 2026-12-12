@@ -17,6 +17,7 @@
 namespace siren {
 namespace injection {
 
+using siren::dataclasses::PhaseSpaceConvention;
 using siren::dataclasses::PhaseSpaceMeasure;
 using siren::dataclasses::PhaseSpaceTopology;
 using siren::dataclasses::PhaseSpaceMeasureName;
@@ -212,6 +213,52 @@ std::optional<PhaseSpaceMeasure> CommonMeasure(
         if (common) return common;
     }
     return std::nullopt;
+}
+
+// The convention in which densities given in `conventions` can be compared:
+// their common topology and the measure chosen by CommonMeasure. Raises if
+// the list is empty, the topologies differ or no common measure exists.
+PhaseSpaceConvention CommonConvention(
+    std::vector<PhaseSpaceConvention> const & conventions)
+{
+    if (conventions.empty()) {
+        throw siren::utilities::MeasureCompatibilityError(
+            "CommonConvention needs at least one convention "
+            "[siren-docs: errors#measure-compat]");
+    }
+    std::vector<PhaseSpaceMeasure> measures;
+    for (PhaseSpaceConvention const & convention : conventions) {
+        if (convention.topology != conventions.front().topology) {
+            std::ostringstream oss;
+            oss << "Final-state densities have different topologies ("
+                << PhaseSpaceTopologyName(
+                    conventions.front().topology)
+                << " and "
+                << PhaseSpaceTopologyName(
+                    convention.topology)
+                << "); there is no common pointwise convention "
+                << "[siren-docs: errors#measure-compat]";
+            throw siren::utilities::MeasureCompatibilityError(oss.str());
+        }
+        measures.push_back(convention.measure);
+    }
+
+    auto measure = CommonMeasure(conventions.front().topology, measures);
+    if (!measure) {
+        std::ostringstream oss;
+        oss << "Final-state densities use incompatible measures (";
+        for (std::size_t i = 0; i < measures.size(); ++i) {
+            if (i > 0) oss << (i + 1 == measures.size() ? " and " : ", ");
+            oss << PhaseSpaceMeasureName(measures[i]);
+        }
+        oss << ") within "
+            << PhaseSpaceTopologyName(
+                conventions.front().topology)
+            << "; there is no common pointwise convention "
+            << "[siren-docs: errors#measure-compat]";
+        throw siren::utilities::MeasureCompatibilityError(oss.str());
+    }
+    return {conventions.front().topology, *measure};
 }
 
 // ================================================================ //
