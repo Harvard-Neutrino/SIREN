@@ -57,6 +57,7 @@ void Isotropic2BodyProposal::Sample(
 
     if (!HasTwoBodyDecayPhaseSpace(M_parent, m_A, m_B)) {
         throw siren::utilities::InjectionFailure(
+            siren::utilities::FailureReason::KinematicallyForbidden,
             "Isotropic2BodyProposal has no kinematically allowed two-body "
             "phase space");
     }

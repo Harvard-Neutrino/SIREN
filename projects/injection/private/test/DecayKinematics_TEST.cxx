@@ -266,4 +266,17 @@ TEST(OnShellDecay, RoundedEnergyTolerancePreservesInputAndFailureType) {
     }
 }
 
+TEST(OnShellDecay, ParentBelowThresholdIsKinematicallyForbidden) {
+    siren::injection::Isotropic2BodyProposal proposal;
+    auto random = std::make_shared<siren::utilities::SIREN_random>(824);
+    auto record = TwoBodyDecayRecord();
+    record.secondary_masses = {1.5, 1.0};  // heavier than the parent, 2.0
+    try {
+        proposal.Sample(random, nullptr, record);
+        FAIL() << "Expected a parent below the two-body threshold";
+    } catch (siren::utilities::InjectionFailure const & error) {
+        EXPECT_EQ(error.reason(), siren::utilities::FailureReason::KinematicallyForbidden);
+    }
+}
+
 } // namespace

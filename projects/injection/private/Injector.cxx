@@ -215,7 +215,9 @@ std::shared_ptr<siren::interactions::Interaction> Injector::SelectCandidate(
     if (!std::isfinite(total_interaction_density))
         throw siren::utilities::ConfigurationError("Total interaction density is not finite");
     if(total_interaction_density == 0)
-        throw(siren::utilities::InjectionFailure("No valid interactions for this event!"));
+        throw(siren::utilities::InjectionFailure(
+            siren::utilities::FailureReason::KinematicallyForbidden,
+            "No valid interactions for this event!"));
 
     double r = random->Uniform(0, total_interaction_density);
     std::size_t index = 0;
