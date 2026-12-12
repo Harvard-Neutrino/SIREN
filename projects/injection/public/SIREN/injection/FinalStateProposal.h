@@ -95,8 +95,7 @@ public:
 
 // A proposal that draws from proposal i with probability weights[i]. Its
 // density is sum_i weights[i] * proposals[i]->Density(...), with every term
-// converted to one measure that all proposals can be converted to. If
-// several measures qualify, the one most proposals already use is taken.
+// converted to the measure chosen by CommonMeasure (PhaseSpaceDensity.h).
 // Topology() and Measure() report the result, and throw
 // MeasureCompatibilityError if the proposals have no such measure.
 class MixtureProposal : public FinalStateProposal {

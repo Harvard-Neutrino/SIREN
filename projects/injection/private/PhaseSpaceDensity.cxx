@@ -12,6 +12,7 @@
 #include <limits>
 #include <sstream>
 #include <stdexcept>
+#include <tuple>
 
 namespace siren {
 namespace injection {
@@ -153,6 +154,64 @@ bool PhaseSpaceDensityConvertible(PhaseSpaceTopology topology,
         return false;
     }
     return true;
+}
+
+std::optional<PhaseSpaceMeasure> CommonMeasure(
+    PhaseSpaceTopology topology,
+    std::vector<PhaseSpaceMeasure> const & measures)
+{
+    if (measures.empty()) return std::nullopt;
+    if (std::all_of(measures.begin(), measures.end(),
+            [&](PhaseSpaceMeasure const & measure) {
+                return measure == measures.front();
+            })) {
+        return measures.front();
+    }
+
+    // Order of preference. Within a group of convertible measures, the ones
+    // with an explicit azimuth come first, because an azimuth-integrated
+    // measure cannot receive them. Unspecified is absent: it converts to
+    // nothing and nothing converts to it.
+    static const MType preference[] = {
+        MType::SolidAngleRest,
+        MType::Recursive2Body,
+        MType::MandelstamQ2Phi,
+        MType::FixedMassYPhi,
+        MType::MandelstamQ2YPhi,
+        MType::BjorkenXYPhi,
+        MType::MandelstamQ2,
+        MType::FixedMassY,
+        MType::MandelstamQ2Y,
+        MType::BjorkenXY,
+        MType::HelicityAngles,
+        MType::DalitzPair,
+        MType::SolidAngleLab,
+        MType::CosThetaRest,
+    };
+
+    for (MType type : preference) {
+        // Among given measures of this type, the smallest particle indices
+        // win, so that the choice does not depend on the order of the list.
+        std::optional<PhaseSpaceMeasure> common;
+        for (PhaseSpaceMeasure const & candidate : measures) {
+            if (candidate.type != type) continue;
+            bool receives_all = std::all_of(measures.begin(), measures.end(),
+                [&](PhaseSpaceMeasure const & source) {
+                    return PhaseSpaceDensityConvertible(
+                        topology, source, candidate);
+                });
+            if (!receives_all) continue;
+            if (!common ||
+                std::tie(candidate.spectator, candidate.pair_first,
+                         candidate.pair_second)
+                < std::tie(common->spectator, common->pair_first,
+                           common->pair_second)) {
+                common = candidate;
+            }
+        }
+        if (common) return common;
+    }
+    return std::nullopt;
 }
 
 // ================================================================ //

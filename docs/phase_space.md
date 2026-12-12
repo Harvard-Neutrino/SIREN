@@ -80,6 +80,13 @@ Every density is differential in a declared measure. For example,
 integrated out. Converting it to `SolidAngleRest` divides by `2*pi`. The
 reverse conversion would need an integral over azimuth, so it is rejected.
 
+Densities declared in different measures are compared in one of those
+measures. `CommonMeasure` chooses it. It takes the first of the declared
+measures, in a fixed order of preference, to which all the others convert.
+Measures with an explicit azimuth come first in that order. A mixture and the
+weighter both use this rule, and they raise `MeasureCompatibilityError` when
+no declared measure receives all the others.
+
 Interaction models declare their measure through `Measure()`, or through
 `MeasureForSignature()` when signatures differ. The default is `Unspecified`.
 Such a density mixes only with proposals of the same undeclared measure.

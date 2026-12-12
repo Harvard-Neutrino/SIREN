@@ -35,6 +35,52 @@
 namespace siren {
 namespace injection {
 
+// The convention in which densities given in `conventions` can be compared:
+// their common topology and the measure chosen by CommonMeasure. Raises if
+// the list is empty, the topologies differ or no common measure exists.
+PhaseSpaceConvention CommonConvention(
+    std::vector<PhaseSpaceConvention> const & conventions)
+{
+    if (conventions.empty()) {
+        throw siren::utilities::MeasureCompatibilityError(
+            "CommonConvention needs at least one convention "
+            "[siren-docs: errors#measure-compat]");
+    }
+    std::vector<siren::dataclasses::PhaseSpaceMeasure> measures;
+    for (PhaseSpaceConvention const & convention : conventions) {
+        if (convention.topology != conventions.front().topology) {
+            std::ostringstream oss;
+            oss << "Final-state densities have different topologies ("
+                << siren::dataclasses::PhaseSpaceTopologyName(
+                    conventions.front().topology)
+                << " and "
+                << siren::dataclasses::PhaseSpaceTopologyName(
+                    convention.topology)
+                << "); there is no common pointwise convention "
+                << "[siren-docs: errors#measure-compat]";
+            throw siren::utilities::MeasureCompatibilityError(oss.str());
+        }
+        measures.push_back(convention.measure);
+    }
+
+    auto measure = CommonMeasure(conventions.front().topology, measures);
+    if (!measure) {
+        std::ostringstream oss;
+        oss << "Final-state densities use incompatible measures (";
+        for (std::size_t i = 0; i < measures.size(); ++i) {
+            if (i > 0) oss << (i + 1 == measures.size() ? " and " : ", ");
+            oss << siren::dataclasses::PhaseSpaceMeasureName(measures[i]);
+        }
+        oss << ") within "
+            << siren::dataclasses::PhaseSpaceTopologyName(
+                conventions.front().topology)
+            << "; there is no common pointwise convention "
+            << "[siren-docs: errors#measure-compat]";
+        throw siren::utilities::MeasureCompatibilityError(oss.str());
+    }
+    return {conventions.front().topology, *measure};
+}
+
 namespace {
 
 // Express a model's density in the `target` convention. Raises if the
@@ -191,67 +237,16 @@ PhaseSpaceConvention ConventionForSignature(
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record)
 {
-    PhaseSpaceConvention result;
-    bool any_model = false;
-    // Combine one model's declared convention with those seen so far.
-    auto include = [&](siren::dataclasses::PhaseSpaceTopology topology,
-                       siren::dataclasses::PhaseSpaceMeasure const & measure) {
-        PhaseSpaceConvention declared;
-        declared.topology = topology;
-        declared.measure = measure;
-        result = any_model
-            ? CommonConvention(result, declared) : declared;
-        any_model = true;
-    };
-
+    std::vector<PhaseSpaceConvention> declared;
     ForEachModelWithSignature(interactions, record, [&](auto const & model) {
-        include(model.TopologyForSignature(record.signature),
-                model.MeasureForSignature(record.signature));
+        declared.push_back({model.TopologyForSignature(record.signature),
+                            model.MeasureForSignature(record.signature)});
     });
-    return result;
+    if (declared.empty()) return PhaseSpaceConvention();
+    return CommonConvention(declared);
 }
 
 } // anonymous namespace
-
-// Of two conventions with the same topology, return the one into which the
-// other's density can be converted. Raises if neither conversion exists.
-PhaseSpaceConvention CommonConvention(
-    PhaseSpaceConvention const & first,
-    PhaseSpaceConvention const & second)
-{
-    if (first == second) return first;
-
-    if (first.topology != second.topology) {
-        std::ostringstream oss;
-        oss << "Final-state densities have different topologies ("
-            << siren::dataclasses::PhaseSpaceTopologyName(first.topology)
-            << " and "
-            << siren::dataclasses::PhaseSpaceTopologyName(second.topology)
-            << "); there is no common pointwise convention "
-            << "[siren-docs: errors#measure-compat]";
-        throw siren::utilities::MeasureCompatibilityError(oss.str());
-    }
-
-    if (PhaseSpaceDensityConvertible(
-            first.topology, first.measure, second.measure)) {
-        return second;
-    }
-    if (PhaseSpaceDensityConvertible(
-            first.topology, second.measure, first.measure)) {
-        return first;
-    }
-
-    std::ostringstream oss;
-    oss << "Final-state densities use incompatible measures ("
-        << siren::dataclasses::PhaseSpaceMeasureName(first.measure)
-        << " and "
-        << siren::dataclasses::PhaseSpaceMeasureName(second.measure)
-        << ") within "
-        << siren::dataclasses::PhaseSpaceTopologyName(first.topology)
-        << "; there is no common pointwise convention "
-        << "[siren-docs: errors#measure-compat]";
-    throw siren::utilities::MeasureCompatibilityError(oss.str());
-}
 
 // P(signature): the interaction density of the candidates with the record's
 // signature over that of all candidates. Zero if there is no candidate.

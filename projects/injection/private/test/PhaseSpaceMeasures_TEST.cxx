@@ -384,7 +384,7 @@ TEST(MixtureProposalConventions, ScatteringLabAngleMixtureIsFatalNotConvertible)
     ASSERT_EQ(diagnostics.size(), 1u);
     EXPECT_EQ(diagnostics[0].severity,
               MixtureProposal::MeasureDiagnostic::Severity::Fatal);
-    EXPECT_NE(diagnostics[0].message.find("not convertible"),
+    EXPECT_NE(diagnostics[0].message.find("Measure incompatibility"),
               std::string::npos);
 
     InteractionRecord record = ScatteringRecord(10.0, 1.0, 0.1, 1.0);
@@ -490,10 +490,10 @@ TEST(WeightingConvention, ElectsOneCommonConventionForBothDirections) {
         PhaseSpaceMeasure::MandelstamQ2Phi()};
 
     EXPECT_EQ(
-        siren::injection::CommonConvention(marginal, joint),
+        siren::injection::CommonConvention({marginal, joint}),
         joint);
     EXPECT_EQ(
-        siren::injection::CommonConvention(joint, marginal),
+        siren::injection::CommonConvention({joint, marginal}),
         joint);
 
     siren::injection::PhaseSpaceConvention different_family{
@@ -501,7 +501,7 @@ TEST(WeightingConvention, ElectsOneCommonConventionForBothDirections) {
         PhaseSpaceMeasure::BjorkenXYPhi()};
     EXPECT_THROW(
         siren::injection::CommonConvention(
-            marginal, different_family),
+            {marginal, different_family}),
         siren::utilities::MeasureCompatibilityError);
 
     siren::injection::PhaseSpaceConvention different_topology{
@@ -509,7 +509,7 @@ TEST(WeightingConvention, ElectsOneCommonConventionForBothDirections) {
         PhaseSpaceMeasure::SolidAngleRest()};
     EXPECT_THROW(
         siren::injection::CommonConvention(
-            joint, different_topology),
+            {joint, different_topology}),
         siren::utilities::MeasureCompatibilityError);
 }
 
@@ -660,7 +660,41 @@ TEST(ProcessProposalValidation, WeighterLiftsPerCosThetaProposal) {
     EXPECT_NO_THROW(siren::injection::PrimaryProcessWeighter(physical, injection, nullptr));
 }
 
-TEST(CommonMeasure, UnspecifiedMajorityCannotOutvoteSpecifiedProposal) {
+TEST(CommonMeasure, FollowsTheOrderOfPreferenceInAnyListOrder) {
+    using siren::injection::CommonMeasure;
+    auto rest = PhaseSpaceMeasure::SolidAngleRest();
+    auto lab_0 = PhaseSpaceMeasure::SolidAngleLab(0);
+    auto lab_1 = PhaseSpaceMeasure::SolidAngleLab(1);
+    auto cos_theta = PhaseSpaceMeasure::CosThetaRest();
+    auto decay = PhaseSpaceTopology::Decay2Body;
+
+    // One measure is its own common measure, also when it is Unspecified.
+    EXPECT_EQ(CommonMeasure(decay, {lab_1, lab_1}), lab_1);
+    EXPECT_EQ(CommonMeasure(decay, {PhaseSpaceMeasure::Unspecified()}),
+              PhaseSpaceMeasure::Unspecified());
+    EXPECT_FALSE(CommonMeasure(decay, {}));
+
+    // The rest-frame solid angle is preferred over the lab-frame one, however
+    // many entries use the lab frame and in whichever order.
+    EXPECT_EQ(CommonMeasure(decay, {lab_1, lab_1, rest}), rest);
+    EXPECT_EQ(CommonMeasure(decay, {rest, lab_1, lab_1}), rest);
+
+    // An azimuth-integrated measure cannot receive an explicit one.
+    EXPECT_EQ(CommonMeasure(decay, {cos_theta, lab_1}), lab_1);
+    EXPECT_EQ(CommonMeasure(decay, {lab_1, cos_theta}), lab_1);
+
+    // The same type with different particle indices: the smaller index.
+    EXPECT_EQ(CommonMeasure(decay, {lab_1, lab_0}), lab_0);
+    EXPECT_EQ(CommonMeasure(decay, {lab_0, lab_1}), lab_0);
+
+    // No common measure: different groups, or a measure with no conversion.
+    auto scatter = PhaseSpaceTopology::Scatter2to2;
+    EXPECT_FALSE(CommonMeasure(scatter, {
+        PhaseSpaceMeasure::MandelstamQ2Phi(), PhaseSpaceMeasure::BjorkenXYPhi()}));
+    EXPECT_FALSE(CommonMeasure(decay, {rest, PhaseSpaceMeasure::Unspecified()}));
+}
+
+TEST(CommonMeasure, UnspecifiedProposalsHaveNoCommonMeasureWithSpecifiedOne) {
     auto first = std::make_shared<ConstantProposal>(2.0);
     auto second = std::make_shared<ConstantProposal>(4.0);
     auto third = std::make_shared<ConstantProposal>(8.0);
@@ -669,11 +703,11 @@ TEST(CommonMeasure, UnspecifiedMajorityCannotOutvoteSpecifiedProposal) {
     second->SetConvention(PhaseSpaceTopology::Decay2Body, PhaseSpaceMeasure::Unspecified());
 
     auto diagnostics = mixture.MeasureDiagnostics();
-    ASSERT_EQ(diagnostics.size(), 2u);
-    for (auto const & diagnostic : diagnostics) {
-        EXPECT_NE(diagnostic.message.find("Unspecified which is not convertible to SolidAngleRest"),
-                  std::string::npos);
-    }
+    ASSERT_EQ(diagnostics.size(), 1u);
+    EXPECT_EQ(diagnostics[0].severity,
+              MixtureProposal::MeasureDiagnostic::Severity::Fatal);
+    EXPECT_NE(diagnostics[0].message.find("uses Unspecified"),
+              std::string::npos);
     InteractionRecord record;
     EXPECT_THROW(mixture.Density(nullptr, record), siren::utilities::MeasureCompatibilityError);
     EXPECT_THROW(mixture.DensityBreakdown(nullptr, record), siren::utilities::MeasureCompatibilityError);
@@ -735,11 +769,18 @@ TEST(DecayMeasureConversion, UsesLabMeasureDaughterIndexInBothDirections) {
         std::make_shared<ConstantProposal>(
             3.0, PhaseSpaceTopology::Decay2Body,
             PhaseSpaceMeasure::SolidAngleRest())}, {0.25, 0.25, 0.5});
-    EXPECT_EQ(rest_to_lab.Measure(), lab_1);
+    // The common measure follows the order of preference, not the number of
+    // proposals that use a measure.
+    EXPECT_EQ(rest_to_lab.Measure(), PhaseSpaceMeasure::SolidAngleRest());
     EXPECT_NEAR(
         rest_to_lab.Density(nullptr, record),
-        0.25 * 4.0 + 0.25 * 6.0 + 0.5 * 3.0 / jacobian_1,
+        (0.25 * 4.0 + 0.25 * 6.0) * jacobian_1 + 0.5 * 3.0,
         1e-13);
+    EXPECT_NEAR(
+        siren::injection::ConvertPhaseSpaceDensity(
+            3.0, PhaseSpaceMeasure::SolidAngleRest(), lab_1,
+            PhaseSpaceTopology::Decay2Body, record),
+        3.0 / jacobian_1, 1e-13);
 
     MixtureProposal lab_daughter_conversion({
         std::make_shared<ConstantProposal>(

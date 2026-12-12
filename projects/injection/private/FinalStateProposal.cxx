@@ -17,27 +17,6 @@ using MType = PhaseSpaceMeasure::Type;
 
 namespace {
 
-int MeasurePriority(PhaseSpaceMeasure const & m) {
-    switch (m.type) {
-        case MType::SolidAngleRest:  return 0;
-        case MType::Recursive2Body:  return 0;
-        case MType::MandelstamQ2Phi:  return 1;
-        case MType::FixedMassYPhi:    return 2;
-        case MType::MandelstamQ2YPhi: return 3;
-        case MType::BjorkenXYPhi:     return 4;
-        case MType::MandelstamQ2:     return 5;
-        case MType::FixedMassY:       return 6;
-        case MType::MandelstamQ2Y:    return 7;
-        case MType::BjorkenXY:        return 8;
-        case MType::HelicityAngles:   return 9;
-        case MType::DalitzPair:       return 10;
-        case MType::SolidAngleLab:    return 11;
-        case MType::CosThetaRest:    return 12;
-        case MType::Unspecified:     return 13;
-    }
-    return 12;
-}
-
 // Checks that there are proposals, one weight per proposal, and that every
 // weight is finite and nonnegative. Returns the weight sum.
 double CheckedWeightSum(
@@ -159,67 +138,34 @@ MixtureProposal::EvaluateConventions() const {
     if (!result.diagnostics.empty()) return result;
 
     auto const & measures = result.measures;
-    if (std::all_of(measures.begin(), measures.end(),
-                    [&](auto const & measure) { return measure == measures.front(); })) {
+    auto common_measure = CommonMeasure(result.common.topology, measures);
+    if (!common_measure) {
+        std::ostringstream message;
+        message << "Measure incompatibility: no measure of the proposals "
+                << "receives all the others within "
+                << PhaseSpaceTopologyName(result.common.topology)
+                << " topology (";
+        for (std::size_t i = 0; i < proposals_.size(); ++i) {
+            if (i > 0) message << ", ";
+            message << "proposal " << i << " (" << proposals_[i]->Name()
+                    << ") uses " << PhaseSpaceMeasureName(measures[i]);
+        }
+        message << ") [siren-docs: errors#measure-compat]";
+        result.diagnostics.push_back(
+            {MeasureDiagnostic::Severity::Fatal, message.str()});
         return result;
     }
-
-    bool found_viable = false;
-    int best_count = -1;
-    int best_priority = 100;
-    bool has_specified = std::any_of(
-        measures.begin(), measures.end(),
-        [](PhaseSpaceMeasure const & measure) {
-            return measure.type != MType::Unspecified;
-        });
-    for (auto const & candidate : measures) {
-        if (has_specified && candidate.type == MType::Unspecified) continue;
-        bool viable = std::all_of(
-            measures.begin(), measures.end(),
-            [&](PhaseSpaceMeasure const & source) {
-                return PhaseSpaceDensityConvertible(
-                    result.common.topology, source, candidate);
-            });
-        if (found_viable && !viable) continue;
-        if (!found_viable && viable) {
-            found_viable = true;
-            best_count = -1;
-            best_priority = 100;
-        }
-        int count = static_cast<int>(std::count(
-            measures.begin(), measures.end(), candidate));
-        int priority = MeasurePriority(candidate);
-        if (count > best_count ||
-            (count == best_count && priority < best_priority)) {
-            result.common.measure = candidate;
-            best_count = count;
-            best_priority = priority;
-        }
-    }
+    result.common.measure = *common_measure;
 
     for (std::size_t i = 0; i < proposals_.size(); ++i) {
         if (measures[i] == result.common.measure) continue;
-        std::ostringstream diagnostic;
-        MeasureDiagnostic::Severity severity;
-        if (!PhaseSpaceDensityConvertible(
-                result.common.topology, measures[i], result.common.measure)) {
-            diagnostic << "Measure incompatibility: proposal " << i
-                       << " (" << proposals_[i]->Name() << ") uses "
-                       << PhaseSpaceMeasureName(measures[i])
-                       << " which is not convertible to "
-                       << PhaseSpaceMeasureName(result.common.measure)
-                       << " within "
-                       << PhaseSpaceTopologyName(result.common.topology)
-                       << " topology [siren-docs: errors#measure-compat]";
-            severity = MeasureDiagnostic::Severity::Fatal;
-        } else {
-            diagnostic << "Proposal " << i << " (" << proposals_[i]->Name()
-                       << ") uses " << PhaseSpaceMeasureName(measures[i])
-                       << "; will auto-convert to "
-                       << PhaseSpaceMeasureName(result.common.measure);
-            severity = MeasureDiagnostic::Severity::Info;
-        }
-        result.diagnostics.push_back({severity, diagnostic.str()});
+        std::ostringstream message;
+        message << "Proposal " << i << " (" << proposals_[i]->Name()
+                << ") uses " << PhaseSpaceMeasureName(measures[i])
+                << "; will auto-convert to "
+                << PhaseSpaceMeasureName(result.common.measure);
+        result.diagnostics.push_back(
+            {MeasureDiagnostic::Severity::Info, message.str()});
     }
     return result;
 }

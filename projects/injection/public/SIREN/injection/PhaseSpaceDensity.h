@@ -2,6 +2,9 @@
 #ifndef SIREN_PhaseSpaceDensity_H
 #define SIREN_PhaseSpaceDensity_H
 
+#include <optional>
+#include <vector>
+
 #include "SIREN/dataclasses/PhaseSpaceConvention.h"
 
 namespace siren { namespace dataclasses { class InteractionRecord; } }
@@ -44,6 +47,15 @@ bool PhaseSpaceDensityConvertible(
     siren::dataclasses::PhaseSpaceTopology topology,
     siren::dataclasses::PhaseSpaceMeasure const & from,
     siren::dataclasses::PhaseSpaceMeasure const & to);
+
+// The measure in which densities given in several measures can be compared
+// within `topology`. It is one of the given measures: the first in a fixed
+// order of preference to which all the others convert. The result does not
+// depend on the order of the list. Empty when the list is empty or no given
+// measure receives all the others.
+std::optional<siren::dataclasses::PhaseSpaceMeasure> CommonMeasure(
+    siren::dataclasses::PhaseSpaceTopology topology,
+    std::vector<siren::dataclasses::PhaseSpaceMeasure> const & measures);
 
 // ------------------------------------------------------------------ //
 //  Conversion                                                         //

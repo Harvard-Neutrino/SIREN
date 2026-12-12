@@ -281,9 +281,9 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(std::tuple<siren::math:
 template<typename ProcessType>
 PhaseSpaceConvention ProcessWeighter<ProcessType>::WeightingConvention(
         siren::dataclasses::InteractionRecord const & record) const {
-    return CommonConvention(
+    return CommonConvention({
         GenerationFinalStateConvention(*inj_process, record),
-        PhysicalFinalStateConvention(*phys_process, record));
+        PhysicalFinalStateConvention(*phys_process, record)});
 }
 
 template<typename ProcessType>
