@@ -319,43 +319,39 @@ PYBIND11_MODULE(injection,m) {
 
   // Weighter classes
 
-  class_<WeightTerm>(m, "WeightTerm",
-      "One factor of a vertex weight. value is None when not evaluated; note says why.")
+  class_<WeightTerm>(m, "WeightTerm")
     .def_readonly("name", &WeightTerm::name)
     .def_readonly("value", &WeightTerm::value)
-    .def_readonly("unit", &WeightTerm::unit)
-    .def_readonly("note", &WeightTerm::note);
+    .def_readonly("unit", &WeightTerm::unit);
 
-  class_<ProposalComponentDensity>(m, "ProposalComponentDensity",
-      "A proposal's density at the event, in its own convention and in the weighting convention.")
-    .def_readonly("name", &ProposalComponentDensity::name)
-    .def_readonly("mixture_weight", &ProposalComponentDensity::mixture_weight)
-    .def_readonly("convention", &ProposalComponentDensity::convention)
-    .def_readonly("density", &ProposalComponentDensity::density)
-    .def_readonly("density_in_weighting", &ProposalComponentDensity::density_in_weighting);
+  class_<ProposalDensity>(m, "ProposalDensity")
+    .def_readonly("name", &ProposalDensity::name)
+    .def_readonly("mixture_weight", &ProposalDensity::mixture_weight)
+    .def_readonly("convention", &ProposalDensity::convention)
+    .def_readonly("density", &ProposalDensity::density)
+    .def_readonly("density_in_weighting", &ProposalDensity::density_in_weighting);
 
   class_<VertexWeightFactors>(m, "VertexWeightFactors")
     .def_readonly("injector_index", &VertexWeightFactors::injector_index)
     .def_readonly("depth", &VertexWeightFactors::depth)
     .def_readonly("vertex_pdg", &VertexWeightFactors::vertex_pdg)
-    .def_readonly("weighting_convention", &VertexWeightFactors::weighting_convention)
     .def_readonly("generation", &VertexWeightFactors::generation)
     .def_readonly("physical", &VertexWeightFactors::physical)
+    .def_readonly("interaction_prob", &VertexWeightFactors::interaction_prob)
+    .def_readonly("position_prob", &VertexWeightFactors::position_prob)
+    .def_readonly("weighting_convention", &VertexWeightFactors::weighting_convention)
     .def_readonly("generation_terms", &VertexWeightFactors::generation_terms)
     .def_readonly("physical_terms", &VertexWeightFactors::physical_terms)
-    .def_readonly("proposal_name", &VertexWeightFactors::proposal_name)
     .def_readonly("proposal_convention", &VertexWeightFactors::proposal_convention)
-    .def_readonly("proposal_components", &VertexWeightFactors::proposal_components)
+    .def_readonly("proposal_densities", &VertexWeightFactors::proposal_densities)
     .def_readonly("cancelled", &VertexWeightFactors::cancelled)
     .def_readonly("flags", &VertexWeightFactors::flags)
-    .def("__str__", &VertexWeightFactors::Print)
-    .def("__repr__", &VertexWeightFactors::Print);
+    .def("__str__", &VertexWeightFactors::Print);
 
   class_<EventWeightBreakdown>(m, "EventWeightBreakdown")
     .def_readonly("total", &EventWeightBreakdown::total)
     .def_readonly("vertices", &EventWeightBreakdown::vertices)
-    .def("__str__", &EventWeightBreakdown::Print)
-    .def("__repr__", &EventWeightBreakdown::Print);
+    .def("__str__", &EventWeightBreakdown::Print);
 
   class_<PrimaryProcessWeighter, std::shared_ptr<PrimaryProcessWeighter>>(m, "PrimaryProcessWeighter")
     .def(init<std::shared_ptr<PhysicalProcess>, std::shared_ptr<PrimaryInjectionProcess>, std::shared_ptr<siren::detector::DetectorModel>>())

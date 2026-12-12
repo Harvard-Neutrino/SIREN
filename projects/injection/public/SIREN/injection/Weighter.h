@@ -83,8 +83,10 @@ private:
         VertexWeightFactors * factors = nullptr) const;
     double GenerationProbability(
         siren::dataclasses::InteractionTreeDatum const & datum,
-        siren::dataclasses::PhaseSpaceConvention const & convention,
-        VertexWeightFactors * factors = nullptr) const;
+        siren::dataclasses::PhaseSpaceConvention const & convention) const;
+    void ListWeightTerms(
+        siren::dataclasses::InteractionRecord const & record,
+        VertexWeightFactors & factors) const;
     double normalization;
 public:
     double InteractionProbability(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionRecord const & record) const;
@@ -106,53 +108,54 @@ public:
 typedef ProcessWeighter<siren::injection::PrimaryInjectionProcess> PrimaryProcessWeighter;
 typedef ProcessWeighter<siren::injection::SecondaryInjectionProcess> SecondaryProcessWeighter;
 
-// One factor of a vertex weight. value is empty when the factor was not
-// evaluated, and note then says why. unit gives the differential and unit of
-// the value; it is empty when the distribution that supplies the factor does
-// not declare one.
+// One proposal of an injector's final-state proposal, evaluated at the event.
+struct ProposalDensity {
+    std::string name;
+    double mixture_weight = 1.0;  // 1 for a proposal outside a mixture
+    siren::dataclasses::PhaseSpaceConvention convention;  // the proposal's own
+    double density = 0.0;         // in `convention`
+    // The same density in the vertex's weighting convention. Empty if that
+    // conversion is not allowed.
+    std::optional<double> density_in_weighting;
+};
+
+// One factor of generation or physical. value is empty when the factor was
+// not evaluated. unit is empty when the distribution declares none.
 struct WeightTerm {
     std::string name;
     std::optional<double> value;
     std::string unit;
-    std::string note;
-};
-
-// One proposal of the final-state proposal, evaluated at the event's final
-// state. density is in the proposal's own convention. density_in_weighting is
-// the same density converted to the vertex's weighting convention; it is empty
-// if that conversion is not allowed.
-struct ProposalComponentDensity {
-    std::string name;
-    double mixture_weight = 1.0;   // 1 for a proposal outside a mixture
-    siren::dataclasses::PhaseSpaceConvention convention;
-    double density = 0.0;
-    std::optional<double> density_in_weighting;
 };
 
 // One tree vertex's weight factors for one injector, recorded for
-// diagnostics. The weight uses generation / physical. Each is the product of
-// its terms; an empty value was not evaluated, and flags say why.
-// The final-state terms are in weighting_convention: the convention shared by
-// the generation and physical sides at this vertex.
+// diagnostics. The weight uses generation / physical. An empty value was not
+// evaluated, and flags say why.
 struct VertexWeightFactors {
     int injector_index = 0;
     int depth = 0;
-    int vertex_pdg = 0;  // particle interacting at this vertex, not the event's primary
+    // pdg of the particle at this vertex, not the event's primary.
+    int vertex_pdg = 0;
+    // Convention of the final-state density inside generation and physical.
     siren::dataclasses::PhaseSpaceConvention weighting_convention;
-    std::optional<double> generation;
+    double generation = 1.0;
     std::optional<double> physical;
+    // Transport factors inside physical. Empty also when the weighting mode
+    // does not compute them.
+    std::optional<double> interaction_prob;  // 1 - exp(-tau) between the bounds
+    std::optional<double> position_prob;     // vertex density along the path, m^-1
+    // The factors whose products are generation and physical, in the order
+    // they are multiplied.
     std::vector<WeightTerm> generation_terms;
     std::vector<WeightTerm> physical_terms;
-    // The injector's final-state proposal for this signature, if it has one.
-    std::string proposal_name;
+    // The injector's final-state proposal for this signature: its convention,
+    // and the density of each of its proposals.
     siren::dataclasses::PhaseSpaceConvention proposal_convention;
-    // Empty when the proposal densities were not evaluated.
-    std::optional<std::vector<ProposalComponentDensity>> proposal_components;
-    // Distributions equal on both sides, left out of both products.
+    std::optional<std::vector<ProposalDensity>> proposal_densities;
+    // Distributions equal on both sides, left out of both.
     std::vector<std::string> cancelled;
     std::vector<std::string> flags;
 
-    // Readable summary with the unit and convention of every value.
+    // Every value with its unit and convention.
     std::string Print() const;
 };
 
@@ -190,17 +193,15 @@ private:
     > secondary_process_weighter_maps;
 
     void Initialize();
-    // With factors given, also record each term and the weighting convention.
     double ComputeGenerationProbability(unsigned int idx,
-        std::shared_ptr<siren::dataclasses::InteractionTreeDatum> const & datum,
-        VertexWeightFactors * factors = nullptr) const;
+        std::shared_ptr<siren::dataclasses::InteractionTreeDatum> const & datum) const;
     void RecordVertexDiagnostics(unsigned int idx,
         std::shared_ptr<siren::dataclasses::InteractionTreeDatum> const & datum,
         VertexWeightFactors & factors, bool evaluate_densities = true) const;
     // Physical factors are evaluated only after establishing injector support.
-    double ComputePhysicalProbability(unsigned int idx,
+    VertexWeightFactors ComputeVertexFactors(unsigned int idx,
         std::shared_ptr<siren::dataclasses::InteractionTreeDatum> const & datum,
-        VertexWeightFactors * factors = nullptr) const;
+        bool with_diagnostics = false) const;
     // EventWeight and EventWeightWithBreakdown share this pooling. An unusable
     // event gets a NaN total, and problem (when given) receives its first cause.
     EventWeightBreakdown PoolEventWeight(siren::dataclasses::InteractionTree const & tree,

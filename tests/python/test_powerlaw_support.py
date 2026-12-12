@@ -296,6 +296,6 @@ def test_skipped_zero_rate_mixture_is_not_evaluated_for_diagnostics(detector, mo
     assert weight == single.EventWeight(event)
     breakdown = pooled.EventWeightWithBreakdown(event)
     assert breakdown.total == weight
-    assert breakdown.vertices[0].proposal_components is None
+    assert breakdown.vertices[0].proposal_densities is None
     assert any("proposal densities not evaluated" in flag
                for flag in breakdown.vertices[0].flags)

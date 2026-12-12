@@ -3,7 +3,6 @@
 #include <iterator>                                              // for ite...
 #include <array>                                                  // for array
 #include <cassert>                                                // for assert
-#include <cstdio>                                                // for snprintf
 #include <cmath>                                                  // for exp, isfinite
 #include <cstdint>                                                // for uint32_t
 #include <initializer_list>                                       // for ini...
@@ -127,63 +126,53 @@ void Weighter::Initialize() {
     }
 }
 
-// Record the injector's final-state proposal for the record's signature: its
-// name and convention, and each of its proposals' densities in their own
-// convention and in the weighting convention. Requires
-// factors.weighting_convention to be set.
 template<typename ProcessPtr>
-static void RecordProposalDensities(VertexWeightFactors & factors,
+static void RecordMixtureDiagnostics(VertexWeightFactors & factors,
         ProcessPtr const & inj_process,
         std::vector<std::string> const & cancelled_names,
         siren::dataclasses::InteractionRecord const & record,
         std::shared_ptr<siren::detector::DetectorModel> const & detector_model,
         bool evaluate_densities) {
     factors.cancelled = cancelled_names;
-    if(!inj_process || !inj_process->HasFinalStateProposal(record.signature))
-        return;
-    auto proposal = inj_process->GetFinalStateProposal(record.signature);
-    factors.proposal_name = proposal->Name();
-    factors.proposal_convention = proposal->Convention();
-    if(!evaluate_densities) {
-        factors.flags.push_back("proposal densities not evaluated (no usable proposal)");
-        return;
-    }
-    // A mixture lists each of its proposals; any other proposal lists itself.
-    std::vector<std::shared_ptr<FinalStateProposal>> components{proposal};
-    std::vector<double> mixture_weights{1.0};
-    if(auto mixture = std::dynamic_pointer_cast<MixtureProposal>(proposal)) {
-        components = mixture->Proposals();
-        mixture_weights = mixture->Weights();
-    }
-    siren::dataclasses::PhaseSpaceConvention const & to = factors.weighting_convention;
-    factors.proposal_components.emplace();
-    for(std::size_t c = 0; c < components.size(); ++c) {
-        ProposalComponentDensity component;
-        component.name = components[c]->Name();
-        component.mixture_weight = mixture_weights[c];
-        component.convention = components[c]->Convention();
-        component.density = components[c]->Density(detector_model, record);
-        if(component.convention.topology == to.topology
-           && PhaseSpaceDensityConvertible(to.topology, component.convention.measure, to.measure))
-            component.density_in_weighting = ConvertPhaseSpaceDensity(
-                component.density, component.convention, to, record);
-        factors.proposal_components->push_back(std::move(component));
+    if(inj_process && inj_process->HasFinalStateProposal(record.signature)) {
+        auto proposal = inj_process->GetFinalStateProposal(record.signature);
+        factors.proposal_convention = proposal->Convention();
+        if(!evaluate_densities) {
+            factors.flags.push_back("proposal densities not evaluated (no usable proposal)");
+            return;
+        }
+        // A mixture reports each of its proposals, any other proposal itself.
+        std::vector<std::shared_ptr<FinalStateProposal>> proposals{proposal};
+        std::vector<double> mixture_weights{1.0};
+        if(auto mixture = std::dynamic_pointer_cast<MixtureProposal>(proposal)) {
+            proposals = mixture->Proposals();
+            mixture_weights = mixture->Weights();
+        }
+        auto const & weighting = factors.weighting_convention;
+        factors.proposal_densities.emplace();
+        for(std::size_t c = 0; c < proposals.size(); ++c) {
+            ProposalDensity entry;
+            entry.name = proposals[c]->Name();
+            entry.mixture_weight = mixture_weights[c];
+            entry.convention = proposals[c]->Convention();
+            entry.density = proposals[c]->Density(detector_model, record);
+            if(entry.convention.topology == weighting.topology
+               && PhaseSpaceDensityConvertible(
+                      weighting.topology, entry.convention.measure, weighting.measure))
+                entry.density_in_weighting = ConvertPhaseSpaceDensity(
+                    entry.density, entry.convention, weighting, record);
+            factors.proposal_densities->push_back(entry);
+        }
     }
 }
 
 double Weighter::ComputeGenerationProbability(unsigned int idx,
-        std::shared_ptr<siren::dataclasses::InteractionTreeDatum> const & datum,
-        VertexWeightFactors * factors) const {
-    auto evaluate = [&](auto const & weighter) {
-        if(!factors)
-            return weighter.GenerationProbability(*datum);
-        factors->weighting_convention = weighter.WeightingConvention(datum->record);
-        return weighter.GenerationProbability(*datum, factors->weighting_convention, factors);
-    };
+        std::shared_ptr<siren::dataclasses::InteractionTreeDatum> const & datum) const {
     if(datum->is_root())
-        return evaluate(*primary_process_weighters[idx]);
+        return primary_process_weighters[idx]->GenerationProbability(*datum);
     try {
-        return evaluate(*secondary_process_weighter_maps[idx].at(datum->record.signature.primary_type));
+        return secondary_process_weighter_maps[idx].at(datum->record.signature.primary_type)
+            ->GenerationProbability(*datum);
     } catch(const std::out_of_range & oor) {
         std::ostringstream oss;
         oss << "Weighter::ComputeGenerationProbability: no secondary process weighter for secondary type "
@@ -197,38 +186,55 @@ void Weighter::RecordVertexDiagnostics(unsigned int idx,
         std::shared_ptr<siren::dataclasses::InteractionTreeDatum> const & datum,
         VertexWeightFactors & factors, bool evaluate_densities) const {
     if(datum->is_root()) {
-        RecordProposalDensities(factors, injectors[idx]->GetPrimaryProcess(),
-            primary_process_weighters[idx]->GetCancelledDistributionNames(),
+        auto const & weighter = primary_process_weighters[idx];
+        factors.weighting_convention = weighter->WeightingConvention(datum->record);
+        weighter->ListWeightTerms(datum->record, factors);
+        RecordMixtureDiagnostics(factors, injectors[idx]->GetPrimaryProcess(),
+            weighter->GetCancelledDistributionNames(),
             datum->record, detector_model, evaluate_densities);
     } else {
-        RecordProposalDensities(factors,
+        auto const & weighter = secondary_process_weighter_maps[idx].at(datum->record.signature.primary_type);
+        factors.weighting_convention = weighter->WeightingConvention(datum->record);
+        weighter->ListWeightTerms(datum->record, factors);
+        RecordMixtureDiagnostics(factors,
             injectors[idx]->GetSecondaryProcessMap().at(datum->record.signature.primary_type),
-            secondary_process_weighter_maps[idx].at(datum->record.signature.primary_type)
-                ->GetCancelledDistributionNames(), datum->record, detector_model, evaluate_densities);
+            weighter->GetCancelledDistributionNames(), datum->record, detector_model, evaluate_densities);
     }
 }
 
-double Weighter::ComputePhysicalProbability(unsigned int idx,
+VertexWeightFactors Weighter::ComputeVertexFactors(unsigned int idx,
         std::shared_ptr<siren::dataclasses::InteractionTreeDatum> const & datum,
-        VertexWeightFactors * factors) const {
-    auto evaluate = [&](auto const & weighter, auto const & bounds) {
+        bool with_diagnostics) const {
+    VertexWeightFactors factors;
+    factors.injector_index = static_cast<int>(idx);
+    factors.vertex_pdg = static_cast<int>(datum->record.signature.primary_type);
+    std::tuple<siren::math::Vector3D, siren::math::Vector3D> bounds;
+    auto evaluate_physical = [&](auto const & weighter) {
         return weighter.PhysicalProbability(
-            bounds, datum->record, weighter.WeightingConvention(datum->record), factors);
+            bounds, datum->record, weighter.WeightingConvention(datum->record),
+            with_diagnostics ? &factors : nullptr);
     };
-    if(datum->is_root())
-        return evaluate(*primary_process_weighters[idx],
-                        injectors[idx]->PrimaryInjectionBounds(datum->record));
-    try {
-        auto const & weighter = secondary_process_weighter_maps[idx].at(datum->record.signature.primary_type);
-        return evaluate(*weighter, injectors[idx]->SecondaryInjectionBounds(datum->record));
-    } catch(const std::out_of_range& oor) {
-        std::ostringstream oss;
-        oss << "Weighter::ComputePhysicalProbability: no secondary process weighter for secondary type "
-            << datum->record.signature.primary_type
-            << " in injector " << idx
-            << " (" << oor.what() << ") [siren-docs: errors#configuration]";
-        throw siren::utilities::ConfigurationError(oss.str());
+    if(datum->is_root()) {
+        factors.depth = 0;
+        bounds = injectors[idx]->PrimaryInjectionBounds(datum->record);
+        factors.physical = evaluate_physical(*primary_process_weighters[idx]);
+    } else {
+        try {
+            bounds = injectors[idx]->SecondaryInjectionBounds(datum->record);
+            auto const & w = secondary_process_weighter_maps[idx].at(datum->record.signature.primary_type);
+            factors.physical = evaluate_physical(*w);
+        } catch(const std::out_of_range& oor) {
+            std::ostringstream oss;
+            oss << "Weighter::ComputeVertexFactors: no secondary process weighter for secondary type "
+                << datum->record.signature.primary_type
+                << " in injector " << idx
+                << " (" << oor.what() << ") [siren-docs: errors#configuration]";
+            throw siren::utilities::ConfigurationError(oss.str());
+        }
     }
+    if(with_diagnostics)
+        RecordVertexDiagnostics(idx, datum, factors);
+    return factors;
 }
 
 EventWeightBreakdown Weighter::PoolEventWeight(
@@ -277,25 +283,23 @@ EventWeightBreakdown Weighter::PoolEventWeight(
             VertexWeightFactors factors;
             factors.injector_index = static_cast<int>(idx);
             factors.vertex_pdg = static_cast<int>(datum->record.signature.primary_type);
-            double const density = ComputeGenerationProbability(
-                idx, datum, with_diagnostics ? &factors : nullptr);
-            factors.generation = density;
+            factors.generation = ComputeGenerationProbability(idx, datum);
             if(!datum->is_root())
                 factors.depth = static_cast<int>(datum->depth(tree));
             std::ostringstream where;
             where << injector_name << " at depth " << factors.depth
                   << " (pdg " << factors.vertex_pdg << ")";
-            if(!std::isfinite(density) || density < 0.0) {
-                std::string flag = std::isfinite(density)
+            if(!std::isfinite(factors.generation) || factors.generation < 0.0) {
+                std::string flag = std::isfinite(factors.generation)
                     ? "generation density negative" : "generation density non-finite";
                 factors.flags.push_back(flag);
-                reject(flag + " for " + where.str() + ": " + std::to_string(density));
+                reject(flag + " for " + where.str() + ": " + std::to_string(factors.generation));
                 invalid_generation_density = true;
-            } else if(density == 0.0) {
+            } else if(factors.generation == 0.0) {
                 factors.flags.push_back("generation density zero");
                 zero_generation_density = true;
             }
-            generation *= density;
+            generation *= factors.generation;
             breakdown.vertices.push_back(std::move(factors));
         }
         if(!std::isfinite(generation)
@@ -323,23 +327,24 @@ EventWeightBreakdown Weighter::PoolEventWeight(
         std::size_t vertex = first_vertex;
         for(auto const & datum : tree.tree) {
             auto & factors = breakdown.vertices[vertex++];
-            double const density = ComputePhysicalProbability(
-                idx, datum, with_diagnostics ? &factors : nullptr);
-            factors.physical = density;
-            if(with_diagnostics)
-                RecordVertexDiagnostics(idx, datum, factors);
+            double const density = factors.generation;
+            int const depth = factors.depth;
+            factors = ComputeVertexFactors(idx, datum, with_diagnostics);
+            factors.generation = density;
+            factors.depth = depth;
             std::ostringstream where;
             where << injector_name << " at depth " << factors.depth
                   << " (pdg " << factors.vertex_pdg << ")";
-            if(!std::isfinite(density) || density < 0.0) {
-                std::string flag = std::isfinite(density)
+            double const vertex_physical = *factors.physical;
+            if(!std::isfinite(vertex_physical) || vertex_physical < 0.0) {
+                std::string flag = std::isfinite(vertex_physical)
                     ? "physical density negative" : "physical density non-finite";
                 factors.flags.push_back(flag);
-                reject(flag + " for " + where.str() + ": " + std::to_string(density));
-            } else if(density == 0.0) {
+                reject(flag + " for " + where.str() + ": " + std::to_string(vertex_physical));
+            } else if(vertex_physical == 0.0) {
                 factors.flags.push_back("outside physical support (weight 0)");
             }
-            physical *= density;
+            physical *= vertex_physical;
         }
         std::ostringstream values;
         values << ": generation_probability=" << generation
@@ -382,102 +387,79 @@ EventWeightBreakdown Weighter::PoolEventWeight(
     return breakdown;
 }
 
-// ---- Printouts of the weight breakdown ----
-
-static std::string Number(double value) {
-    char text[32];
-    std::snprintf(text, sizeof(text), "%.6g", value);
-    return text;
-}
-
-static std::string ConventionText(siren::dataclasses::PhaseSpaceConvention const & convention) {
-    return siren::dataclasses::PhaseSpaceTopologyName(convention.topology) + ", "
-        + siren::dataclasses::PhaseSpaceMeasureName(convention.measure);
-}
-
-// Print rows as left-aligned columns, each as wide as its longest cell.
-static void PrintTable(std::ostream & out, std::vector<std::vector<std::string>> const & rows) {
-    std::vector<std::size_t> widths;
-    for(auto const & row : rows) {
-        widths.resize(std::max(widths.size(), row.size()), 0);
-        for(std::size_t c = 0; c < row.size(); ++c)
-            widths[c] = std::max(widths[c], row[c].size());
-    }
-    for(auto const & row : rows) {
-        std::string line = "     ";
-        for(std::size_t c = 0; c < row.size(); ++c)
-            line += " " + row[c] + std::string(widths[c] - row[c].size() + 2, ' ');
-        out << line.substr(0, line.find_last_not_of(' ') + 1) << "\n";
-    }
-}
-
-static void PrintTerms(std::ostream & out, std::vector<WeightTerm> const & terms) {
-    std::vector<std::vector<std::string>> rows;
-    for(WeightTerm const & term : terms) {
-        rows.push_back({
-            term.name,
-            term.value ? Number(*term.value) : "not evaluated",
-            !term.value ? "" : term.unit.empty() ? "[unit not declared]" : term.unit,
-            term.note});
-    }
-    PrintTable(out, rows);
-}
-
 std::string VertexWeightFactors::Print() const {
-    std::string const weighting_unit =
-        siren::dataclasses::PhaseSpaceDensityUnit(weighting_convention.measure);
+    using siren::dataclasses::PhaseSpaceDensityUnit;
     std::ostringstream out;
+    auto number = [](std::optional<double> const & value) {
+        if(!value) return std::string("not evaluated");
+        std::ostringstream text;
+        text << *value;
+        return text.str();
+    };
+    auto convention_name = [](siren::dataclasses::PhaseSpaceConvention const & convention) {
+        return siren::dataclasses::PhaseSpaceTopologyName(convention.topology) + ", "
+            + siren::dataclasses::PhaseSpaceMeasureName(convention.measure);
+    };
+    // Rows as left-aligned columns, each as wide as its longest cell.
+    auto table = [&out](std::vector<std::vector<std::string>> const & rows) {
+        std::vector<std::size_t> widths;
+        for(auto const & row : rows) {
+            widths.resize(std::max(widths.size(), row.size()), 0);
+            for(std::size_t c = 0; c < row.size(); ++c)
+                widths[c] = std::max(widths[c], row[c].size());
+        }
+        for(auto const & row : rows) {
+            out << "     ";
+            for(std::size_t c = 0; c < row.size(); ++c)
+                out << " " << row[c]
+                    << std::string(c + 1 < row.size() ? widths[c] - row[c].size() + 2 : 0, ' ');
+            out << "\n";
+        }
+    };
+    auto term_rows = [&](std::vector<WeightTerm> const & terms) {
+        std::vector<std::vector<std::string>> rows;
+        for(WeightTerm const & term : terms)
+            rows.push_back({term.name, number(term.value),
+                            term.unit.empty() ? "[unit not declared]" : term.unit});
+        return rows;
+    };
+    std::string const weighting_unit = PhaseSpaceDensityUnit(weighting_convention.measure);
+
     out << "Vertex at depth " << depth << ": particle " << vertex_pdg
         << ", injector " << injector_index << "\n";
-    out << "  weighting convention: " << ConventionText(weighting_convention) << "\n";
-    out << "  final-state densities below are " << weighting_unit << "\n";
+    out << "  weighting convention: " << convention_name(weighting_convention) << "\n";
+    out << "  generation = " << number(generation) << ", product of:\n";
+    table(term_rows(generation_terms));
+    out << "  physical = " << number(physical) << (physical ? ", product of:\n" : "\n");
+    table(term_rows(physical_terms));
 
-    out << "\n  generation = " << (generation ? Number(*generation) : "not evaluated")
-        << "   product of:\n";
-    PrintTerms(out, generation_terms);
-    out << "\n  physical = " << (physical ? Number(*physical) : "not evaluated");
-    if(!physical_terms.empty()) out << "   product of:";
-    out << "\n";
-    PrintTerms(out, physical_terms);
-
-    if(!proposal_name.empty()) {
-        out << "\n  final-state proposal: " << proposal_name << " ("
-            << ConventionText(proposal_convention) << ")\n";
-        if(!proposal_components) {
-            out << "      densities not evaluated\n";
-        } else {
-            std::vector<std::vector<std::string>> rows{
-                {"mixture weight", "proposal", "density in its own convention", "in the weighting convention"}};
-            for(ProposalComponentDensity const & c : *proposal_components) {
-                rows.push_back({
-                    Number(c.mixture_weight),
-                    c.name,
-                    Number(c.density) + " "
-                        + siren::dataclasses::PhaseSpaceDensityUnit(c.convention.measure),
-                    c.density_in_weighting
-                        ? Number(*c.density_in_weighting) + " " + weighting_unit
-                        : "no conversion"});
-            }
-            PrintTable(out, rows);
-        }
+    if(proposal_densities) {
+        out << "  final-state proposal (" << convention_name(proposal_convention) << "):\n";
+        std::vector<std::vector<std::string>> rows{
+            {"mixture weight", "proposal", "density in its own convention", "in the weighting convention"}};
+        for(ProposalDensity const & p : *proposal_densities)
+            rows.push_back({
+                number(p.mixture_weight), p.name,
+                number(p.density) + " " + PhaseSpaceDensityUnit(p.convention.measure),
+                p.density_in_weighting
+                    ? number(p.density_in_weighting) + " " + weighting_unit : "no conversion"});
+        table(rows);
     }
     if(!cancelled.empty()) {
-        out << "\n  equal on both sides, left out of both:\n";
-        for(std::string const & name : cancelled) out << "      " << name << "\n";
+        out << "  equal on both sides, left out of both:";
+        for(std::string const & name : cancelled) out << " " << name;
+        out << "\n";
     }
-    if(!flags.empty()) {
-        out << "\n  notes:\n";
-        for(std::string const & flag : flags) out << "      " << flag << "\n";
-    }
+    for(std::string const & flag : flags)
+        out << "  note: " << flag << "\n";
     return out.str();
 }
 
 std::string EventWeightBreakdown::Print() const {
     std::ostringstream out;
-    out << "Event weight = " << Number(total)
-        << "   (1 / sum over injectors of attempts * generation / physical)\n";
+    out << "Event weight = " << total << "\n";
     for(VertexWeightFactors const & vertex : vertices)
-        out << "\n" << vertex.Print();
+        out << vertex.Print();
     return out.str();
 }
 

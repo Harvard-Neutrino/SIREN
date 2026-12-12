@@ -857,8 +857,8 @@ TEST(CoreAtRest, FixedWeightExplanationSkipsTransportQueries) {
     auto breakdown = weighter.EventWeightWithBreakdown(tree);
     EXPECT_DOUBLE_EQ(breakdown.total, scalar);
     ASSERT_EQ(breakdown.vertices.size(), 1u);
-    EXPECT_DOUBLE_EQ(breakdown.vertices.front().interaction_prob, 1.0);
-    EXPECT_DOUBLE_EQ(breakdown.vertices.front().position_prob, 1.0);
+    EXPECT_FALSE(breakdown.vertices.front().interaction_prob.has_value());
+    EXPECT_FALSE(breakdown.vertices.front().position_prob.has_value());
     EXPECT_EQ(decay->transport_queries, 0u);
 }
 
@@ -980,8 +980,13 @@ TEST(ConcreteInteractionSelection, SecondaryExplanationUsesOnlyEnabledTransport)
         ASSERT_EQ(breakdown.vertices.size(), 2u);
         auto const & factors = breakdown.vertices.at(1);
         ASSERT_EQ(factors.depth, 1);
-        EXPECT_DOUBLE_EQ(factors.interaction_prob, interaction);
-        EXPECT_DOUBLE_EQ(factors.position_prob, position);
+        // The transport factors hold a value only when the mode computes them.
+        ASSERT_EQ(factors.interaction_prob.has_value(), propagated);
+        ASSERT_EQ(factors.position_prob.has_value(), propagated);
+        if (propagated) {
+            EXPECT_DOUBLE_EQ(*factors.interaction_prob, interaction);
+            EXPECT_DOUBLE_EQ(*factors.position_prob, position);
+        }
     }
 }
 
