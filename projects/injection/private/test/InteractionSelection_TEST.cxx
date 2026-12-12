@@ -1017,7 +1017,12 @@ TEST(CoreProbability, RecordOverloadUsesConfiguredProposal) {
     auto record = SelectionRecord();
     record.signature = SharedDecaySignature();
     EXPECT_DOUBLE_EQ(injector.GenerationProbability(record, process), 0.25);
-    EXPECT_DOUBLE_EQ(injector.GenerationProbability(record), 1.25);
+    // The primary density carries the attempts made, not the attempt limit.
+    EXPECT_DOUBLE_EQ(injector.GenerationProbability(record), 0.0);
+    injector.GenerateEvent();
+    injector.GenerateEvent();
+    ASSERT_EQ(injector.InjectionAttempts(), 2u);
+    EXPECT_DOUBLE_EQ(injector.GenerationProbability(record), 2 * 0.25);
 }
 
 } // namespace

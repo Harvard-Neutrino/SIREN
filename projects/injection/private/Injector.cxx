@@ -491,29 +491,17 @@ double Injector::GenerationProbability(siren::dataclasses::InteractionTree const
 
 double Injector::GenerationProbability(std::shared_ptr<siren::dataclasses::InteractionTreeDatum> const & datum,
         std::shared_ptr<siren::injection::PrimaryInjectionProcess> process) const {
-    double probability = 1.0;
-    if(!process) { // assume we are dealing with the primary process
-        process = primary_process;
-        unsigned int stat_weight = (events_to_inject > 0) ? events_to_inject : 1;
-        probability *= stat_weight; // only do this for the primary process
-    }
-    for(auto const & dist : process->GetPrimaryInjectionDistributions()) {
-        double prob = dist->GenerationProbability(detector_model, process->GetInteractions(), datum->record);
-        probability *= prob;
-    }
-    probability *= GenerationSignatureAndFinalStateProbability(
-        detector_model, *process, datum->record,
-        GenerationFinalStateConvention(*process, datum->record));
-    return probability;
+    return GenerationProbability(datum->record, process);
 }
 
 double Injector::GenerationProbability(siren::dataclasses::InteractionRecord const & record,
         std::shared_ptr<siren::injection::PrimaryInjectionProcess> process) const {
     double probability = 1.0;
-    if(!process) { // assume we are dealing with the primary process
+    if(!process) {
+        // The primary vertex carries N, the number of attempts made, as in the
+        // weighter. An injector that has made no attempt contributes nothing.
         process = primary_process;
-        unsigned int stat_weight = (events_to_inject > 0) ? events_to_inject : 1;
-        probability *= stat_weight; // only do this for the primary process
+        probability *= InjectionAttempts();
     }
     for(auto const & dist : process->GetPrimaryInjectionDistributions()) {
         double prob = dist->GenerationProbability(detector_model, process->GetInteractions(), record);

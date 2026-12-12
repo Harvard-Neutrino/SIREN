@@ -124,6 +124,11 @@ public:
     virtual std::string Name() const;
     virtual double SecondaryGenerationProbability(std::shared_ptr<siren::dataclasses::InteractionTreeDatum> const & datum) const;
     virtual double SecondaryGenerationProbability(std::shared_ptr<siren::dataclasses::InteractionTreeDatum> const & datum, std::shared_ptr<siren::injection::SecondaryInjectionProcess> process) const;
+    // Generation density of an event, a vertex or a record. Without a process
+    // argument the primary process is used and the density includes N, the
+    // number of attempts made, as in the weighter. The final-state factor here
+    // is in the generation convention of the proposal, while the weighter
+    // expresses it in the common weighting convention.
     virtual double GenerationProbability(siren::dataclasses::InteractionTree const & tree) const;
     virtual double GenerationProbability(std::shared_ptr<siren::dataclasses::InteractionTreeDatum> const & datum, std::shared_ptr<siren::injection::PrimaryInjectionProcess> process = NULL) const;
     virtual double GenerationProbability(siren::dataclasses::InteractionRecord const & record, std::shared_ptr<siren::injection::PrimaryInjectionProcess> process = NULL) const;
