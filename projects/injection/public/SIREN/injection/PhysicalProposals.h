@@ -27,17 +27,6 @@ namespace injection {
 namespace detail {
 
 void CheckPhysicalProposalArchiveVersion(std::uint32_t version, char const * proposal_name);
-PhaseSpaceTopology ReadPhysicalProposalTopology(int topology, char const * proposal_name);
-
-template<class Archive, class Proposal, class Interaction, class Measure>
-void ArchivePhysicalProposal(
-        Archive & archive, Proposal const * proposal, char const * interaction_name,
-        Interaction & interaction, int & topology, Measure & measure) {
-    archive(::cereal::make_nvp(interaction_name, interaction));
-    archive(::cereal::make_nvp("Topology", topology));
-    archive(::cereal::make_nvp("Measure", measure));
-    archive(::cereal::virtual_base_class<FinalStateProposal>(proposal));
-}
 
 } // namespace detail
 
@@ -80,24 +69,22 @@ private:
     PhysicalDecayProposal() = default;
 
     std::shared_ptr<siren::interactions::Decay> decay_;
-    PhaseSpaceTopology topology_;
-    PhaseSpaceMeasure measure_;
+    PhaseSpaceConvention convention_;
 
     template<class Archive>
     void save(Archive & archive, std::uint32_t const version) const {
         detail::CheckPhysicalProposalArchiveVersion(version, "PhysicalDecayProposal");
-        int topology = static_cast<int>(topology_);
-        detail::ArchivePhysicalProposal(
-            archive, this, "Decay", decay_, topology, measure_);
+        archive(::cereal::make_nvp("Decay", decay_));
+        archive(::cereal::make_nvp("Convention", convention_));
+        archive(::cereal::virtual_base_class<FinalStateProposal>(this));
     }
 
     template<class Archive>
     void load(Archive & archive, std::uint32_t const version) {
         detail::CheckPhysicalProposalArchiveVersion(version, "PhysicalDecayProposal");
-        int topology;
-        detail::ArchivePhysicalProposal(
-            archive, this, "Decay", decay_, topology, measure_);
-        topology_ = detail::ReadPhysicalProposalTopology(topology, "PhysicalDecayProposal");
+        archive(::cereal::make_nvp("Decay", decay_));
+        archive(::cereal::make_nvp("Convention", convention_));
+        archive(::cereal::virtual_base_class<FinalStateProposal>(this));
     }
 };
 
@@ -137,24 +124,22 @@ private:
     PhysicalCrossSectionProposal() = default;
 
     std::shared_ptr<siren::interactions::CrossSection> cross_section_;
-    PhaseSpaceTopology topology_;
-    PhaseSpaceMeasure measure_;
+    PhaseSpaceConvention convention_;
 
     template<class Archive>
     void save(Archive & archive, std::uint32_t const version) const {
         detail::CheckPhysicalProposalArchiveVersion(version, "PhysicalCrossSectionProposal");
-        int topology = static_cast<int>(topology_);
-        detail::ArchivePhysicalProposal(
-            archive, this, "CrossSection", cross_section_, topology, measure_);
+        archive(::cereal::make_nvp("CrossSection", cross_section_));
+        archive(::cereal::make_nvp("Convention", convention_));
+        archive(::cereal::virtual_base_class<FinalStateProposal>(this));
     }
 
     template<class Archive>
     void load(Archive & archive, std::uint32_t const version) {
         detail::CheckPhysicalProposalArchiveVersion(version, "PhysicalCrossSectionProposal");
-        int topology;
-        detail::ArchivePhysicalProposal(
-            archive, this, "CrossSection", cross_section_, topology, measure_);
-        topology_ = detail::ReadPhysicalProposalTopology(topology, "PhysicalCrossSectionProposal");
+        archive(::cereal::make_nvp("CrossSection", cross_section_));
+        archive(::cereal::make_nvp("Convention", convention_));
+        archive(::cereal::virtual_base_class<FinalStateProposal>(this));
     }
 };
 

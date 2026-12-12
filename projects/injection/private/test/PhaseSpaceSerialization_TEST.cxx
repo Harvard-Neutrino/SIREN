@@ -196,6 +196,47 @@ TEST(PhaseSpaceSerialization, ConcreteProposalsRoundTripInJsonAndBinary) {
         ASSERT_NE(binary_loaded, nullptr);
         EXPECT_EQ(json_loaded->Name(), entry.second->Name());
         EXPECT_EQ(binary_loaded->Name(), entry.second->Name());
+        EXPECT_EQ(json_loaded->Convention(), entry.second->Convention());
+        EXPECT_EQ(binary_loaded->Convention(), entry.second->Convention());
+    }
+}
+
+TEST(PhaseSpaceSerialization, ConventionRoundTripsInJsonAndBinary) {
+    siren::dataclasses::PhaseSpaceConvention convention;
+    convention.topology = PhaseSpaceTopology::Decay3Body;
+    convention.measure =
+        siren::dataclasses::PhaseSpaceMeasure::DalitzPair(2, 0, 1);
+
+    auto json_loaded = RoundTripEqual<
+        cereal::JSONOutputArchive,
+        cereal::JSONInputArchive>(convention);
+    auto binary_loaded = RoundTripEqual<
+        cereal::BinaryOutputArchive,
+        cereal::BinaryInputArchive>(convention);
+    EXPECT_EQ(json_loaded, convention);
+    EXPECT_EQ(binary_loaded, convention);
+}
+
+TEST(PhaseSpaceSerialization, TamperedConventionTopologyIsRejected) {
+    constexpr char fixture[] = R"JSON({
+        "Topology": 99,
+        "Measure": {
+            "cereal_class_version": 0,
+            "Type": 0,
+            "Spectator": 0,
+            "PairFirst": 1,
+            "PairSecond": 2
+        }
+    })JSON";
+    siren::dataclasses::PhaseSpaceConvention convention;
+    std::stringstream stream(fixture);
+    cereal::JSONInputArchive archive(stream);
+    try {
+        convention.load(archive, 0);
+        FAIL() << "a topology value of 99 was accepted";
+    } catch (std::runtime_error const & error) {
+        EXPECT_EQ(std::string(error.what()),
+            "PhaseSpaceConvention: invalid Topology value 99 in archive");
     }
 }
 

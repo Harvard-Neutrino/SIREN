@@ -185,11 +185,54 @@ struct PhaseSpaceConvention {
     bool operator!=(PhaseSpaceConvention const & o) const {
         return !(*this == o);
     }
+
+    // The topology is saved as its integer value and checked on load.
+    template<class Archive>
+    void save(Archive & archive, std::uint32_t const version) const {
+        if (version == 0) {
+            archive(::cereal::make_nvp("Topology", static_cast<int>(topology)));
+            archive(::cereal::make_nvp("Measure", measure));
+        } else {
+            throw std::runtime_error(
+                "PhaseSpaceConvention only supports version <= 0!");
+        }
+    }
+
+    template<class Archive>
+    void load(Archive & archive, std::uint32_t const version) {
+        if (version == 0) {
+            int topology_int;
+            archive(::cereal::make_nvp("Topology", topology_int));
+            switch (static_cast<PhaseSpaceTopology>(topology_int)) {
+                case PhaseSpaceTopology::Decay2Body:
+                case PhaseSpaceTopology::Decay3Body:
+                case PhaseSpaceTopology::DecayNBody:
+                case PhaseSpaceTopology::Scatter2to2:
+                case PhaseSpaceTopology::Scatter2to3:
+                case PhaseSpaceTopology::Unspecified:
+                    break;
+                default:
+                    throw std::runtime_error(
+                        "PhaseSpaceConvention: invalid Topology value "
+                        + std::to_string(topology_int) + " in archive");
+            }
+
+
+            PhaseSpaceMeasure loaded_measure;
+            archive(::cereal::make_nvp("Measure", loaded_measure));
+            topology = static_cast<PhaseSpaceTopology>(topology_int);
+            measure = loaded_measure;
+        } else {
+            throw std::runtime_error(
+                "PhaseSpaceConvention only supports version <= 0!");
+        }
+    }
 };
 
 } // namespace dataclasses
 } // namespace siren
 
 CEREAL_CLASS_VERSION(siren::dataclasses::PhaseSpaceMeasure, 0);
+CEREAL_CLASS_VERSION(siren::dataclasses::PhaseSpaceConvention, 0);
 
 #endif // SIREN_PhaseSpaceConvention_H

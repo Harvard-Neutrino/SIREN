@@ -22,20 +22,6 @@ void CheckPhysicalProposalArchiveVersion(std::uint32_t version, char const * pro
     }
 }
 
-PhaseSpaceTopology ReadPhysicalProposalTopology(int topology, char const * proposal_name) {
-    if (topology != static_cast<int>(PhaseSpaceTopology::Decay2Body)
-        && topology != static_cast<int>(PhaseSpaceTopology::Decay3Body)
-        && topology != static_cast<int>(PhaseSpaceTopology::DecayNBody)
-        && topology != static_cast<int>(PhaseSpaceTopology::Scatter2to2)
-        && topology != static_cast<int>(PhaseSpaceTopology::Scatter2to3)
-        && topology != static_cast<int>(PhaseSpaceTopology::Unspecified)) {
-        throw std::runtime_error(std::string(proposal_name)
-            + ": invalid PhaseSpaceTopology value " + std::to_string(topology)
-            + " in archive");
-    }
-    return static_cast<PhaseSpaceTopology>(topology);
-}
-
 } // namespace detail
 
 namespace {
@@ -78,11 +64,8 @@ PhysicalDecayProposal::PhysicalDecayProposal(
     std::shared_ptr<siren::interactions::Decay> decay)
     : decay_(RequireInteraction(std::move(decay),
         "PhysicalDecayProposal requires a non-null Decay"))
-    , topology_(PhaseSpaceTopology::Unspecified)
-    , measure_(PhaseSpaceMeasure::Unspecified())
+    , convention_{decay_->Topology(), decay_->Measure()}
 {
-    topology_ = decay_->Topology();
-    measure_ = decay_->Measure();
 }
 
 PhysicalDecayProposal::PhysicalDecayProposal(
@@ -90,11 +73,9 @@ PhysicalDecayProposal::PhysicalDecayProposal(
     siren::dataclasses::InteractionSignature const & signature)
     : decay_(RequireInteraction(std::move(decay),
         "PhysicalDecayProposal requires a non-null Decay"))
-    , topology_(PhaseSpaceTopology::Unspecified)
-    , measure_(PhaseSpaceMeasure::Unspecified())
+    , convention_{decay_->TopologyForSignature(signature),
+                  decay_->MeasureForSignature(signature)}
 {
-    topology_ = decay_->TopologyForSignature(signature);
-    measure_ = decay_->MeasureForSignature(signature);
 }
 
 PhysicalDecayProposal::PhysicalDecayProposal(
@@ -103,15 +84,12 @@ PhysicalDecayProposal::PhysicalDecayProposal(
     PhaseSpaceConvention const & convention)
     : decay_(RequireInteraction(std::move(decay),
         "PhysicalDecayProposal requires a non-null Decay"))
-    , topology_(PhaseSpaceTopology::Unspecified)
-    , measure_(PhaseSpaceMeasure::Unspecified())
 {
     PhaseSpaceTopology signature_topology =
         decay_->TopologyForSignature(signature);
     ValidateConventionOverride(
         signature_topology, convention, "PhysicalDecayProposal");
-    topology_ = convention.topology;
-    measure_ = convention.measure;
+    convention_ = convention;
 }
 
 void PhysicalDecayProposal::Sample(
@@ -136,11 +114,11 @@ std::string PhysicalDecayProposal::Name() const {
 }
 
 PhaseSpaceTopology PhysicalDecayProposal::Topology() const {
-    return topology_;
+    return convention_.topology;
 }
 
 PhaseSpaceMeasure PhysicalDecayProposal::Measure() const {
-    return measure_;
+    return convention_.measure;
 }
 
 std::shared_ptr<siren::interactions::Decay>
@@ -156,11 +134,8 @@ PhysicalCrossSectionProposal::PhysicalCrossSectionProposal(
     std::shared_ptr<siren::interactions::CrossSection> cross_section)
     : cross_section_(RequireInteraction(std::move(cross_section),
         "PhysicalCrossSectionProposal requires a non-null CrossSection"))
-    , topology_(PhaseSpaceTopology::Unspecified)
-    , measure_(PhaseSpaceMeasure::Unspecified())
+    , convention_{cross_section_->Topology(), cross_section_->Measure()}
 {
-    topology_ = cross_section_->Topology();
-    measure_ = cross_section_->Measure();
 }
 
 PhysicalCrossSectionProposal::PhysicalCrossSectionProposal(
@@ -168,11 +143,9 @@ PhysicalCrossSectionProposal::PhysicalCrossSectionProposal(
     siren::dataclasses::InteractionSignature const & signature)
     : cross_section_(RequireInteraction(std::move(cross_section),
         "PhysicalCrossSectionProposal requires a non-null CrossSection"))
-    , topology_(PhaseSpaceTopology::Unspecified)
-    , measure_(PhaseSpaceMeasure::Unspecified())
+    , convention_{cross_section_->TopologyForSignature(signature),
+                  cross_section_->MeasureForSignature(signature)}
 {
-    topology_ = cross_section_->TopologyForSignature(signature);
-    measure_ = cross_section_->MeasureForSignature(signature);
 }
 
 PhysicalCrossSectionProposal::PhysicalCrossSectionProposal(
@@ -181,15 +154,12 @@ PhysicalCrossSectionProposal::PhysicalCrossSectionProposal(
     PhaseSpaceConvention const & convention)
     : cross_section_(RequireInteraction(std::move(cross_section),
         "PhysicalCrossSectionProposal requires a non-null CrossSection"))
-    , topology_(PhaseSpaceTopology::Unspecified)
-    , measure_(PhaseSpaceMeasure::Unspecified())
 {
     PhaseSpaceTopology signature_topology =
         cross_section_->TopologyForSignature(signature);
     ValidateConventionOverride(
         signature_topology, convention, "PhysicalCrossSectionProposal");
-    topology_ = convention.topology;
-    measure_ = convention.measure;
+    convention_ = convention;
 }
 
 void PhysicalCrossSectionProposal::Sample(
@@ -214,11 +184,11 @@ std::string PhysicalCrossSectionProposal::Name() const {
 }
 
 PhaseSpaceTopology PhysicalCrossSectionProposal::Topology() const {
-    return topology_;
+    return convention_.topology;
 }
 
 PhaseSpaceMeasure PhysicalCrossSectionProposal::Measure() const {
-    return measure_;
+    return convention_.measure;
 }
 
 std::shared_ptr<siren::interactions::CrossSection>
