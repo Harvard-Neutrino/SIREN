@@ -4,7 +4,8 @@
 
 #include <cmath>
 
-#include "SIREN/dataclasses/RecordKinematics.h"
+#include "SIREN/dataclasses/InteractionRecord.h"
+#include "SIREN/math/FourMomentum.h"
 #include "SIREN/utilities/Errors.h"
 
 namespace siren {
@@ -31,7 +32,7 @@ inline bool OnShellParentValid(siren::dataclasses::InteractionRecord const & rec
 
 inline siren::math::FourMomentum OnShellParent(siren::dataclasses::InteractionRecord const & record) {
     return siren::math::FourMomentum::FromMass(
-        record.primary_mass, siren::dataclasses::PrimaryMomentum(record).Momentum());
+        record.primary_mass, record.PrimaryFourMomentum().Momentum());
 }
 
 inline void RequireOnShellParent(siren::dataclasses::InteractionRecord const & record) {

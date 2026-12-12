@@ -1,6 +1,5 @@
 #include "SIREN/injection/Isotropic2BodyProposal.h"
 
-#include "SIREN/dataclasses/RecordKinematics.h"
 #include "OnShellDecayKinematics.h"
 #include "SIREN/injection/TwoBodyKinematics.h"
 
@@ -49,7 +48,7 @@ void Isotropic2BodyProposal::Sample(
     std::shared_ptr<siren::detector::DetectorModel const>,
     siren::dataclasses::InteractionRecord & record) const
 {
-    siren::dataclasses::RequireSecondaryStorage(record, 2, "Isotropic2BodyProposal");
+    record.RequireSecondaries(2, "Isotropic2BodyProposal");
     detail::RequireOnShellParent(record);
 
     double M_parent = record.primary_mass;
@@ -79,15 +78,15 @@ void Isotropic2BodyProposal::Sample(
         m_A, {px_rest, py_rest, pz_rest}).BoostToLab(parent);
     auto second = siren::math::FourMomentum::FromMass(
         m_B, {-px_rest, -py_rest, -pz_rest}).BoostToLab(parent);
-    siren::dataclasses::SetSecondaryMomentum(record, daughter_index_, first);
-    siren::dataclasses::SetSecondaryMomentum(record, 1 - daughter_index_, second);
+    record.SetSecondaryFourMomentum(daughter_index_, first);
+    record.SetSecondaryFourMomentum(1 - daughter_index_, second);
 }
 
 double Isotropic2BodyProposal::Density(
     std::shared_ptr<siren::detector::DetectorModel const>,
     siren::dataclasses::InteractionRecord const & record) const
 {
-    if (!siren::dataclasses::HasSecondaryStorage(record, 2)
+    if (!record.HasSecondaries(2)
         || !detail::OnShellParentValid(record)) {
         return 0.0;
     }

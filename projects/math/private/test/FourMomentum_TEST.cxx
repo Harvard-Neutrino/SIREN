@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 #include <limits>
 #include "SIREN/math/FourMomentum.h"
-#include "SIREN/dataclasses/RecordKinematics.h"
 
 using siren::math::FourMomentum;
 using siren::math::Vector3D;
@@ -82,25 +81,6 @@ TEST(FourMomentum, BoostRejectsInvalidFramesAndInputs) {
     EXPECT_THROW(FourMomentum::FromMass(INFINITY, {0., 0., 0.}), std::domain_error);
     EXPECT_THROW(FourMomentum::FromComponents({NAN, 0., 0., 0.}).Mass(), std::domain_error);
     EXPECT_THROW(FourMomentum::FromMass(1e300, {0., 0., 0.}), std::domain_error);
-}
-
-TEST(FourMomentum, RecordAccessReturnsValuesAndRequiresExplicitWrite) {
-    using namespace siren::dataclasses;
-    InteractionRecord record;
-    record.primary_mass = 9.;
-    record.primary_momentum = {1., 2., 3., 4.};
-    record.secondary_momenta = {{-2., 0., 0., 0.}};
-    auto value = PrimaryMomentum(record);
-    value = value + value;
-    EXPECT_DOUBLE_EQ(record.primary_momentum[0], 1.);
-    SetPrimaryMomentum(record, value);
-    EXPECT_DOUBLE_EQ(record.primary_momentum[0], 2.);
-    EXPECT_DOUBLE_EQ(record.primary_mass, 9.);
-    auto secondary = SecondaryMomentum(record, 0);
-    SetSecondaryMomentum(record, 0, secondary + secondary);
-    EXPECT_DOUBLE_EQ(record.secondary_momenta[0][0], -4.);
-    EXPECT_THROW(SecondaryMomentum(record, 1), std::out_of_range);
-    EXPECT_THROW(SetSecondaryMomentum(record, 1, value), std::out_of_range);
 }
 
 TEST(FourMomentum, BoostDoesNotPromoteRoundedRawMassToKnownMass) {

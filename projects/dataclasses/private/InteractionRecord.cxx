@@ -1,11 +1,13 @@
 #include "SIREN/dataclasses/InteractionRecord.h"
 
 #include <cmath>
+#include <string>
 #include <algorithm>  // for min
 #include <tuple>    // for tie, operator==, tuple
 #include <cassert>
 #include <ostream>  // for operator<<, basic_ostream, char_traits, endl, ost...
                     //
+#include "SIREN/math/FourMomentum.h"
 #include "SIREN/utilities/StringManipulation.h"  // for tab
 #include "SIREN/utilities/Constants.h"           // for c
 
@@ -1206,6 +1208,31 @@ void SecondaryDistributionRecord::Finalize(InteractionRecord & record) const {
 }
 
 /////////////////////////////////////////
+
+siren::math::FourMomentum InteractionRecord::PrimaryFourMomentum() const {
+    return siren::math::FourMomentum::FromComponents(primary_momentum);
+}
+
+siren::math::FourMomentum InteractionRecord::SecondaryFourMomentum(std::size_t index) const {
+    return siren::math::FourMomentum::FromComponents(secondary_momenta.at(index));
+}
+
+void InteractionRecord::SetSecondaryFourMomentum(
+        std::size_t index, siren::math::FourMomentum const & momentum) {
+    secondary_momenta.at(index) = momentum.Components();
+}
+
+bool InteractionRecord::HasSecondaries(std::size_t count) const {
+    return signature.secondary_types.size() == count
+        && secondary_masses.size() == count
+        && secondary_momenta.size() == count;
+}
+
+void InteractionRecord::RequireSecondaries(std::size_t count, char const * context) const {
+    if (!HasSecondaries(count))
+        throw std::runtime_error(std::string(context) + " requires exactly "
+            + std::to_string(count) + " secondary types, masses, and momenta");
+}
 
 bool InteractionRecord::operator==(InteractionRecord const & other) const {
     return std::tie(
