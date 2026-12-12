@@ -603,7 +603,7 @@ class SIREN_Controller:
         if not hasattr(self, "global_times"):
             self.global_times = []
         prev_time = time.time()
-        while (self.injector.InjectedEvents() < self.events_to_inject) and (count < N):
+        while (self.injector.InjectionAttempts() < self.events_to_inject) and (count < N):
             if verbose: print("Injecting Event %d/%d  " % (count, N), end="\r")
             event = self.injector.GenerateEvent()
             self.events.append(event)

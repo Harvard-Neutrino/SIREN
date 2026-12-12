@@ -621,3 +621,48 @@ class TestSerialization:
         ev = inj2.GenerateEvent()
         w = injection._Weighter([inj2], dm, p_phys)
         assert np.isfinite(w.EventWeight(ev))
+
+
+# ---------------------------------------------------------------------------
+# Event loops with failed attempts
+# ---------------------------------------------------------------------------
+
+def test_event_loops_stop_at_the_attempt_limit_when_attempts_fail(tmp_path):
+    """Failed attempts count against the limit, so both loops end there."""
+    from siren import geometry
+    from siren.SIREN_Controller import SIREN_Controller
+    NuMu = dc.Particle.ParticleType.NuMu
+    source = tmp_path / "source.csv"
+    source.write_text("E,x0,y0,z0\n1.0,0.0,0.0,0.0\n")
+    # Every ray leaves the origin along +z and misses a sphere 10 m off axis.
+    fiducial = geometry.Sphere(geometry.Placement(smath.Vector3D(0, 10, 0)), 1.0, 0.0)
+
+    def failing_distributions():
+        return [distributions.PrimaryMass(0),
+                distributions.PrimaryExternalDistribution(str(source)),
+                distributions.FixedDirection(smath.Vector3D(0, 0, 1)),
+                distributions.PrimaryBoundedVertexDistribution(fiducial, 100.0)]
+
+    injector = injection.Injector(
+        number_of_events=3, detector_model=detector.DetectorModel(), seed=7,
+        primary_type=NuMu, primary_interactions=[interactions.DummyCrossSection()],
+        primary_injection_distributions=failing_distributions())
+    trees, _ = _util.GenerateEvents(injector, N=5)
+    assert len(trees) == 3
+    assert all(len(tree.tree) == 0 for tree in trees)
+
+    process = injection.PrimaryInjectionProcess()
+    process.primary_type = NuMu
+    process.interactions = interactions.InteractionCollection(
+        NuMu, [interactions.DummyCrossSection()])
+    process.distributions = failing_distributions()
+    controller = SIREN_Controller.__new__(SIREN_Controller)
+    controller.injector = injection._Injector(
+        3, detector.DetectorModel(), process, utilities.SIREN_random(7))
+    controller.events_to_inject = 3
+    controller.events = []
+    controller.global_start = 0.0
+    controller.GenerateEvents(N=5, verbose=False)
+    controller.GenerateEvents(verbose=False)
+    assert len(controller.events) == 3
+    assert controller.injector.InjectionAttempts() == 3
