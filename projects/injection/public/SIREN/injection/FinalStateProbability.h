@@ -87,16 +87,6 @@ double SignatureProbability(
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record);
 
-// Former name of SignatureAndFinalStateProbability.
-[[deprecated("use SignatureAndFinalStateProbability")]]
-inline double CrossSectionProbability(
-    std::shared_ptr<siren::detector::DetectorModel const> detector_model,
-    std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
-    siren::dataclasses::InteractionRecord const & record)
-{
-    return SignatureAndFinalStateProbability(detector_model, interactions, record);
-}
-
 } // namespace injection
 } // namespace siren
 

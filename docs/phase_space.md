@@ -123,10 +123,11 @@ SIREN archives from untrusted sources.
 
 ## C++ header
 
-In C++, include `SIREN/injection/FinalStateProbability.h` in place of
-`SIREN/injection/WeightingUtils.h`. `CrossSectionProbability` is now
-`SignatureAndFinalStateProbability`, with the same arguments. The old header
-and the old name still work; the old name is deprecated.
+`SignatureAndFinalStateProbability` is declared in
+`SIREN/injection/FinalStateProbability.h`. It replaces `CrossSectionProbability`
+from `SIREN/injection/WeightingUtils.h` and takes the same arguments. In Python,
+`siren.injection.CrossSectionProbability` remains for one release and gives a
+deprecation warning.
 
 Momentum values and record conversions are described in
 [four-momentum and records](four_momentum.md).

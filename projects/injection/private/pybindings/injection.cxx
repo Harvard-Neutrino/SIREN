@@ -54,7 +54,7 @@ PYBIND11_MODULE(injection,m) {
   // Probabilities of a record's signature and final state for a collection.
   m.def("SignatureAndFinalStateProbability", &SignatureAndFinalStateProbability,
         arg("detector_model"), arg("interactions"), arg("record"));
-  // Former name of SignatureAndFinalStateProbability.
+  // Former name of SignatureAndFinalStateProbability, kept in Python for one release.
   m.def("CrossSectionProbability",
         [](std::shared_ptr<siren::detector::DetectorModel const> detector_model,
            std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
