@@ -7,6 +7,7 @@ LIST (APPEND math_SOURCES
     ${PROJECT_SOURCE_DIR}/projects/math/private/Quaternion.cxx
     ${PROJECT_SOURCE_DIR}/projects/math/private/EulerAngles.cxx
     ${PROJECT_SOURCE_DIR}/projects/math/private/Interpolation.cxx
+    ${PROJECT_SOURCE_DIR}/projects/math/private/TwoBodyKinematics.cxx
 )
 add_library(SIREN_math OBJECT ${math_SOURCES})
 set_property(TARGET SIREN_math PROPERTY POSITION_INDEPENDENT_CODE ON)
@@ -55,6 +56,7 @@ install(DIRECTORY "${PROJECT_SOURCE_DIR}/vendor/rk/rk"
 )
 
 package_add_test(UnitTest_FourMomentum ${PROJECT_SOURCE_DIR}/projects/math/private/test/FourMomentum_TEST.cxx)
+package_add_test(UnitTest_TwoBodyKinematics ${PROJECT_SOURCE_DIR}/projects/math/private/test/TwoBodyKinematics_TEST.cxx)
 package_add_test(UnitTest_MathMethods ${PROJECT_SOURCE_DIR}/projects/math/private/test/MathMethods_TEST.cxx)
 package_add_test(UnitTest_Polynomial ${PROJECT_SOURCE_DIR}/projects/math/private/test/Polynomial_TEST.cxx)
 package_add_test(UnitTest_Quaternion ${PROJECT_SOURCE_DIR}/projects/math/private/test/Quaternion_TEST.cxx)

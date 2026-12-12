@@ -2,7 +2,7 @@
 #ifndef SIREN_PhaseSpaceJacobian_H
 #define SIREN_PhaseSpaceJacobian_H
 
-#include "SIREN/injection/TwoBodyKinematics.h"
+#include "SIREN/math/TwoBodyKinematics.h"
 
 #include <cmath>
 #include <limits>
@@ -27,7 +27,7 @@ inline double RestFrameToLabSolidAngleJacobian(
     double cos_theta_lab,
     int solution_index = 0)
 {
-    auto solutions = SolveLabAngle(
+    auto solutions = siren::math::SolveLabAngle(
         beta_parent, gamma_parent, p_rest, e_rest,
         daughter_mass, cos_theta_lab);
     if (solution_index < 0 || solution_index >= static_cast<int>(solutions.size())) {
@@ -69,11 +69,11 @@ inline double Recursive2BodyToDalitzAbsJacobian(
     if (pair_mass_squared <= 0.0) return 0.0;
     double pair_mass = std::sqrt(pair_mass_squared);
 
-    double lambda_parent = Kallen(
+    double lambda_parent = siren::math::Kallen(
         parent_mass * parent_mass,
         spectator_mass * spectator_mass,
         pair_mass_squared);
-    double lambda_pair = Kallen(
+    double lambda_pair = siren::math::Kallen(
         pair_mass_squared,
         first_mass * first_mass,
         second_mass * second_mass);

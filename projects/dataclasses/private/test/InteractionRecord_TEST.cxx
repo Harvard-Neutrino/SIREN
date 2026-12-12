@@ -326,6 +326,9 @@ TEST(InteractionRecord_FourMomentum, ReadsAndWritesTheStoredComponents) {
     EXPECT_DOUBLE_EQ(primary.Momentum().GetZ(), 3.0);
     primary = primary + primary;
     EXPECT_DOUBLE_EQ(record.primary_momentum[0], 5.0);
+    record.SetPrimaryFourMomentum(primary);
+    EXPECT_DOUBLE_EQ(record.primary_momentum[0], 10.0);
+    EXPECT_DOUBLE_EQ(record.primary_momentum[3], 6.0);
 
     auto secondary = record.SecondaryFourMomentum(0);
     record.SetSecondaryFourMomentum(0, secondary + secondary);

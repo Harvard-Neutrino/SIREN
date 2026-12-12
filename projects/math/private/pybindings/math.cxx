@@ -3,6 +3,7 @@
 #include "../../public/SIREN/math/Vector3D.h"
 #include "../../public/SIREN/math/Quaternion.h"
 #include "../../public/SIREN/math/Matrix3D.h"
+#include "../../public/SIREN/math/TwoBodyKinematics.h"
 
 #include <pybind11/pybind11.h>
 #include <pybind11/operators.h>
@@ -12,6 +13,11 @@ using namespace pybind11;
 
 PYBIND11_MODULE(math,m) {
     using namespace siren::math;
+
+    // Two-body kinematics; masses, energies and momenta in GeV.
+    m.def("Kallen", &Kallen);
+    m.def("TwoBodyRestMomentum", &TwoBodyRestMomentum);
+    m.def("TwoBodyRestEnergy", &TwoBodyRestEnergy);
 
     class_<Vector3D, std::shared_ptr<Vector3D>>(m, "Vector3D")
         .def(init<>())

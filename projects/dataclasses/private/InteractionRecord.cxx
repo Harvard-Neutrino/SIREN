@@ -1213,6 +1213,10 @@ siren::math::FourMomentum InteractionRecord::PrimaryFourMomentum() const {
     return siren::math::FourMomentum::FromComponents(primary_momentum);
 }
 
+void InteractionRecord::SetPrimaryFourMomentum(siren::math::FourMomentum const & momentum) {
+    primary_momentum = momentum.Components();
+}
+
 siren::math::FourMomentum InteractionRecord::SecondaryFourMomentum(std::size_t index) const {
     return siren::math::FourMomentum::FromComponents(secondary_momenta.at(index));
 }

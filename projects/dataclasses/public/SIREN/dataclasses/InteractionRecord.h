@@ -329,6 +329,7 @@ public:
     // The momenta as four-vectors (E, px, py, pz) in GeV. A caller includes
     // SIREN/math/FourMomentum.h. The secondary index is range-checked.
     siren::math::FourMomentum PrimaryFourMomentum() const;
+    void SetPrimaryFourMomentum(siren::math::FourMomentum const & momentum);
     siren::math::FourMomentum SecondaryFourMomentum(std::size_t index) const;
     void SetSecondaryFourMomentum(std::size_t index, siren::math::FourMomentum const & momentum);
 

@@ -21,5 +21,6 @@ with `FromMass`.
 
 `InteractionRecord` returns its momenta as four-vectors with
 `PrimaryFourMomentum()` and `SecondaryFourMomentum(i)`, and stores one with
-`SetSecondaryFourMomentum(i, momentum)`. The fields `primary_momentum` and
-`secondary_momenta` hold the same components as plain arrays.
+`SetPrimaryFourMomentum(momentum)` and `SetSecondaryFourMomentum(i, momentum)`.
+The fields `primary_momentum` and `secondary_momenta` hold the same components
+as plain arrays.
