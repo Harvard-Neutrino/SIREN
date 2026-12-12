@@ -1,5 +1,6 @@
 
 #include <vector>
+#include <type_traits>
 #include "SIREN/math/FourMomentum.h"
 #include <set>
 
@@ -21,6 +22,22 @@
 
 
 namespace {
+using Measure = siren::dataclasses::PhaseSpaceMeasure;
+
+template<class T>
+void BindMeasureField(pybind11::class_<Measure> & binding, char const * name, T Measure::*field) {
+    binding.def_property(name, [field](Measure const & measure) { return measure.*field; },
+        [field](Measure & measure, T value) {
+            if (measure.type == Measure::Type::OnShellCascade)
+                throw pybind11::attribute_error("Build a new constrained measure with OnShellCascade()");
+            if constexpr (std::is_same_v<T, Measure::Type>) {
+                if (value == Measure::Type::OnShellCascade)
+                    throw pybind11::value_error("OnShellCascade() requires a pair mass and daughter indices");
+            }
+            measure.*field = value;
+        });
+}
+
 std::size_t SecondaryMomentumIndex(pybind11::handle index) {
     auto value = PyNumber_AsSsize_t(index.ptr(), PyExc_IndexError);
     if (value == -1 && PyErr_Occurred()) throw pybind11::error_already_set();
@@ -355,14 +372,25 @@ PYBIND11_MODULE(dataclasses, m) {
       .value("MandelstamQ2YPhi", PhaseSpaceMeasure::Type::MandelstamQ2YPhi,
              "Momentum-transfer Q^2, y, and explicit beam-axis azimuth.")
       .value("Unspecified", PhaseSpaceMeasure::Type::Unspecified,
-             "No measure declared.");
+             "No measure declared.")
+      .value("OnShellCascade", PhaseSpaceMeasure::Type::OnShellCascade);
 
-    py::class_<PhaseSpaceMeasure>(m, "PhaseSpaceMeasure")
+    py::class_<PhaseSpaceMeasure> measure_class(m, "PhaseSpaceMeasure");
+    BindMeasureField(measure_class, "type", &PhaseSpaceMeasure::type);
+    BindMeasureField(measure_class, "spectator", &PhaseSpaceMeasure::spectator);
+    BindMeasureField(measure_class, "pair_first", &PhaseSpaceMeasure::pair_first);
+    BindMeasureField(measure_class, "pair_second", &PhaseSpaceMeasure::pair_second);
+    measure_class
       .def(py::init<>())
-      .def_readwrite("type", &PhaseSpaceMeasure::type)
-      .def_readwrite("spectator", &PhaseSpaceMeasure::spectator)
-      .def_readwrite("pair_first", &PhaseSpaceMeasure::pair_first)
-      .def_readwrite("pair_second", &PhaseSpaceMeasure::pair_second)
+      .def_readonly("pair_mass", &PhaseSpaceMeasure::pair_mass)
+      .def(pybind11::pickle(
+          [](PhaseSpaceMeasure const & measure) {
+              return siren::serialization::pickle_save<PhaseSpaceMeasure>(
+                  std::make_shared<PhaseSpaceMeasure>(measure));
+          },
+          [](pybind11::tuple state) {
+              return *siren::serialization::pickle_load<PhaseSpaceMeasure>(state);
+          }))
       .def("__eq__", &PhaseSpaceMeasure::operator==)
       .def("__ne__", &PhaseSpaceMeasure::operator!=)
       .def("__hash__", [](PhaseSpaceMeasure const & m) {
@@ -372,12 +400,15 @@ PYBIND11_MODULE(dataclasses, m) {
           bool indices_relevant =
               m.type == PhaseSpaceMeasure::Type::Recursive2Body ||
               m.type == PhaseSpaceMeasure::Type::DalitzPair ||
-              m.type == PhaseSpaceMeasure::Type::HelicityAngles;
+              m.type == PhaseSpaceMeasure::Type::HelicityAngles ||
+              m.type == PhaseSpaceMeasure::Type::OnShellCascade;
           if (indices_relevant) {
               h ^= std::hash<int>()(m.spectator) + 0x9e3779b9 + (h << 6) + (h >> 2);
               h ^= std::hash<int>()(m.pair_first) + 0x9e3779b9 + (h << 6) + (h >> 2);
               h ^= std::hash<int>()(m.pair_second) + 0x9e3779b9 + (h << 6) + (h >> 2);
           }
+          if (m.type == PhaseSpaceMeasure::Type::OnShellCascade)
+              h ^= std::hash<double>()(m.pair_mass) + 0x9e3779b9 + (h << 6) + (h >> 2);
           return h;
       })
       .def_static("CosThetaRest", &PhaseSpaceMeasure::CosThetaRest,
@@ -414,6 +445,8 @@ PYBIND11_MODULE(dataclasses, m) {
            "Momentum-transfer Q^2, y, and explicit beam-axis azimuth measure.")
       .def_static("Unspecified", &PhaseSpaceMeasure::Unspecified,
            "No measure declared.")
+      .def_static("OnShellCascade", &PhaseSpaceMeasure::OnShellCascade,
+           py::arg("pair_mass"), py::arg("spectator")=0, py::arg("pair_first")=1, py::arg("pair_second")=2)
       ;
 
     py::class_<PhaseSpaceConvention>(m, "PhaseSpaceConvention")

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iomanip>
 #include <limits>
 #include <sstream>
 #include <stdexcept>
@@ -46,6 +47,8 @@ int MeasureConvertibilityGroup(PhaseSpaceTopology topology,
 
     case PhaseSpaceTopology::Decay3Body:
         switch (measure.type) {
+            case T::OnShellCascade:
+                return 2;
             case T::Recursive2Body:
             case T::DalitzPair:
             case T::HelicityAngles:
@@ -143,6 +146,10 @@ bool PhaseSpaceDensityConvertible(PhaseSpaceTopology topology,
                                   PhaseSpaceMeasure const & to)
 {
     if (from == to) return true;
+    // Different on-shell surfaces or coordinate orderings have no pointwise
+    // conversion. In particular they cannot mix with a ds_pair density.
+    if (from.type == PhaseSpaceMeasure::Type::OnShellCascade
+        || to.type == PhaseSpaceMeasure::Type::OnShellCascade) return false;
 
     int from_family = MeasureConvertibilityGroup(topology, from);
     int to_family = MeasureConvertibilityGroup(topology, to);
@@ -174,6 +181,7 @@ std::optional<PhaseSpaceMeasure> CommonMeasure(
     // nothing and nothing converts to it.
     static const MType preference[] = {
         MType::SolidAngleRest,
+        MType::OnShellCascade,
         MType::Recursive2Body,
         MType::MandelstamQ2Phi,
         MType::FixedMassYPhi,
@@ -235,8 +243,11 @@ namespace {
         << ", pair_second=" << from.pair_second << "], "
         << "to factorization indices [spectator=" << to.spectator
         << ", pair_first=" << to.pair_first
-        << ", pair_second=" << to.pair_second << "])"
-        << " [siren-docs: errors#measure-compat]";
+        << ", pair_second=" << to.pair_second << "])";
+    oss << std::setprecision(std::numeric_limits<double>::max_digits10);
+    if (from.type == MType::OnShellCascade) oss << ", source pair mass " << from.pair_mass;
+    if (to.type == MType::OnShellCascade) oss << ", destination pair mass " << to.pair_mass;
+    oss << " [siren-docs: errors#measure-compat]";
     throw siren::utilities::MeasureCompatibilityError(oss.str());
 }
 
@@ -250,6 +261,8 @@ double ConvertPhaseSpaceDensity(
     siren::dataclasses::InteractionRecord const & record)
 {
     if (from == to) return density;
+    if (from.type == MType::OnShellCascade || to.type == MType::OnShellCascade)
+        ThrowUnconvertible("distinct fixed-mass surfaces or angular measures", from, to, topology);
     // Zero is still a density with a convention. Do not let it silently pass
     // an unsupported conversion, but avoid demanding record kinematics for a
     // supported conversion whose result is necessarily zero.

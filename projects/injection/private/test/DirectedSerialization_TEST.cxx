@@ -6,6 +6,8 @@
 #include <cereal/types/vector.hpp>
 #include "SIREN/geometry/Sphere.h"
 #include "SIREN/injection/DetectorDirected2BodyChannel.h"
+#include "SIREN/injection/OnShellCascadeChannel.h"
+#include "SIREN/injection/RestFrameEnvelope2BodyChannel.h"
 #include "SIREN/injection/DetectorDirected3BodyChannel.h"
 #include "SIREN/injection/DetectorDirectedAngularSectorChannel.h"
 #include "SIREN/injection/DetectorDirectedScatteringChannel.h"
@@ -102,4 +104,48 @@ TEST(DirectedSerialization, FailedLoadPreservesExistingObject) {
     std::stringstream broken(ReplaceNumber(encoded.str(),"DaughterIndex","999"));
     EXPECT_ANY_THROW({ cereal::JSONInputArchive archive(broken); archive(*channel); });
     EXPECT_EQ(Save<cereal::JSONOutputArchive>(channel),before);
+}
+
+TEST(DirectedSerialization, HistoricalMeasureTagDependsOnArchiveVersion) {
+    using Measure = siren::dataclasses::PhaseSpaceMeasure;
+    for (int version : {0, 1, 2}) {
+        int tag = version == 2 ? 15 : 14;
+        std::ostringstream json;
+        json << R"({"value0":{"cereal_class_version":)" << version
+             << R"(,"Type":)" << tag << R"(,"Spectator":0,"PairFirst":1,"PairSecond":2)";
+        if (version > 0) json << R"(,"PairMass":0.03)";
+        json << "}}";
+        std::istringstream input(json.str());
+        cereal::JSONInputArchive archive(input);
+        Measure loaded;
+        archive(loaded);
+        EXPECT_EQ(loaded, version == 0 ? Measure::CosThetaRest() : Measure::OnShellCascade(.03));
+    }
+}
+
+TEST(DirectedSerialization, FailedCascadeLoadsPreserveTheChannel) {
+    auto sphere = std::make_shared<siren::geometry::Sphere>(1.0, 0.0);
+    auto check = [](auto & channel, std::string const & key, std::string const & replacement) {
+        std::stringstream encoded;
+        { cereal::JSONOutputArchive archive(encoded); archive(channel); }
+        std::stringstream broken(ReplaceNumber(encoded.str(), key, replacement));
+        EXPECT_ANY_THROW({ cereal::JSONInputArchive archive(broken); archive(channel); });
+        std::stringstream restored;
+        { cereal::JSONOutputArchive archive(restored); archive(channel); }
+        EXPECT_EQ(encoded.str(), restored.str());
+    };
+    OnShellCascadeChannel cascade(sphere, 0.03);
+    RestFrameEnvelope2BodyChannel envelope(sphere);
+    check(cascade, "Kappa", "-2");
+    check(envelope, "DaughterIndex", "4");
+}
+
+TEST(DirectedSerialization, UnconstrainedMeasureRejectsAnArchivedPairMass) {
+    using Measure = siren::dataclasses::PhaseSpaceMeasure;
+    std::stringstream stream;
+    auto measure = Measure::CosThetaRest();
+    { cereal::JSONOutputArchive out(stream); out(measure); }
+    std::stringstream corrupt(ReplaceNumber(stream.str(), "PairMass", "0.03"));
+    EXPECT_ANY_THROW({ cereal::JSONInputArchive in(corrupt); in(measure); });
+    EXPECT_EQ(measure, Measure::CosThetaRest());
 }
