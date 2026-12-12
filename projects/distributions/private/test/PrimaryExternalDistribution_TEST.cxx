@@ -467,6 +467,24 @@ TEST(BoundedVertexDistribution, RayMissingFiducialVolumeHasNoSupport) {
     EXPECT_EQ(secondary.GenerationProbability(detector, interactions, vertex), 0.0);
 }
 
+// In an empty detector the path has no interaction depth, so neither
+// distribution can place a vertex there: the density is zero, not 0/0.
+TEST(BoundedVertexDistribution, PathWithoutInteractionDepthHasZeroDensity) {
+    auto detector = std::make_shared<siren::detector::DetectorModel>();
+    auto interactions = std::make_shared<siren::interactions::InteractionCollection>(
+        siren::dataclasses::ParticleType::NuMu,
+        std::vector<std::shared_ptr<siren::interactions::CrossSection>>{
+            std::make_shared<siren::interactions::DummyCrossSection>()});
+    siren::dataclasses::InteractionRecord vertex;
+    vertex.primary_momentum = {1, 0, 0, 1};
+    vertex.primary_initial_position = {0, 0, 0};
+    vertex.interaction_vertex = {0, 0, 5};
+    EXPECT_EQ(PrimaryBoundedVertexDistribution(100.0).GenerationProbability(
+        detector, interactions, vertex), 0.0);
+    EXPECT_EQ(SecondaryBoundedVertexDistribution(100.0).GenerationProbability(
+        detector, interactions, vertex), 0.0);
+}
+
 TEST(PrimaryBoundedVertexDistribution, EqualSameMaxLength) {
     PrimaryBoundedVertexDistribution a(100.0);
     PrimaryBoundedVertexDistribution b(100.0);
