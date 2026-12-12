@@ -118,8 +118,8 @@ public:
     template<typename... Args>
     explicit OneAttemptInjector(Args &&... args)
         : Injector(std::forward<Args>(args)...) {
-        injection_attempts = 1;
-        injected_events = 1;
+        attempts = 1;
+        events = 1;
     }
 };
 

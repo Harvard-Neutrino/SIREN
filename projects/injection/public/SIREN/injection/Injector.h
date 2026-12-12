@@ -7,6 +7,7 @@
 #include <tuple>
 #include <string>
 #include <memory>
+#include <optional>
 #include <vector>                                          // for vector
 #include <cstdint>                                         // for uint32_t
 #include <utility>
@@ -33,6 +34,7 @@
 #include "SIREN/dataclasses/Particle.h"           // for Particle
 #include "SIREN/distributions/secondary/vertex/SecondaryVertexPositionDistribution.h" // for Secondary...
 #include "SIREN/injection/FailureLedger.h"
+#include "SIREN/injection/SecondaryExpansion.h"
 #include "SIREN/interactions/pyDarkNewsCrossSection.h"
 
 namespace siren { namespace interactions { class Interaction; } }
@@ -55,14 +57,23 @@ class Injector {
 friend cereal::access;
 public:
     virtual ~Injector() {};
+    // Replace the attempt limit for one generation run; an empty value
+    // restores the configured limit.
+    void SetRunAttemptLimit(std::optional<unsigned int> limit) { run_attempt_limit = limit; }
 protected:
-    unsigned int events_to_inject = 0;
-    unsigned int injection_attempts = 0;
-    unsigned int injected_events = 0;
-    unsigned int failed_events = 0;
+    // Counters of this injector. An attempt is one call of GenerateEvent. An
+    // event is an attempt that returned a tree. A failure is an attempt that
+    // returned an empty tree. So attempts = events + failures.
+    unsigned int attempt_limit = 0; // GenerateEvent throws once attempts reaches this
+    std::optional<unsigned int> run_attempt_limit; // replaces attempt_limit while set
+    unsigned int attempts = 0;
+    unsigned int events = 0;
+    unsigned int failures = 0;
     unsigned int unregistered_secondary_count_ = 0;
     FailureLedger failure_ledger_;
     std::string last_failure_message_;
+    std::shared_ptr<SecondaryExpansion> secondary_expansion_;
+    std::size_t stopping_condition_revision_ = 0;
     siren::dataclasses::InteractionTree last_failed_tree_;
     std::shared_ptr<siren::utilities::SIREN_random> random;
     std::shared_ptr<siren::detector::DetectorModel> detector_model;
@@ -84,13 +95,36 @@ public:
     // Constructors
     // Loads an injector archive. An archive that stores RNG state continues
     // that stream; `random` is used only for archives written before then.
-    Injector(unsigned int events_to_inject, std::string filename, std::shared_ptr<siren::utilities::SIREN_random> random);
-    Injector(unsigned int events_to_inject, std::shared_ptr<siren::detector::DetectorModel> detector_model, std::shared_ptr<siren::utilities::SIREN_random> random);
-    Injector(unsigned int events_to_inject, std::shared_ptr<siren::detector::DetectorModel> detector_model, std::shared_ptr<injection::PrimaryInjectionProcess> primary_process, std::shared_ptr<siren::utilities::SIREN_random> random);
-    Injector(unsigned int events_to_inject, std::shared_ptr<siren::detector::DetectorModel> detector_model, std::shared_ptr<injection::PrimaryInjectionProcess> primary_process, std::vector<std::shared_ptr<injection::SecondaryInjectionProcess>> secondary_processes, std::shared_ptr<siren::utilities::SIREN_random> random);
+    Injector(unsigned int attempt_limit, std::string filename, std::shared_ptr<siren::utilities::SIREN_random> random);
+    Injector(unsigned int attempt_limit, std::shared_ptr<siren::detector::DetectorModel> detector_model, std::shared_ptr<siren::utilities::SIREN_random> random);
+    Injector(unsigned int attempt_limit, std::shared_ptr<siren::detector::DetectorModel> detector_model, std::shared_ptr<injection::PrimaryInjectionProcess> primary_process, std::shared_ptr<siren::utilities::SIREN_random> random);
+    Injector(unsigned int attempt_limit, std::shared_ptr<siren::detector::DetectorModel> detector_model, std::shared_ptr<injection::PrimaryInjectionProcess> primary_process, std::vector<std::shared_ptr<injection::SecondaryInjectionProcess>> secondary_processes, std::shared_ptr<siren::utilities::SIREN_random> random);
 
-    void SetStoppingCondition(std::function<bool(siren::dataclasses::InteractionTree const &, std::shared_ptr<siren::dataclasses::InteractionTreeDatum>, size_t)> f_in) {stopping_condition = f_in;}
-    std::function<bool(siren::dataclasses::InteractionTree const &, std::shared_ptr<siren::dataclasses::InteractionTreeDatum>, size_t)> GetStoppingCondition() {return stopping_condition;}
+    void SetStoppingCondition(std::function<bool(siren::dataclasses::InteractionTree const &, std::shared_ptr<siren::dataclasses::InteractionTreeDatum>, size_t)> f_in) {
+        secondary_expansion_.reset();
+        stopping_condition = std::move(f_in);
+        ++stopping_condition_revision_;
+    }
+    void SetSecondaryExpansion(std::shared_ptr<SecondaryExpansion> rules) {
+        stopping_condition = {};
+        secondary_expansion_ = std::move(rules);
+        ++stopping_condition_revision_;
+    }
+    bool HasStoppingCondition() const { return bool(stopping_condition); }
+    std::size_t GetStoppingConditionRevision() const { return stopping_condition_revision_; }
+    std::shared_ptr<SecondaryExpansion> GetSecondaryExpansion() const { return secondary_expansion_; }
+    std::function<bool(siren::dataclasses::InteractionTree const &, std::shared_ptr<siren::dataclasses::InteractionTreeDatum>, size_t)> GetStoppingCondition() {
+        if (secondary_expansion_) {
+            auto rules = secondary_expansion_;
+            return [rules](siren::dataclasses::InteractionTree const & tree,
+                std::shared_ptr<siren::dataclasses::InteractionTreeDatum> parent, size_t index) {
+                return rules->ShouldStop(tree, parent, index);
+            };
+        }
+        if (stopping_condition) return stopping_condition;
+        return [](siren::dataclasses::InteractionTree const &,
+                  std::shared_ptr<siren::dataclasses::InteractionTreeDatum>, size_t) { return true; };
+    }
     std::shared_ptr<distributions::VertexPositionDistribution> FindPrimaryVertexDistribution(std::shared_ptr<siren::injection::PrimaryInjectionProcess> process);
     std::shared_ptr<distributions::SecondaryVertexPositionDistribution> FindSecondaryVertexDistribution(std::shared_ptr<siren::injection::SecondaryInjectionProcess> process);
     void SetPrimaryProcess(std::shared_ptr<siren::injection::PrimaryInjectionProcess> primary);
@@ -134,17 +168,28 @@ public:
     virtual std::shared_ptr<siren::detector::DetectorModel> GetDetectorModel() const;
     virtual void SetDetectorModel(std::shared_ptr<siren::detector::DetectorModel> detector_model);
     virtual std::shared_ptr<siren::interactions::InteractionCollection> GetInteractions() const;
-    unsigned int InjectedEvents() const;
-    unsigned int InjectionAttempts() const;
-    unsigned int EventsToInject() const;
-    unsigned int FailedEvents() const;
+    unsigned int Attempts() const { return attempts; }
+    unsigned int Events() const { return events; }
+    unsigned int Failures() const { return failures; }
+    unsigned int AttemptLimit() const { return attempt_limit; }
+    // Deprecated names of the four counters above.
+    unsigned int InjectionAttempts() const { return attempts; }
+    unsigned int InjectedEvents() const { return events; }
+    unsigned int FailedEvents() const { return failures; }
+    unsigned int EventsToInject() const { return attempt_limit; }
     unsigned int UnregisteredSecondaryCount() const;
     std::string GetLastFailureMessage() const;
     siren::dataclasses::InteractionTree const & GetLastFailedTree() const;
     FailureLedger const & GetFailureLedger() const;
-    void ResetInjectedEvents(unsigned int events_to_inject);
-    void ResetInjectedEvents();
+    // Set the counters and the failure record to zero. The first form also
+    // sets a new attempt limit.
+    void ResetCounters(unsigned int attempt_limit);
+    void ResetCounters();
+    // Deprecated names of ResetCounters.
+    void ResetInjectedEvents(unsigned int attempt_limit) { ResetCounters(attempt_limit); }
+    void ResetInjectedEvents() { ResetCounters(); }
 
+    // True while another attempt is allowed.
     operator bool() const;
     void SaveInjector(std::string const & filename) const;
     void LoadInjector(std::string const & filename);
@@ -155,12 +200,12 @@ public:
             throw std::runtime_error(
                 "Injector archives cannot preserve a stopping-condition callback");
         }
-        if(version <= 1) {
-            archive(::cereal::make_nvp("EventsToInject", events_to_inject));
-            archive(::cereal::make_nvp("InjectionAttempts", injection_attempts));
-            archive(::cereal::make_nvp("InjectedEvents", injected_events));
+        if(version <= 2) {
+            archive(::cereal::make_nvp("EventsToInject", attempt_limit));
+            archive(::cereal::make_nvp("InjectionAttempts", attempts));
+            archive(::cereal::make_nvp("InjectedEvents", events));
             if(version >= 1) {
-                archive(::cereal::make_nvp("FailedEvents", failed_events));
+                archive(::cereal::make_nvp("FailedEvents", failures));
             }
             archive(::cereal::make_nvp("DetectorModel", detector_model));
             if(version >= 1) {
@@ -168,8 +213,9 @@ public:
             }
             archive(::cereal::make_nvp("PrimaryProcess", primary_process));
             archive(::cereal::make_nvp("SecondaryProcesses", secondary_processes));
+            if(version >= 2) archive(::cereal::make_nvp("SecondaryExpansion", secondary_expansion_));
         } else {
-            throw std::runtime_error("Injector only supports version <= 1!");
+            throw std::runtime_error("Injector only supports version <= 2!");
         }
     }
 
@@ -177,17 +223,17 @@ public:
     // incompatible archive raises AddProcessFailure.
     template<typename Archive>
     void load(Archive & archive, std::uint32_t const version) {
-        if(version <= 1) {
+        if(version <= 2) {
             std::shared_ptr<injection::PrimaryInjectionProcess> _primary_process;
             std::vector<std::shared_ptr<injection::SecondaryInjectionProcess>> _secondary_processes;
 
-            archive(::cereal::make_nvp("EventsToInject", events_to_inject));
-            archive(::cereal::make_nvp("InjectionAttempts", injection_attempts));
-            archive(::cereal::make_nvp("InjectedEvents", injected_events));
+            archive(::cereal::make_nvp("EventsToInject", attempt_limit));
+            archive(::cereal::make_nvp("InjectionAttempts", attempts));
+            archive(::cereal::make_nvp("InjectedEvents", events));
             // Version 0 archives have no failed-event count or RNG state;
             // LoadInjector then keeps the caller's engine.
             if(version >= 1) {
-                archive(::cereal::make_nvp("FailedEvents", failed_events));
+                archive(::cereal::make_nvp("FailedEvents", failures));
             }
             archive(::cereal::make_nvp("DetectorModel", detector_model));
             if(version >= 1) {
@@ -195,12 +241,15 @@ public:
             }
             archive(::cereal::make_nvp("PrimaryProcess", _primary_process));
             archive(::cereal::make_nvp("SecondaryProcesses", _secondary_processes));
+            secondary_expansion_.reset();
+            if(version >= 2)
+                archive(::cereal::make_nvp("SecondaryExpansion", secondary_expansion_));
+            stopping_condition = {};
+            ++stopping_condition_revision_;
             SetPrimaryProcess(_primary_process);
-            for(auto secondary_process : _secondary_processes) {
-                AddSecondaryProcess(secondary_process);
-            }
+            SetSecondaryProcesses(_secondary_processes);
         } else {
-            throw std::runtime_error("Injector only supports version <= 1!");
+            throw std::runtime_error("Injector only supports version <= 2!");
         }
     }
 };
@@ -208,6 +257,6 @@ public:
 } // namespace injection
 } // namespace siren
 
-CEREAL_CLASS_VERSION(siren::injection::Injector, 1);
+CEREAL_CLASS_VERSION(siren::injection::Injector, 2);
 
 #endif // SIREN_Injector_H

@@ -1,3 +1,4 @@
+import logging
 import math
 import os
 import warnings
@@ -19,6 +20,8 @@ from siren.dataclasses import Particle
 
 # DarkNews methods
 from DarkNews import amplitudes, const, nuclear_tools
+
+logger = logging.getLogger(__name__)
 
 
 # Version of what the saved tables hold, saved with each table. Raise it when
@@ -222,8 +225,7 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
         elif energy is not None and target is not None:
             primary = arg1
         else:
-            print("Incorrect function call to TotalCrossSection!")
-            exit(0)
+            raise TypeError("TotalCrossSection expects an InteractionRecord or (energy, target)")
         if int(primary) != self.ups_case.nu_projectile:
             return 0
         interaction = dataclasses.InteractionRecord()
@@ -432,8 +434,7 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
             interp_table = self.differential_cross_section_table
             interpolator = self.differential_cross_section_interpolator
         else:
-            print("Invalid interpolation table mode %s" % mode)
-            exit(0)
+            raise ValueError("invalid interpolation table mode %s" % mode)
 
         if self.always_interpolate:
             # Fill the table up to the energy unless it reaches it or has a row
@@ -441,20 +442,20 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
             # grid row below it). Below the first row it is computed directly.
             at_row = bool(np.any(interp_table[:, 0] == inputs[0]))
             if not at_row and (interpolator is None or inputs[0] > interp_table[-1, 0]):
-                print(
-                    "Requested interpolation at %2.2f GeV. Either this is above the table boundary or the interpolator doesn't yet exist. Filling %s table"
-                    % (inputs[0], mode)
+                logger.info(
+                    "Extending %s cross-section interpolation table up to %.2f GeV"
+                    % (mode, inputs[0])
                 )
                 n = self.FillInterpolationTables(
                     total=(mode == "total"),
                     diff=(mode == "differential"),
                     Emax=(1 + self.interp_tolerance) * inputs[0],
                 )
-                print("Added %d points" % n)
+                logger.info("Added %d point(s) to the %s table" % (n, mode))
             elif not at_row and inputs[0] < interp_table[0, 0]:
-                print(
-                    "Requested interpolation at %2.2f GeV below table boundary. Requring calculation"
-                    % inputs[0]
+                logger.debug(
+                    "Energy %.2f GeV is below the %s interpolation range; computed directly"
+                    % (inputs[0], mode)
                 )
                 return -1
         else:

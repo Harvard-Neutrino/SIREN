@@ -211,6 +211,19 @@ PYBIND11_MODULE(injection,m) {
     ))
     ;
 
+  class_<SecondaryExpansion, std::shared_ptr<SecondaryExpansion>>(m, "SecondaryExpansion",
+      "Serializable native child/depth expansion rules; True means stop.")
+    .def(init<std::vector<SecondaryExpansion::Rule>>(), arg("rules"))
+    .def(init<std::vector<SecondaryExpansion::Rule>, std::vector<SecondaryExpansion::Rule>>(),
+         arg("rules"), arg("primary_rules"))
+    .def("__call__", &SecondaryExpansion::ShouldStop)
+    .def_property_readonly("rules", &SecondaryExpansion::GetRules)
+    .def_property_readonly("primary_rules", &SecondaryExpansion::GetPrimaryRules)
+    .def("__eq__", &SecondaryExpansion::operator==, pybind11::is_operator())
+    .def(pybind11::pickle(
+        &(siren::serialization::pickle_save<SecondaryExpansion>),
+        &(siren::serialization::pickle_load<SecondaryExpansion>)));
+
   class_<PhaseSpaceDecay, std::shared_ptr<PhaseSpaceDecay>, siren::interactions::Decay>(m, "PhaseSpaceDecay",
       "Native decay with an explicitly declared normalized physical channel. "
       "Injection bias belongs on the process, separately from this physical law.")
@@ -291,6 +304,16 @@ PYBIND11_MODULE(injection,m) {
     .def(init<unsigned int, std::shared_ptr<siren::detector::DetectorModel>, std::shared_ptr<PrimaryInjectionProcess>, std::shared_ptr<siren::utilities::SIREN_random>>(), keep_alive<1, 4>())
     .def(init<unsigned int, std::shared_ptr<siren::detector::DetectorModel>, std::shared_ptr<PrimaryInjectionProcess>, std::vector<std::shared_ptr<SecondaryInjectionProcess>>, std::shared_ptr<siren::utilities::SIREN_random>>(), keep_alive<1, 4>(), keep_alive<1, 5>())
     .def("SetStoppingCondition",&Injector::SetStoppingCondition)
+    .def("SetSecondaryExpansion", &Injector::SetSecondaryExpansion)
+    .def("GetSecondaryExpansion", &Injector::GetSecondaryExpansion)
+    .def("HasStoppingCondition", &Injector::HasStoppingCondition)
+    .def("GetStoppingConditionRevision", &Injector::GetStoppingConditionRevision)
+    .def("SetSecondaryProcesses", &Injector::SetSecondaryProcesses, keep_alive<1, 2>())
+    .def("_getstate_without_callback", [](Injector const & self) {
+        auto snapshot = std::make_shared<Injector>(self);
+        if(snapshot->HasStoppingCondition()) snapshot->SetStoppingCondition({});
+        return siren::serialization::pickle_save<Injector>(snapshot);
+    }, "Internal facade pickle helper; the facade stores the callback separately.")
     .def("GetStoppingCondition",&Injector::GetStoppingCondition)
     .def("SetPrimaryProcess",&Injector::SetPrimaryProcess, keep_alive<1, 2>())
     .def("AddSecondaryProcess",&Injector::AddSecondaryProcess, keep_alive<1, 2>())
@@ -307,14 +330,25 @@ PYBIND11_MODULE(injection,m) {
     .def("GetDetectorModel",&Injector::GetDetectorModel)
     .def("SetDetectorModel",&Injector::SetDetectorModel)
     .def("GetInteractions",&Injector::GetInteractions)
-    .def("InjectedEvents",&Injector::InjectedEvents)
+    .def("Attempts",&Injector::Attempts)
+    .def("Events",&Injector::Events)
+    .def("Failures",&Injector::Failures)
+    .def("AttemptLimit",&Injector::AttemptLimit)
+    .def("_set_run_attempt_limit", &Injector::SetRunAttemptLimit,
+         "Replace the attempt limit for one generation run; None restores the configured limit.")
+    .def("__len__", &Injector::AttemptLimit)
+    .def("__bool__", [](Injector const & injector) { return bool(injector); })
+    // Deprecated names of the four counters above.
     .def("InjectionAttempts",&Injector::InjectionAttempts)
-    .def("EventsToInject",&Injector::EventsToInject)
-    .def("__len__", &Injector::EventsToInject)
+    .def("InjectedEvents",&Injector::InjectedEvents)
     .def("FailedEvents",&Injector::FailedEvents)
+    .def("EventsToInject",&Injector::EventsToInject)
     .def("UnregisteredSecondaryCount",&Injector::UnregisteredSecondaryCount)
     .def("GetLastFailedTree",&Injector::GetLastFailedTree, pybind11::return_value_policy::reference_internal)
     .def("GetFailureLedger",&Injector::GetFailureLedger, pybind11::return_value_policy::reference_internal)
+    .def("ResetCounters",overload_cast<unsigned int>(&Injector::ResetCounters))
+    .def("ResetCounters",overload_cast<>(&Injector::ResetCounters))
+    // Deprecated name of ResetCounters.
     .def("ResetInjectedEvents",overload_cast<unsigned int>(&Injector::ResetInjectedEvents))
     .def("ResetInjectedEvents",overload_cast<>(&Injector::ResetInjectedEvents))
     .def("PrimaryInjectionBounds",&Injector::PrimaryInjectionBounds)
