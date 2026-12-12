@@ -221,6 +221,46 @@ def test_decay_mixture_matches_analytic_angular_density():
     assert sum(w * c for w, c in zip(weights, cosines)) == pytest.approx(1 / 3, abs=0.035)
 
 
+def test_breakdown_states_value_unit_and_convention_of_each_factor():
+    # HNLDipoleDecay declares CosThetaRest and the isotropic proposal
+    # SolidAngleRest, so the vertex is weighted per solid angle.
+    generator, weighter = decay_setup(n=8)
+    event = generator.GenerateEvent()
+    record = event.tree[0].record
+    detector = generator.GetDetectorModel()
+    breakdown = weighter.EventWeightWithBreakdown(event)
+    vertex = breakdown.vertices[0]
+    assert vertex.weighting_convention.measure == dc.PhaseSpaceMeasure.SolidAngleRest()
+
+    # generation and physical are the products of their evaluated terms.
+    for total, terms in [(vertex.generation, vertex.generation_terms),
+                         (vertex.physical, vertex.physical_terms)]:
+        assert total == pytest.approx(math.prod(t.value for t in terms if t.value is not None))
+    assert breakdown.total == pytest.approx(
+        vertex.physical / vertex.generation / generator.InjectionAttempts())
+    assert vertex.generation_terms[0].unit == 'per dOmega_rest [sr^-1]'
+    # A fixed vertex computes neither transport factor: they are unset, not one.
+    off = [t for t in vertex.physical_terms if t.value is None]
+    assert [t.note for t in off] == ['off in this weighting mode'] * 2
+
+    # Each proposal keeps its own convention; the cos(theta) density converts
+    # to the weighting convention by 1 / (2 pi).
+    proposals = generator.GetPrimaryProcess().GetFinalStateProposal(record.signature).proposals
+    physical, isotropic = vertex.proposal_components
+    assert [physical.mixture_weight, isotropic.mixture_weight] == pytest.approx([0.3, 0.7])
+    assert physical.convention.measure == dc.PhaseSpaceMeasure.CosThetaRest()
+    assert physical.density == proposals[0].Density(detector, record)
+    assert physical.density_in_weighting == pytest.approx(physical.density / (2.0 * math.pi))
+    assert isotropic.density == isotropic.density_in_weighting == pytest.approx(1.0 / (4.0 * math.pi))
+    final_state = sum(c.mixture_weight * c.density_in_weighting for c in vertex.proposal_components)
+    assert vertex.generation_terms[0].value == pytest.approx(final_state)
+
+    text = str(breakdown)
+    for expected in ['Event weight =', 'per dcos(theta_rest) [1]', 'per dOmega_rest [sr^-1]',
+                     'off in this weighting mode', 'equal on both sides']:
+        assert expected in text
+
+
 @pytest.mark.parametrize('make_model, parent, mass', [
     (lambda: xs.HNLDecay(1.0, 1e-3, xs.HNLDecay.ChiralNature.Majorana), P.N4, 1.0),
     (lambda: xs.HNLDipoleDecay(1.0, 1e-6, xs.HNLDipoleDecay.ChiralNature.Majorana), P.N4, 1.0),

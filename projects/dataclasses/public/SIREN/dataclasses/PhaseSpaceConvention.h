@@ -164,6 +164,10 @@ struct PhaseSpaceMeasure {
 
 std::string PhaseSpaceMeasureName(PhaseSpaceMeasure const & measure);
 
+// The differential and unit of a density in this measure, for printouts,
+// e.g. "per dOmega_rest [sr^-1]". Energies are in GeV, angles in sr or rad.
+std::string PhaseSpaceDensityUnit(PhaseSpaceMeasure const & measure);
+
 // ------------------------------------------------------------------ //
 //  Convention: a topology plus a measure                              //
 // ------------------------------------------------------------------ //

@@ -107,5 +107,27 @@ std::string PhaseSpaceMeasureName(PhaseSpaceMeasure const & measure) {
     return "Unknown";
 }
 
+std::string PhaseSpaceDensityUnit(PhaseSpaceMeasure const & measure) {
+    using T = PhaseSpaceMeasure::Type;
+    switch (measure.type) {
+        case T::CosThetaRest:     return "per dcos(theta_rest) [1]";
+        case T::SolidAngleRest:   return "per dOmega_rest [sr^-1]";
+        case T::SolidAngleLab:    return "per dOmega_lab [sr^-1]";
+        case T::Recursive2Body:   return "per ds_pair dOmega_pair dOmega_sub [GeV^-2 sr^-2]";
+        case T::DalitzPair:       return "per ds_pair ds_spectator_first dOmega_pair dphi_sub [GeV^-4 sr^-1 rad^-1]";
+        case T::HelicityAngles:   return "per ds_pair dOmega_hel dOmega_sub [GeV^-2 sr^-2]";
+        case T::MandelstamQ2:     return "per dQ^2 [GeV^-2]";
+        case T::MandelstamQ2Phi:  return "per dQ^2 dphi [GeV^-2 rad^-1]";
+        case T::FixedMassY:       return "per dy [1]";
+        case T::FixedMassYPhi:    return "per dy dphi [rad^-1]";
+        case T::BjorkenXY:        return "per dx dy [1]";
+        case T::BjorkenXYPhi:     return "per dx dy dphi [rad^-1]";
+        case T::MandelstamQ2Y:    return "per dQ^2 dy [GeV^-2]";
+        case T::MandelstamQ2YPhi: return "per dQ^2 dy dphi [GeV^-2 rad^-1]";
+        case T::Unspecified:      return "per the model's own variables [not declared]";
+    }
+    return "unknown";
+}
+
 } // namespace dataclasses
 } // namespace siren

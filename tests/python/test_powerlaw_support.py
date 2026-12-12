@@ -231,7 +231,7 @@ def test_pooled_spatial_support_skips_undefined_physical_factors(detector, model
         assert breakdown.vertices[0].generation == 0
         # The physical process holds its own PowerLaw object, so it is not shared.
         assert "PowerLaw" not in breakdown.vertices[0].cancelled
-        assert math.isnan(breakdown.vertices[0].physical)
+        assert breakdown.vertices[0].physical is None
         assert any("physical factors not evaluated" in flag
                    for flag in breakdown.vertices[0].flags)
     assert outside > 0
@@ -296,6 +296,6 @@ def test_skipped_zero_rate_mixture_is_not_evaluated_for_diagnostics(detector, mo
     assert weight == single.EventWeight(event)
     breakdown = pooled.EventWeightWithBreakdown(event)
     assert breakdown.total == weight
-    assert not breakdown.vertices[0].proposal_densities
+    assert breakdown.vertices[0].proposal_components is None
     assert any("proposal densities not evaluated" in flag
                for flag in breakdown.vertices[0].flags)

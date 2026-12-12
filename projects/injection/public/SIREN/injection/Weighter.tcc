@@ -293,6 +293,15 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
         PhaseSpaceConvention const & convention,
         VertexWeightFactors * factors) const {
 
+    // With factors given, each factor is also recorded as a term. Factors
+    // after an unusable one are not reached and not recorded.
+    auto record_term = [&](std::string name, double value, std::string unit, std::string note = "") {
+        factors->physical_terms.push_back({std::move(name), value, std::move(unit), std::move(note)});
+    };
+    auto record_skipped = [&](std::string name, std::string note) {
+        factors->physical_terms.push_back({std::move(name), std::nullopt, "", std::move(note)});
+    };
+
     double physical_probability = 1.0;
     auto mode = phys_process->GetWeightingMode();
     if (mode.compute_interaction_probability || mode.compute_position_probability) {
@@ -302,23 +311,36 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
         double total_interaction_depth = InteractionDepthFromInputs(bounds, inputs);
         if (mode.compute_interaction_probability) {
             double probability = interaction_probability_from_depth(total_interaction_depth);
-            if (factors) factors->interaction_prob = probability;
+            if (factors) record_term("interaction probability, 1 - exp(-tau)", probability, "[1]");
             physical_probability *= probability;
         }
         if (mode.compute_position_probability) {
             double probability = NormalizedPositionProbabilityFromInputs(
                 bounds, inputs, total_interaction_depth);
-            if (factors) factors->position_prob = probability;
+            if (factors) record_term("vertex position along the path", probability, "per dl [m^-1]");
             physical_probability *= probability;
         }
     }
-    physical_probability *= PhysicalFinalStateProbability(
+    if (factors && !mode.compute_interaction_probability)
+        record_skipped("interaction probability, 1 - exp(-tau)", "off in this weighting mode");
+    if (factors && !mode.compute_position_probability)
+        record_skipped("vertex position along the path", "off in this weighting mode");
+
+    double final_state = PhysicalFinalStateProbability(
         detector_model, *phys_process, record, convention);
+    if (factors) {
+        record_term("final state, P(signature) p(final state | signature)", final_state,
+            siren::dataclasses::PhaseSpaceDensityUnit(convention.measure),
+            "interaction models declare " + siren::dataclasses::PhaseSpaceMeasureName(
+                PhysicalFinalStateConvention(*phys_process, record).measure));
+    }
+    physical_probability *= final_state;
     if(physical_probability < 0.0 || !std::isfinite(physical_probability))
         return physical_probability;
 
     for(auto physical_dist : unique_phys_distributions) {
         double density = physical_dist->PhysicalDensity(detector_model, phys_process->GetInteractions(), record);
+        if (factors) record_term(physical_dist->Name(), density, "");
         if(density < 0.0 || !std::isfinite(density))
             return density;
         physical_probability *= density;
@@ -330,11 +352,14 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
     if(!SharedDistributionsApply()) {
         for(auto const & distribution : shared_distributions) {
             double density = distribution->PhysicalDensity(detector_model, phys_process->GetInteractions(), record);
+            if (factors) record_term(distribution->Name(), density, "");
             if(density < 0.0 || !std::isfinite(density))
                 return density;
             physical_probability *= density;
         }
     }
+    if (factors && normalization != 1.0)
+        record_term("normalization of the physical distributions", normalization, "");
     if(normalization < 0.0 || !std::isfinite(normalization))
         return normalization;
     return normalization * physical_probability;
@@ -349,15 +374,27 @@ double ProcessWeighter<ProcessType>::GenerationProbability(siren::dataclasses::I
 template<typename ProcessType>
 double ProcessWeighter<ProcessType>::GenerationProbability(
         siren::dataclasses::InteractionTreeDatum const & datum,
-        PhaseSpaceConvention const & convention) const {
+        PhaseSpaceConvention const & convention,
+        VertexWeightFactors * factors) const {
+
+    auto record_term = [&](std::string name, double value, std::string unit, std::string note = "") {
+        factors->generation_terms.push_back({std::move(name), value, std::move(unit), std::move(note)});
+    };
 
     double gen_probability = GenerationFinalStateProbability(
         detector_model, *inj_process, datum.record, convention);
+    if (factors) {
+        record_term("final state, P(signature) p(final state | signature)", gen_probability,
+            siren::dataclasses::PhaseSpaceDensityUnit(convention.measure),
+            "injection draws in " + siren::dataclasses::PhaseSpaceMeasureName(
+                GenerationFinalStateConvention(*inj_process, datum.record).measure));
+    }
     if(gen_probability < 0.0 || !std::isfinite(gen_probability))
         return gen_probability;
 
     for(auto gen_dist : unique_gen_distributions) {
         double density = gen_dist->GenerationProbability(detector_model, inj_process->GetInteractions(), datum.record);
+        if (factors) record_term(gen_dist->Name(), density, "");
         if(density < 0.0 || !std::isfinite(density))
             return density;
         gen_probability *= density;
@@ -371,10 +408,13 @@ double ProcessWeighter<ProcessType>::GenerationProbability(
         double density = distribution->GenerationProbability(detector_model, inj_process->GetInteractions(), datum.record);
         if(density < 0.0 || !std::isfinite(density))
             return density;
-        if(!shared)
+        if(!shared) {
+            if (factors) record_term(distribution->Name(), density, "");
             gen_probability *= density;
-        else if(density == 0.0)
+        } else if(density == 0.0) {
+            if (factors) record_term(distribution->Name(), density, "", "left out of both sides, but zero here");
             gen_probability = 0.0;
+        }
     }
     return gen_probability;
 }

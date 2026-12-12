@@ -336,7 +336,7 @@ TEST(WeighterGuards, WholeEventSupportIsCheckedBeforePhysicalFactors) {
         EXPECT_TRUE(std::isnan(breakdown.total));
         ASSERT_EQ(breakdown.vertices.size(), 2u);
         for(auto const & vertex : breakdown.vertices) {
-            EXPECT_TRUE(std::isnan(vertex.physical));
+            EXPECT_FALSE(vertex.physical.has_value());
             EXPECT_EQ(std::find(vertex.flags.begin(), vertex.flags.end(),
                                 "physical density non-finite"), vertex.flags.end());
         }
