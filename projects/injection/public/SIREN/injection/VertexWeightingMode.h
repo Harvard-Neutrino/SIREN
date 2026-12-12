@@ -53,29 +53,22 @@ struct VertexWeightingMode {
     }
 
     // ---- Serialization ----
-    // Version 0 also stored an integer "BoundSource", which no weight
-    // depended on. It is read and ignored. Version 2 holds the two
-    // switches. Version 1 is not read: files with it hold a third switch
-    // that this class does not have.
     template<class Archive>
     void save(Archive & archive, std::uint32_t const version) const {
-        if(version == 2) {
+        if(version == 0) {
             archive(::cereal::make_nvp("ComputeInteractionProbability", compute_interaction_probability));
             archive(::cereal::make_nvp("ComputePositionProbability", compute_position_probability));
         } else {
-            throw std::runtime_error("VertexWeightingMode is saved as version 2!");
+            throw std::runtime_error("VertexWeightingMode only supports version <= 0!");
         }
     }
     template<class Archive>
     void load(Archive & archive, std::uint32_t const version) {
-        if(version != 0 && version != 2) {
-            throw std::runtime_error("VertexWeightingMode only supports versions 0 and 2!");
-        }
-        archive(::cereal::make_nvp("ComputeInteractionProbability", compute_interaction_probability));
-        archive(::cereal::make_nvp("ComputePositionProbability", compute_position_probability));
         if(version == 0) {
-            int bound_source;
-            archive(::cereal::make_nvp("BoundSource", bound_source));
+            archive(::cereal::make_nvp("ComputeInteractionProbability", compute_interaction_probability));
+            archive(::cereal::make_nvp("ComputePositionProbability", compute_position_probability));
+        } else {
+            throw std::runtime_error("VertexWeightingMode only supports version <= 0!");
         }
     }
 };
@@ -83,6 +76,6 @@ struct VertexWeightingMode {
 } // namespace injection
 } // namespace siren
 
-CEREAL_CLASS_VERSION(siren::injection::VertexWeightingMode, 2);
+CEREAL_CLASS_VERSION(siren::injection::VertexWeightingMode, 0);
 
 #endif // SIREN_VertexWeightingMode_H

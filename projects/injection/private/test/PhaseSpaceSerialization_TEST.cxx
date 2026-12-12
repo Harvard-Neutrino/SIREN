@@ -471,29 +471,15 @@ TEST(PhaseSpaceSerialization, InjectionProcessVersion0FixtureLoadsDefaults) {
         siren::injection::VertexWeightingMode::Propagated());
 }
 
-TEST(PhaseSpaceSerialization, WeightingModeVersion0IgnoresBoundSource) {
-    // Version 0 of the weighting mode stored a third field, "BoundSource".
-    std::stringstream stream(R"({
-        "mode": {
-            "cereal_class_version": 0,
-            "ComputeInteractionProbability": false,
-            "ComputePositionProbability": false,
-            "BoundSource": 2
-        }
-    })");
-    siren::injection::VertexWeightingMode mode;
-    {
-        cereal::JSONInputArchive archive(stream);
-        archive(cereal::make_nvp("mode", mode));
-    }
-    EXPECT_EQ(mode, siren::injection::VertexWeightingMode::Fixed());
+TEST(PhaseSpaceSerialization, WeightingModeRoundTripsItsTwoSwitches) {
+    siren::injection::VertexWeightingMode mode =
+        siren::injection::VertexWeightingMode::Fixed();
 
     std::stringstream saved;
     {
         cereal::JSONOutputArchive archive(saved);
         archive(cereal::make_nvp("mode", mode));
     }
-    EXPECT_EQ(saved.str().find("BoundSource"), std::string::npos);
     siren::injection::VertexWeightingMode reloaded;
     {
         cereal::JSONInputArchive archive(saved);
