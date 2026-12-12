@@ -31,18 +31,24 @@ std::string PhaseSpaceTopologyName(PhaseSpaceTopology topology);
 // ------------------------------------------------------------------ //
 
 struct PhaseSpaceMeasure {
-    // The three-body measures (Recursive2Body, DalitzPair, HelicityAngles)
-    // are joint densities over the full three-body chart: conversions
-    // between them exchange coordinates pointwise and never integrate an
-    // orientation. A model whose orientation is physically uniform includes
-    // the uniform factors (for example 1/(4*pi) per isotropic dOmega) in
-    // its density values.
+    // Describes how the density is parameterized. Densities are differential
+    // in every coordinate of their measure; only the five azimuth-integrated
+    // measures below omit a coordinate in their density, and in those cases
+    // the distribution is assumed to be uniform in azimuth.
     //
-    // CosThetaRest and the 2->2 scattering measures integrate out an azimuth
-    // that their explicit-azimuth partners keep. An integrated measure
-    // declares its omitted azimuth uniform, so it lifts to the explicit form
-    // by 1/(2*pi); an omitted azimuth that is opaque or nonuniform must use
-    // Unspecified instead.
+    // The three-body measures (Recursive2Body, DalitzPair, HelicityAngles)
+    // cover all five coordinates of P -> A + B + C, orientation included.
+    // A model with an isotropic orientation puts the uniform factor in its
+    // density, for example 1/(4*pi) per isotropic solid angle.
+    //
+    // CosThetaRest, MandelstamQ2, FixedMassY, BjorkenXY and MandelstamQ2Y
+    // omit an azimuth phi that their partner (SolidAngleRest or the *Phi
+    // measure) keeps. Declaring one of these asserts that phi is uniform, so
+    // p(x, phi) = p(x) / (2*pi). Transforming from SolidAndleRest or the *Phi
+    // distributions that are differential in phi to a measure that ommits phi
+    // is refused. We never perform integration over an omitted dimension.
+    // A model whose omitted azimuth is not uniform, or not known, should
+    // declare "Unspecified".
     enum class Type {
         SolidAngleRest,   // dOmega_rest
         SolidAngleLab,    // dOmega_lab

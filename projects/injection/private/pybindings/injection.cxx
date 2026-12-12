@@ -55,7 +55,8 @@ PYBIND11_MODULE(injection,m) {
   // Probabilities of a record's signature and final state for a collection.
   m.def("SignatureAndFinalStateProbability", &SignatureAndFinalStateProbability,
         arg("detector_model"), arg("interactions"), arg("record"));
-  // Former name of SignatureAndFinalStateProbability, kept in Python for one release.
+  // Former name of SignatureAndFinalStateProbability, deprecated.
+  // TODO remove in next release
   m.def("CrossSectionProbability",
         [](std::shared_ptr<siren::detector::DetectorModel const> detector_model,
            std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
@@ -83,14 +84,15 @@ PYBIND11_MODULE(injection,m) {
     .def_static("Fixed", &VWM::Fixed)
     ;
 
-  // Final-state proposals
+  // Final-state proposal distributions
+  // These sample a final state and report its density in a topology and measure.
 
   m.def("PhaseSpaceDensityConvertible", &PhaseSpaceDensityConvertible,
         arg("topology"), arg("from_measure"), arg("to_measure"),
         "Return whether a density can be converted pointwise in the requested direction.");
 
   // Convert a sampling density between phase-space measures within a topology,
-  // applying the analytic Jacobian (the same conversion the mixture uses).
+  // applying the analytic Jacobian (the same conversion the mixture proposal uses).
   m.def("ConvertPhaseSpaceDensity",
         (double (*)(double, PhaseSpaceMeasure const &, PhaseSpaceMeasure const &,
                     PhaseSpaceTopology, siren::dataclasses::InteractionRecord const &))
@@ -114,9 +116,9 @@ PYBIND11_MODULE(injection,m) {
   class_<MixtureProposal, std::shared_ptr<MixtureProposal>, FinalStateProposal> mixture_proposal(m, "MixtureProposal",
       R"pbdoc(
       A proposal that draws from proposal i with probability weights[i]. Its
-      density is g(x) = sum_i weights[i] g_i(x). Every proposal's density is
-      evaluated at the drawn point, whichever proposal drew it. A mixture is
-      itself a proposal, so it can be one entry of another mixture.
+      density at a final state x is g(x) = sum_i weights[i] g_i(x). Each proposal
+      must therefore support all points the others can draw. A mixture is itself
+      a proposal, so these may be nested.
       )pbdoc");
 
   // Severity-tagged compatibility diagnostic returned by MeasureDiagnostics,
