@@ -133,7 +133,7 @@ public:
 
     std::shared_ptr<siren::interactions::Interaction> SelectCandidate(
         InteractionRecord &,
-        std::shared_ptr<siren::interactions::InteractionCollection>)
+        siren::injection::InjectionProcess const &)
         const override
     {
         throw siren::utilities::InjectionFailure(
@@ -1039,7 +1039,7 @@ TEST(CoreProbability, RecordOverloadUsesConfiguredProposal) {
 
 } // namespace
 
-TEST(DecayChannelReview, RecordAndDatumGenerationDensitiesAgree) {
+TEST(GeneratedSignatures, RecordAndDatumGenerationDensitiesAgree) {
     auto detector = SelectionDetector();
     auto decay = std::make_shared<TaggedDecay>(1, 2.0, 5.0);
     for (bool selected : {false, true}) {
@@ -1047,11 +1047,11 @@ TEST(DecayChannelReview, RecordAndDatumGenerationDensitiesAgree) {
             auto interactions = std::make_shared<siren::interactions::InteractionCollection>(
                 siren::dataclasses::ParticleType::NuMu,
                 std::vector<std::shared_ptr<siren::interactions::Decay>>{decay});
+            auto process = SelectionProcess(interactions);
             if (selected) {
-                interactions->SetDecayChannels(
+                process->SetGeneratedSignatures(
                     std::vector<siren::dataclasses::InteractionSignature>{SharedDecaySignature()});
             }
-            auto process = SelectionProcess(interactions);
             if (biased) {
                 auto ps = std::make_shared<MixtureProposal>(
                     std::vector<std::shared_ptr<FinalStateProposal>>{

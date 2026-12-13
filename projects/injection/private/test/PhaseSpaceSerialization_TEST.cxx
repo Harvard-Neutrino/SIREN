@@ -577,49 +577,47 @@ TEST(PhaseSpaceSerialization, TamperedMeasureIsRejected) {
     EXPECT_THROW(measure.load(archive, 0), std::runtime_error);
 }
 
-TEST(DecayChannelSerialization, ReadsOldAndCurrentCollectionBodies) {
+TEST(SignatureSelectionSerialization, ReadsOldAndCurrentInjectionProcessBodies) {
     using siren::dataclasses::ParticleType;
     using siren::interactions::Decay;
-    using siren::interactions::CharmMesonDecay;
     using siren::interactions::InteractionCollection;
-    auto decay = std::make_shared<CharmMesonDecay>(ParticleType::D0);
-    auto signature = decay->GetPossibleSignaturesFromParent(ParticleType::D0).front();
-    InteractionCollection original(ParticleType::D0, std::vector<std::shared_ptr<Decay>>{decay});
-    original.SetDecayChannels(std::vector<siren::dataclasses::InteractionSignature>{signature});
+    using siren::injection::InjectionProcess;
+    auto decay = std::make_shared<siren::interactions::CharmMesonDecay>(ParticleType::D0);
+    auto signatures = decay->GetPossibleSignaturesFromParent(ParticleType::D0);
+    ASSERT_GE(signatures.size(), 3u);
+    auto interactions = std::make_shared<InteractionCollection>(
+        ParticleType::D0, std::vector<std::shared_ptr<Decay>>{decay});
+    InjectionProcess original(ParticleType::D0, interactions);
+    original.SetGeneratedSignatures(
+        std::vector<siren::dataclasses::InteractionSignature>{signatures[0], signatures[1]});
+    original.SetSkippedSignatures({signatures[2]});
+    // Version 0 has no selection; version 1 stores both lists.
     for(std::uint32_t version : {0u, 1u}) {
         std::stringstream stream;
         int sentinel = 714;
         {
             cereal::BinaryOutputArchive archive(stream);
-            original.save(archive, version);
+            original.serialize(archive, version);
             archive(sentinel);
         }
-        // Loading v0 must clear any selection already on the destination.
-        auto loaded = original;
+        InjectionProcess loaded;
         {
             cereal::BinaryInputArchive archive(stream);
-            loaded.load(archive, version);
+            loaded.serialize(archive, version);
             sentinel = 0;
             archive(sentinel);
         }
         EXPECT_EQ(sentinel, 714);
         EXPECT_EQ(loaded.GetPrimaryType(), ParticleType::D0);
-        ASSERT_EQ(loaded.GetDecays().size(), 1u);
-        EXPECT_EQ(loaded.HasDecayChannels(), version == 1);
-        if(version == 1) EXPECT_EQ(loaded.GetDecayChannels(), original.GetDecayChannels());
+        if(version == 0) {
+            EXPECT_FALSE(loaded.GetGeneratedSignatures().has_value());
+            EXPECT_TRUE(loaded.GetSkippedSignatures().empty());
+            EXPECT_TRUE(loaded.GeneratesSignature(signatures[2]));
+        } else {
+            EXPECT_EQ(loaded.GetGeneratedSignatures(), original.GetGeneratedSignatures());
+            EXPECT_EQ(loaded.GetSkippedSignatures(), original.GetSkippedSignatures());
+            EXPECT_TRUE(loaded.GeneratesSignature(signatures[0]));
+            EXPECT_FALSE(loaded.GeneratesSignature(signatures[2]));
+        }
     }
-}
-
-TEST(DecayChannelSerialization, EqualityIncludesSelection) {
-    using siren::dataclasses::ParticleType;
-    using siren::interactions::Decay;
-    using siren::interactions::InteractionCollection;
-    auto decay = std::make_shared<siren::interactions::CharmMesonDecay>(ParticleType::D0);
-    InteractionCollection all(ParticleType::D0, std::vector<std::shared_ptr<Decay>>{decay});
-    auto selected = all;
-    auto signature = decay->GetPossibleSignaturesFromParent(ParticleType::D0).front();
-    selected.SetDecayChannels(std::vector<siren::dataclasses::InteractionSignature>{signature});
-    EXPECT_FALSE(all == selected);
-    selected.SetDecayChannels(std::nullopt);
-    EXPECT_TRUE(all == selected);
 }

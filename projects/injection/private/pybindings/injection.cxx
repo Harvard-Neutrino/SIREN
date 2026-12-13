@@ -219,6 +219,15 @@ PYBIND11_MODULE(injection,m) {
 
   class_<InjectionProcess, std::shared_ptr<InjectionProcess>, PhysicalProcess>(m, "InjectionProcess")
     .def("SetFinalStateProposal", &InjectionProcess::SetFinalStateProposal)
+    .def("SetGeneratedSignatures", &InjectionProcess::SetGeneratedSignatures, arg("signatures"),
+         "Generate only these signatures (decays and scattering alike); None generates all. "
+         "The lifetime, the interaction length and the physical weight still use all signatures.")
+    .def("GetGeneratedSignatures", &InjectionProcess::GetGeneratedSignatures)
+    .def("SetSkippedSignatures", &InjectionProcess::SetSkippedSignatures, arg("signatures"),
+         "Do not generate these signatures; an empty list skips none. "
+         "The lifetime, the interaction length and the physical weight still use all signatures.")
+    .def("GetSkippedSignatures", &InjectionProcess::GetSkippedSignatures)
+    .def("GeneratesSignature", &InjectionProcess::GeneratesSignature)
     .def("GetFinalStateProposal", &InjectionProcess::GetFinalStateProposal)
     .def("GetFinalStateProposals", &InjectionProcess::GetFinalStateProposals)
     .def("HasFinalStateProposal", &InjectionProcess::HasFinalStateProposal)

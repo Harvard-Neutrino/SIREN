@@ -109,8 +109,13 @@ public:
 
     // Draws one candidate (interaction model and signature) in proportion to
     // its interaction density, sets record.signature and record.target_mass,
-    // and returns the candidate's model.
+    // and returns the candidate's model. Only the signatures that the process
+    // generates are candidates.
     virtual std::shared_ptr<siren::interactions::Interaction> SelectCandidate(
+        siren::dataclasses::InteractionRecord & record,
+        InjectionProcess const & process) const;
+    // The same for a bare interaction collection: all its signatures are candidates.
+    std::shared_ptr<siren::interactions::Interaction> SelectCandidate(
         siren::dataclasses::InteractionRecord & record,
         std::shared_ptr<siren::interactions::InteractionCollection> interactions) const;
 

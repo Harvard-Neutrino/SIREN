@@ -293,6 +293,6 @@ Do not load pickles or SIREN archives from a source you do not trust.
 - [Event weights](weighting.md): the position factors, attempts and failures,
   and several injectors in one weighter.
 - [Generation and weighting errors](errors.md): the errors named on this page.
-- [Decay accounting](native_decay_accounting.md): selected decay channels,
+- [Decay accounting](native_decay_accounting.md): generated signatures,
   inclusive parent widths and the optional upstream survival.
 - [Four-momentum values](four_momentum.md).

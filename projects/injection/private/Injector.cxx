@@ -174,7 +174,7 @@ std::shared_ptr<siren::utilities::SIREN_random> Injector::GetRandom() const {
 }
 
 void Injector::SampleCrossSection(siren::dataclasses::InteractionRecord & record) const {
-    SampleCrossSection(record, primary_process->GetInteractions());
+    SampleFinalStateFromModel(record, SelectCandidate(record, *primary_process));
 }
 
 void Injector::SampleCrossSection(siren::dataclasses::InteractionRecord & record, std::shared_ptr<siren::interactions::InteractionCollection> interactions) const {
@@ -187,6 +187,16 @@ std::shared_ptr<siren::interactions::Interaction> Injector::SelectCandidate(
     siren::dataclasses::InteractionRecord & record,
     std::shared_ptr<siren::interactions::InteractionCollection> interactions) const
 {
+    // A process without a signature selection generates every signature.
+    return SelectCandidate(record, InjectionProcess(
+        interactions ? interactions->GetPrimaryType() : record.signature.primary_type, interactions));
+}
+
+std::shared_ptr<siren::interactions::Interaction> Injector::SelectCandidate(
+    siren::dataclasses::InteractionRecord & record,
+    InjectionProcess const & process) const
+{
+    std::shared_ptr<siren::interactions::InteractionCollection> interactions = process.GetInteractions();
     if(!interactions) {
         throw siren::utilities::ConfigurationError(
             "Injector: the process has no InteractionCollection, so no "
@@ -206,7 +216,7 @@ std::shared_ptr<siren::interactions::Interaction> Injector::SelectCandidate(
     bool no_target_material = false;
     std::vector<detail::InteractionCandidate> candidates =
         detail::EnumerateInteractionCandidates(
-            detector_model, interactions, record, true, &no_target_material);
+            detector_model, interactions, record, &process, &no_target_material);
     std::vector<double> cumulative_interaction_density;
     cumulative_interaction_density.reserve(candidates.size());
     for (detail::InteractionCandidate const & candidate : candidates) {
@@ -347,7 +357,7 @@ void Injector::SampleProcessFinalState(
     InjectionProcess const & process) const
 {
     std::shared_ptr<siren::interactions::Interaction> selected_interaction =
-        SelectCandidate(record, process.GetInteractions());
+        SelectCandidate(record, process);
     auto proposal = process.GetFinalStateProposal(record.signature);
     if (proposal) {
         PrepareRecordForProposal(record, selected_interaction);

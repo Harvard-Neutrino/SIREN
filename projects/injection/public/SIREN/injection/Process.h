@@ -3,6 +3,7 @@
 #define SIREN_Process_H
 
 #include <map>                                           // for map
+#include <optional>
 #include <memory>                                        // for shared_ptr
 #include <vector>                                        // for vector
 #include <cstdint>                                       // for uint32_t
@@ -18,6 +19,7 @@
 #include <cereal/types/polymorphic.hpp>
 #include <cereal/types/base_class.hpp>
 #include <cereal/types/utility.hpp>
+#include <cereal/types/optional.hpp>
 
 #include "SIREN/dataclasses/Particle.h"         // for Particle
 #include "SIREN/dataclasses/InteractionSignature.h"
@@ -97,12 +99,18 @@ public:
     };
 };
 
-// A physical process with the proposals from which the injector draws final
-// states. Base of the primary and the secondary injection process.
+// A physical process with the settings that change only how the injector
+// generates a vertex: the proposals from which it draws final states, and the
+// choice of signatures it generates. The physical weight ignores both. Base of
+// the primary and the secondary injection process.
 class InjectionProcess : public PhysicalProcess {
 protected:
     std::map<siren::dataclasses::InteractionSignature,
              std::shared_ptr<FinalStateProposal>> final_state_proposals_;
+    // If set, only these signatures are generated. Not set: all signatures.
+    std::optional<std::vector<siren::dataclasses::InteractionSignature>> generated_signatures_;
+    // These signatures are not generated. No signature may be in both lists.
+    std::vector<siren::dataclasses::InteractionSignature> skipped_signatures_;
 public:
     InjectionProcess() = default;
     InjectionProcess(siren::dataclasses::ParticleType _primary_type, std::shared_ptr<interactions::InteractionCollection> _interactions);
@@ -121,13 +129,42 @@ public:
              std::shared_ptr<FinalStateProposal>> const &
     GetFinalStateProposals() const { return final_state_proposals_; }
 
+    // Choice of the signatures, decays and scattering alike, that the injector
+    // generates at a vertex of this particle. The injector chooses among the
+    // remaining signatures in proportion to their interaction densities. The
+    // lifetime, the interaction length and the physical weight still use all
+    // signatures of the interaction models, so an event keeps the physical
+    // probability of its signature, for example its branching fraction.
+    //
+    // SetGeneratedSignatures: only these are generated; nullopt restores all.
+    // SetSkippedSignatures: these are not generated; an empty list skips none.
+    // Each setter throws a ConfigurationError, and changes nothing, if a list
+    // has a duplicate, names a signature that no model of this process has,
+    // if a signature is in both lists, or if no signature would remain.
+    void SetGeneratedSignatures(std::optional<std::vector<siren::dataclasses::InteractionSignature>> signatures);
+    std::optional<std::vector<siren::dataclasses::InteractionSignature>> const &
+    GetGeneratedSignatures() const { return generated_signatures_; }
+    void SetSkippedSignatures(std::vector<siren::dataclasses::InteractionSignature> signatures);
+    std::vector<siren::dataclasses::InteractionSignature> const &
+    GetSkippedSignatures() const { return skipped_signatures_; }
+    bool GeneratesSignature(siren::dataclasses::InteractionSignature const & signature) const;
+    // Checks both lists against the interaction models of this process. The
+    // injector calls it for each vertex, because the models can change after
+    // the lists are set.
+    void ValidateSignatureSelection() const;
+
     template<class Archive>
     void serialize(Archive & archive, std::uint32_t const version) {
-        if(version == 0) {
+        if(version <= 1) {
             archive(::cereal::make_nvp("FinalStateProposals", final_state_proposals_));
+            // Version 0 has no signature selection: all signatures are generated.
+            if(version == 1) {
+                archive(::cereal::make_nvp("GeneratedSignatures", generated_signatures_));
+                archive(::cereal::make_nvp("SkippedSignatures", skipped_signatures_));
+            }
             archive(cereal::virtual_base_class<PhysicalProcess>(this));
         } else {
-            throw std::runtime_error("InjectionProcess only supports version <= 0!");
+            throw std::runtime_error("InjectionProcess only supports version <= 1!");
         }
     };
 };
@@ -206,7 +243,7 @@ CEREAL_CLASS_VERSION(siren::injection::PhysicalProcess, 1);
 CEREAL_REGISTER_TYPE(siren::injection::PhysicalProcess);
 CEREAL_REGISTER_POLYMORPHIC_RELATION(siren::injection::Process, siren::injection::PhysicalProcess);
 
-CEREAL_CLASS_VERSION(siren::injection::InjectionProcess, 0);
+CEREAL_CLASS_VERSION(siren::injection::InjectionProcess, 1);
 CEREAL_REGISTER_TYPE(siren::injection::InjectionProcess);
 CEREAL_REGISTER_POLYMORPHIC_RELATION(siren::injection::PhysicalProcess, siren::injection::InjectionProcess);
 

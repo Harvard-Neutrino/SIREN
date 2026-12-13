@@ -8,6 +8,7 @@
 #include "SIREN/detector/Coordinates.h"
 #include "SIREN/detector/DetectorModel.h"
 #include "SIREN/geometry/Geometry.h"
+#include "SIREN/injection/Process.h"
 #include "SIREN/interactions/CrossSection.h"
 #include "SIREN/interactions/Decay.h"
 #include "SIREN/interactions/InteractionCollection.h"
@@ -23,7 +24,7 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record,
-    bool for_generation,
+    InjectionProcess const * generation,
     bool * no_target_material)
 {
     if (!interactions) {
@@ -36,6 +37,8 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
             "Interaction selection requires a DetectorModel "
             "[siren-docs: errors#configuration]");
     }
+
+    if (generation) generation->ValidateSignatureSelection();
 
     siren::math::Vector3D interaction_vertex(
         record.interaction_vertex[0],
@@ -85,6 +88,7 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
                 candidate_record.signature = signature;
                 candidate_record.target_mass = target_mass;
                 has_material_or_decay = has_material_or_decay || target_density > 0.0;
+                if(generation && !generation->GeneratesSignature(signature)) continue;
                 candidates.push_back(InteractionCandidate{
                     signature,
                     target_mass,
@@ -95,13 +99,16 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
         }
     }
 
-    if(for_generation) interactions->ValidateDecayChannels();
     bool const at_rest = !interactions->HasCrossSections()
         && record.primary_mass > 0.0
         && record.primary_momentum[1] == 0.0
         && record.primary_momentum[2] == 0.0
         && record.primary_momentum[3] == 0.0;
-    bool const validate_widths = interactions->HasDecayChannels() || at_rest;
+    // The widths are checked where their values enter directly: for a parent
+    // at rest, and when a model declares the inclusive width of the parent.
+    bool validate_widths = at_rest;
+    for (auto const & decay : interactions->GetDecays())
+        validate_widths = validate_widths || decay->ParentDecayWidth(record) > 0;
     auto check_width = [](double width) {
         if(!std::isfinite(width) || width < 0)
             throw siren::utilities::ConfigurationError("Decay widths must be finite and nonnegative");
@@ -124,7 +131,7 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
                     width = decay->TotalDecayWidth(candidate_record);
                     check_width(width);
                 }
-                if(for_generation && !interactions->AllowsDecay(signature)) continue;
+                if(generation && !generation->GeneratesSignature(signature)) continue;
                 has_material_or_decay = true;
                 candidates.push_back(InteractionCandidate{
                     signature,

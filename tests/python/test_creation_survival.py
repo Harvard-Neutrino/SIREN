@@ -1,4 +1,4 @@
-"""Independent exponential survival checks on the native API."""
+"""Exponential survival from the creation point, checked against closed forms."""
 
 import math
 import pickle
@@ -8,20 +8,18 @@ import siren
 from siren import dataclasses as dc, distributions as dist, injection as inj
 from siren import interactions as xs, utilities
 from siren.math import Vector3D
-from test_decay_channels import channel, P
+from test_generated_signatures import two_body_decay, P
 
 HBARC = 1.973e-16
 
 
 def setup(tmp_path, depth, full, z0=0.0, branch=1.0, n=8, volume=False, selected=False):
     width = depth / 10.0 * 3.0 * HBARC
-    model = channel([P.NuMu, P.Gamma], branch * width, width)
+    model = two_body_decay([P.NuMu, P.Gamma], branch * width, width)
     models = [model]
     if selected:
-        models.append(channel([P.NuE, P.Gamma], 0.3 * width, width))
+        models.append(two_body_decay([P.NuE, P.Gamma], 0.3 * width, width))
     collection = xs.InteractionCollection(P.N4, models)
-    if selected:
-        collection.SetDecayChannels(model.GetPossibleSignatures())
     detector = siren.detector.DetectorModel()
     path = tmp_path / "source.csv"
     path.write_text(f"E,px,py,pz,x0,y0,z0,m\n{math.sqrt(10)},0,0,3,0,0,{z0},1\n")
@@ -29,6 +27,8 @@ def setup(tmp_path, depth, full, z0=0.0, branch=1.0, n=8, volume=False, selected
         siren.geometry.Placement(Vector3D(0, 0, 11)), 1.0, 0.0
     )
     process = inj.PrimaryInjectionProcess(P.N4, collection)
+    if selected:
+        process.SetGeneratedSignatures(model.GetPossibleSignatures())
     process.distributions = [
         dist.PrimaryExternalDistribution(str(path)),
         (dist.SphereVolumePositionDistribution(sphere) if volume else
@@ -88,7 +88,7 @@ def test_creation_inside_volume_has_no_upstream_survival(tmp_path):
 
 @pytest.mark.parametrize("secondary", [False, True])
 def test_each_process_uses_its_own_creation_point(secondary):
-    model = channel([P.NuMu, P.Gamma], 3 * HBARC, 3 * HBARC)
+    model = two_body_decay([P.NuMu, P.Gamma], 3 * HBARC, 3 * HBARC)
     collection = xs.InteractionCollection(P.N4, [model])
     physical = inj.PhysicalProcess(P.N4, collection)
     physical.weighting_mode = inj.VertexWeightingMode.PropagatedFromCreation()
@@ -157,10 +157,10 @@ def test_invalid_mode_does_not_replace_process_state():
     assert process.weighting_mode == inj.VertexWeightingMode.Propagated()
 
 
-def test_native_archives_retain_opt_in_mode(tmp_path):
+def test_archives_retain_opt_in_mode(tmp_path):
     from test_phase_space import record_state
 
-    model = channel([P.NuMu, P.Gamma], 0.1e-16, 1e-16)
+    model = two_body_decay([P.NuMu, P.Gamma], 0.1e-16, 1e-16)
     collection = xs.InteractionCollection(P.N4, [model])
     detector = siren.detector.DetectorModel()
     process = inj.PrimaryInjectionProcess(P.N4, collection)
@@ -201,7 +201,7 @@ def test_native_archives_retain_opt_in_mode(tmp_path):
 
 @pytest.mark.parametrize("depth", [0.5, 50.0])
 @pytest.mark.parametrize("full", [False, True])
-def test_selected_propagated_channel_uses_full_lifetime(tmp_path, depth, full):
+def test_generated_signature_uses_full_lifetime(tmp_path, depth, full):
     generator, weighter = setup(tmp_path, depth, full, branch=0.2, n=32, selected=True)
     events = [generator.GenerateEvent() for _ in range(32)]
     expected = 0.2 * -math.expm1(-0.2 * depth) / 32

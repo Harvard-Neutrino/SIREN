@@ -1,4 +1,4 @@
-"""Selection changes the proposal; inclusive widths still set physical rates."""
+"""The signature selection changes generation only; the weight keeps the physical rates."""
 
 import math
 import pickle
@@ -12,7 +12,7 @@ from siren.math import Vector3D
 P = dc.Particle.ParticleType
 
 
-def channel(daughters, partial, total):
+def two_body_decay(daughters, partial, total):
     signature = dc.InteractionSignature()
     signature.primary_type = P.N4
     signature.target_type = P.Decay
@@ -23,8 +23,8 @@ def channel(daughters, partial, total):
 def setup(models, selected=None, n=32, energy=2.0, mixture=False):
     detector = siren.detector.DetectorModel()
     collection = xs.InteractionCollection(P.N4, models)
-    collection.SetDecayChannels(selected)
     process = inj.PrimaryInjectionProcess(P.N4, collection)
+    process.SetGeneratedSignatures(selected)
     process.weighting_mode = inj.VertexWeightingMode.Fixed()
     process.distributions = [
         dist.PrimaryMass(1.0),
@@ -56,9 +56,9 @@ def setup(models, selected=None, n=32, energy=2.0, mixture=False):
 @pytest.mark.parametrize("energy", [1.0, 2.0])
 @pytest.mark.parametrize("width", [1e-16, 1e-280])
 @pytest.mark.parametrize("mixture", [False, True])
-def test_selected_channel_keeps_parent_lifetime_and_branch(energy, width, mixture):
-    a = channel([P.NuMu, P.Gamma], 0.2 * width, width)
-    b = channel([P.NuE, P.Gamma], 0.3 * width, width)
+def test_generated_signature_keeps_parent_lifetime_and_branch(energy, width, mixture):
+    a = two_body_decay([P.NuMu, P.Gamma], 0.2 * width, width)
+    b = two_body_decay([P.NuE, P.Gamma], 0.3 * width, width)
     signature = a.GetPossibleSignatures()[0]
     generator, weighter, collection = setup(
         [a, b], [signature], energy=energy, mixture=mixture
@@ -83,9 +83,9 @@ def test_selected_channel_keeps_parent_lifetime_and_branch(energy, width, mixtur
         assert per_process.GenerationProbability(datum) == 0.0
 
 
-def test_unrestricted_generation_conditions_on_all_modeled_channels():
-    a = channel([P.NuMu, P.Gamma], 0.2e-16, 1e-16)
-    b = channel([P.NuE, P.Gamma], 0.3e-16, 1e-16)
+def test_unrestricted_generation_conditions_on_all_modeled_signatures():
+    a = two_body_decay([P.NuMu, P.Gamma], 0.2e-16, 1e-16)
+    b = two_body_decay([P.NuE, P.Gamma], 0.3e-16, 1e-16)
     generator, weighter, _ = setup([a, b], n=256)
     events = [generator.GenerateEvent() for _ in range(256)]
     seen = {tuple(event.tree[0].record.signature.secondary_types) for event in events}
@@ -95,23 +95,116 @@ def test_unrestricted_generation_conditions_on_all_modeled_channels():
 
 
 def test_selection_updates_validate_before_replacing_live_state():
-    model = channel([P.NuMu, P.Gamma], 1e-16, 1e-16)
+    model = two_body_decay([P.NuMu, P.Gamma], 1e-16, 1e-16)
     signature = model.GetPossibleSignatures()[0]
-    _, _, collection = setup([model], [signature])
-    foreign = channel([P.NuE, P.Gamma], 1e-16, 1e-16).GetPossibleSignatures()[0]
+    generator, _, _ = setup([model], [signature])
+    process = generator.GetPrimaryProcess()
+    foreign = two_body_decay([P.NuE, P.Gamma], 1e-16, 1e-16).GetPossibleSignatures()[0]
     for invalid in ([], [signature, signature], [foreign]):
-        with pytest.raises(RuntimeError, match="decay_channels"):
-            collection.SetDecayChannels(invalid)
-        assert collection.GetDecayChannels() == [signature]
-    collection.SetDecayChannels(None)
-    assert not collection.HasDecayChannels()
+        with pytest.raises(RuntimeError, match="signature"):
+            process.SetGeneratedSignatures(invalid)
+        assert process.GetGeneratedSignatures() == [signature]
+    for invalid in ([signature, signature], [foreign], [signature]):
+        # The last list would leave no signature to generate.
+        with pytest.raises(RuntimeError, match="signature"):
+            process.SetSkippedSignatures(invalid)
+        assert process.GetSkippedSignatures() == []
+    process.SetGeneratedSignatures(None)
+    assert process.GetGeneratedSignatures() is None
+    assert process.GeneratesSignature(signature)
 
 
-def test_selected_native_archive_and_pickle_continue(tmp_path):
+def test_skipped_signature_is_not_generated_and_weight_keeps_branch():
+    a = two_body_decay([P.NuMu, P.Gamma], 0.2e-16, 1e-16)
+    b = two_body_decay([P.NuE, P.Gamma], 0.3e-16, 1e-16)
+    c = two_body_decay([P.NuTau, P.Gamma], 0.1e-16, 1e-16)
+    sig = [m.GetPossibleSignatures()[0] for m in (a, b, c)]
+    generator, weighter, _ = setup([a, b, c], n=256)
+    process = generator.GetPrimaryProcess()
+    process.SetSkippedSignatures([sig[1]])
+    assert [process.GeneratesSignature(s) for s in sig] == [True, False, True]
+    events = [generator.GenerateEvent() for _ in range(256)]
+    seen = {tuple(e.tree[0].record.signature.secondary_types) for e in events}
+    assert seen == {(P.NuMu, P.Gamma), (P.NuTau, P.Gamma)}
+    # The two generated branches together carry 0.3 of the parent width.
+    for event in events:
+        assert weighter.EventWeight(event) == pytest.approx(0.3 / 256, rel=2e-12, abs=0)
+    assert sum(weighter.EventWeight(e) for e in events) == pytest.approx(0.3, rel=1e-10)
+
+    # A signature in both lists is rejected, and the lists are kept.
+    with pytest.raises(RuntimeError, match="both"):
+        process.SetGeneratedSignatures([sig[0], sig[1]])
+    assert process.GetGeneratedSignatures() is None
+    # The two lists together: generate the first, skip the third.
+    process.SetSkippedSignatures([sig[2]])
+    process.SetGeneratedSignatures([sig[0]])
+    assert [process.GeneratesSignature(s) for s in sig] == [True, False, False]
+    generator.ResetInjectedEvents()
+    events = [generator.GenerateEvent() for _ in range(8)]
+    for event in events:
+        assert event.tree[0].record.signature == sig[0]
+        assert weighter.EventWeight(event) == pytest.approx(0.2 / 8, rel=2e-12, abs=0)
+
+
+def test_selection_applies_to_scattering(tmp_path):
+    # A parent that can scatter on argon or decay. Skipping the decay makes
+    # every event a scatter; the weight keeps the physical share of scattering.
+    materials = tmp_path / "materials.dat"
+    densities = tmp_path / "densities.dat"
+    materials.write_text("ARGON 1\n1000180400 1\n")
+    densities.write_text(
+        "object sphere 0 0 0 0 0 0 100 active ARGON constant 1.4\ndetector 0 0 0\n"
+    )
+    detector = siren.detector.DetectorModel()
+    detector.LoadMaterialModel(str(materials))
+    detector.LoadDetectorModel(str(densities))
+    argon = P.Ar40Nucleus
+    sigma = 1e-24  # cm^2
+    width = 1e-16  # GeV
+    mass, energy = 1.0, 2.0
+    scatter = xs.TrivialCrossSection(sigma, [P.N4], [argon])
+    decay = two_body_decay([P.NuMu, P.Gamma], width, width)
+    collection = xs.InteractionCollection(P.N4, [scatter], [decay])
+    process = inj.PrimaryInjectionProcess(P.N4, collection)
+    process.weighting_mode = inj.VertexWeightingMode.Fixed()
+    process.distributions = [
+        dist.PrimaryMass(mass),
+        dist.Monoenergetic(energy),
+        dist.PrimaryNeutrinoHelicityDistribution(),
+        dist.FixedDirection(Vector3D(0, 0, 1)),
+        dist.SphereVolumePositionDistribution(siren.geometry.Sphere(1.0, 0.0)),
+    ]
+    process.SetSkippedSignatures(decay.GetPossibleSignatures())
+    physical = inj.PhysicalProcess(P.N4, collection)
+    physical.weighting_mode = process.weighting_mode
+    physical.distributions = process.distributions
+    generator = inj._Injector(16, detector, process, utilities.SIREN_random(5))
+    weighter = inj._Weighter([generator], detector, physical)
+    events = [generator.GenerateEvent() for _ in range(16)]
+
+    density = detector.GetParticleDensity(
+        siren.detector.DetectorPosition(Vector3D()), argon)  # 1/cm^3
+    scatter_rate = density * sigma  # 1/cm
+    momentum = math.sqrt(energy**2 - mass**2)
+    decay_rate = width * mass / momentum / 1.973e-14  # 1/cm, hbar*c in GeV cm
+    expected = scatter_rate / (scatter_rate + decay_rate) / 16
+    for event in events:
+        assert event.tree[0].record.signature.target_type == argon
+        assert weighter.EventWeight(event) == pytest.approx(expected, rel=1e-9, abs=0)
+
+
+def test_physical_collection_is_not_changed_by_the_selection():
+    a = two_body_decay([P.NuMu, P.Gamma], 0.2e-16, 1e-16)
+    b = two_body_decay([P.NuE, P.Gamma], 0.3e-16, 1e-16)
+    generator, _, collection = setup([a, b], a.GetPossibleSignatures())
+    assert collection == xs.InteractionCollection(P.N4, [a, b])
+
+
+def test_selection_survives_archive_and_pickle(tmp_path):
     from test_phase_space import record_state
 
-    a = channel([P.NuMu, P.Gamma], 0.2e-16, 1e-16)
-    b = channel([P.NuE, P.Gamma], 0.3e-16, 1e-16)
+    a = two_body_decay([P.NuMu, P.Gamma], 0.2e-16, 1e-16)
+    b = two_body_decay([P.NuE, P.Gamma], 0.3e-16, 1e-16)
     signature = a.GetPossibleSignatures()[0]
     generator, weighter, _ = setup([a, b], [signature], mixture=True)
     for _ in range(3):
@@ -133,7 +226,8 @@ def test_selected_native_archive_and_pickle_continue(tmp_path):
         assert loaded_weighter.EventWeight(original) == pytest.approx(
             0.2 / 3, rel=2e-12, abs=0
         )
-    assert restored.GetPrimaryProcess().interactions.GetDecayChannels() == [signature]
+    assert restored.GetPrimaryProcess().GetGeneratedSignatures() == [signature]
+    assert copied.GetPrimaryProcess().GetGeneratedSignatures() == [signature]
 
 
 class WidthOverride(xs.Decay):
@@ -195,9 +289,9 @@ class WidthOverride(xs.Decay):
 @pytest.mark.parametrize("bad", [-1.0, math.inf, math.nan])
 @pytest.mark.parametrize("field", ["partial", "owned"])
 @pytest.mark.parametrize("selected", [False, True])
-def test_invalid_width_is_visible_even_for_unselected_channel(bad, field, selected):
-    a = channel([P.NuMu, P.Gamma], 0.2e-16, 1e-16)
-    b = WidthOverride(channel([P.NuE, P.Gamma], 0.3e-16, 1e-16), **{field: bad})
+def test_invalid_width_is_visible_even_for_a_signature_not_generated(bad, field, selected):
+    a = two_body_decay([P.NuMu, P.Gamma], 0.2e-16, 1e-16)
+    b = WidthOverride(two_body_decay([P.NuE, P.Gamma], 0.3e-16, 1e-16), **{field: bad})
     selected_model = b if selected else a
     generator, _, _ = setup([a, b], selected_model.GetPossibleSignatures())
     with pytest.raises(RuntimeError, match="finite|nonnegative|width"):
@@ -205,8 +299,8 @@ def test_invalid_width_is_visible_even_for_unselected_channel(bad, field, select
 
 
 def test_python_parent_width_and_legacy_owned_width_share_one_lifetime():
-    a = WidthOverride(channel([P.NuMu, P.Gamma], 0.1e-16, 1e-16), parent=1e-16)
-    b = WidthOverride(channel([P.NuE, P.Gamma], 0.9e-16, 1e-16))
+    a = WidthOverride(two_body_decay([P.NuMu, P.Gamma], 0.1e-16, 1e-16), parent=1e-16)
+    b = WidthOverride(two_body_decay([P.NuE, P.Gamma], 0.9e-16, 1e-16))
     generator, weighter, collection = setup([a, b], a.GetPossibleSignatures())
     events = [generator.GenerateEvent() for _ in range(32)]
     assert collection.ParentDecayWidth(events[0].tree[0].record) == 1e-16
@@ -235,17 +329,8 @@ def test_legacy_moving_fixed_process_does_not_query_unrequested_lifetime():
         def TotalDecayWidthAllFinalStates(self, record):
             raise AssertionError("No lifetime was requested")
 
-    model = LegacyDecay(channel([P.NuMu, P.Gamma], 1e-16, 1e-16))
+    model = LegacyDecay(two_body_decay([P.NuMu, P.Gamma], 1e-16, 1e-16))
     generator, weighter, _ = setup([model])
     events = [generator.GenerateEvent() for _ in range(32)]
     for event in events:
         assert weighter.EventWeight(event) == pytest.approx(1 / 32, rel=2e-12, abs=0)
-
-
-def test_rejected_parent_change_preserves_process_and_collection():
-    model = channel([P.NuMu, P.Gamma], 1e-16, 1e-16)
-    generator, _, collection = setup([model], model.GetPossibleSignatures())
-    process = generator.GetPrimaryProcess()
-    with pytest.raises(RuntimeError, match="decay_channels"):
-        process.primary_type = P.Pi0
-    assert process.primary_type == collection.GetPrimaryType() == P.N4

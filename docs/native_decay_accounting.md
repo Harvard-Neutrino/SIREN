@@ -1,11 +1,11 @@
 # Native decay accounting
 
-Decay selection, physical branching fractions and propagation lifetime are
-separate inputs. These interfaces extend the [final-state proposals](final_state_proposals.md).
+The choice of generated signatures, the physical branching fractions and the
+propagation lifetime are separate inputs. These interfaces extend the [final-state proposals](final_state_proposals.md).
 Model amplitudes, widths and particle masses remain the responsibility of the
-physics model; SIREN does not infer missing channels or their rates.
+physics model; SIREN does not infer missing decay signatures or their rates.
 
-## Widths and channel selection
+## Widths and the choice of generated signatures
 
 `IsotropicTwoBodyDecay(signature, partial_width, parent_width=None, masses=None, helicities=None)`
 is a decay model for one two-body signature whose widths are known numbers.
@@ -24,15 +24,19 @@ importance proposal belongs on the injection process through
 - `InteractionCollection.TotalDecayWidthAllFinalStates` returns the parent
   width when explicitly declared. Legacy models can leave `ParentDecayWidth`
   at zero and retain the sum-of-owned-widths contract.
-- `SetDecayChannels([signature, ...])` limits generated decays. It retains every
-  model for lifetime and physical weighting. `None` restores all signatures;
-  empty, duplicate and unavailable selections are rejected before replacement.
+- `InjectionProcess.SetGeneratedSignatures([signature, ...])` makes the
+  injector generate only these signatures; `None` restores all.
+  `InjectionProcess.SetSkippedSignatures([signature, ...])` makes it leave
+  these out; an empty list skips none. Both apply to decays and to scattering. The lifetime, the interaction length and the physical weight
+  still use every model. A list with a duplicate, a list that names a signature
+  no model of the process has, a signature in both lists, and lists that leave
+  nothing to generate are rejected, and the previous choice is kept.
 
-For a selected two-body decay with an isotropic physical law, generation is
-conditioned on the selection. Its physical weight retains the partial/parent
+For a generated two-body decay with an isotropic physical law, generation is
+conditioned on the choice. Its physical weight retains the partial/parent
 branching fraction. This also holds for `Fixed()` vertices and parents at rest.
 At-rest pure decays use scaled width ratios; material scattering requires
-nonzero momentum. Negative or nonfinite selected and unselected widths fail.
+nonzero momentum. A negative or nonfinite width fails, also for a signature that is not generated.
 
 The following executable example has a 20% generated branch, another 30%
 modeled branch and a 50% unmodeled remainder. It checks accounting, without
@@ -58,10 +62,10 @@ other_signature.target_type = P.Decay
 other_signature.secondary_types = [P.NuE, P.Gamma]
 other = inj.IsotropicTwoBodyDecay(other_signature, 0.3 * parent_width, parent_width)
 collection = xs.InteractionCollection(P.N4, [selected, other])
-collection.SetDecayChannels([signature])
 
 detector = siren.detector.DetectorModel()
 process = inj.PrimaryInjectionProcess(P.N4, collection)
+process.SetGeneratedSignatures([signature])
 process.weighting_mode = inj.VertexWeightingMode.Fixed()
 process.distributions = [
     dist.PrimaryMass(1.0), dist.Monoenergetic(2.0),
@@ -128,13 +132,13 @@ support. Such extreme products require additional numerical diagnostics.
 The public `SignatureAndFinalStateProbability`,
 `SignatureAndFinalStateProbabilityWithProposal` and `SignatureProbability`
 functions describe physical, unconditioned probabilities. They do not apply the
-generation-only decay selection; use the process weighter for that density.
+choice of generated signatures; use the process weighter for that density.
 
 ## Persistence and compatibility
 
-`InteractionCollection` version 1 stores selection; version 0 loads unrestricted.
+`InjectionProcess` version 1 stores the generated and skipped signatures; version 0 loads with all signatures generated.
 `VertexWeightingMode` versions 1 and 3 store survival; versions 0 and 2 load with it off.
 `IsotropicTwoBodyDecay` begins at version 0. `Injector` and `PhysicalProcess` retain
-U02's version 1. Native binary archives and pickle preserve channels, modes,
+U02's version 1. Native binary archives and pickle preserve the generated signatures, modes,
 RNG continuation and weights. The public Vertex/Simulation compiler and its configuration
 persistence will be added in U04/U05; this slice uses direct native bindings.
