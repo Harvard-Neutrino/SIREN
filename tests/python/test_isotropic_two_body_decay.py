@@ -7,12 +7,12 @@ import pytest
 import siren
 
 
-def decay(partial=2e-9, total=8e-9):
+def decay(partial=2e-9, parent_width=8e-9):
     signature = siren.dataclasses.InteractionSignature()
     signature.primary_type = siren.dataclasses.Particle.ParticleType.Pi0
     signature.target_type = siren.dataclasses.Particle.ParticleType.Decay
     signature.secondary_types = [siren.dataclasses.Particle.ParticleType.Gamma] * 2
-    return siren.injection.IsotropicTwoBodyDecay(signature, partial, total)
+    return siren.injection.IsotropicTwoBodyDecay(signature, partial, parent_width)
 
 
 def test_density_widths_sample_and_pickle():
@@ -43,11 +43,11 @@ def test_density_widths_sample_and_pickle():
 
 
 @pytest.mark.parametrize(
-    "partial,total", [(0.0, 1.0), (-1.0, 2.0), (2.0, 1.0), (1.0, math.inf)]
+    "partial,parent_width", [(0.0, 1.0), (-1.0, 2.0), (2.0, 1.0), (1.0, math.inf)]
 )
-def test_invalid_widths_rejected(partial, total):
+def test_invalid_widths_rejected(partial, parent_width):
     with pytest.raises(ValueError):
-        decay(partial, total)
+        decay(partial, parent_width)
 
 
 def test_defaults_and_explicit_masses_and_helicities():
@@ -161,13 +161,13 @@ def test_shared_parent_width_once_and_conflicting_declarations():
     bad = siren.interactions.InteractionCollection(
         siren.dataclasses.Particle.ParticleType.Pi0, [a, decay(0.1e-16, 2e-16)]
     )
-    with pytest.raises(ValueError, match="Conflicting"):
-        bad.TotalDecayWidthAllFinalStates(r)
+    with pytest.raises(siren.utilities.ConfigurationError, match="different parent widths"):
+        bad.CheckDecayWidths(r)
     bad = siren.interactions.InteractionCollection(
         siren.dataclasses.Particle.ParticleType.Pi0, [a, a]
     )
-    with pytest.raises(ValueError, match="exceed"):
-        bad.TotalDecayWidthAllFinalStates(r)
+    with pytest.raises(siren.utilities.ConfigurationError, match="exceed the declared parent width"):
+        bad.CheckDecayWidths(r)
 
 
 @pytest.mark.parametrize("propagated", [False, True])

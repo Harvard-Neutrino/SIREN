@@ -61,7 +61,15 @@ public:
     std::set<siren::dataclasses::ParticleType> const & TargetTypes() const {
         return target_types;
     };
+    // Inclusive width [GeV] that the decay models declare for the record's
+    // parent; zero if none declares one. CheckDecayWidths checks it.
     double ParentDecayWidth(siren::dataclasses::InteractionRecord const & record) const;
+    // Checks the decay widths [GeV] of the models for the record's parent and
+    // throws a ConfigurationError that gives the value concerned: every
+    // declared parent width, every model's width summed over its final states
+    // and every signature's width is finite and nonnegative; the declared
+    // parent widths agree; and the modeled widths do not exceed the parent width.
+    void CheckDecayWidths(siren::dataclasses::InteractionRecord const & record) const;
     double TotalDecayWidthAllFinalStates(siren::dataclasses::InteractionRecord const & record) const;
     double TotalDecayLengthAllFinalStates(siren::dataclasses::InteractionRecord const & record) const;
     siren::dataclasses::ParticleType GetPrimaryType() const;

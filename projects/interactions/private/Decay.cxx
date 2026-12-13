@@ -1,9 +1,7 @@
 #include "SIREN/interactions/Decay.h"
 
 #include <array>                                           // for array
-
-#include <rk/rk.hh>                                        // for P4
-#include <rk/geom3.hh>                                     // for Vector3
+#include <cmath>                                           // for hypot
 
 #include "SIREN/dataclasses/InteractionRecord.h"
 #include "SIREN/dataclasses/ParticleMasses.h"
@@ -22,20 +20,18 @@ bool Decay::operator==(Decay const & other) const {
         return this->equal(other);
 }
 
+double DecayLength(double width, dataclasses::InteractionRecord const & record) {
+    std::array<double, 4> const & p = record.primary_momentum;
+    return std::hypot(p[1], p[2], p[3]) / record.primary_mass
+        * siren::utilities::Constants::hbarc / width;
+}
+
 double Decay::TotalDecayLengthAllFinalStates(dataclasses::InteractionRecord const & interaction) const {
-    double tau = 1./TotalDecayWidthAllFinalStates(interaction); // in inverse GeV
-    std::array<double, 4> const & p4 = interaction.primary_momentum;
-    double const & mass = interaction.primary_mass;
-    rk::P4 p1(geom3::Vector3(p4[1], p4[2], p4[3]), mass);
-    return p1.beta() * p1.gamma() * tau * siren::utilities::Constants::hbarc;
+    return DecayLength(TotalDecayWidthAllFinalStates(interaction), interaction);
 }
 
 double Decay::TotalDecayLength(dataclasses::InteractionRecord const & interaction) const {
-    double tau = 1./TotalDecayWidth(interaction); // in inverse GeV
-    std::array<double, 4> const & p4 = interaction.primary_momentum;
-    double const & mass = interaction.primary_mass;
-    rk::P4 p1(geom3::Vector3(p4[1], p4[2], p4[3]), mass);
-    return p1.beta() * p1.gamma() * tau * siren::utilities::Constants::hbarc;
+    return DecayLength(TotalDecayWidth(interaction), interaction);
 }
 
 double Decay::SampleDecayTime(dataclasses::CrossSectionDistributionRecord const & record, std::shared_ptr<siren::utilities::SIREN_random> random) const {

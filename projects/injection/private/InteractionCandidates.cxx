@@ -105,42 +105,23 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
         && record.primary_momentum[2] == 0.0
         && record.primary_momentum[3] == 0.0;
     // The widths are checked where their values enter directly: for a parent
-    // at rest, and when a model declares the inclusive width of the parent.
-    bool validate_widths = at_rest;
-    for (auto const & decay : interactions->GetDecays())
-        validate_widths = validate_widths || decay->ParentDecayWidth(record) > 0;
-    auto check_width = [](double width) {
-        if(!std::isfinite(width) || width < 0)
-            throw siren::utilities::ConfigurationError("Decay widths must be finite and nonnegative");
-    };
-    if (interactions->HasDecays()) {
-        double total_width = 0;
-        for (auto const & decay : interactions->GetDecays()) {
-            if(validate_widths) {
-                double width = decay->TotalDecayWidthAllFinalStates(record);
-                check_width(width);
-                total_width += width;
-                check_width(total_width);
-            }
-            for (auto const & signature :
-                 decay->GetPossibleSignaturesFromParent(
-                     record.signature.primary_type)) {
-                candidate_record.signature = signature;
-                double width = 0;
-                if(validate_widths) {
-                    width = decay->TotalDecayWidth(candidate_record);
-                    check_width(width);
-                }
-                if(generation && !generation->GeneratesSignature(signature)) continue;
-                has_material_or_decay = true;
-                candidates.push_back(InteractionCandidate{
-                    signature,
-                    0.0,  // a decay has no target
-                    at_rest ? width
-                        : 1.0 / (decay->TotalDecayLength(candidate_record)
-                           / siren::utilities::Constants::cm),
-                    decay});
-            }
+    // at rest, and when the models declare a parent width.
+    if (at_rest || interactions->ParentDecayWidth(record) != 0)
+        interactions->CheckDecayWidths(record);
+    for (auto const & decay : interactions->GetDecays()) {
+        for (auto const & signature :
+             decay->GetPossibleSignaturesFromParent(
+                 record.signature.primary_type)) {
+            if(generation && !generation->GeneratesSignature(signature)) continue;
+            candidate_record.signature = signature;
+            has_material_or_decay = true;
+            candidates.push_back(InteractionCandidate{
+                signature,
+                0.0,  // a decay has no target
+                at_rest ? decay->TotalDecayWidth(candidate_record)
+                    : 1.0 / (decay->TotalDecayLength(candidate_record)
+                       / siren::utilities::Constants::cm),
+                decay});
         }
     }
 

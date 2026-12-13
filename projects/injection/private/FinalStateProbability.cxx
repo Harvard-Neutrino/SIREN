@@ -39,38 +39,38 @@ PhaseSpaceConvention ModelConvention(
     return CommonConvention(declared);
 }
 
-double ModeledBranchFraction(
+// Returns the fraction of the parent's total interaction density that the
+// models describe. `total` is the summed interaction density of the candidates
+// [1/cm; no unit at rest] and `parent_width` the declared parent width [GeV].
+// With Gamma_b the width of modeled signature b [GeV], m the parent mass and p
+// its momentum:
+//     decays only:      sum_b Gamma_b / Gamma_parent
+//     with scattering:  total / (total + (Gamma_parent - sum_b Gamma_b) m / (p hbar c))
+// Without scattering the two agree, because total is then sum_b Gamma_b m / (p hbar c).
+// The widths were checked when the candidates were enumerated.
+double ModeledFraction(
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record, double parent_width,
     std::vector<detail::InteractionCandidate> const & candidates, double total)
 {
-    double modeled_width = 0;
+    double modeled_width = 0;  // [GeV]
     auto candidate_record = record;
     for (auto const & candidate : candidates) {
         auto decay = std::dynamic_pointer_cast<siren::interactions::Decay>(candidate.interaction);
         if (!decay) continue;
         candidate_record.signature = candidate.signature;
-        double width = decay->TotalDecayWidth(candidate_record);
-        if (!std::isfinite(width) || width < 0)
-            throw siren::utilities::WeightCalculationError("Invalid modeled decay width");
-        modeled_width += width;
+        modeled_width += decay->TotalDecayWidth(candidate_record);
     }
-    if (modeled_width > parent_width*(1+1e-12))
-        throw siren::utilities::WeightCalculationError("Modeled decay widths exceed parent width");
-    double missing_width = std::max(0.0, parent_width-modeled_width);
+    double missing_width = std::max(0.0, parent_width-modeled_width);  // [GeV]
     if (missing_width == 0) return 1.0;
-    // With no material competition the common boost cancels exactly, including
-    // the stationary limit. This also avoids subtracting tiny rare branches.
+    // The first formula needs no subtraction and holds also for a parent at rest.
     if (!interactions->HasCrossSections()) return modeled_width / parent_width;
-    auto const & p = record.primary_momentum;
-    double momentum = std::hypot(p[1],p[2],p[3]);
-    if (momentum == 0) return modeled_width / parent_width;
-    double missing_rate = missing_width * record.primary_mass / momentum
-        * siren::utilities::Constants::cm / siren::utilities::Constants::hbarc;
-    double probability = total / (total+missing_rate);
-    if (!std::isfinite(probability))
-        throw siren::utilities::WeightCalculationError("Nonfinite modeled interaction probability");
-    return probability;
+    double missing_density = 1.0 / (siren::interactions::DecayLength(missing_width, record)
+                                    / siren::utilities::Constants::cm);  // [1/cm]
+    double modeled_fraction = total / (total+missing_density);
+    if (!std::isfinite(modeled_fraction))
+        throw siren::utilities::WeightCalculationError("The modeled fraction of the interaction density is not finite");
+    return modeled_fraction;
 }
 
 // Returns P(signature) * p(final state | signature) in `convention`. p is the
@@ -79,7 +79,7 @@ double ModeledBranchFraction(
 // If generation is not null, this is the generation side: only the signatures
 // that this injection process generates are candidates. If it is null, this is
 // the physical side: all signatures are candidates, and a declared parent
-// width multiplies the factor by the modeled branch fraction.
+// width multiplies the factor by the modeled fraction.
 double FinalStateFactor(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
@@ -118,17 +118,18 @@ double FinalStateFactor(
     }
     if (generation && !std::isfinite(total))
         throw siren::utilities::WeightCalculationError("The summed interaction density of the generated signatures is not finite");
-    double branch_fraction = 1.0;
+    double modeled_fraction = 1.0;
     double parent_width = generation ? 0.0 : interactions->ParentDecayWidth(record);
     if (parent_width > 0.0) {
         if (!(total > 0.0) || !std::isfinite(total))
-            throw siren::utilities::WeightCalculationError("Invalid modeled interaction rate");
-        branch_fraction = ModeledBranchFraction(interactions, record, parent_width, candidates, total);
+            throw siren::utilities::WeightCalculationError(
+                "The summed interaction density of the modeled signatures is zero or not finite");
+        modeled_fraction = ModeledFraction(interactions, record, parent_width, candidates, total);
     }
     if (total == 0) return 0.0;
-    if (!proposal) return branch_fraction * weighted / total;
+    if (!proposal) return modeled_fraction * weighted / total;
     if (matching == 0) return 0.0;
-    return branch_fraction * (matching * proposal->DensityIn(detector_model, record, convention)) / total;
+    return modeled_fraction * (matching * proposal->DensityIn(detector_model, record, convention)) / total;
 }
 
 } // anonymous namespace
@@ -148,11 +149,11 @@ double SignatureProbability(
             matching += candidate.interaction_density;
     }
     if (total == 0) return 0.0;
-    double branch_fraction = 1.0;
+    double modeled_fraction = 1.0;
     double parent_width = interactions->ParentDecayWidth(record);
     if (parent_width > 0.0)
-        branch_fraction = ModeledBranchFraction(interactions, record, parent_width, candidates, total);
-    return branch_fraction * matching / total;
+        modeled_fraction = ModeledFraction(interactions, record, parent_width, candidates, total);
+    return modeled_fraction * matching / total;
 }
 
 double SignatureAndFinalStateProbability(

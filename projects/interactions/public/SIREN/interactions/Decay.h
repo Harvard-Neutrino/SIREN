@@ -36,9 +36,10 @@ public:
     virtual ~Decay() {};
     bool operator==(Decay const & other) const;
     virtual bool equal(Decay const & other) const = 0;
-    // Optional whole-parent lifetime width. Zero keeps the legacy additive
-    // contract; positive declarations in one collection must agree. Owned
-    // partial widths remain additive through TotalDecayWidthAllFinalStates.
+    // Optional inclusive width of the parent. Zero: not declared, and the
+    // lifetime is the sum of the models' widths. Positive declarations in one
+    // collection must agree. The modeled widths remain additive through
+    // TotalDecayWidthAllFinalStates.
     virtual double ParentDecayWidth(dataclasses::InteractionRecord const &) const { return 0; }
     virtual double TotalDecayWidthAllFinalStates(dataclasses::InteractionRecord const &) const = 0;
     virtual double TotalDecayWidth(siren::dataclasses::ParticleType primary) const = 0;
@@ -67,6 +68,12 @@ public:
     void load(Archive & archive, std::uint32_t const version) {};
 
 }; // class Decay
+
+// Mean decay length [m] of a parent with total width `width` [GeV], and the
+// momentum p [GeV] and mass m [GeV] of the record's primary:
+//     (|p| / m) hbar c / width.
+// The mass must be positive.
+double DecayLength(double width, siren::dataclasses::InteractionRecord const & record);
 
 } // namespace interactions
 } // namespace siren

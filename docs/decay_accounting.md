@@ -69,8 +69,9 @@ A parent at rest has no decay length. SIREN then compares the widths directly,
 so the branching fraction is the same as above. A parent at rest cannot
 scatter, and SIREN raises an error if the collection has a cross section.
 
-A width that is negative or not finite raises an error. This holds also for a
-signature that is not generated.
+For a parent at rest, and for a parent with a declared parent width, SIREN
+checks every width at each vertex. A width that is negative or not finite then
+raises an error. This holds also for a signature that is not generated.
 
 ## A decay model from two numbers
 

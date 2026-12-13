@@ -12,12 +12,12 @@ from siren.math import Vector3D
 P = dc.Particle.ParticleType
 
 
-def two_body_decay(daughters, partial, total):
+def two_body_decay(daughters, partial, parent_width):
     signature = dc.InteractionSignature()
     signature.primary_type = P.N4
     signature.target_type = P.Decay
     signature.secondary_types = daughters
-    return inj.IsotropicTwoBodyDecay(signature, partial, total)
+    return inj.IsotropicTwoBodyDecay(signature, partial, parent_width)
 
 
 def setup(models, selected=None, n=32, energy=2.0, mixture=False):
@@ -234,12 +234,12 @@ def test_selection_survives_archive_and_pickle(tmp_path):
 
 
 class WidthOverride(xs.Decay):
-    def __init__(self, model, partial=None, owned=None, parent=0.0):
+    def __init__(self, model, partial=None, modeled=None, parent=0.0):
         super().__init__()
-        self.model, self.partial, self.owned, self.parent = (
+        self.model, self.partial, self.modeled, self.parent = (
             model,
             partial,
-            owned,
+            modeled,
             parent,
         )
 
@@ -251,8 +251,8 @@ class WidthOverride(xs.Decay):
     def TotalDecayWidthAllFinalStates(self, record):
         return (
             self.model.TotalDecayWidthAllFinalStates(record)
-            if self.owned is None
-            else self.owned
+            if self.modeled is None
+            else self.modeled
         )
 
     def ParentDecayWidth(self, record):
@@ -290,7 +290,7 @@ class WidthOverride(xs.Decay):
 
 
 @pytest.mark.parametrize("bad", [-1.0, math.inf, math.nan])
-@pytest.mark.parametrize("field", ["partial", "owned"])
+@pytest.mark.parametrize("field", ["partial", "modeled"])
 @pytest.mark.parametrize("selected", [False, True])
 def test_invalid_width_is_visible_even_for_a_signature_not_generated(bad, field, selected):
     a = two_body_decay([P.NuMu, P.Gamma], 0.2e-16, 1e-16)
