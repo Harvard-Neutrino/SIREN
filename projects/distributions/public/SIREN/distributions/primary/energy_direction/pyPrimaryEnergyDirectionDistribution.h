@@ -3,7 +3,7 @@
 #define SIREN_pyPrimaryEnergyDirectionDistribution_H
 
 #include <memory>
-#include <set>                                 // for shared_ptr
+#include <set>                                 // for set
 #include <string>                                 // for string
 #include <utility>                                // for pair
 #include <vector>                                 // for vector

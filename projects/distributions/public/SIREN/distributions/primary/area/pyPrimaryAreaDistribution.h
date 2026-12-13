@@ -3,7 +3,7 @@
 #define SIREN_pyPrimaryAreaDistribution_H
 
 #include <memory>
-#include <set>                                 // for shared_ptr
+#include <set>                                 // for set
 #include <string>                                 // for string
 #include <vector>                                 // for vector
 #include <cstdint>                                // for uint32_t

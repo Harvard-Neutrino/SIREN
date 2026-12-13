@@ -145,10 +145,6 @@ double PrimaryPhysicalVertexDistribution::GenerationProbability(std::shared_ptr<
 
 PrimaryPhysicalVertexDistribution::PrimaryPhysicalVertexDistribution() {}
 
-std::set<DistributionVariable> PrimaryPhysicalVertexDistribution::ProvidedVariables() const {
-    return {DistributionVariable::InteractionVertex};
-}
-
 std::string PrimaryPhysicalVertexDistribution::Name() const {
     return "PrimaryPhysicalVertexDistribution";
 }

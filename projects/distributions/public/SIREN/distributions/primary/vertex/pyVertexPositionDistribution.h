@@ -3,7 +3,7 @@
 #define SIREN_pyVertexPositionDistribution_H
 
 #include <memory>
-#include <set>                                 // for shared_ptr
+#include <set>                                 // for set
 #include <string>                                 // for string
 #include <tuple>                                  // for tuple
 #include <vector>                                 // for vector

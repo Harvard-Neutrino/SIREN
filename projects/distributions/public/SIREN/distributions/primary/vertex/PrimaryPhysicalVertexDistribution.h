@@ -19,7 +19,6 @@
 #include <cereal/types/memory.hpp>
 
 #include "SIREN/dataclasses/InteractionTree.h"
-#include "SIREN/distributions/DistributionVariable.h"
 #include "SIREN/distributions/primary/vertex/VertexPositionDistribution.h"
 #include "SIREN/math/Vector3D.h"
 
@@ -41,7 +40,6 @@ public:
     PrimaryPhysicalVertexDistribution();
     PrimaryPhysicalVertexDistribution(const PrimaryPhysicalVertexDistribution &) = default;
 
-    virtual std::set<DistributionVariable> ProvidedVariables() const override;
     virtual std::tuple<siren::math::Vector3D, siren::math::Vector3D> SamplePosition(std::shared_ptr<siren::utilities::SIREN_random> rand, std::shared_ptr<siren::detector::DetectorModel const> detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> interactions, siren::dataclasses::PrimaryDistributionRecord & record) const override;
     virtual double GenerationProbability(std::shared_ptr<siren::detector::DetectorModel const> detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> interactions, siren::dataclasses::InteractionRecord const & record) const override;
 

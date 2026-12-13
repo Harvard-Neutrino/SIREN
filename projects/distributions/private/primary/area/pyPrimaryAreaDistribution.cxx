@@ -1,7 +1,7 @@
 #include "SIREN/distributions/primary/area/pyPrimaryAreaDistribution.h"
 
 #include <memory>
-#include <set>                                 // for shared_ptr
+#include <set>                                 // for set
 #include <string>                                 // for string
 #include <vector>                                 // for vector
 

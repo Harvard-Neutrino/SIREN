@@ -1,7 +1,7 @@
 #include "SIREN/distributions/primary/vertex/pyVertexPositionDistribution.h"
 
 #include <memory>
-#include <set>                                 // for shared_ptr
+#include <set>                                 // for set
 #include <string>                                 // for string
 #include <tuple>                                  // for tuple
 #include <vector>                                 // for vector
