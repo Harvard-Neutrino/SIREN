@@ -13,6 +13,13 @@ namespace rk {
         if (b.c_ >= 1.0 && along*par < 0.0)
         {
             // Transform E ± p_parallel separately when the boost opposes the particle.
+            // For a boost of rapidity eta along `axis`, with p_perp unchanged,
+            //     (|E| + p_par)' = exp(eta)  (|E| + p_par),
+            //     (|E| - p_par)' = exp(-eta) (|E| - p_par),
+            //     p_par' = [exp(eta) (|E| + p_par) - exp(-eta) (|E| - p_par)] / 2,
+            // where exp(eta) = gamma (1 + beta) = scale. A particle moving
+            // against the axis has a small |E| + p_par; `plus` computes it as
+            // m^2/(|E| + p) + (p/2) |p_hat + axis|^2, without cancellation.
             const geom3::Vector3 axis = b.dir_*along;
             const double p = p_.length();
             const geom3::Vector3 offset = p_/p + axis;

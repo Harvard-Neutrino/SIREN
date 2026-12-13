@@ -1,0 +1,12 @@
+Changes made in SIREN to rk version 1.7 (I. Volobouev)
+
+rk/rk.cc, P4::boost
+    For gamma >= 2 and a boost that opposes the particle's momentum, the
+    parallel momentum is computed from the light-cone components E + p_par
+    and E - p_par, which scale by exp(eta) and exp(-eta). The upstream
+    formula subtracts two nearly equal numbers there and loses the backward
+    two-body support at high boosts. The mass is taken from m() before the
+    boost in every case.
+
+rk/rk_Boost.icc, operator*(Boost, P4)
+    Calls P4::boost, so both ways of boosting use the formula above.
