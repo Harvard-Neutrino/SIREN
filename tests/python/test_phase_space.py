@@ -65,7 +65,7 @@ def test_mixture_inside_mixture_samples_and_pickles():
     assert outer.Convention() == inner.Convention()
     outer.Sample(random, None, record)
     assert outer.Density(None, record) == inner.Density(None, record)
-    assert inj.ValidateMixtureDensities(outer, random, None, record, 1) == []
+    assert inj.ProbeMixtureDensities(outer, random, None, record, 1) == []
 
     restored = pickle.loads(pickle.dumps(outer))
     assert isinstance(restored.proposals[0], inj.MixtureProposal)

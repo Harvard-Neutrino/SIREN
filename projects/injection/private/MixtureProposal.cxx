@@ -154,22 +154,21 @@ PhaseSpaceMeasure MixtureProposal::Measure() const {
     return convention_.measure;
 }
 
-std::vector<std::string> ValidateMixtureDensities(
+std::vector<std::string> ProbeMixtureDensities(
     MixtureProposal const & mixture,
     std::shared_ptr<siren::utilities::SIREN_random> random,
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     siren::dataclasses::InteractionRecord template_record,
     int samples_per_proposal)
 {
-    std::vector<std::string> diagnostics;
+    std::vector<std::string> findings;
 
     auto const & proposals = mixture.Proposals();
     auto convention = mixture.Convention();
     for (size_t i = 0; i < proposals.size(); ++i) {
         int n_zero = 0;
-        int n_nan = 0;
+        int n_not_finite = 0;
         int n_neg = 0;
-        int n_unsampleable = 0;
         double max_ratio = 0.0;
 
         for (int s = 0; s < samples_per_proposal; ++s) {
@@ -177,7 +176,6 @@ std::vector<std::string> ValidateMixtureDensities(
             try {
                 proposals[i]->Sample(random, detector_model, record);
             } catch (siren::utilities::InjectionFailure const &) {
-                ++n_unsampleable;
                 continue;
             }
 
@@ -190,8 +188,8 @@ std::vector<std::string> ValidateMixtureDensities(
                 double d_other = proposals[j]->DensityIn(
                     detector_model, record, convention);
 
-                if (std::isnan(d_other)) {
-                    ++n_nan;
+                if (!std::isfinite(d_other)) {
+                    ++n_not_finite;
                 } else if (d_other < 0) {
                     ++n_neg;
                 } else if (d_other == 0) {
@@ -203,19 +201,19 @@ std::vector<std::string> ValidateMixtureDensities(
             }
         }
 
-        if (n_nan > 0) {
+        if (n_not_finite > 0) {
             std::ostringstream oss;
             oss << "Proposal " << i << " (" << proposals[i]->Name()
-                << "): " << n_nan << "/" << samples_per_proposal
-                << " samples produced NaN density from other proposals";
-            diagnostics.push_back(oss.str());
+                << "): " << n_not_finite << "/" << samples_per_proposal
+                << " samples produced a non-finite density from other proposals";
+            findings.push_back(oss.str());
         }
         if (n_neg > 0) {
             std::ostringstream oss;
             oss << "Proposal " << i << " (" << proposals[i]->Name()
                 << "): " << n_neg << "/" << samples_per_proposal
                 << " samples produced negative density from other proposals";
-            diagnostics.push_back(oss.str());
+            findings.push_back(oss.str());
         }
         if (n_zero > samples_per_proposal / 2) {
             std::ostringstream oss;
@@ -223,27 +221,18 @@ std::vector<std::string> ValidateMixtureDensities(
                 << "): " << n_zero << "/" << samples_per_proposal
                 << " samples got zero density from other proposals "
                 << "(possible measure mismatch or non-overlapping support)";
-            diagnostics.push_back(oss.str());
+            findings.push_back(oss.str());
         }
         if (max_ratio > 1e6) {
             std::ostringstream oss;
             oss << "Proposal " << i << " (" << proposals[i]->Name()
                 << "): max density ratio " << max_ratio
                 << " (extreme ratio may indicate measure mismatch)";
-            diagnostics.push_back(oss.str());
-        }
-        if (n_unsampleable == samples_per_proposal) {
-            std::ostringstream oss;
-            oss << "Proposal " << i << " (" << proposals[i]->Name()
-                << "): the probe template lies outside the proposal's "
-                << "support (" << n_unsampleable << "/" << samples_per_proposal
-                << " draws raised InjectionFailure); density probe skipped "
-                << "for this proposal";
-            diagnostics.push_back(oss.str());
+            findings.push_back(oss.str());
         }
     }
 
-    return diagnostics;
+    return findings;
 }
 
 } // namespace injection

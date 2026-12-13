@@ -135,10 +135,11 @@ PYBIND11_MODULE(injection,m) {
     ))
     ;
 
-  m.def("ValidateMixtureDensities", &ValidateMixtureDensities,
+  m.def("ProbeMixtureDensities", &ProbeMixtureDensities,
         arg("mixture"), arg("random"), arg("detector_model"), arg("template_record"),
         arg("samples_per_proposal") = 100,
-        "Probe peer densities at points sampled by each proposal.");
+        "Evaluate each proposal's density at points drawn by the others. "
+        "Returns one message per finding; empty for a healthy mixture.");
 
   class_<Isotropic2BodyProposal, std::shared_ptr<Isotropic2BodyProposal>, FinalStateProposal>(m, "Isotropic2BodyProposal",
       "Samples a two-body decay isotropically in the parent rest frame. "

@@ -127,8 +127,13 @@ private:
     }
 };
 
-// Probe peer densities at points sampled by each proposal.
-std::vector<std::string> ValidateMixtureDensities(
+// Draws points from each proposal of the mixture and evaluates the other
+// proposals' densities there, in the mixture's convention. Each proposal
+// must cover the points the others draw. Returns one message per finding:
+// densities that are not finite, negative, mostly zero, or far below the
+// drawing proposal's (a ratio above 1e6). A healthy mixture gives an empty
+// list.
+std::vector<std::string> ProbeMixtureDensities(
     MixtureProposal const & mixture,
     std::shared_ptr<siren::utilities::SIREN_random> random,
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
