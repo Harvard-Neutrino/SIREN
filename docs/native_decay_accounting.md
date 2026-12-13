@@ -7,16 +7,20 @@ physics model; SIREN does not infer missing channels or their rates.
 
 ## Widths and channel selection
 
-`PhaseSpaceDecay(signature, masses, partial_width, total_width, physical_channel)`
-represents one decay signature. `physical_channel` is its normalized physical
-final-state law, with an explicit compatible measure. An importance proposal
-belongs on the injection process through `SetFinalStateProposal`.
+`IsotropicTwoBodyDecay(signature, partial_width, parent_width=None, masses=None, helicities=None)`
+is a decay model for one two-body signature whose widths are known numbers.
+The daughters are uniform in solid angle in the parent rest frame. An
+importance proposal belongs on the injection process through
+`SetFinalStateProposal`.
 
 - `partial_width` is this signature's width in GeV. The model's
   `TotalDecayWidthAllFinalStates` returns only its owned partial width.
-- `total_width` is the inclusive **parent** width, including omitted signatures.
-  `ParentDecayWidth` exposes it. All positive declarations in one collection
-  must agree; owned widths cannot exceed it.
+- `parent_width` is the inclusive **parent** width in GeV, including omitted
+  signatures. `ParentDecayWidth` exposes it. All positive declarations in one
+  collection must agree; owned widths cannot exceed it. If it is `None`, the
+  model declares no parent width.
+- `masses` (GeV) and `helicities` of the two daughters default to the particle
+  table and to zero.
 - `InteractionCollection.TotalDecayWidthAllFinalStates` returns the parent
   width when explicitly declared. Legacy models can leave `ParentDecayWidth`
   at zero and retain the sum-of-owned-widths contract.
@@ -47,16 +51,12 @@ signature = dc.InteractionSignature()
 signature.primary_type = P.N4
 signature.target_type = P.Decay
 signature.secondary_types = [P.NuMu, P.Gamma]
-selected = inj.PhaseSpaceDecay(
-    signature, [0.0, 0.0], 0.2 * parent_width, parent_width,
-    inj.Isotropic2BodyProposal())
+selected = inj.IsotropicTwoBodyDecay(signature, 0.2 * parent_width, parent_width)
 other_signature = dc.InteractionSignature()
 other_signature.primary_type = P.N4
 other_signature.target_type = P.Decay
 other_signature.secondary_types = [P.NuE, P.Gamma]
-other = inj.PhaseSpaceDecay(
-    other_signature, [0.0, 0.0], 0.3 * parent_width, parent_width,
-    inj.Isotropic2BodyProposal())
+other = inj.IsotropicTwoBodyDecay(other_signature, 0.3 * parent_width, parent_width)
 collection = xs.InteractionCollection(P.N4, [selected, other])
 collection.SetDecayChannels([signature])
 
@@ -134,8 +134,7 @@ generation-only decay selection; use the process weighter for that density.
 
 `InteractionCollection` version 1 stores selection; version 0 loads unrestricted.
 `VertexWeightingMode` versions 1 and 3 store survival; versions 0 and 2 load with it off.
-`PhaseSpaceDecay` begins at version 0. `Injector` and `PhysicalProcess` retain
+`IsotropicTwoBodyDecay` begins at version 0. `Injector` and `PhysicalProcess` retain
 U02's version 1. Native binary archives and pickle preserve channels, modes,
-RNG continuation and weights. Live Python model state cannot be silently saved
-as a native decay. The public Vertex/Simulation compiler and its configuration
+RNG continuation and weights. The public Vertex/Simulation compiler and its configuration
 persistence will be added in U04/U05; this slice uses direct native bindings.

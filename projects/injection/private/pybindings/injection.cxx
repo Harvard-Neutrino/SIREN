@@ -19,7 +19,7 @@
 #include "../../public/SIREN/injection/FinalStateProposal.h"
 #include "../../public/SIREN/injection/MixtureProposal.h"
 #include "../../public/SIREN/injection/PhaseSpaceDensity.h"
-#include "../../public/SIREN/injection/PhaseSpaceDecay.h"
+#include "../../public/SIREN/injection/IsotropicTwoBodyDecay.h"
 #include "../../public/SIREN/injection/Isotropic2BodyProposal.h"
 #include "../../public/SIREN/injection/PhysicalProposals.h"
 
@@ -182,16 +182,19 @@ PYBIND11_MODULE(injection,m) {
     ))
     ;
 
-  class_<PhaseSpaceDecay, std::shared_ptr<PhaseSpaceDecay>, siren::interactions::Decay>(m, "PhaseSpaceDecay",
-      "Native decay with an explicitly declared normalized physical channel. "
-      "Injection bias belongs on the process, separately from this physical law.")
-    .def(init<siren::dataclasses::InteractionSignature, std::vector<double>, double, double,
-              std::shared_ptr<FinalStateProposal>>(),
-         arg("signature"), arg("masses"), arg("partial_width"), arg("total_width"), arg("physical_channel"))
-    .def("GetPhysicalChannel", &PhaseSpaceDecay::GetPhysicalChannel)
+  class_<IsotropicTwoBodyDecay, std::shared_ptr<IsotropicTwoBodyDecay>, siren::interactions::Decay>(m, "IsotropicTwoBodyDecay",
+      "Two-body decay of one signature, isotropic in the parent rest frame, with "
+      "its widths given as numbers. partial_width [GeV] is the width of this "
+      "signature. parent_width [GeV] is the inclusive width of the parent; if "
+      "None, the lifetime is the sum of the widths of the models in the "
+      "collection. masses [GeV] default to the particle table, helicities to zero.")
+    .def(init<siren::dataclasses::InteractionSignature, double, std::optional<double>,
+              std::optional<std::vector<double>>, std::optional<std::vector<double>>>(),
+         arg("signature"), arg("partial_width"), arg("parent_width") = pybind11::none(),
+         arg("masses") = pybind11::none(), arg("helicities") = pybind11::none())
     .def(pybind11::pickle(
-        &(siren::serialization::pickle_save<PhaseSpaceDecay>),
-        &(siren::serialization::pickle_load<PhaseSpaceDecay>)));
+        &(siren::serialization::pickle_save<IsotropicTwoBodyDecay>),
+        &(siren::serialization::pickle_load<IsotropicTwoBodyDecay>)));
 
   // Process
 

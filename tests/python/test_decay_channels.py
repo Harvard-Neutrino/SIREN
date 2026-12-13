@@ -17,9 +17,7 @@ def channel(daughters, partial, total):
     signature.primary_type = P.N4
     signature.target_type = P.Decay
     signature.secondary_types = daughters
-    return inj.PhaseSpaceDecay(
-        signature, [0.0, 0.0], partial, total, inj.Isotropic2BodyProposal()
-    )
+    return inj.IsotropicTwoBodyDecay(signature, partial, total)
 
 
 def setup(models, selected=None, n=32, energy=2.0, mixture=False):
@@ -244,19 +242,6 @@ def test_legacy_moving_fixed_process_does_not_query_unrequested_lifetime():
         assert weighter.EventWeight(event) == pytest.approx(1 / 32, rel=2e-12, abs=0)
 
 
-def test_native_wrapper_cannot_silently_archive_live_python_physics():
-    model = WidthOverride(channel([P.NuMu, P.Gamma], 1e-16, 1e-16))
-    native = inj.PhaseSpaceDecay(
-        model.GetPossibleSignatures()[0],
-        [0.0, 0.0],
-        1e-16,
-        1e-16,
-        inj.PhysicalDecayProposal(model, model.GetPossibleSignatures()[0]),
-    )
-    with pytest.raises(RuntimeError):
-        pickle.dumps(native)
-
-
 def test_rejected_parent_change_preserves_process_and_collection():
     model = channel([P.NuMu, P.Gamma], 1e-16, 1e-16)
     generator, _, collection = setup([model], model.GetPossibleSignatures())
@@ -264,18 +249,3 @@ def test_rejected_parent_change_preserves_process_and_collection():
     with pytest.raises(RuntimeError, match="decay_channels"):
         process.primary_type = P.Pi0
     assert process.primary_type == collection.GetPrimaryType() == P.N4
-
-
-def test_native_decay_equality_is_conservative_for_live_python_channels():
-    model = WidthOverride(channel([P.NuMu, P.Gamma], 1e-16, 1e-16))
-    signature = model.GetPossibleSignatures()[0]
-    physical = inj.PhysicalDecayProposal(model, signature)
-    first = inj.PhaseSpaceDecay(signature, [0.0, 0.0], 1e-16, 1e-16, physical)
-    shared = inj.PhaseSpaceDecay(signature, [0.0, 0.0], 1e-16, 1e-16, physical)
-    separate = inj.PhaseSpaceDecay(
-        signature, [0.0, 0.0], 1e-16, 1e-16, inj.PhysicalDecayProposal(model, signature))
-    assert first == first
-    assert first == shared
-    assert first != separate
-    with pytest.raises((RuntimeError, TypeError)):
-        pickle.dumps(first)

@@ -1,4 +1,4 @@
-"""Native physical-channel adapter, including fresh archive ownership."""
+"""IsotropicTwoBodyDecay: widths, density, defaults and the weight it gives."""
 
 import math
 import pickle
@@ -12,12 +12,10 @@ def decay(partial=2e-9, total=8e-9):
     signature.primary_type = siren.dataclasses.Particle.ParticleType.Pi0
     signature.target_type = siren.dataclasses.Particle.ParticleType.Decay
     signature.secondary_types = [siren.dataclasses.Particle.ParticleType.Gamma] * 2
-    return siren.injection.PhaseSpaceDecay(
-        signature, [0.0, 0.0], partial, total, siren.injection.Isotropic2BodyProposal()
-    )
+    return siren.injection.IsotropicTwoBodyDecay(signature, partial, total)
 
 
-def test_native_decay_physical_density_widths_sample_and_pickle():
+def test_density_widths_sample_and_pickle():
     model = decay()
     restored = pickle.loads(pickle.dumps(model))
     assert model == restored
@@ -47,9 +45,45 @@ def test_native_decay_physical_density_widths_sample_and_pickle():
 @pytest.mark.parametrize(
     "partial,total", [(0.0, 1.0), (-1.0, 2.0), (2.0, 1.0), (1.0, math.inf)]
 )
-def test_invalid_native_widths_rejected(partial, total):
+def test_invalid_widths_rejected(partial, total):
     with pytest.raises(ValueError):
         decay(partial, total)
+
+
+def test_defaults_and_explicit_masses_and_helicities():
+    P = siren.dataclasses.Particle.ParticleType
+    signature = siren.dataclasses.InteractionSignature()
+    signature.primary_type = P.PiPlus
+    signature.target_type = P.Decay
+    signature.secondary_types = [P.MuPlus, P.NuMu]
+    record = siren.dataclasses.InteractionRecord()
+    record.signature = signature
+
+    # Without a parent width the model declares none, and the additive rule holds.
+    model = siren.injection.IsotropicTwoBodyDecay(signature, 2e-17)
+    assert model.ParentDecayWidth(record) == 0
+    assert model.SecondaryMasses(signature.secondary_types) == [
+        siren.dataclasses.GetParticleMass(P.MuPlus), 0.0]
+    assert model.SecondaryHelicities(record) == [0.0, 0.0]
+    collection = siren.interactions.InteractionCollection(P.PiPlus, [model])
+    assert collection.TotalDecayWidthAllFinalStates(record) == 2e-17
+
+    explicit = siren.injection.IsotropicTwoBodyDecay(
+        signature, 2e-17, masses=[0.1, 0.0], helicities=[-0.5, -0.5])
+    assert explicit.SecondaryMasses(signature.secondary_types) == [0.1, 0.0]
+    assert explicit.SecondaryHelicities(record) == [-0.5, -0.5]
+    assert explicit != model
+    restored = pickle.loads(pickle.dumps(explicit))
+    assert restored == explicit
+    assert restored.SecondaryHelicities(record) == [-0.5, -0.5]
+
+    for bad in ({"masses": [0.1]}, {"helicities": [0.0] * 3}, {"masses": [-1.0, 0.0]},
+                {"parent_width": 0.0}):
+        with pytest.raises(ValueError):
+            siren.injection.IsotropicTwoBodyDecay(signature, 2e-17, **bad)
+    signature.secondary_types = [P.MuPlus, P.NuMu, P.Gamma]
+    with pytest.raises(ValueError):
+        siren.injection.IsotropicTwoBodyDecay(signature, 2e-17)
 
 
 def make_record(model, momentum=0.2):
@@ -65,7 +99,7 @@ def make_record(model, momentum=0.2):
 
 @pytest.mark.parametrize("branch", [1e-6, 0.1, 1.0])
 @pytest.mark.parametrize("propagated", [False, True])
-def test_native_branching_and_lifetime_are_separate(branch, propagated):
+def test_branching_and_lifetime_are_separate(branch, propagated):
     # An independent exponential flight integral, with the angular density 1/4pi.
     width = 1e-16
     model = decay(branch * width, width)
@@ -112,9 +146,7 @@ def test_shared_parent_width_once_and_conflicting_declarations():
         siren.dataclasses.Particle.ParticleType.EMinus,
         siren.dataclasses.Particle.ParticleType.EPlus,
     ]
-    b = siren.injection.PhaseSpaceDecay(
-        sig, [0.0, 0.0], 0.3e-16, 1e-16, siren.injection.Isotropic2BodyProposal()
-    )
+    b = siren.injection.IsotropicTwoBodyDecay(sig, 0.3e-16, 1e-16)
     collection = siren.interactions.InteractionCollection(
         siren.dataclasses.Particle.ParticleType.Pi0, [a, b]
     )
