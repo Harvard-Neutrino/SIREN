@@ -444,14 +444,8 @@ class PyDarkNewsDecay(DarkNewsDecay):
             if integral is not None and self.decay_norm is not None:
                 width = integral * self.decay_norm["diff_decay_rate_0"]
             else:
-                try:
-                    width, dec_norm, dec_integrator = dec.total_width(
-                        return_norm=True, return_dec=True
-                    )
-                    self.SetIntegratorAndNorm(dec_norm, dec_integrator)
-                except TypeError:
-                    # DarkNews versions whose total_width takes no return flags
-                    width = dec.total_width()
+                width, dec_norm, dec_integrator = dec.total_width(return_norm=True, return_dec=True)
+                self.SetIntegratorAndNorm(dec_norm, dec_integrator)
             return float(np.real(width))
         return float(np.real(dec.total_width()))
 
@@ -976,11 +970,9 @@ class PyDarkNewsDecay(DarkNewsDecay):
     # weighted VEGAS samples made once, turned into momenta by DarkNews's generator.
     def _sample_three_body(self, record, random):
         if self.PS_samples is None or self.PS_weights is None:
-            # released DarkNews (0.4.8) SamplePS returns samples and weights only
-            if isinstance(self.decay_integrator, vg.Integrator):
-                self.PS_samples, PS_weights_dict = self.dec_case.SamplePS(existing_integrator=self.decay_integrator)
-            else:
-                self.PS_samples, PS_weights_dict = self.dec_case.SamplePS()
+            # reuses a trained integrator; old pickles may hold another object there
+            integrator = self.decay_integrator if isinstance(self.decay_integrator, vg.Integrator) else None
+            self.PS_samples, PS_weights_dict = self.dec_case.SamplePS(existing_integrator=integrator)
             self.PS_weights = PS_weights_dict["diff_decay_rate_0"]
             self.PS_weights_CDF = None
 
