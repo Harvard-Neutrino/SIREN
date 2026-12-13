@@ -243,6 +243,21 @@ def test_empty_tree_has_no_weight(double_scatter):
         weighter.EventWeight(failed)
 
 
+def test_failure_ledger_counts_each_failed_attempt(double_scatter):
+    # Every failure here is a second scatter whose ray misses the fiducial
+    # sphere, so the ledger has one entry, at depth 1 below a muon neutrino.
+    injector, _, trees, _ = double_scatter
+    failed = sum(1 for tree in trees if len(tree.tree) == 0)
+    assert injector.FailedEvents() == failed
+    entries = injector.GetFailureLedger().entries()
+    assert list(entries) == [(1, int(NuMu), utilities.FailureReason.NoPathThroughVolume)]
+    count, first_message = entries[(1, int(NuMu), utilities.FailureReason.NoPathThroughVolume)]
+    assert count == failed
+    assert "fiducial volume" in first_message
+    # The last failed attempt keeps its first vertex.
+    assert len(injector.GetLastFailedTree().tree) == 1
+
+
 def test_save_events_skips_empty_trees(double_scatter, tmp_path):
     injector, weighter, trees, _ = double_scatter
     subset = trees[:200]

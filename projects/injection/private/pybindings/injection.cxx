@@ -271,7 +271,6 @@ PYBIND11_MODULE(injection,m) {
     .def("InjectedEvents",&Injector::InjectedEvents)
     .def("InjectionAttempts",&Injector::InjectionAttempts)
     .def("EventsToInject",&Injector::EventsToInject)
-    .def("__len__", &Injector::EventsToInject)
     .def("FailedEvents",&Injector::FailedEvents)
     .def("UnregisteredSecondaryCount",&Injector::UnregisteredSecondaryCount)
     .def("GetLastFailedTree",&Injector::GetLastFailedTree, pybind11::return_value_policy::reference_internal)
