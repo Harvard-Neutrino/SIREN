@@ -74,12 +74,16 @@ inline double log_one_minus_exp_of_negative(double x) {
 //---------------
 
 // The shared distributions were found for the interactions that the two
-// processes held at Initialize. If either process has been given another
-// collection since, each side evaluates them again.
+// processes held at Initialize, so a weight needs those same collections.
 template<typename ProcessType>
-bool ProcessWeighter<ProcessType>::SharedDistributionsApply() const {
-    return inj_process->GetInteractions() == shared_gen_interactions
-        && phys_process->GetInteractions() == shared_phys_interactions;
+void ProcessWeighter<ProcessType>::RequireInitialInteractions() const {
+    if(inj_process->GetInteractions() != initial_gen_interactions
+            || phys_process->GetInteractions() != initial_phys_interactions) {
+        throw siren::utilities::ConfigurationError(
+            "ProcessWeighter: a process holds another interaction collection than "
+            "when the weighter was built; build the weighter again "
+            "[siren-docs: errors#configuration]");
+    }
 }
 
 template<typename ProcessType>
@@ -106,8 +110,8 @@ void ProcessWeighter<ProcessType>::Initialize() {
     unique_phys_distributions = phys_process->GetPhysicalDistributions();
     shared_distributions.clear();
     cancelled_distribution_names.clear();
-    shared_gen_interactions = gen_interactions;
-    shared_phys_interactions = phys_interactions;
+    initial_gen_interactions = gen_interactions;
+    initial_phys_interactions = phys_interactions;
     for(typename std::vector<std::shared_ptr<typename ProcessType::InjectionType>>::reverse_iterator gen_it = unique_gen_distributions.rbegin();
             gen_it != unique_gen_distributions.rend(); ++gen_it) {
         for(std::vector<std::shared_ptr<siren::distributions::WeightableDistribution>>::reverse_iterator phys_it = unique_phys_distributions.rbegin();
@@ -287,6 +291,7 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
         siren::dataclasses::InteractionRecord const & record,
         PhaseSpaceConvention const & convention,
         VertexWeightFactors * factors) const {
+    RequireInitialInteractions();
 
     double physical_probability = 1.0;
     auto mode = phys_process->GetWeightingMode();
@@ -321,15 +326,6 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
     if(!std::isfinite(physical_probability))
         return physical_probability;
 
-    // Needed only if a process was given other interactions after Initialize.
-    if(!SharedDistributionsApply()) {
-        for(auto const & distribution : shared_distributions) {
-            double density = distribution->PhysicalDensity(detector_model, phys_process->GetInteractions(), record);
-            if(density < 0.0 || !std::isfinite(density))
-                return density;
-            physical_probability *= density;
-        }
-    }
     if(normalization < 0.0 || !std::isfinite(normalization))
         return normalization;
     return normalization * physical_probability;
@@ -345,6 +341,7 @@ template<typename ProcessType>
 double ProcessWeighter<ProcessType>::GenerationProbability(
         siren::dataclasses::InteractionTreeDatum const & datum,
         PhaseSpaceConvention const & convention) const {
+    RequireInitialInteractions();
 
     double gen_probability = GenerationSignatureAndFinalStateProbability(
         detector_model, *inj_process, datum.record, convention);
@@ -361,14 +358,11 @@ double ProcessWeighter<ProcessType>::GenerationProbability(
         return gen_probability;
     // A shared distribution is not multiplied in. A zero density still means
     // that this injector cannot produce the event.
-    bool const shared = SharedDistributionsApply();
     for(auto const & distribution : shared_distributions) {
         double density = distribution->GenerationProbability(detector_model, inj_process->GetInteractions(), datum.record);
         if(density < 0.0 || !std::isfinite(density))
             return density;
-        if(!shared)
-            gen_probability *= density;
-        else if(density == 0.0)
+        if(density == 0.0)
             gen_probability = 0.0;
     }
     return gen_probability;
@@ -387,7 +381,6 @@ void ProcessWeighter<ProcessType>::ListWeightTerms(
     PhaseSpaceConvention const & convention = factors.weighting_convention;
     std::string const final_state_name = "final state, P(signature) p(final state | signature)";
     std::string const final_state_unit = siren::dataclasses::PhaseSpaceDensityUnit(convention.measure);
-    bool const shared_left_out = SharedDistributionsApply();
 
     auto & generation = factors.generation_terms;
     generation.push_back({final_state_name, GenerationSignatureAndFinalStateProbability(
@@ -395,10 +388,6 @@ void ProcessWeighter<ProcessType>::ListWeightTerms(
     for(auto const & distribution : unique_gen_distributions)
         generation.push_back({distribution->Name(), distribution->GenerationProbability(
             detector_model, inj_process->GetInteractions(), record), ""});
-    if(!shared_left_out)
-        for(auto const & distribution : shared_distributions)
-            generation.push_back({distribution->Name(), distribution->GenerationProbability(
-                detector_model, inj_process->GetInteractions(), record), ""});
 
     if(!factors.physical) return;
     auto & physical = factors.physical_terms;
@@ -409,10 +398,6 @@ void ProcessWeighter<ProcessType>::ListWeightTerms(
     for(auto const & distribution : unique_phys_distributions)
         physical.push_back({distribution->Name(), distribution->PhysicalDensity(
             detector_model, phys_process->GetInteractions(), record), ""});
-    if(!shared_left_out)
-        for(auto const & distribution : shared_distributions)
-            physical.push_back({distribution->Name(), distribution->PhysicalDensity(
-                detector_model, phys_process->GetInteractions(), record), ""});
     if(normalization != 1.0)
         physical.push_back({"normalization of the physical distributions", normalization, ""});
 }

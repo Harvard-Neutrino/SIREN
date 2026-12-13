@@ -250,9 +250,13 @@ def test_cancellation_retains_interaction_dependent_density_ratio(detector, shar
         process.distributions[-1] if shared_position else
         dist.PointSourcePositionDistribution(smath.Vector3D(0, 0, 0), 25.0)]
     weighter = inj._Weighter([generator], detector, physical)
-    if replace_context:
-        physical.interactions = xs.InteractionCollection(NuMu, [physical_model])
     events = [generator.GenerateEvent() for _ in range(32)]
+    if replace_context:
+        # The weighter compared the interactions when it was built.
+        physical.interactions = xs.InteractionCollection(NuMu, [physical_model])
+        with pytest.raises(utilities.ConfigurationError, match="another interaction collection"):
+            weighter.EventWeight(events[0])
+        return
     ratios = []
     for event in events:
         record = event.tree[0].record

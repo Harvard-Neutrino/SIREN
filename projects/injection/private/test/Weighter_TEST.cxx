@@ -369,6 +369,19 @@ TEST(WeighterGuards, CancelledDistributionsRetainSupportAndValidation) {
     }
 }
 
+// The weighter compares the processes' distributions and interactions once,
+// when it is built, so a process given another collection afterwards cannot
+// be weighted.
+TEST(WeighterGuards, ChangedInteractionCollectionIsAConfigurationError) {
+    auto fixture = BuildWeighterGuardFixture(1, 1.0, 2.0);
+    EXPECT_DOUBLE_EQ(fixture.weighter->EventWeight(fixture.tree), 0.5);
+    auto physical = fixture.weighter->GetPrimaryPhysicalProcess();
+    physical->SetInteractions(std::make_shared<siren::interactions::InteractionCollection>(
+        *physical->GetInteractions()));
+    EXPECT_THROW(fixture.weighter->EventWeight(fixture.tree),
+                 siren::utilities::ConfigurationError);
+}
+
 TEST(WeighterGuards, ZeroPhysicalProbabilityDoesNotHideInvalidPooledInjector) {
     auto first = BuildWeighterGuardFixture(1, 0.0);
     // The second injector reports a negative generation density.

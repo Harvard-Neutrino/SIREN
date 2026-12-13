@@ -42,7 +42,11 @@ namespace injection {
 
 struct VertexWeightFactors;
 
-// Class handling weight calculation for a single pair of injection and physical processes
+// Class handling weight calculation for a single pair of injection and physical processes.
+// Initialize compares the distributions of the two processes and their
+// interaction collections. The processes must keep those collections
+// afterwards: a weight is refused with ConfigurationError if either process
+// holds another collection than at Initialize.
 template<typename ProcessType>
 class ProcessWeighter {
 private:
@@ -56,11 +60,10 @@ private:
     std::vector<std::shared_ptr<typename ProcessType::InjectionType>> shared_distributions;
     // Names of the shared distributions, for the weight breakdown.
     std::vector<std::string> cancelled_distribution_names;
-    // Interaction collections of the two processes when the shared
-    // distributions were found.
-    std::shared_ptr<siren::interactions::InteractionCollection> shared_gen_interactions;
-    std::shared_ptr<siren::interactions::InteractionCollection> shared_phys_interactions;
-    bool SharedDistributionsApply() const;
+    // Interaction collections of the two processes at Initialize.
+    std::shared_ptr<siren::interactions::InteractionCollection> initial_gen_interactions;
+    std::shared_ptr<siren::interactions::InteractionCollection> initial_phys_interactions;
+    void RequireInitialInteractions() const;
     std::shared_ptr<siren::detector::DetectorModel> detector_model;
     std::vector<std::shared_ptr<typename ProcessType::InjectionType>> const & GetInjectionDistributions();
     void Initialize();
@@ -97,8 +100,7 @@ public:
     double GenerationProbability(siren::dataclasses::InteractionTreeDatum const & datum) const;
     double EventWeight(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionTreeDatum const & datum) const;
     std::vector<std::string> const & GetCancelledDistributionNames() const {
-        static std::vector<std::string> const none;
-        return SharedDistributionsApply() ? cancelled_distribution_names : none;
+        return cancelled_distribution_names;
     }
     std::shared_ptr<ProcessType> GetInjectionProcess() const { return inj_process; }
     ProcessWeighter(std::shared_ptr<siren::injection::PhysicalProcess> phys_process, std::shared_ptr<ProcessType> inj_process, std::shared_ptr<siren::detector::DetectorModel> detector_model);
