@@ -30,15 +30,15 @@ void CheckPhysicalProposalArchiveVersion(std::uint32_t version, char const * pro
 
 } // namespace detail
 
-// Proposal that draws from a Decay model and returns the model's own density.
+// A proposal that draws the final state from a Decay model; its density is the
+// model's.
 class PhysicalDecayProposal : public FinalStateProposal {
 public:
     PhysicalDecayProposal(
         std::shared_ptr<siren::interactions::Decay> decay,
         siren::dataclasses::InteractionSignature const & signature);
-    // Declares the convention of a model that does not declare its own. The
-    // topology must match the signature; the measure is taken as the caller's
-    // statement of what FinalStateProbability returns.
+    // Takes the convention of the model's density from `convention`, for a
+    // model that does not declare one. Its topology must match the signature.
     PhysicalDecayProposal(
         std::shared_ptr<siren::interactions::Decay> decay,
         siren::dataclasses::InteractionSignature const & signature,
@@ -86,12 +86,14 @@ private:
     }
 };
 
+// A proposal that draws the final state from a CrossSection model; its density
+// is the model's.
 class PhysicalCrossSectionProposal : public FinalStateProposal {
 public:
     PhysicalCrossSectionProposal(
         std::shared_ptr<siren::interactions::CrossSection> cross_section,
         siren::dataclasses::InteractionSignature const & signature);
-    // Declares the convention; see PhysicalDecayProposal.
+    // Takes the convention as PhysicalDecayProposal does.
     PhysicalCrossSectionProposal(
         std::shared_ptr<siren::interactions::CrossSection> cross_section,
         siren::dataclasses::InteractionSignature const & signature,

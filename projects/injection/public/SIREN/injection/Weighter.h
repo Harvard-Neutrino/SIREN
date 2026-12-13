@@ -42,11 +42,9 @@ namespace injection {
 
 struct VertexWeightFactors;
 
-// Class handling weight calculation for a single pair of injection and physical processes.
-// Initialize compares the distributions of the two processes and their
-// interaction collections. The processes must keep those collections
-// afterwards: a weight is refused with ConfigurationError if either process
-// holds another collection than at Initialize.
+// Class handling weight calculation for a single pair of injection and physical processes
+// The processes must keep their interaction collections after Initialize;
+// otherwise a weight throws ConfigurationError.
 template<typename ProcessType>
 class ProcessWeighter {
 private:
@@ -55,12 +53,10 @@ private:
     std::shared_ptr<ProcessType> inj_process;
     std::vector<std::shared_ptr<typename ProcessType::InjectionType>> unique_gen_distributions;
     std::vector<std::shared_ptr<siren::distributions::WeightableDistribution>> unique_phys_distributions;
-    // Distribution objects listed by both processes, with equal interactions.
-    // Their density is left out of both products but still constrains support.
+    // Distributions listed by both processes, with equal interactions: left
+    // out of both products, but they still bound the support.
     std::vector<std::shared_ptr<typename ProcessType::InjectionType>> shared_distributions;
-    // Names of the shared distributions, for the weight breakdown.
     std::vector<std::string> cancelled_distribution_names;
-    // Interaction collections of the two processes at Initialize.
     std::shared_ptr<siren::interactions::InteractionCollection> initial_gen_interactions;
     std::shared_ptr<siren::interactions::InteractionCollection> initial_phys_interactions;
     void RequireInitialInteractions() const;
@@ -110,60 +106,59 @@ public:
 typedef ProcessWeighter<siren::injection::PrimaryInjectionProcess> PrimaryProcessWeighter;
 typedef ProcessWeighter<siren::injection::SecondaryInjectionProcess> SecondaryProcessWeighter;
 
-// One proposal of an injector's final-state proposal, evaluated at the event.
+// The density at the event of one component of an injector's final-state
+// proposal.
 struct ProposalDensity {
     std::string name;
     double mixture_weight = 1.0;  // 1 for a proposal outside a mixture
     siren::dataclasses::PhaseSpaceConvention convention;  // the proposal's own
     double density = 0.0;         // in `convention`
-    // The same density in the vertex's weighting convention. Empty if that
-    // conversion is not allowed.
+    // In the vertex's weighting convention; empty if that conversion is not
+    // allowed.
     std::optional<double> density_in_weighting;
 };
 
-// One factor of generation or physical. value is empty when the factor was
-// not evaluated. unit is empty when the distribution declares none.
+// One factor of the generation or physical probability. An empty value was
+// not evaluated; an empty unit was not declared.
 struct WeightTerm {
     std::string name;
     std::optional<double> value;
     std::string unit;
 };
 
-// One tree vertex's weight factors for one injector, recorded for
-// diagnostics. The weight uses generation / physical. An empty value was not
-// evaluated, and flags say why.
+// The weight factors of one tree vertex for one injector, for diagnostics. An
+// empty value was not evaluated, and flags say why.
 struct VertexWeightFactors {
     int injector_index = 0;
     int depth = 0;
-    // pdg of the particle at this vertex, not the event's primary.
+    // PDG code of the particle at this vertex, not the event's primary.
     int vertex_pdg = 0;
-    // Convention of the final-state density inside generation and physical.
+    // Convention of the final-state density in generation and physical.
     siren::dataclasses::PhaseSpaceConvention weighting_convention;
     double generation = 1.0;
     std::optional<double> physical;
-    // Transport factors inside physical. Empty also when the weighting mode
-    // does not compute them.
+    // Transport factors of physical; empty also when the weighting mode does
+    // not compute them.
     std::optional<double> interaction_prob;  // 1 - exp(-tau) between the bounds
     std::optional<double> position_prob;     // vertex density along the path, m^-1
-    // The factors whose products are generation and physical, in the order
-    // they are multiplied.
+    // Factors of generation and physical, in the order they are multiplied.
     std::vector<WeightTerm> generation_terms;
     std::vector<WeightTerm> physical_terms;
-    // The injector's final-state proposal for this signature: its convention,
-    // and the density of each of its proposals.
+    // The injector's proposal for this signature and the density of each of
+    // its components.
     siren::dataclasses::PhaseSpaceConvention proposal_convention;
     std::optional<std::vector<ProposalDensity>> proposal_densities;
     // Distributions equal on both sides, left out of both.
     std::vector<std::string> cancelled;
     std::vector<std::string> flags;
 
-    // Every value with its unit and convention.
+    // Returns every value with its unit and convention.
     std::string Print() const;
 };
 
-// Per-vertex factors, for every pooled injector, and the total. Invalid
-// probabilities, overflow, or an event no injector can produce give flags and
-// a NaN total; zero physical support gives a zero total.
+// The event weight with the factors of every vertex for every pooled
+// injector. The total is NaN, with flags, for invalid probabilities, overflow
+// or an event no injector can produce, and zero without physical support.
 struct EventWeightBreakdown {
     double total = 0.0;
     std::vector<VertexWeightFactors> vertices;
@@ -175,8 +170,6 @@ struct EventWeightBreakdown {
 // Assumes there is a unique secondary physical process for each particle type
 class Weighter {
 private:
-    // LoadWeighter builds and initializes a temporary, so a failed load leaves
-    // the live weighter unchanged.
     Weighter() = default;
 
     // Supplied by constructor
@@ -200,12 +193,13 @@ private:
     void RecordVertexDiagnostics(unsigned int idx,
         std::shared_ptr<siren::dataclasses::InteractionTreeDatum> const & datum,
         VertexWeightFactors & factors, bool evaluate_densities = true) const;
-    // Physical factors are evaluated only after establishing injector support.
+    // Evaluates the physical factors only where the injector can produce the
+    // vertex.
     VertexWeightFactors ComputeVertexFactors(unsigned int idx,
         std::shared_ptr<siren::dataclasses::InteractionTreeDatum> const & datum,
         bool with_diagnostics = false) const;
-    // EventWeight and EventWeightWithBreakdown share this pooling. An unusable
-    // event gets a NaN total, and problem (when given) receives its first cause.
+    // Returns the pooled event weight. The total is NaN for an event that cannot
+    // be weighted; the first cause is then written to `problem` if not null.
     EventWeightBreakdown PoolEventWeight(siren::dataclasses::InteractionTree const & tree,
         bool with_diagnostics, std::string * problem) const;
 public:

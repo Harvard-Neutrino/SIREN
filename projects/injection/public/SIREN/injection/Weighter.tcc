@@ -73,8 +73,6 @@ inline double log_one_minus_exp_of_negative(double x) {
 // class ProcessWeighter
 //---------------
 
-// The shared distributions were found for the interactions that the two
-// processes held at Initialize, so a weight needs those same collections.
 template<typename ProcessType>
 void ProcessWeighter<ProcessType>::RequireInitialInteractions() const {
     if(inj_process->GetInteractions() != initial_gen_interactions
@@ -97,11 +95,9 @@ void ProcessWeighter<ProcessType>::Initialize() {
             }
         }
     }
-    // A distribution object listed by both processes has the same density on
-    // both sides, provided the two processes also have equal interactions. It
-    // is then evaluated once, in GenerationProbability, and left out of both
-    // products. Distinct objects are each evaluated on their own side, so a
-    // weight never depends on the equal() of a distribution.
+    // The same distribution object in both processes, with equal interactions,
+    // has the same density on both sides and is left out of both products.
+    // Objects are compared by identity, not by equal().
     auto const & gen_interactions = inj_process->GetInteractions();
     auto const & phys_interactions = phys_process->GetInteractions();
     bool const same_interactions = gen_interactions && phys_interactions
@@ -127,8 +123,8 @@ void ProcessWeighter<ProcessType>::Initialize() {
         }
     }
 
-    // A proposal must share a measure with the physical density of its
-    // signature. Check each signature now, not at the first event.
+    // Throws at initialization if a proposal shares no measure with the
+    // physical density of its signature.
     for(auto const & entry : inj_process->GetFinalStateProposals()) {
         siren::dataclasses::InteractionRecord record;
         record.signature = entry.first;
@@ -145,12 +141,9 @@ struct ProcessWeighter<ProcessType>::TransportInputs {
     double total_decay_length;
 };
 
-// The detector model turns these inputs into the interaction density at each
-// point: the sum over targets of number density times total cross section,
-// plus 1 / decay length. EnumerateInteractionCandidates (InteractionCandidates.h)
-// sums the same densities at the vertex, one signature at a time. The two
-// sums must agree: the first places the vertex, the second picks the
-// interaction there.
+// The interaction density from these inputs, sum over targets of number
+// density times total cross section plus 1 / decay length, must match the sum
+// in EnumerateInteractionCandidates.
 template<typename ProcessType>
 typename ProcessWeighter<ProcessType>::TransportInputs
 ProcessWeighter<ProcessType>::BuildTransportInputs(
@@ -198,7 +191,6 @@ ProcessWeighter<ProcessType>::BuildTransportInputs(
         std::move(total_cross_sections), total_decay_length};
 }
 
-// Interaction depth (dimensionless) between the two bounds.
 template<typename ProcessType>
 double ProcessWeighter<ProcessType>::InteractionDepthFromInputs(
         std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds,
@@ -247,8 +239,8 @@ double ProcessWeighter<ProcessType>::NormalizedPositionProbability(
         bounds, inputs, InteractionDepthFromInputs(bounds, inputs));
 }
 
-// Density of the vertex position along the path (m^-1), given an interaction
-// between the bounds. total_interaction_depth is the depth between the bounds.
+// Density of the vertex position along the path [1/m], given an interaction
+// between the bounds.
 template<typename ProcessType>
 double ProcessWeighter<ProcessType>::NormalizedPositionProbabilityFromInputs(
         std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds,
@@ -302,8 +294,6 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
     double physical_probability = 1.0;
     auto mode = phys_process->GetWeightingMode();
     if (mode.compute_interaction_probability || mode.compute_position_probability) {
-        // Both transport factors use the same cross sections, intersections
-        // and total interaction depth, so these are computed once.
         TransportInputs inputs = BuildTransportInputs(record);
         double total_interaction_depth = InteractionDepthFromInputs(bounds, inputs);
         if (mode.compute_interaction_probability) {
@@ -362,8 +352,8 @@ double ProcessWeighter<ProcessType>::GenerationProbability(
     }
     if(!std::isfinite(gen_probability))
         return gen_probability;
-    // A shared distribution is not multiplied in. A zero density still means
-    // that this injector cannot produce the event.
+    // A shared distribution cancels in the weight, but a zero density still
+    // means that this injector cannot produce the event.
     for(auto const & distribution : shared_distributions) {
         double density = distribution->GenerationProbability(detector_model, inj_process->GetInteractions(), datum.record);
         if(density < 0.0 || !std::isfinite(density))
@@ -374,12 +364,9 @@ double ProcessWeighter<ProcessType>::GenerationProbability(
     return gen_probability;
 }
 
-// For the weight breakdown only: list the factors of GenerationProbability
-// and PhysicalProbability by name, in the order those functions multiply
-// them. Each density is evaluated again here, so the weight calculation
-// itself carries no bookkeeping. Uses factors.weighting_convention, and the
-// transport factors already stored by PhysicalProbability. The physical terms
-// are left empty when factors.physical was not evaluated.
+// Lists the factors of GenerationProbability and PhysicalProbability in the
+// order they are multiplied. Needs factors.weighting_convention and the
+// transport factors stored by PhysicalProbability.
 template<typename ProcessType>
 void ProcessWeighter<ProcessType>::ListWeightTerms(
         siren::dataclasses::InteractionRecord const & record,

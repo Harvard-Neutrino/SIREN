@@ -10,11 +10,13 @@
 namespace siren {
 namespace injection {
 
+// Counts injection failures by vertex depth, particle and reason, and keeps
+// the message of the first failure of each kind.
 struct FailureLedger {
     struct Key {
         int depth;  // 0 for the primary vertex, d for a secondary d steps below it
-        // The primary's PDG code at depth 0. Deeper, the PDG code of the
-        // particle whose interaction produced the secondary that failed.
+        // The primary's PDG code at depth 0; deeper, that of the particle whose
+        // interaction produced the secondary that failed.
         int parent_or_primary_pdg;
         siren::utilities::FailureReason reason;
         bool operator<(Key const & other) const {
@@ -25,7 +27,7 @@ struct FailureLedger {
     };
     struct Entry {
         uint64_t count = 0;
-        std::string first_message;  // the message of the first failure with this key
+        std::string first_message;
     };
 
     std::map<Key, Entry> entries;

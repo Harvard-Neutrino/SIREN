@@ -14,8 +14,7 @@ namespace injection {
 namespace detail {
 
 // Relative tolerance on the parent energy, so that beam rows with rounded
-// energies still count as on shell. The decay frame uses the declared mass and
-// three-momentum; the record keeps its own energy for upstream densities.
+// energies still count as on shell.
 constexpr double kOnShellEnergyTolerance = 2e-5;
 
 inline bool OnShellParentValid(siren::dataclasses::InteractionRecord const & record) {
@@ -31,6 +30,8 @@ inline bool OnShellParentValid(siren::dataclasses::InteractionRecord const & rec
     return std::abs(momentum[0] - shell_energy) <= kOnShellEnergyTolerance * shell_energy;
 }
 
+// Returns the on-shell four-momentum of the primary: its three-momentum with
+// the energy set by its mass. The record itself is not changed.
 inline siren::math::FourMomentum OnShellParent(siren::dataclasses::InteractionRecord const & record) {
     return siren::math::FourMomentum::FromMass(
         record.primary_mass, record.PrimaryFourMomentum().Momentum());

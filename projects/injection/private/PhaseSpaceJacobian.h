@@ -10,13 +10,11 @@ namespace siren {
 namespace injection {
 namespace phase_space_jacobian {
 
-// The Jacobians between phase-space coordinates, one per physics relation.
-// Each is the absolute derivative of the new coordinate with respect to the
-// old one. A density converted to the new coordinate is divided by it; a
-// density converted back is multiplied by it.
-//
-// A Jacobian is zero at the edge of phase space. A density divided by a zero
-// (or non-finite) Jacobian is zero there.
+// Jacobians between phase-space coordinates: each is |d new / d old|. A density
+// converted to the new coordinate is divided by it.
+
+// Returns density / jacobian, or zero where the Jacobian is zero or not finite
+// (the edge of phase space).
 inline double DivideByJacobian(double density, double jacobian) {
     if (!(jacobian > 0.0) || !std::isfinite(jacobian)) return 0.0;
     return density / jacobian;
@@ -59,10 +57,8 @@ inline double BjorkenXYToQ2YAbsJacobian(
 
 // Fixed-mass 2 -> 2 scattering on a target at rest:
 //   Q^2 = 2 M E y + constant,   |dQ^2 / dy| = 2 M E.
-// The constant depends on which final leg defines y and drops out. The
-// energy-loss y and the recoil y differ by an affine map of unit slope, so
-// both use this Jacobian. No azimuth is touched, so it also relates the
-// measures that keep the azimuth.
+// The energy-loss y and the recoil y differ by a shift, so both use this
+// Jacobian, with or without the azimuth.
 inline double FixedMassYToQ2AbsJacobian(
     double target_mass,
     double incident_energy)

@@ -19,8 +19,8 @@
 namespace siren {
 namespace injection {
 
-// Uniform proposal with density 1/(4*pi) in rest-frame solid angle. The
-// density is the same whichever daughter's direction defines the angle.
+// Two-body decay proposal, uniform in rest-frame solid angle: density
+// 1/(4*pi), whichever daughter's direction defines the angle.
 class Isotropic2BodyProposal : public FinalStateProposal {
 public:
     Isotropic2BodyProposal() = default;

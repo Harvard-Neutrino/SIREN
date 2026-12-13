@@ -28,12 +28,12 @@ namespace siren {
 namespace injection {
 
 // A proposal that draws from proposal i with probability weights[i]. Its
-// density is sum_i weights[i] * proposals[i]->Density(...), with every term
-// converted to the convention chosen by CommonConvention (PhaseSpaceDensity.h).
-// The convention is found once, when the mixture is built or loaded; the
-// constructor throws MeasureCompatibilityError if the proposals have none.
+// density is sum_i weights[i] * density_i, with every density_i in the common
+// convention of the proposals (CommonConvention).
 class MixtureProposal : public FinalStateProposal {
 public:
+    // Throws MeasureCompatibilityError if the proposals have no common
+    // convention. Empty weights mean uniform weights.
     explicit MixtureProposal(
         std::vector<std::shared_ptr<FinalStateProposal>> proposals,
         std::vector<double> weights = {});
@@ -43,11 +43,10 @@ public:
     }
     std::vector<double> const & Weights() const { return weights_; }
 
-    // Normalize the supplied weights, or use uniform weights for an empty
-    // vector. A failed update leaves the existing weights intact.
+    // Normalizes and stores the weights; an empty vector gives uniform
+    // weights. On failure the existing weights are kept.
     void SetWeights(std::vector<double> weights);
 
-    // Draw one proposal with probability weights[i] and sample from it.
     void Sample(
         std::shared_ptr<siren::utilities::SIREN_random> random,
         std::shared_ptr<siren::detector::DetectorModel const> detector_model,
@@ -59,8 +58,7 @@ public:
         siren::dataclasses::InteractionRecord const & record
     ) const override;
 
-    // The terms weights[i] * density_i of Density(), one per proposal, with
-    // density_i in the mixture's convention.
+    // Returns the terms weights[i] * density_i of Density(), one per proposal.
     std::vector<double> DensityBreakdown(
         std::shared_ptr<siren::detector::DetectorModel const> detector_model,
         siren::dataclasses::InteractionRecord const & record
@@ -72,12 +70,10 @@ public:
 
 private:
     friend class cereal::access;
-    // Cereal creates an empty object before loading and validating its fields.
     MixtureProposal() = default;
 
     std::vector<std::shared_ptr<FinalStateProposal>> proposals_;
     std::vector<double> weights_;
-    // The common convention of the proposals, in which Density() is given.
     PhaseSpaceConvention convention_;
 
     // Sets convention_ from the proposals, or throws if they have none.
@@ -113,9 +109,8 @@ private:
         archive(::cereal::make_nvp("Proposals", loaded_proposals));
         archive(::cereal::make_nvp("Weights", loaded_weights));
 
-        // Check the loaded fields before they replace the current ones. The
-        // weights are kept exactly as stored, so a reloaded run continues
-        // with the same draws.
+        // The weights are kept exactly as stored, so that a reloaded run
+        // makes the same draws.
         MixtureProposal loaded;
         loaded.proposals_ = std::move(loaded_proposals);
         loaded.weights_ = std::move(loaded_weights);
@@ -128,11 +123,9 @@ private:
 };
 
 // Draws points from each proposal of the mixture and evaluates the other
-// proposals' densities there, in the mixture's convention. Each proposal
-// must cover the points the others draw. Returns one message per finding:
-// densities that are not finite, negative, mostly zero, or far below the
-// drawing proposal's (a ratio above 1e6). A healthy mixture gives an empty
-// list.
+// proposals' densities there. Returns one message per problem found (densities
+// that are not finite, negative, mostly zero, or below 1e-6 of the drawing
+// proposal's); empty if there is none.
 std::vector<std::string> ProbeMixtureDensities(
     MixtureProposal const & mixture,
     std::shared_ptr<siren::utilities::SIREN_random> random,

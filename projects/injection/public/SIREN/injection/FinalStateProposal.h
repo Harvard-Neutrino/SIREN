@@ -29,7 +29,6 @@ namespace siren { namespace utilities { class SIREN_random; } }
 namespace siren {
 namespace injection {
 
-// The convention types live in dataclasses.
 using PhaseSpaceTopology = siren::dataclasses::PhaseSpaceTopology;
 using PhaseSpaceMeasure = siren::dataclasses::PhaseSpaceMeasure;
 using PhaseSpaceConvention = siren::dataclasses::PhaseSpaceConvention;
@@ -37,9 +36,8 @@ using siren::dataclasses::PhaseSpaceTopologyName;
 using siren::dataclasses::PhaseSpaceMeasureName;
 
 // A distribution from which the injector draws the final state of one
-// signature. Sample() fills the secondary momenta of the record, and Density()
-// gives the probability density of a filled record. Inside a mixture, a
-// proposal must also give its density at points drawn by the other proposals.
+// signature. Inside a mixture, a proposal must also give its density at points
+// drawn by the other proposals.
 class FinalStateProposal {
 public:
     virtual ~FinalStateProposal() = default;
@@ -60,14 +58,15 @@ public:
         }
     }
 
+    // Draws a final state and writes the secondary momenta into `record`.
     virtual void Sample(
         std::shared_ptr<siren::utilities::SIREN_random> random,
         std::shared_ptr<siren::detector::DetectorModel const> detector_model,
         siren::dataclasses::InteractionRecord & record
     ) const = 0;
 
-    // Probability density of the final state in `record`, per unit of
-    // Measure().
+    // Returns the probability density of the final state in `record`, per
+    // unit of Measure().
     virtual double Density(
         std::shared_ptr<siren::detector::DetectorModel const> detector_model,
         siren::dataclasses::InteractionRecord const & record
@@ -75,22 +74,19 @@ public:
 
     virtual std::string Name() const = 0;
 
-    // The topology and the measure of a proposal are fixed once it is
-    // constructed: a mixture and the weighter read them once.
-
-    // Structural shape of the final state.
+    // Topology() and Measure() must not change after construction.
     virtual PhaseSpaceTopology Topology() const = 0;
 
-    // What variables the density is differential in.
+    // Returns the variables in which Density() is differential.
     virtual PhaseSpaceMeasure Measure() const = 0;
 
-    // Topology() and Measure() as one convention.
     PhaseSpaceConvention Convention() const {
         return {Topology(), Measure()};
     }
 
-    // Density() converted to `convention`. Throws MeasureCompatibilityError
-    // if the topology differs or the measure cannot be converted.
+    // Returns Density() converted to `convention`. Throws
+    // MeasureCompatibilityError if the topology differs or the measure cannot
+    // be converted.
     double DensityIn(
         std::shared_ptr<siren::detector::DetectorModel const> detector_model,
         siren::dataclasses::InteractionRecord const & record,

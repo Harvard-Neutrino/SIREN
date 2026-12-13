@@ -76,8 +76,8 @@ public:
     std::vector<std::shared_ptr<distributions::WeightableDistribution>> const & GetPhysicalDistributions() const;
     virtual void SetPhysicalDistributions(std::vector<std::shared_ptr<distributions::WeightableDistribution>> const & distributions);
 
-    // How the weighter treats the vertex. The weighter reads the mode of the
-    // physical processes it is given; the mode of an injection process is not read.
+    // The weighter reads the mode of physical processes only, not that of an
+    // injection process.
     void SetWeightingMode(siren::injection::VertexWeightingMode mode) { weighting_mode_ = mode; }
     siren::injection::VertexWeightingMode GetWeightingMode() const { return weighting_mode_; }
 
@@ -86,8 +86,7 @@ public:
         if(version <= 1) {
             archive(::cereal::make_nvp("PhysicalDistributions", physical_distributions));
             archive(cereal::virtual_base_class<Process>(this));
-            // Version 0 archives have no weighting mode and load as
-            // Propagated.
+            // Version 0 has no weighting mode; it loads as Propagated.
             if(version >= 1) {
                 archive(::cereal::make_nvp("WeightingMode", weighting_mode_));
             }
@@ -97,9 +96,8 @@ public:
     };
 };
 
-// A process as the injector uses it: the interactions and distributions of
-// a physical process, and the proposals from which final states are drawn.
-// Base of the primary and the secondary injection process.
+// A physical process with the proposals from which the injector draws final
+// states. Base of the primary and the secondary injection process.
 class InjectionProcess : public PhysicalProcess {
 protected:
     std::map<siren::dataclasses::InteractionSignature,
@@ -109,9 +107,9 @@ public:
     InjectionProcess(siren::dataclasses::ParticleType _primary_type, std::shared_ptr<interactions::InteractionCollection> _interactions);
     virtual ~InjectionProcess() = default;
 
-    // The proposal that draws the final state for a signature. A signature
-    // without one is drawn from its interaction model. Setting a null
-    // proposal removes the entry.
+    // Sets the proposal that draws the final state for a signature; a null
+    // proposal removes it. A signature without one is drawn from its
+    // interaction model.
     void SetFinalStateProposal(siren::dataclasses::InteractionSignature const & sig,
                                std::shared_ptr<FinalStateProposal> proposal);
     std::shared_ptr<FinalStateProposal> GetFinalStateProposal(
@@ -151,7 +149,7 @@ public:
     std::vector<std::shared_ptr<distributions::PrimaryInjectionDistribution>> const & GetPrimaryInjectionDistributions() const;
     template<class Archive>
     void serialize(Archive & archive, std::uint32_t const version) {
-        // Version 0 archives have no proposals: the base was PhysicalProcess.
+        // Version 0 has no proposals and derives from PhysicalProcess.
         if(version == 0) {
             archive(::cereal::make_nvp("PrimaryInjectionDistributions", primary_injection_distributions));
             archive(cereal::virtual_base_class<PhysicalProcess>(this));
@@ -185,7 +183,7 @@ public:
     std::vector<std::shared_ptr<distributions::SecondaryInjectionDistribution>> const & GetSecondaryInjectionDistributions() const;
     template<class Archive>
     void serialize(Archive & archive, std::uint32_t const version) {
-        // Version 0 archives have no proposals: the base was PhysicalProcess.
+        // Version 0 has no proposals and derives from PhysicalProcess.
         if(version == 0) {
             archive(::cereal::make_nvp("SecondaryInjectionDistributions", secondary_injection_distributions));
             archive(cereal::virtual_base_class<PhysicalProcess>(this));

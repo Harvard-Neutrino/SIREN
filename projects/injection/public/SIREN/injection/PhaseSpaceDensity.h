@@ -12,60 +12,48 @@ namespace siren { namespace dataclasses { class InteractionRecord; } }
 namespace siren {
 namespace injection {
 
-// ------------------------------------------------------------------ //
-//  Table of allowed conversions                                       //
-// ------------------------------------------------------------------ //
-
-// Measures in the same group of a topology are related by a known change of
-// variables. -1 means the measure has no conversions in that topology.
+// Returns the group of the measure within the topology: measures in the same
+// group are related by a known change of variables. -1 if the measure has no
+// conversions in that topology.
 int MeasureConvertibilityGroup(
     siren::dataclasses::PhaseSpaceTopology topology,
     siren::dataclasses::PhaseSpaceMeasure const & measure);
 
-// True when the measure integrates the azimuth with a declared uniform
-// conditional (CosThetaRest, Q2, FixedMassY, BjorkenXY, Q2Y).
+// Returns true when the measure integrates over a uniform azimuth
+// (CosThetaRest, Q2, FixedMassY, BjorkenXY, Q2Y).
 bool MeasureIntegratesAzimuth(
     siren::dataclasses::PhaseSpaceMeasure const & measure);
 
-// The explicit-azimuth partner of an azimuth-integrated measure
-// (CosThetaRest -> SolidAngleRest, Q2 -> Q2Phi and so on). Identity for
-// every other measure.
+// Returns the explicit-azimuth partner of an azimuth-integrated measure
+// (CosThetaRest -> SolidAngleRest, Q2 -> Q2Phi and so on), or the measure
+// itself.
 siren::dataclasses::PhaseSpaceMeasure MeasureWithExplicitAzimuth(
     siren::dataclasses::PhaseSpaceMeasure const & measure);
 
-// Return whether a density in `from` can be evaluated pointwise in `to`.
-// This is intentionally directional: an azimuth-integrated density has a
-// declared uniform lift to an explicit-azimuth density, while a general joint
-// density cannot be marginalized by a pointwise conversion.
+// Returns whether a density in `from` can be evaluated pointwise in `to`. Not
+// symmetric: an azimuth-integrated density converts to an explicit-azimuth
+// one, but not the reverse.
 bool PhaseSpaceDensityConvertible(
     siren::dataclasses::PhaseSpaceTopology topology,
     siren::dataclasses::PhaseSpaceMeasure const & from,
     siren::dataclasses::PhaseSpaceMeasure const & to);
 
-// The measure in which densities given in several measures can be compared
-// within `topology`. It is one of the given measures: the first in a fixed
-// order of preference to which all the others convert. The result does not
-// depend on the order of the list. Empty when the list is empty or no given
-// measure receives all the others.
+// Returns the measure in the list to which all the others convert. If several
+// do, the first in a fixed order of preference is chosen, so the result does
+// not depend on the order of the list. Empty if there is none.
 std::optional<siren::dataclasses::PhaseSpaceMeasure> CommonMeasure(
     siren::dataclasses::PhaseSpaceTopology topology,
     std::vector<siren::dataclasses::PhaseSpaceMeasure> const & measures);
 
-// The convention in which densities given in `conventions` can be compared:
-// their common topology and the measure chosen by CommonMeasure. Raises if
-// the list is empty, the topologies differ or no common measure exists.
+// Returns the common topology of the conventions with the measure chosen by
+// CommonMeasure. Throws if the list is empty, the topologies differ or there
+// is no common measure.
 siren::dataclasses::PhaseSpaceConvention CommonConvention(
     std::vector<siren::dataclasses::PhaseSpaceConvention> const & conventions);
 
-// ------------------------------------------------------------------ //
-//  Conversion                                                         //
-// ------------------------------------------------------------------ //
-
-// Convert a probability density of the final state from the measure `from`
-// to the measure `to`, at the kinematic point stored in `record`. The result
-// is the input multiplied by the Jacobian |d(from variables)/d(to variables)|.
-// Throws MeasureCompatibilityError when PhaseSpaceDensityConvertible is false
-// for the pair in `topology`.
+// Converts a final-state density from measure `from` to measure `to` at the
+// kinematic point of `record`: density * |d(from variables)/d(to variables)|.
+// Throws MeasureCompatibilityError if PhaseSpaceDensityConvertible is false.
 double ConvertPhaseSpaceDensity(
     double density,
     siren::dataclasses::PhaseSpaceMeasure const & from,
@@ -73,8 +61,8 @@ double ConvertPhaseSpaceDensity(
     siren::dataclasses::PhaseSpaceTopology topology,
     siren::dataclasses::InteractionRecord const & record);
 
-// The same conversion between two conventions. Throws
-// MeasureCompatibilityError when their topologies differ.
+// Converts a final-state density between two conventions. Throws
+// MeasureCompatibilityError if their topologies differ.
 double ConvertPhaseSpaceDensity(
     double density,
     siren::dataclasses::PhaseSpaceConvention const & from,

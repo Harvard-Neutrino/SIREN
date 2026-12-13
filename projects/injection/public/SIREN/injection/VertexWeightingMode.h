@@ -9,23 +9,12 @@
 namespace siren {
 namespace injection {
 
-// Controls which probability factors the Weighter computes at a vertex.
-//
-// The event weight at each vertex is a product of factors:
-//   InteractionProbability * PositionProbability * FinalStateProbability
-//
-// Not all factors are meaningful for every vertex type. A pion read from a
-// dk2nu file decays at a given point, so it has no interaction probability
-// along a path. This struct states which factors are computed.
-//
-// Note: a Fixed vertex keeps the probability of the signature when the
-// process has several candidates, because the injector draws the candidate
-// in proportion to its interaction density in every mode. Only the
-// path-interaction and position factors are dropped.
+// Which factors of the vertex weight the Weighter computes besides the final
+// state: the interaction probability along the path and the position
+// probability. The probability of the signature is kept in every mode.
 struct VertexWeightingMode {
 
-    // Which probability factors to compute at this vertex.
-    // When false, the factor is treated as 1.0 (no contribution).
+    // A factor that is not computed is 1.
     bool compute_interaction_probability = true;
     bool compute_position_probability = true;
 
@@ -37,22 +26,17 @@ struct VertexWeightingMode {
         return !(*this == o);
     }
 
-    // ---- Named presets ----
-
-    // Standard propagation: particle travels through the detector,
-    // interaction probability computed from cross section * density.
-    // This is the default.
+    // The particle travels through the detector: both factors are computed.
+    // The default.
     static VertexWeightingMode Propagated() {
         return {true, true};
     }
 
-    // Fixed vertex: position externally determined (input from dk2nu mesons, etc.).
-    // No interaction or position probability computed.
+    // The vertex position is given: no interaction or position probability.
     static VertexWeightingMode Fixed() {
         return {false, false};
     }
 
-    // ---- Serialization ----
     template<class Archive>
     void save(Archive & archive, std::uint32_t const version) const {
         if(version == 0) {

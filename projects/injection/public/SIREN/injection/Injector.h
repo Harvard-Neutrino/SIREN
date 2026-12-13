@@ -82,8 +82,8 @@ private:
                                  siren::injection::InjectionProcess const & process) const;
 public:
     // Constructors
-    // Loads an injector archive. An archive that stores RNG state continues
-    // that stream; `random` is used only for a version-0 archive, which has none.
+    // Loads an injector archive. `random` is used only for a version-0 archive,
+    // which stores no RNG state.
     Injector(unsigned int events_to_inject, std::string filename, std::shared_ptr<siren::utilities::SIREN_random> random);
     Injector(unsigned int events_to_inject, std::shared_ptr<siren::detector::DetectorModel> detector_model, std::shared_ptr<siren::utilities::SIREN_random> random);
     Injector(unsigned int events_to_inject, std::shared_ptr<siren::detector::DetectorModel> detector_model, std::shared_ptr<injection::PrimaryInjectionProcess> primary_process, std::shared_ptr<siren::utilities::SIREN_random> random);
@@ -106,15 +106,15 @@ public:
     virtual void SampleCrossSection(siren::dataclasses::InteractionRecord & record,
                                     std::shared_ptr<siren::interactions::InteractionCollection> interactions) const;
 
-    // Draw one candidate (interaction model and signature) in proportion to
-    // its interaction density. Sets record.signature and record.target_mass
+    // Draws one candidate (interaction model and signature) in proportion to
+    // its interaction density, sets record.signature and record.target_mass,
     // and returns the candidate's model.
     virtual std::shared_ptr<siren::interactions::Interaction> SelectCandidate(
         siren::dataclasses::InteractionRecord & record,
         std::shared_ptr<siren::interactions::InteractionCollection> interactions) const;
 
-    // Sample from the model returned by SelectCandidate. Used as the
-    // fallback when no FinalStateProposal is registered for the signature.
+    // Samples the final state from the interaction model, for signatures
+    // without a FinalStateProposal.
     virtual void SampleFinalStateFromModel(
         siren::dataclasses::InteractionRecord & record,
         std::shared_ptr<siren::interactions::Interaction> selected_interaction) const;
@@ -124,11 +124,10 @@ public:
     virtual std::string Name() const;
     virtual double SecondaryGenerationProbability(std::shared_ptr<siren::dataclasses::InteractionTreeDatum> const & datum) const;
     virtual double SecondaryGenerationProbability(std::shared_ptr<siren::dataclasses::InteractionTreeDatum> const & datum, std::shared_ptr<siren::injection::SecondaryInjectionProcess> process) const;
-    // Generation density of an event, a vertex or a record. Without a process
-    // argument the primary process is used and the density includes N, the
-    // number of attempts made, as in the weighter. The final-state factor here
-    // is in the generation convention of the proposal, while the weighter
-    // expresses it in the common weighting convention.
+    // Returns the generation density of an event, a vertex or a record, with
+    // the final-state factor in the convention of the proposal. Without a
+    // process argument the primary process is used and the density includes
+    // the number of attempts made.
     virtual double GenerationProbability(siren::dataclasses::InteractionTree const & tree) const;
     virtual double GenerationProbability(std::shared_ptr<siren::dataclasses::InteractionTreeDatum> const & datum, std::shared_ptr<siren::injection::PrimaryInjectionProcess> process = NULL) const;
     virtual double GenerationProbability(siren::dataclasses::InteractionRecord const & record, std::shared_ptr<siren::injection::PrimaryInjectionProcess> process = NULL) const;
@@ -178,8 +177,7 @@ public:
         }
     }
 
-    // Rebuilds processes through SetPrimaryProcess/AddSecondaryProcess, so an
-    // incompatible archive raises AddProcessFailure.
+    // Throws AddProcessFailure if the archived processes are incompatible.
     template<typename Archive>
     void load(Archive & archive, std::uint32_t const version) {
         if(version <= 1) {
@@ -189,8 +187,8 @@ public:
             archive(::cereal::make_nvp("EventsToInject", events_to_inject));
             archive(::cereal::make_nvp("InjectionAttempts", injection_attempts));
             archive(::cereal::make_nvp("InjectedEvents", injected_events));
-            // Version 0 archives have no failed-event count or RNG state;
-            // LoadInjector then keeps the caller's engine.
+            // Version 0 has no failed-event count or RNG state; the caller's
+            // engine is kept.
             if(version >= 1) {
                 archive(::cereal::make_nvp("FailedEvents", failed_events));
             }
