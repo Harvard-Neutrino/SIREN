@@ -33,9 +33,7 @@
 #include <utility>
 #include <vector>
 
-// A proposal that only declares a measure. The test changes the measure after
-// a mixture is built, to write an archive that the mixture constructor would
-// have rejected.
+// A proposal whose measure can be changed after a mixture is built.
 class DeclaredMeasureProposal : public siren::injection::FinalStateProposal {
 public:
     siren::dataclasses::PhaseSpaceMeasure measure =
@@ -94,7 +92,7 @@ using siren::math::Vector3D;
 
 using ProposalPtr = std::shared_ptr<FinalStateProposal>;
 
-// Replace the stored weights in the JSON archive of one mixture.
+// Replaces the stored weights in the JSON archive of one mixture.
 std::string WithArchivedWeights(std::string const & json, std::string const & weights) {
     std::size_t open = json.find('[', json.find("\"Weights\""));
     std::size_t close = json.find(']', open);

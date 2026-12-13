@@ -124,7 +124,7 @@ def record_state(event):
 def rest_cosine(record):
     gamma_index = list(record.signature.secondary_types).index(P.Gamma)
     energy, _, _, pz = record.secondary_momenta[gamma_index]
-    # Parent is (2, 0, 0, sqrt(3)); inverse boost is independent of SIREN helpers.
+    # The parent four-momentum is (2, 0, 0, sqrt(3)).
     energy_rest = 2.0 * energy - math.sqrt(3.0) * pz
     pz_rest = 2.0 * pz - math.sqrt(3.0) * energy
     return pz_rest / energy_rest
@@ -163,7 +163,7 @@ def test_setting_no_proposal_removes_it_and_weights_from_the_model():
         assert not process.HasFinalStateProposal(signature)
     assert len(process.GetFinalStateProposals()) == 0
 
-    # Final states now come from the decay model, so each weight is 1 / N.
+    # The final states come from the decay model, so each weight is 1 / N.
     events = [generator.GenerateEvent() for _ in range(16)]
     for event in events:
         assert weighter.EventWeight(event) == pytest.approx(1 / 16, rel=1e-12, abs=0)
@@ -212,8 +212,6 @@ def test_density_breakdown_gives_the_weighted_term_of_each_proposal():
 
 
 def test_signature_probability_is_the_share_of_the_total_decay_width():
-    # At a fixed vertex the interaction density of a decay signature is
-    # proportional to its partial width.
     generator, _ = decay_setup(n=1, mixture=False)
     record = generator.GenerateEvent().tree[0].record
     detector = generator.GetDetectorModel()
@@ -296,9 +294,8 @@ def test_breakdown_lists_terms_units_and_proposal_conventions():
     (lambda: xs.ElectroweakDecay({P.WPlus}), P.WPlus, 80.379),
 ], ids=['HNLDecay', 'HNLDipoleDecay', 'ElectroweakDecay'])
 def test_declared_cos_theta_densities_match_isotropic_proposal(make_model, parent, mass):
-    # These decays are isotropic. With their declared per-cos(theta) measure the
-    # physical density equals the isotropic proposal, so every weight is 1/n;
-    # reading the density as per solid angle would give about 2.4/n.
+    # These decays are isotropic, so with their declared per-cos(theta) measure
+    # every weight is 1/n.
     model = make_model()
     n = 64
     generator, weighter = fixed_decay_setup(model, parent, mass, n, two_body_mixture(model))
@@ -310,9 +307,7 @@ def test_declared_cos_theta_densities_match_isotropic_proposal(make_model, paren
 
 
 def test_pooled_weights_of_disjoint_volumes_sum_to_the_total_volume():
-    # Two injectors fill disjoint spheres, and the physical process has no
-    # position density. Each event then weighs its own sphere's volume per
-    # attempt, so the pooled weights add up to the combined volume.
+    # Each event weighs the volume of its own sphere per attempt.
     model = xs.HNLDipoleDecay(1.0, 1e-6, xs.HNLDipoleDecay.ChiralNature.Majorana)
     collection = xs.InteractionCollection(P.N4, [model])
     detector = siren.detector.DetectorModel()
@@ -346,9 +341,7 @@ def test_pooled_weights_of_disjoint_volumes_sum_to_the_total_volume():
 
 
 def test_fixed_vertex_event_without_physical_candidate_has_zero_weight():
-    # The events are generated with a nonzero dipole coupling. The physical
-    # model has zero coupling, so no candidate exists at the vertex and the
-    # event cannot occur. Its weight must be zero, also at a fixed vertex.
+    # The physical model has zero coupling, so no candidate exists at the vertex.
     dirac = xs.HNLDipoleDecay.ChiralNature.Dirac
     n = 8
     generator, weighter = fixed_decay_setup(
@@ -464,7 +457,7 @@ def test_scattering_proposal_roundtrip_keeps_total_rate(tmp_path):
         assert record_state(event) == record_state(loaded.GenerateEvent())
     position = siren.detector.DetectorPosition(Vector3D(*events[0].tree[0].record.interaction_vertex))
     density = detector.GetParticleDensity(position, P.Nucleon)
-    # A 25 m uniform thin target: convert path length to cm explicitly.
+    # A 25 m uniform thin target, with the path length in cm.
     probability = -math.expm1(-density * 25.0 * 100.0 * 1e-38)
     assert sum(weighter.EventWeight(event) for event in events) == pytest.approx(
         probability, rel=2e-10, abs=0)

@@ -195,9 +195,7 @@ private:
     PhaseSpaceMeasure measure_;
 };
 
-// A proposal that reports a caller-chosen topology and measure (constant
-// density), for driving MixtureProposal::Density's measure-conversion
-// path directly.
+// A proposal with a chosen topology and measure and a constant density.
 class ConfigurableProposal : public siren::injection::FinalStateProposal {
 public:
     ConfigurableProposal(PhaseSpaceTopology topo, PhaseSpaceMeasure meas)

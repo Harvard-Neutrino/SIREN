@@ -130,8 +130,7 @@ TEST(CharmSerialization, WeighterWithCharmDecaySaveLoad) {
     std::remove((base2 + ".siren_weighter").c_str());
 }
 
-// A weighter file written by the main branch holds the version-0 archive with
-// no header word. It still loads, through the constructor and LoadWeighter.
+// Version 0 of the weighter archive has no header word.
 TEST(CharmSerialization, WeighterFileWithoutHeaderLoads) {
     auto detector_model = std::make_shared<DetectorModel>();
     std::shared_ptr<Decay> decay = std::make_shared<CharmMesonDecay>(ParticleType::D0);

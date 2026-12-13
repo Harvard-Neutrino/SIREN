@@ -24,8 +24,6 @@
 #include <utility>
 #include <vector>
 
-// Tests of MixtureProposal.cxx, and of a mixture set on an injection process.
-
 using siren::dataclasses::InteractionRecord;
 using siren::injection::MixtureProposal;
 using siren::injection::FinalStateProposal;
@@ -91,7 +89,7 @@ public:
     }
 };
 
-// Helper: build a 2-body decay record for a boosted parent.
+// A two-body decay record for a parent moving along z.
 InteractionRecord Make2BodyRecord(
     double M, double m_A, double m_B, double E_parent)
 {
@@ -110,8 +108,7 @@ InteractionRecord Make2BodyRecord(
     return record;
 }
 
-// A test proposal that wraps Isotropic2BodyProposal but reports
-// SolidAngleLab and evaluates its density in lab-frame measure.
+// An isotropic rest-frame proposal whose density is given per lab solid angle.
 class LabFrameIsotropicProposal : public siren::injection::FinalStateProposal {
 public:
     LabFrameIsotropicProposal() = default;
@@ -128,8 +125,7 @@ public:
         std::shared_ptr<siren::detector::DetectorModel const>,
         InteractionRecord const & record) const override
     {
-        // Isotropic in rest frame means 1/(4*pi) per dOmega_rest.
-        // Convert to density per dOmega_lab using the Jacobian.
+        // Isotropic in the rest frame: 1/(4*pi) per dOmega_rest.
         double rest_density = 1.0 / (4.0 * M_PI);
 
         double M = record.primary_mass;
@@ -156,7 +152,7 @@ public:
 
         double cos_theta_lab = (px_A*px + py_A*py + pz_A*pz) / (p_A * p_parent);
 
-        // Find the matching Lorentz boost solution
+        // Picks the boost solution that matches the drawn daughter.
         double E_A_lab = record.secondary_momenta[0][0];
         double p_par_lab = p_A * cos_theta_lab;
         double p_par_rest = gamma * (p_par_lab - beta * E_A_lab);
@@ -165,7 +161,7 @@ public:
         auto solutions = siren::math::SolveLabAngle(
             beta, gamma, p_rest, E_rest, m_A, cos_theta_lab);
 
-        // |dOmega_lab/dOmega_rest| for the correct solution
+        // J = |dOmega_lab/dOmega_rest| for that solution.
         double J = 0.0;
         double best_dist = 1e30;
         for (auto const & sol : solutions) {
@@ -178,7 +174,6 @@ public:
         }
         if (J <= 0.0 || !std::isfinite(J)) return 0.0;
 
-        // rest_density / J converts from per-dOmega_rest to per-dOmega_lab
         return rest_density / J;
     }
 
@@ -190,8 +185,6 @@ private:
     Isotropic2BodyProposal iso_;
 };
 
-// Two isotropic 2-body proposals (Decay2Body, SolidAngleRest) -- a compatible,
-// trivially convertible mixture that exercises the ctor's weight handling.
 std::vector<std::shared_ptr<siren::injection::FinalStateProposal>>
 TwoCompatibleProposals() {
     return {
@@ -202,7 +195,6 @@ TwoCompatibleProposals() {
 
 } // namespace
 
-// Empty weights -> uniform 1/N.
 TEST(MixtureProposalWeights, EmptyWeightsGivesUniform) {
     MixtureProposal mc(TwoCompatibleProposals());
     ASSERT_EQ(mc.Weights().size(), 2u);
@@ -210,7 +202,6 @@ TEST(MixtureProposalWeights, EmptyWeightsGivesUniform) {
     EXPECT_NEAR(mc.Weights()[1], 0.5, 1e-15);
 }
 
-// Non-unit weight sums are normalized to sum 1 while preserving ratios.
 TEST(MixtureProposalWeights, NonUnitWeightsAreNormalized) {
     MixtureProposal mc(TwoCompatibleProposals(), {3.0, 1.0});
     ASSERT_EQ(mc.Weights().size(), 2u);
@@ -220,8 +211,6 @@ TEST(MixtureProposalWeights, NonUnitWeightsAreNormalized) {
     EXPECT_NEAR(mc.Weights()[1], 0.25, 1e-12);
 }
 
-// An empty mixture is rejected with the "has no proposals" message rather
-// than a misleading weight-sum diagnostic.
 TEST(MixtureProposalCtor, EmptyProposalsThrowsConfigurationError) {
     try {
         MixtureProposal({}, {});
@@ -232,18 +221,16 @@ TEST(MixtureProposalCtor, EmptyProposalsThrowsConfigurationError) {
     }
 }
 
-// A proposals/weights length mismatch is a ConfigurationError.
 TEST(MixtureProposalWeights, LengthMismatchThrowsConfigurationError) {
     EXPECT_THROW(
         MixtureProposal(TwoCompatibleProposals(), {1.0}),
         siren::utilities::ConfigurationError);
-    // ConfigurationError is a runtime_error (backward-compat contract).
+    // ConfigurationError derives from std::runtime_error.
     EXPECT_THROW(
         MixtureProposal(TwoCompatibleProposals(), {1.0, 2.0, 3.0}),
         std::runtime_error);
 }
 
-// A non-positive weight sum is a ConfigurationError.
 TEST(MixtureProposalWeights, NonPositiveWeightSumThrowsConfigurationError) {
     EXPECT_THROW(
         MixtureProposal(TwoCompatibleProposals(), {0.0, 0.0}),
@@ -324,12 +311,10 @@ TEST(MixtureProposalCompat, ConvertibleMixedMeasureSamplesWithoutThrowing) {
     std::vector<std::shared_ptr<siren::injection::FinalStateProposal>> proposals = {
         rest_proposal, lab_proposal};
 
-    // Validating ctor must not throw (auto-conversion is supported behavior).
     std::shared_ptr<MixtureProposal> mc;
     ASSERT_NO_THROW(
         mc = std::make_shared<MixtureProposal>(proposals, std::vector<double>{0.5, 0.5}));
 
-    // Sampling and density evaluation must also proceed without throwing.
     auto random = std::make_shared<siren::utilities::SIREN_random>(42);
     InteractionRecord record = Make2BodyRecord(1.0, 0.1, 0.2, 5.0);
     EXPECT_NO_THROW(mc->Sample(random, nullptr, record));
@@ -357,20 +342,17 @@ TEST(AutoConversion, Decay2BodyRestPlusLabDensityAgreesWithPureRest) {
     auto rest_proposal = std::make_shared<Isotropic2BodyProposal>();
     auto lab_proposal = std::make_shared<LabFrameIsotropicProposal>();
 
-    // Verify they report different measures
     ASSERT_EQ(rest_proposal->Measure(), PhaseSpaceMeasure::SolidAngleRest());
     ASSERT_EQ(lab_proposal->Measure(), PhaseSpaceMeasure::SolidAngleLab());
 
-    // Same topology
     ASSERT_EQ(rest_proposal->Topology(), lab_proposal->Topology());
 
     MixtureProposal mc({rest_proposal, lab_proposal}, {0.5, 0.5});
 
-    // The mixture's measure should be SolidAngleRest (higher priority)
+    // SolidAngleRest takes priority over SolidAngleLab.
     EXPECT_EQ(mc.Measure(), PhaseSpaceMeasure::SolidAngleRest());
 
-    // Sample many events and verify the combined density equals 1/(4*pi)
-    // for each event (since both proposals sample isotropically).
+    // Both proposals are isotropic, so the mixture density is 1/(4*pi).
     double M = 1.0, m_A = 0.1, m_B = 0.2, E = 5.0;
     InteractionRecord record = Make2BodyRecord(M, m_A, m_B, E);
     auto random = std::make_shared<siren::utilities::SIREN_random>(42);
@@ -392,9 +374,6 @@ TEST(AutoConversion, Decay2BodyRestPlusLabDensityAgreesWithPureRest) {
 }
 
 TEST(AutoConversion, Decay2BodyMixedWeightsClosure) {
-    // Closure test: sample from the mixture with unequal weights,
-    // compute the mixture density, compute the physical density
-    // (1/(4*pi)), and verify the ratio is stable (constant).
 
     auto rest_proposal = std::make_shared<Isotropic2BodyProposal>();
     auto lab_proposal = std::make_shared<LabFrameIsotropicProposal>();
@@ -422,8 +401,7 @@ TEST(AutoConversion, Decay2BodyMixedWeightsClosure) {
 
     ASSERT_GT(n_valid, N / 2) << "Too many invalid samples";
 
-    // The average weight should be close to 1.0 (unbiased estimator
-    // of the integral of the physical density, which is 1.0).
+    // The mean weight estimates the integral of the physical density, 1.
     double mean_w = sum_w / n_valid;
     EXPECT_NEAR(mean_w, 1.0, 0.05)
         << "Closure test: mean weight = " << mean_w
@@ -431,8 +409,6 @@ TEST(AutoConversion, Decay2BodyMixedWeightsClosure) {
 }
 
 TEST(ProcessProposalValidation, SetFinalStateProposalChecksOnlyTheMixture) {
-    // Registration cannot know which process the proposal will be weighted
-    // against, so it accepts any internally consistent mixture.
     auto signature = SignatureWithSecondaries(2);
     siren::injection::PrimaryInjectionProcess process(
         siren::dataclasses::ParticleType::unknown,

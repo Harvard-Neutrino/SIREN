@@ -15,9 +15,6 @@
 #include <string>
 #include <vector>
 
-// Tests of PhysicalProposals.cxx and of the measures that interaction models
-// declare.
-
 using siren::dataclasses::InteractionRecord;
 using siren::injection::PhaseSpaceMeasure;
 using siren::injection::PhaseSpaceTopology;

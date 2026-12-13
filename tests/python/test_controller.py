@@ -623,12 +623,7 @@ class TestSerialization:
         assert np.isfinite(w.EventWeight(ev))
 
 
-# ---------------------------------------------------------------------------
-# Event loops with failed attempts
-# ---------------------------------------------------------------------------
-
 def test_event_loops_stop_at_the_attempt_limit_when_attempts_fail(tmp_path):
-    """Failed attempts count against the limit, so both loops end there."""
     from siren import geometry
     from siren.SIREN_Controller import SIREN_Controller
     NuMu = dc.Particle.ParticleType.NuMu

@@ -1101,9 +1101,8 @@ def SaveEvents(events,
     if gen_times is None:
         gen_times = [0.0] * len(events)
 
-    # A failed attempt returns an empty tree. It has no content to save and no
-    # weight, so drop it here together with its generation time. The attempt
-    # still counts in the weight normalization through the injector.
+    # Failed attempts return empty trees, which are not saved. They still
+    # count in the weight normalization.
     kept = [i for i, event in enumerate(events) if len(event.tree) > 0]
     events = [events[i] for i in kept]
     gen_times = [gen_times[i] for i in kept]

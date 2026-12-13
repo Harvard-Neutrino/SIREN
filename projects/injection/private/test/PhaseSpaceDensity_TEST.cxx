@@ -29,9 +29,6 @@
 #include <utility>
 #include <vector>
 
-// Tests of PhaseSpaceDensity.cxx: the table of allowed conversions, the
-// conversion of a density between measures and the choice of a common measure.
-
 using siren::dataclasses::InteractionRecord;
 using siren::injection::MixtureProposal;
 using siren::injection::PhaseSpaceMeasure;
@@ -151,8 +148,7 @@ InteractionRecord AsymmetricThreeBodyDecayRecord() {
     return record;
 }
 
-// Every measure type in the table, with two index choices where the
-// indices matter.
+// Two index choices are included where the indices matter.
 std::vector<PhaseSpaceMeasure> EveryMeasure() {
     std::vector<PhaseSpaceMeasure> measures;
     for (auto const & row : siren::dataclasses::PhaseSpaceMeasureTable()) {
@@ -239,9 +235,7 @@ TEST(AzimuthTaxonomy, PredicatesAndCompletionsAgree) {
     EXPECT_FALSE(MeasureIntegratesAzimuth(PhaseSpaceMeasure::Unspecified()));
 }
 
-// Every pair of measures that the table of allowed conversions accepts must
-// have a formula in ConvertPhaseSpaceDensity. The records hold physical
-// kinematics, so each conversion must return a finite positive density.
+// Each allowed conversion of physical kinematics gives a finite positive density.
 TEST(ConversionTable, EveryAllowedPairConverts) {
     using siren::injection::ConvertPhaseSpaceDensity;
     using siren::injection::PhaseSpaceDensityConvertible;
@@ -318,8 +312,6 @@ TEST(ConvertPhaseSpaceDensity, ThrowsOnUnsupportedMeasurePair) {
 }
 
 TEST(ConvertPhaseSpaceDensity, SameMeasureMixtureDoesNotConvertOrThrow) {
-    // When every proposal shares the measure, no conversion is attempted, so
-    // Density() simply sums the weighted proposal densities.
     MixtureProposal mc({
         std::make_shared<ConfigurableProposal>(
             PhaseSpaceTopology::Decay2Body, PhaseSpaceMeasure::SolidAngleRest()),
@@ -365,7 +357,6 @@ TEST(ConvertDensityTopology, SolidAngleRestToQ2PhiHonorsScatterTopology) {
     double closed_form = density_rest / (2.0 * p_cm_sq);
     ASSERT_NEAR(expected_Q2, closed_form, 1e-12);
 
-    // Under Scatter2to2 the conversion is defined and matches the analytic value.
     double got_scatter = ConvertPhaseSpaceDensity(
         density_rest,
         PhaseSpaceMeasure::SolidAngleRest(),
@@ -377,8 +368,7 @@ TEST(ConvertDensityTopology, SolidAngleRestToQ2PhiHonorsScatterTopology) {
         << "Scatter2to2 SolidAngleRest->Q2Phi must equal "
         << expected_Q2 << " but got " << got_scatter;
 
-    // Under Decay2Body the SAME measure pair is unconvertible -- proving the
-    // topology argument is load-bearing (not ignored / not hardcoded).
+    // Under Decay2Body the same measure pair is unconvertible.
     EXPECT_THROW(
         ConvertPhaseSpaceDensity(
             density_rest,
@@ -389,8 +379,6 @@ TEST(ConvertDensityTopology, SolidAngleRestToQ2PhiHonorsScatterTopology) {
         std::runtime_error);
 }
 
-// Companion pin: the reverse direction (Q2Phi -> SolidAngleRest) is the
-// exact inverse under Scatter2to2, and round-trips to the input.
 TEST(ConvertDensityTopology, Q2PhiRoundTripUnderScatterTopology) {
     using siren::injection::ConvertPhaseSpaceDensity;
 
@@ -448,8 +436,6 @@ TEST(ConvertDensityTopology, Scatter2to2SolidAngleLabThrowsUnconvertible) {
 
     double density_lab = 1.0 / (4.0 * M_PI);
 
-    // Non-Decay2Body SolidAngleLab boost conversions are unconvertible: the call
-    // must throw (and must NOT recurse into a stack overflow).
     try {
         ConvertPhaseSpaceDensity(
             density_lab,
@@ -572,9 +558,7 @@ TEST(DecayMeasureConversion, RejectsMissingMomentaAndInvalidDaughterIndex) {
 }
 
 TEST(DecayMeasureConversion, ThrowsWhenLabAngleOutsideAllowedCone) {
-    // Heavy daughters on a fast parent are confined to a narrow forward
-    // cone; a backward daughter direction is kinematically impossible
-    // for these masses, and the conversion must fail loudly.
+    // Heavy daughters of a fast parent are confined to a forward cone.
     constexpr double parent_mass = 1.0;
     constexpr double daughter_mass = 0.45;
     constexpr double beta = 0.9;
@@ -629,8 +613,6 @@ TEST(DecayMeasureConversion, ParentAtRestConvertsAsIdentity) {
         0.5 * 3.0 + 0.5 * 5.0);
 }
 
-// A parent below the two-body threshold has no rest-frame decay, also when it
-// is at rest in the lab.
 TEST(DecayMeasureConversion, ParentAtRestBelowThresholdIsRejected) {
     InteractionRecord record = BoostedAsymmetricTwoBodyDecayRecord();
     record.primary_mass = 0.99 * (record.secondary_masses[0] +
@@ -707,8 +689,6 @@ TEST(ThreeBodyMeasureConversion, DalitzCrossFactorizationHasUnitJacobian) {
     }
 }
 
-// The spectator and pair indices must name three distinct secondaries of the
-// record, in either measure of the conversion.
 TEST(ThreeBodyMeasureConversion, RejectsIndicesOutsideTheRecordOrRepeated) {
     InteractionRecord record = AsymmetricThreeBodyDecayRecord();
     PhaseSpaceMeasure const good = PhaseSpaceMeasure::Recursive2Body(0, 1, 2);
@@ -904,8 +884,7 @@ TEST(CommonMeasure, FollowsTheOrderOfPreferenceInAnyListOrder) {
               PhaseSpaceMeasure::Unspecified());
     EXPECT_FALSE(CommonMeasure(decay, {}));
 
-    // The rest-frame solid angle is preferred over the lab-frame one, however
-    // many entries use the lab frame and in whichever order.
+    // The rest-frame solid angle is preferred over the lab-frame one.
     EXPECT_EQ(CommonMeasure(decay, {lab_1, lab_1, rest}), rest);
     EXPECT_EQ(CommonMeasure(decay, {rest, lab_1, lab_1}), rest);
 
@@ -924,8 +903,6 @@ TEST(CommonMeasure, FollowsTheOrderOfPreferenceInAnyListOrder) {
     EXPECT_FALSE(CommonMeasure(decay, {rest, PhaseSpaceMeasure::Unspecified()}));
 }
 
-// A mixture of Unspecified proposals with a specified one, even with a zero
-// density, has no common measure.
 TEST(CommonMeasure, UnspecifiedProposalsHaveNoCommonMeasureWithSpecifiedOne) {
     for (double unspecified_density : {2.0, 0.0}) {
         EXPECT_THROW(MixtureProposal({
@@ -1022,16 +999,10 @@ TEST(WeightingConvention, LiftsNaturalFixedMassYIntoJointProposalMeasure) {
         0.5 / (2.0 * M_PI), 1e-14);
 }
 
-// ================================================================== //
-//  Conversion factors against finite-difference Jacobians             //
-// ================================================================== //
-//
-// ConvertPhaseSpaceDensity(1, from, to) must equal |det d(from)/d(to)|, the
-// Jacobian of the coordinates of `from` with respect to those of `to`. For
-// each measure the test writes out, with plain relativistic kinematics, one
-// function that reads the measure's coordinates from a record and one that
-// builds a record from them. The Jacobian is the determinant of central
-// differences of from.read(to.build(v)). No library Jacobian is used.
+// ConvertPhaseSpaceDensity(1, from, to) must equal |det d(from)/d(to)|. Each
+// measure has a map that reads its coordinates from a record and one that
+// builds a record from them; the Jacobian is computed from central
+// differences of from.read(to.build(v)).
 //
 // Units are GeV. Four-vectors are (E, px, py, pz). Angles are a cos(theta)
 // and an azimuth phi in (-pi, pi].
@@ -1041,8 +1012,6 @@ namespace conversion_check {
 using FourVector = std::array<double, 4>;
 using ThreeVector = std::array<double, 3>;
 using Coordinates = std::vector<double>;
-
-// ---- Four-vector arithmetic ----
 
 double Dot(ThreeVector const & a, ThreeVector const & b) {
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -1084,8 +1053,6 @@ double TwoBodyMomentum(double M, double m1, double m2) {
     return std::sqrt(product) / (2.0 * M);
 }
 
-// ---- Polar angles ----
-
 // Right-handed axes. AxesAlong(n) has z along n, and x and y obtained by
 // rotating the fixed x and y by the polar and azimuthal angles of n.
 struct Axes {
@@ -1115,8 +1082,6 @@ std::array<double, 2> Angles(Axes const & axes, ThreeVector const & v) {
     return {Dot(v, axes.z) / std::sqrt(Dot(v, v)),
             std::atan2(Dot(v, axes.y), Dot(v, axes.x))};
 }
-
-// ---- One coordinate map per measure ----
 
 struct CoordinateMap {
     PhaseSpaceMeasure measure;
@@ -1157,15 +1122,11 @@ InteractionRecord RecordWithSecondaries(
     return record;
 }
 
-// ------------------------------------------------------------------ //
-//  Decay2Body                                                         //
-// ------------------------------------------------------------------ //
-//
-// A 4 GeV parent with lab momentum 3 GeV (beta = 0.6) along (0.48, 0.6, 0.64)
-// decays to daughters of 0.4 and 1.2 GeV. Both daughters move faster in the
-// parent rest frame than the parent in the lab, so each lab direction has
-// one rest-frame direction. Angles are measured from the parent direction in
-// both frames.
+// Decay2Body: a 4 GeV parent with lab momentum 3 GeV (beta = 0.6) along
+// (0.48, 0.6, 0.64) decays to daughters of 0.4 and 1.2 GeV. Both daughters
+// move faster in the parent rest frame than the parent in the lab, so each
+// lab direction has one rest-frame direction. Angles are measured from the
+// parent direction in both frames.
 
 constexpr double kTwoBodyParentMass = 4.0;
 const ThreeVector kTwoBodyParentMomentum = {1.44, 1.8, 1.92};
@@ -1239,13 +1200,9 @@ KinematicCase TwoBodyDecayCase() {
         }};
 }
 
-// ------------------------------------------------------------------ //
-//  Scatter2to2                                                        //
-// ------------------------------------------------------------------ //
-//
-// A 0.1 GeV beam of 10 GeV energy along z hits a 1 GeV target at rest. The
-// azimuth phi of the outgoing particle (secondary 0) about z is the same in
-// the lab and in the centre-of-mass frame.
+// Scatter2to2: a 0.1 GeV beam of 10 GeV energy along z hits a 1 GeV target
+// at rest. The azimuth phi of the outgoing particle (secondary 0) about z is
+// the same in the lab and in the centre-of-mass frame.
 
 constexpr double kBeamMass = 0.1;
 constexpr double kBeamEnergy = 10.0;
@@ -1266,7 +1223,7 @@ InteractionRecord ScatterRecord(std::vector<double> const & masses,
     return record;
 }
 
-// ---- Fixed final masses: 0.3 GeV outgoing particle, 1.2 GeV recoil ----
+// Fixed final masses: 0.3 GeV outgoing particle, 1.2 GeV recoil.
 
 constexpr double kOutgoingMass = 0.3;
 constexpr double kRecoilMass = 1.2;
@@ -1337,7 +1294,7 @@ KinematicCase FixedMassScatterCase() {
         }};
 }
 
-// ---- Hadronic final state of variable mass: 0.1 GeV outgoing lepton ----
+// Hadronic final state of variable mass: 0.1 GeV outgoing lepton.
 
 constexpr double kLeptonMass = 0.1;
 
@@ -1393,15 +1350,11 @@ KinematicCase InclusiveScatterCase() {
         }};
 }
 
-// ------------------------------------------------------------------ //
-//  Decay3Body and Scatter2to3                                         //
-// ------------------------------------------------------------------ //
-//
-// Three particles of 0.5, 1.0 and 1.5 GeV. For Decay3Body a 4 GeV parent
-// moves with momentum 2 GeV along (0, 0.6, 0.8). For Scatter2to3 they come
-// from the beam and target above (sqrt(s) = 4.58 GeV). Coordinates are
-// defined in the rest frame of the system (parent or centre of mass),
-// reached from the lab by a boost without rotation.
+// Decay3Body and Scatter2to3: three particles of 0.5, 1.0 and 1.5 GeV. For
+// Decay3Body a 4 GeV parent moves with momentum 2 GeV along (0, 0.6, 0.8).
+// For Scatter2to3 they come from the beam and target above (sqrt(s) = 4.58
+// GeV). Coordinates are defined in the rest frame of the system (parent or
+// centre of mass), reached from the lab by a boost without rotation.
 //
 // A factorization (spectator s, first a, second b) pairs a with b. The pair
 // direction n is that of a + b in the system rest frame; the pair rest frame
@@ -1555,10 +1508,6 @@ KinematicCase ThreeBodyCase(PhaseSpaceTopology topology) {
     return {siren::dataclasses::PhaseSpaceTopologyName(topology), topology, maps, draw};
 }
 
-// ------------------------------------------------------------------ //
-//  The comparison                                                     //
-// ------------------------------------------------------------------ //
-
 std::vector<KinematicCase> AllCases() {
     return {TwoBodyDecayCase(), FixedMassScatterCase(), InclusiveScatterCase(),
             ThreeBodyCase(PhaseSpaceTopology::Decay3Body),
@@ -1647,8 +1596,6 @@ std::string PairName(PhaseSpaceTopology topology, PhaseSpaceMeasure const & from
 
 } // namespace conversion_check
 
-// Each map must invert the other: read(build(v)) returns v. Otherwise the
-// comparison below would test the maps rather than the library.
 TEST(ConversionJacobian, CoordinateMapsInvertEachOther) {
     using namespace conversion_check;
     for (KinematicCase const & kinematic_case : AllCases()) {
@@ -1671,12 +1618,7 @@ TEST(ConversionJacobian, CoordinateMapsInvertEachOther) {
     }
 }
 
-// For every pair of distinct measures that the conversion table allows, the
-// conversion factor equals |det d(from)/d(to)| by finite differences. When
-// `from` integrates the azimuth with a declared uniform conditional and `to`
-// keeps it, the factor also carries 1/(2 pi): this is the declared lift of
-// the azimuth, not a change of variables. A pair that the table allows but
-// that has no coordinate maps here fails the test.
+// Lifting a declared uniform azimuth adds a factor 1/(2 pi).
 TEST(ConversionJacobian, MatchesFiniteDifferenceForEveryAllowedPair) {
     using namespace conversion_check;
     using siren::injection::ConvertPhaseSpaceDensity;

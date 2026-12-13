@@ -8,15 +8,13 @@
 #include <cmath>
 #include <limits>
 
-// Tests of the Jacobian formulas of PhaseSpaceJacobian.h.
-
 using siren::math::TwoBodyRestMomentum;
 using siren::math::TwoBodyRestEnergy;
 
 namespace {
 
-// Daughter emitted at cos_theta_rest to the parent direction, boosted to the
-// laboratory with the textbook formulas. Independent of SolveLabAngle.
+// A daughter emitted at cos_theta_rest to the parent direction, boosted to
+// the laboratory.
 struct LabFrameResult {
     double cos_theta_lab;
     double p_lab;
@@ -111,14 +109,8 @@ TEST(PhaseSpaceJacobians, BjorkenAndQ2YIntegralsAgree) {
     EXPECT_NEAR(integral, 1.0, 1e-10);
 }
 
-// ================================================================== //
-//  Category 1: Jacobian invertibility                                 //
-// ================================================================== //
-
 TEST(JacobianInvertibility, RestLabRoundTrip) {
-    // Five kinematic configurations:
-    // (M, mA, mB, gamma) covering massless daughter, equal masses,
-    // threshold, moderate boost, ultra-relativistic
+    // Masses M, mA, mB in GeV and the parent boost gamma.
     struct Config {
         double M, mA, mB, gamma;
     };
@@ -159,10 +151,6 @@ TEST(JacobianInvertibility, RestLabRoundTrip) {
     }
 }
 
-// ================================================================== //
-//  Category 2: Normalization integrals                                //
-// ================================================================== //
-
 TEST(ScatteringJacobian, ResolvesThresholdAndMasslessLegs) {
     using siren::injection::phase_space_jacobian::SolidAngleRestToQ2AbsJacobian;
     double s = 4e16;
@@ -189,8 +177,7 @@ TEST(ScatteringJacobian, ResolvesThresholdAndMasslessLegs) {
 }
 
 TEST(JacobianIntegrals, SolidAngleRestToQ2PhiIntegralAgreement) {
-    // 2->2 scattering: m_beam=0.008, m_target=37.215, E_beam=1.0
-    // In the lab frame the target is at rest.
+    // 2->2 scattering on a target at rest, in GeV.
     double m_beam = 0.008;
     double m_target = 37.215;
     double E_beam = 1.0;
@@ -202,8 +189,7 @@ TEST(JacobianIntegrals, SolidAngleRestToQ2PhiIntegralAgreement) {
 
     double rho_omega = 1.0 / (4.0 * M_PI);
 
-    // The converted density is constant (does not depend on Q2), so
-    // the integral is simply rho_Q2_phi * Q2_max * 2*pi.
+    // The converted density does not depend on Q2.
     double rho_Q2_phi = rho_omega
         / siren::injection::phase_space_jacobian::SolidAngleRestToQ2AbsJacobian(
             s, m_beam, m_target, m_beam, m_target);
@@ -224,7 +210,6 @@ TEST(JacobianIntegrals, NonTrivialAngularDistributionIntegralAgreement) {
     ASSERT_GT(p_CM_sq, 0.0);
     double Q2_max = 4.0 * p_CM_sq;
 
-    // Numerically integrate the converted density
     int N = 10000;
     double integral = 0.0;
     double dQ2 = Q2_max / N;
@@ -232,10 +217,9 @@ TEST(JacobianIntegrals, NonTrivialAngularDistributionIntegralAgreement) {
         double Q2 = (i + 0.5) * dQ2;
         double cos_theta = 1.0 - Q2 / (2.0 * p_CM_sq);
 
-        // Normalized angular density: (3/(16*pi)) * (1 + cos^2)
+        // Normalized angular density (3/(16 pi)) (1 + cos^2 theta).
         double f_omega = (3.0 / (16.0 * M_PI)) * (1.0 + cos_theta * cos_theta);
 
-        // Convert to Q2 density using the Jacobian
         double f_Q2 = f_omega
             / siren::injection::phase_space_jacobian::SolidAngleRestToQ2AbsJacobian(
                 s, m_beam, m_target, m_beam, m_target);
@@ -246,10 +230,6 @@ TEST(JacobianIntegrals, NonTrivialAngularDistributionIntegralAgreement) {
     EXPECT_NEAR(integral, 1.0, 1e-3)
         << "Non-trivial angular distribution integral via Q2 = " << integral;
 }
-
-// ================================================================== //
-//  Category 5: Boundary and edge cases                                //
-// ================================================================== //
 
 TEST(JacobianBoundary, ZeroBoostJacobianIsUnity) {
     double beta = 0.0;
@@ -270,14 +250,13 @@ TEST(JacobianBoundary, ZeroBoostJacobianIsUnity) {
 }
 
 TEST(JacobianBoundary, MasslessDaughterNoCriticalAngle) {
-    // Massless daughter: all lab angles accessible, critical cos = -1
+    // Every lab angle is reached: the critical cosine is -1.
     double M = 2.0;
     double mA = 0.0;
     double mB = 0.5;
     double p_rest = siren::math::TwoBodyRestMomentum(M, mA, mB);
     double e_rest = siren::math::TwoBodyRestEnergy(M, mA, mB);
 
-    // Several boost values
     double gammas[] = {1.5, 3.0, 10.0, 100.0};
     for (double gamma : gammas) {
         double beta = std::sqrt(1.0 - 1.0 / (gamma * gamma));
@@ -294,13 +273,12 @@ TEST(JacobianBoundary, ThresholdDecaySmallMomentum) {
     double M = mA + mB + 1e-6;  // barely above threshold
     double p_rest = siren::math::TwoBodyRestMomentum(M, mA, mB);
     EXPECT_GT(p_rest, 0.0);
-    EXPECT_LT(p_rest, 1e-2);  // should be very small
+    EXPECT_LT(p_rest, 1e-2);
 
     double e_rest = siren::math::TwoBodyRestEnergy(M, mA, mB);
     double gamma = 2.0;
     double beta = std::sqrt(1.0 - 1.0 / (gamma * gamma));
 
-    // SolveLabAngle should not produce NaN even at threshold
     auto lab = BoostToLab(
         beta, gamma, p_rest, e_rest, 0.0);
     EXPECT_TRUE(std::isfinite(lab.cos_theta_lab));
@@ -318,8 +296,7 @@ TEST(JacobianBoundary, ThresholdDecaySmallMomentum) {
 }
 
 TEST(JacobianBoundary, CriticalAngleMergePoint) {
-    // Setup where beta_daughter_rest < beta_parent (two solutions exist)
-    // Use a heavy daughter with a fast parent
+    // beta_daughter_rest < beta_parent: two solutions exist.
     double M = 1.0;
     double mA = 0.9;   // heavy daughter
     double mB = 0.05;
@@ -327,7 +304,6 @@ TEST(JacobianBoundary, CriticalAngleMergePoint) {
     double e_rest = siren::math::TwoBodyRestEnergy(M, mA, mB);
     double beta_daughter_rest = p_rest / e_rest;
 
-    // Need beta_parent > beta_daughter_rest
     double gamma = 3.0;
     double beta = std::sqrt(1.0 - 1.0 / (gamma * gamma));
     ASSERT_GT(beta, beta_daughter_rest)
@@ -415,10 +391,6 @@ TEST(JacobianBoundary, ForwardBackwardAngles) {
     }
 }
 
-// ================================================================== //
-//  Category 7: Known analytic values                                  //
-// ================================================================== //
-
 TEST(JacobianAnalytic, KnownRestToLabValue) {
     double M = 1.0;
     double mA = 0.1;
@@ -446,7 +418,6 @@ TEST(JacobianAnalytic, KnownRestToLabValue) {
     double dp_factor = std::abs(lab.p_lab - beta * lab.E_lab * lab.cos_theta_lab);
     double jac_analytic = gamma * p_rest * dp_factor / (lab.p_lab * lab.p_lab);
 
-    // Get the framework Jacobian
     auto solutions = siren::math::SolveLabAngle(
         beta, gamma, p_rest, e_rest, mA, lab.cos_theta_lab);
 

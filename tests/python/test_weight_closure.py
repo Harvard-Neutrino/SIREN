@@ -274,7 +274,6 @@ def test_save_events_skips_empty_trees(double_scatter, tmp_path):
 
 def test_weight_requires_an_attempt(detector):
     # The normalization is the attempt count of the run that made the events.
-    # An injector that has made no attempt cannot provide it.
     sigma = cross_section_for_unit_depth(25.0)
     source = neutrino_source(sigma, 25.0)
     injector = inj._Injector(4, detector, source, utilities.SIREN_random(5))

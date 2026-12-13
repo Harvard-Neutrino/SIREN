@@ -111,8 +111,8 @@ protected:
     }
 };
 
-// Injector that reports one completed attempt, for tests that weight a
-// record built by hand. The weight is normalized by the attempt count.
+// An injector that reports one completed attempt, for weighting records
+// built by hand.
 class OneAttemptInjector final : public siren::injection::Injector {
 public:
     template<typename... Args>
@@ -514,8 +514,6 @@ TEST(ConcreteInteractionSelection, SameSignatureCrossSectionsKeepRateProbability
     }
 }
 
-// With no target material at the vertex the attempt fails as NoTargetsOnPath;
-// with material but zero cross sections it fails as KinematicallyForbidden.
 TEST(ConcreteInteractionSelection, FailureReasonSeparatesMissingMaterialFromZeroRate) {
     auto failure_reason = [&](double rate, double mass_density) {
         auto detector = std::make_shared<siren::detector::DetectorModel>();
@@ -683,9 +681,8 @@ TEST(ConcreteInteractionSelection, InvalidSelectedInteractionFailsLoudly) {
 }
 
 TEST(ConcreteInteractionSelection, PhysicalFactorIsDensityWeightedMeanInBothModes) {
-    // Two decays with one signature: interaction densities 1 and 3, final-state
-    // densities 2 and 6. The mean weighted by interaction density is
-    // (1*2 + 3*6) / 4 = 5, for either model order and either weighting mode.
+    // Interaction densities 1 and 3, final-state densities 2 and 6:
+    // (1*2 + 3*6) / 4 = 5.
     auto detector = SelectionDetector();
     for (bool reverse_order : {false, true}) {
         auto slow = std::make_shared<TaggedDecay>(1, 1.0, 2.0);
@@ -723,10 +720,7 @@ TEST(ConcreteInteractionSelection, PhysicalFactorIsDensityWeightedMeanInBothMode
 }
 
 TEST(ConcreteInteractionSelection, SignatureWithoutCandidateGivesZero) {
-    // The only model decays to the shared signature. The record carries a
-    // different signature, for which the injection process has a proposal.
-    // No model produces that signature, so the generation factor is zero,
-    // and so is the signature probability.
+    // The record's signature has a proposal but no model that produces it.
     auto detector = SelectionDetector();
     auto model = std::make_shared<TaggedDecay>(1, 1.0, 2.0);
     auto interactions =
@@ -754,10 +748,7 @@ TEST(ConcreteInteractionSelection, SignatureWithoutCandidateGivesZero) {
 }
 
 TEST(ConcreteInteractionSelection, FinalStateFactorsAreZeroWithoutAnyCandidate) {
-    // The only model has zero width, so there is no candidate at the vertex.
-    // The event cannot occur there and the injector fails there in every
-    // mode. The physical factor and the generation factor must then be zero
-    // in every mode, the latter also with a proposal for the signature.
+    // A zero-width model gives no candidate at the vertex.
     auto detector = SelectionDetector();
     auto model = std::make_shared<TaggedDecay>(1, 0.0, 2.0);
     auto interactions =
@@ -916,8 +907,8 @@ TEST(ConcreteInteractionSelection, SecondaryExplanationUsesOnlyEnabledTransport)
         }
     };
 
-    // Keep the proposal position density independent of decay transport so
-    // the sentinel counts only the physical transport calls under test.
+    // Independent of decay transport, so that only the physical transport
+    // calls are counted.
     class SecondaryPosition final
         : public siren::distributions::SecondaryPhysicalVertexDistribution {
     public:

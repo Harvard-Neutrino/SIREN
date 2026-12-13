@@ -228,8 +228,7 @@ WeighterGuardFixture BuildWeighterGuardFixture(unsigned int events_to_inject,
 
 } // namespace
 
-// An injector that has made no attempt provides no normalization, so the
-// weight must raise WeightCalculationError.
+// An injector that has made no attempt gives no normalization.
 TEST(WeighterGuards, GenerationProbabilityNonpositiveThrowsWeightCalculationError) {
     WeighterGuardFixture fixture = BuildWeighterGuardFixture(
         /*events_to_inject=*/0);
@@ -239,9 +238,6 @@ TEST(WeighterGuards, GenerationProbabilityNonpositiveThrowsWeightCalculationErro
                  siren::utilities::WeightCalculationError);
 }
 
-// physical_probability == 0 (here: a NormalizationConstant(0.0) on the
-// physical process) must yield an exact 0.0 weight without raising --
-// distinct from the generation-side guard above.
 TEST(WeighterGuards, PhysicalProbabilityZeroGivesZeroWeightWithoutThrowing) {
     WeighterGuardFixture fixture = BuildWeighterGuardFixture(
         /*events_to_inject=*/100, /*physical_normalization=*/0.0);
@@ -369,9 +365,7 @@ TEST(WeighterGuards, CancelledDistributionsRetainSupportAndValidation) {
     }
 }
 
-// The weighter compares the processes' distributions and interactions once,
-// when it is built, so a process given another collection afterwards cannot
-// be weighted.
+// The weighter compares the processes once, when it is built.
 TEST(WeighterGuards, ChangedInteractionCollectionIsAConfigurationError) {
     auto fixture = BuildWeighterGuardFixture(1, 1.0, 2.0);
     EXPECT_DOUBLE_EQ(fixture.weighter->EventWeight(fixture.tree), 0.5);

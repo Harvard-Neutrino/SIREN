@@ -9,8 +9,8 @@ using namespace siren::math;
 
 namespace {
 
-// Daughter emitted at cos_theta_rest to the parent direction, boosted to the
-// laboratory with the textbook formulas. Independent of SolveLabAngle.
+// A daughter emitted at cos_theta_rest to the parent direction, boosted to
+// the laboratory.
 struct LabFrameResult {
     double cos_theta_lab;
     double p_lab;
@@ -28,22 +28,17 @@ LabFrameResult BoostToLab(double beta, double gamma, double p_rest, double E_res
 
 } // namespace
 
-// Physical constants (GeV)
+// Masses in GeV.
 static const double M_MU = 0.10566;   // muon mass
 static const double M_PION = 0.13957;  // charged pion mass
 
-// ================================================================== //
-//  TwoBodyKinematics tests                                            //
-// ================================================================== //
-
 TEST(TwoBodyKinematics, KallenFunction) {
-    // Kallen(a,b,c) = a^2+b^2+c^2-2(ab+ac+bc)
-    // For equal b=c: Kallen(a,b,b) = a^2 + 2b^2 - 2ab - 2ab - 2b^2 = a^2 - 4ab
+    // Kallen(a, b, c) = a^2 + b^2 + c^2 - 2(ab + ac + bc), so
+    // Kallen(a, b, b) = a^2 - 4ab.
     double a = 1.0, b = 0.1;
     double lam = Kallen(a, b, b);
     EXPECT_NEAR(lam, a * a - 4.0 * a * b, 1e-14);
 
-    // Known case: Kallen(1, 0, 0) = 1
     EXPECT_NEAR(Kallen(1.0, 0.0, 0.0), 1.0, 1e-14);
 }
 
@@ -58,8 +53,6 @@ TEST(TwoBodyKinematics, RestMomentum) {
 }
 
 TEST(TwoBodyKinematics, BoostAndInverseRoundTrip) {
-    // Generate a rest-frame angle, boost to lab, then solve back.
-    // Should recover the original angle.
     double M_parent = 0.300;
     double m_A = M_MU;
     double m_B = M_PION;
@@ -67,7 +60,6 @@ TEST(TwoBodyKinematics, BoostAndInverseRoundTrip) {
     double p_rest = TwoBodyRestMomentum(M_parent, m_A, m_B);
     double E_rest = TwoBodyRestEnergy(M_parent, m_A, m_B);
 
-    // Parent has lab energy 2 GeV (highly boosted)
     double E_parent_lab = 2.0;
     double p_parent_lab = std::sqrt(E_parent_lab * E_parent_lab - M_parent * M_parent);
     double beta = p_parent_lab / E_parent_lab;
@@ -90,8 +82,6 @@ TEST(TwoBodyKinematics, BoostAndInverseRoundTrip) {
 }
 
 TEST(TwoBodyKinematics, MasslessNoCriticalAngle) {
-    // For massless daughters (like photons from ALP decay),
-    // all lab angles should be accessible.
     double M_parent = 0.100;
     double m_A = 0.0;
     double m_B = 0.0;
@@ -107,7 +97,7 @@ TEST(TwoBodyKinematics, MasslessNoCriticalAngle) {
     double cos_crit = CriticalCosTheta(beta, gamma, p_rest, E_rest, m_A);
     EXPECT_EQ(cos_crit, -1.0);
 
-    // Only one solution for massless daughters
+    // Massless daughters have one solution.
     auto solutions = SolveLabAngle(beta, gamma, p_rest, E_rest, m_A, 0.5);
     int n_valid = (solutions[0].valid ? 1 : 0) + (solutions[1].valid ? 1 : 0);
     EXPECT_EQ(n_valid, 1);
@@ -198,7 +188,6 @@ TEST(TwoBodyKinematics, MassiveTwoSolutions) {
     double p_rest = TwoBodyRestMomentum(M_parent, m_A, m_B);
     double E_rest = TwoBodyRestEnergy(M_parent, m_A, m_B);
 
-    // High boost: E_parent = 5 GeV
     double E_parent_lab = 5.0;
     double p_parent_lab = std::sqrt(E_parent_lab * E_parent_lab - M_parent * M_parent);
     double beta = p_parent_lab / E_parent_lab;
@@ -206,13 +195,12 @@ TEST(TwoBodyKinematics, MassiveTwoSolutions) {
 
     double beta_rest = p_rest / E_rest;
 
-    // Check if two-solution regime exists
     if (beta > beta_rest) {
         double cos_crit = CriticalCosTheta(beta, gamma, p_rest, E_rest, m_A);
         EXPECT_GT(cos_crit, -1.0);
         EXPECT_LT(cos_crit, 1.0);
 
-        // At a forward angle (well inside critical), expect two solutions
+        // A forward angle inside the critical cone has two solutions.
         auto solutions = SolveLabAngle(beta, gamma, p_rest, E_rest, m_A, 0.999);
         int n_valid = (solutions[0].valid ? 1 : 0) + (solutions[1].valid ? 1 : 0);
         EXPECT_EQ(n_valid, 2);
@@ -220,9 +208,6 @@ TEST(TwoBodyKinematics, MassiveTwoSolutions) {
 }
 
 TEST(TwoBodyKinematics, JacobianConsistency) {
-    // Verify Jacobian by numerical differentiation.
-    // The Jacobian dOmega_lab/dOmega_rest should satisfy:
-    //   d(cos_theta_lab)/d(cos_theta_rest) = J * (p_rest / p_lab)^2
     double M_parent = 0.300;
     double m_A = M_MU;
     double m_B = M_PION;
@@ -243,16 +228,14 @@ TEST(TwoBodyKinematics, JacobianConsistency) {
 
     double numerical_dcoslab_dcosrest = (lab2.cos_theta_lab - lab1.cos_theta_lab) / (2 * eps);
 
-    // Get the analytic Jacobian at this point
     LabFrameResult lab_mid = BoostToLab(beta, gamma, p_rest, E_rest, cos_rest);
     auto solutions = SolveLabAngle(beta, gamma, p_rest, E_rest, m_A, lab_mid.cos_theta_lab);
 
     bool checked = false;
     for (auto & sol : solutions) {
         if (sol.valid && std::abs(sol.cos_theta_rest - cos_rest) < 1e-5) {
-            // The Jacobian is dOmega_lab/dOmega_rest. Since phi is unchanged under a
-            // boost along z, this equals |d(cos_theta_lab)/d(cos_theta_rest)|, which is
-            // exactly what sol.jacobian reports.
+            // Phi is unchanged by a boost along z, so
+            // dOmega_lab/dOmega_rest = |d(cos_theta_lab)/d(cos_theta_rest)|.
             EXPECT_NEAR(sol.jacobian, std::abs(numerical_dcoslab_dcosrest), 1e-4)
                 << "Jacobian mismatch at cos_rest=" << cos_rest;
             checked = true;

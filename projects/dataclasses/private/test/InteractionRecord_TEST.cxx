@@ -335,7 +335,6 @@ TEST(InteractionRecord_FourMomentum, ReadsAndWritesTheStoredComponents) {
     EXPECT_DOUBLE_EQ(record.SecondaryFourMomentum(1).Energy(), 7.0);
     EXPECT_DOUBLE_EQ(record.SecondaryFourMomentum(1).Momentum().GetZ(), 10.0);
 
-    // Writing a momentum does not change a mass, and the index is checked.
     EXPECT_DOUBLE_EQ(record.primary_mass, 9.0);
     EXPECT_THROW(record.SecondaryFourMomentum(2), std::out_of_range);
     EXPECT_THROW(record.SetSecondaryFourMomentum(2, primary), std::out_of_range);

@@ -76,7 +76,7 @@ def _build_darknews_ccm(primary_type, events_to_inject=2):
     }
 
     injector = siren.injection.Injector()
-    # number_of_events limits the attempts; generate_event raises beyond it
+    # number_of_events limits the attempts; generate_event raises beyond it.
     injector.number_of_events = 5000
     injector.detector_model = detector_model
     injector.primary_type = primary_type

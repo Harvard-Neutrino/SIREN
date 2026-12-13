@@ -639,9 +639,8 @@ class SIREN_Controller:
                    save_int_probs=False,save_int_params=False,save_survival_probs=False,
                    verbose=True, hepmc3=False, hepmc3_weights="auto", hepmc3_gzip=False):
 
-        # A failed attempt returns an empty tree. It has no content to save and
-        # no weight, so only the events below are written. The attempt still
-        # counts in the weight normalization through the injector.
+        # Failed attempts return empty trees, which are not saved. They still
+        # count in the weight normalization.
         kept = [i for i, event in enumerate(self.events) if len(event.tree) > 0]
         events = [self.events[i] for i in kept]
         gen_times = [self.gen_times[i] for i in kept]

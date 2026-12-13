@@ -25,8 +25,6 @@ using namespace siren::utilities;
 
 namespace {
 
-// A PrimaryInjectionProcess with an interaction collection but deliberately
-// NO VertexPositionDistribution.  SetPrimaryProcess must reject it.
 std::shared_ptr<PrimaryInjectionProcess> MakeVertexlessPrimaryProcess() {
     ParticleType primary = ParticleType::NuMu;
     std::shared_ptr<DummyCrossSection> xs = std::make_shared<DummyCrossSection>();
@@ -35,13 +33,11 @@ std::shared_ptr<PrimaryInjectionProcess> MakeVertexlessPrimaryProcess() {
         std::make_shared<InteractionCollection>(primary, xs_vec);
     std::shared_ptr<PrimaryInjectionProcess> process =
         std::make_shared<PrimaryInjectionProcess>(primary, interactions);
-    // Intentionally add no distributions at all -> no vertex distribution.
     return process;
 }
 
-// A VertexPositionDistribution that always throws a tagged InjectionFailure
-// instead of sampling.  Every other override is an unreachable stub: Sample()
-// throws before SamplePosition/GenerationProbability/etc. can be invoked.
+// A vertex distribution whose sampling always throws an InjectionFailure with
+// the given reason.
 class ThrowingVertexDistribution : public siren::distributions::VertexPositionDistribution {
     siren::utilities::FailureReason reason_;
 public:
@@ -62,9 +58,6 @@ public:
         std::shared_ptr<siren::detector::DetectorModel const> /*detector_model*/,
         std::shared_ptr<siren::interactions::InteractionCollection const> /*interactions*/,
         siren::dataclasses::PrimaryDistributionRecord & /*record*/) const override {
-        // Throw directly rather than delegating to SamplePosition() so the
-        // failure fires unconditionally, with no dependence on the base
-        // class's Sample() wiring.
         throw siren::utilities::InjectionFailure(reason_, "forced no targets");
     }
 
@@ -115,8 +108,6 @@ std::shared_ptr<PrimaryInjectionProcess> MakeAlwaysFailingPrimaryProcess(
 
 } // namespace
 
-// SetPrimaryProcess with a process that has no vertex/position distribution
-// must reject it with a catchable AddProcessFailure.
 TEST(InjectorHardening, SetPrimaryProcessWithoutVertexDistributionThrows) {
     std::shared_ptr<DetectorModel> detector_model = std::make_shared<DetectorModel>();
     std::shared_ptr<SIREN_random> random = std::make_shared<SIREN_random>(1234);
@@ -128,13 +119,10 @@ TEST(InjectorHardening, SetPrimaryProcessWithoutVertexDistributionThrows) {
     EXPECT_THROW(injector.SetPrimaryProcess(bad_process),
                  siren::utilities::AddProcessFailure);
 
-    // The thrown type is also a std::runtime_error (backward-compat contract:
-    // every SIREN typed exception derives from runtime_error).
+    // Every SIREN exception derives from std::runtime_error.
     EXPECT_THROW(injector.SetPrimaryProcess(bad_process), std::runtime_error);
 }
 
-// The constructor that takes a primary process routes through SetPrimaryProcess,
-// so a vertexless process must make construction throw rather than exit(0).
 TEST(InjectorHardening, ConstructWithVertexlessPrimaryProcessThrows) {
     std::shared_ptr<DetectorModel> detector_model = std::make_shared<DetectorModel>();
     std::shared_ptr<SIREN_random> random = std::make_shared<SIREN_random>(1234);
@@ -151,28 +139,23 @@ TEST(InjectorHardening, ResetInjectedEventsZeroArgPreservesQuota) {
     std::shared_ptr<SIREN_random> random = std::make_shared<SIREN_random>(1234);
     Injector injector(0, detector_model, random);
 
-    // Counted overload sets a new quota and clears counters.
     injector.ResetInjectedEvents(777);
     EXPECT_EQ(injector.EventsToInject(), 777u);
     EXPECT_EQ(injector.InjectionAttempts(), 0u);
     EXPECT_EQ(injector.InjectedEvents(), 0u);
 
-    // Zero-arg overload preserves the quota and clears the run counters.
     injector.ResetInjectedEvents();
     EXPECT_EQ(injector.EventsToInject(), 777u)
         << "zero-arg ResetInjectedEvents() must not change the quota";
     EXPECT_EQ(injector.InjectionAttempts(), 0u);
     EXPECT_EQ(injector.InjectedEvents(), 0u);
 
-    // Counted overload can still change the quota afterwards.
     injector.ResetInjectedEvents(3);
     EXPECT_EQ(injector.EventsToInject(), 3u);
     injector.ResetInjectedEvents();
     EXPECT_EQ(injector.EventsToInject(), 3u);
 }
 
-// FailureLedger aggregates repeated (depth, parent_or_primary_pdg, reason) keys into one
-// entry whose count increments and whose first_message is kept from the first record.
 TEST(FailureLedgerUnit, RecordAggregatesByKeyAndKeepsFirstExemplar) {
     FailureLedger ledger;
 
@@ -207,8 +190,6 @@ TEST(FailureLedgerUnit, KeepsFirstExemplarWhenEmpty) {
     EXPECT_TRUE(ledger.entries.at(key).first_message.empty());
 }
 
-// A failure thrown without a reason is recorded as Unspecified, not
-// attributed to the vertex distribution.
 TEST(InjectorHardening, UntaggedFailureStaysUnspecified) {
     std::shared_ptr<DetectorModel> detector_model = std::make_shared<DetectorModel>();
     std::shared_ptr<SIREN_random> random = std::make_shared<SIREN_random>(1234);
@@ -222,9 +203,6 @@ TEST(InjectorHardening, UntaggedFailureStaysUnspecified) {
     EXPECT_EQ(injector.GetLastFailureMessage(), "forced no targets");
 }
 
-// A primary vertex distribution that always throws NoTargetsOnPath must
-// surface as a single depth-0 ledger entry tagged with that reason, leave a
-// non-empty partial tree behind, and be cleared by ResetInjectedEvents().
 TEST(InjectorHardening, PrimaryFailureRecordsLedgerAndPartialTree) {
     std::shared_ptr<DetectorModel> detector_model = std::make_shared<DetectorModel>();
     std::shared_ptr<SIREN_random> random = std::make_shared<SIREN_random>(1234);

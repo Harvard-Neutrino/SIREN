@@ -421,8 +421,6 @@ TEST(PrimaryExternalDistribution, CopyConstructor) {
 // PrimaryBoundedVertexDistribution
 // ===========================================================================
 
-// A ray that misses the fiducial volume fails the attempt and has zero
-// density, for both the primary and the secondary distribution.
 TEST(BoundedVertexDistribution, RayMissingFiducialVolumeHasNoSupport) {
     auto detector = std::make_shared<siren::detector::DetectorModel>();
     auto interactions = std::make_shared<siren::interactions::InteractionCollection>(
@@ -478,8 +476,7 @@ TEST(BoundedVertexDistribution, RayMissingFiducialVolumeHasNoSupport) {
     EXPECT_EQ(std::get<1>(bounds), siren::math::Vector3D(0, 0, 0));
 }
 
-// In an empty detector the path has no interaction depth, so neither
-// distribution can place a vertex there: the density is zero, not 0/0.
+// With no interaction depth along the path the vertex density is zero, not 0/0.
 TEST(BoundedVertexDistribution, PathWithoutInteractionDepthHasZeroDensity) {
     auto detector = std::make_shared<siren::detector::DetectorModel>();
     auto interactions = std::make_shared<siren::interactions::InteractionCollection>(
