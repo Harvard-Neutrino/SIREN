@@ -57,17 +57,26 @@ del Weighter
 
 dataclasses.Particle.ParticleType = dataclasses.ParticleType
 
+# SIREN's DarkNews processes follow the decay-rate conventions of DarkNews 1.0.1.
+DARKNEWS_REQUIRED = (1, 0, 1)
+
+
 def darknews_version():
+    """The installed DarkNews version, or None if SIREN cannot use it: DarkNews is
+    missing, older than DARKNEWS_REQUIRED, or lacks the interfaces SIREN uses.
+    SIREN's DarkNews processes are then not available."""
     try:
         import DarkNews
-        # Require the specific DarkNews APIs that SIREN_DarkNews.py uses.
-        # Some installed DarkNews versions ship without these, in which case
-        # we treat DarkNews as unavailable so the SIREN_DarkNews import path
-        # is skipped (same as when DarkNews itself is not installed).
+        version = _util.normalize_version(DarkNews.__version__)
+        release = _util.decompose_version(DarkNews.__version__)["release"]
+        if tuple(int(x) for x in release.strip(". ").split(".")) < DARKNEWS_REQUIRED:
+            print("WARNING: SIREN's DarkNews processes need DarkNews %s or newer; DarkNews %s is installed"
+                  % (".".join(map(str, DARKNEWS_REQUIRED)), version))
+            return None
         from DarkNews import phase_space  # noqa: F401
         from DarkNews.nuclear_tools import NuclearTarget  # noqa: F401
         from DarkNews.integrands import get_decay_momenta_from_vegas_samples  # noqa: F401
-        return _util.normalize_version(DarkNews.__version__)
+        return version
     except Exception:
         print("WARNING: DarkNews is not available (not installed, or installed version lacks required APIs)")
         return None

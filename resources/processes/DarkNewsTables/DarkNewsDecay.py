@@ -427,8 +427,7 @@ class PyDarkNewsDecay(DarkNewsDecay):
         if isinstance(dec, FermionDileptonDecay) and dec.vector_on_shell and dec.scalar_off_shell:
             # Integral of DarkNews's diff_gamma_Ni_to_Nj_V, the rate its generator
             # uses: g^2 m_N^3 / (32 pi m_V^2) (1 - r^2)^2 (1 + 2 r^2), r = m_V / m_N,
-            # for a chiral coupling. DarkNews's total_width() (gamma_Ni_to_Nj_V) is
-            # smaller by (m_N / m_V)^2. Linear in cos(theta): the quadrature is exact.
+            # for a chiral coupling. Linear in cos(theta): the quadrature is exact.
             cost, weights = np.polynomial.legendre.leggauss(8)
             diff = self._two_body_shape(cost)
             return float(np.real(np.sum(weights * diff)))
@@ -593,14 +592,15 @@ class PyDarkNewsDecay(DarkNewsDecay):
 
     # DarkNews's differential width of N -> nu X (X a photon, or an on-shell Z'
     # or h') in cost, the cosine of the angle of X from the parent's direction of
-    # flight in its rest frame (the vector formula takes the daughter's, -cost).
+    # flight in its rest frame. DarkNews's formulas take the cosine of the
+    # daughter's angle, -cost.
     # dec_case.differential_width's factor Gamma(X -> l+ l-) is left out: it is
     # constant in angle and, from deV or deS alone, zero for a deA-only mediator.
     def _two_body_shape(self, cost):
         dec = self.dec_case
         if isinstance(dec, FermionSinglePhotonDecay):
             return decay_rates.diff_gamma_Ni_to_Nj_gamma(
-                cost=cost, vertex_ij=dec.Tih, mi=dec.m_parent, mj=dec.m_daughter,
+                cost=-cost, vertex_ij=dec.Tih, mi=dec.m_parent, mj=dec.m_daughter,
                 HNLtype=dec.HNLtype, h=dec.h_parent)
         if dec.vector_on_shell:
             if str(dec.HNLtype).lower() == "majorana":
@@ -624,7 +624,7 @@ class PyDarkNewsDecay(DarkNewsDecay):
                 cost=-cost, vertex_ij=dec.Dih, mi=dec.m_parent, mj=dec.m_daughter,
                 mV=dec.mzprime, HNLtype=dec.HNLtype, h=dec.h_parent)
         return decay_rates.diff_gamma_Ni_to_Nj_S(
-            cost=cost, vertex_ij=dec.Sih, mi=dec.m_parent, mj=dec.m_daughter,
+            cost=-cost, vertex_ij=dec.Sih, mi=dec.m_parent, mj=dec.m_daughter,
             mS=dec.mhprime, HNLtype=dec.HNLtype, h=dec.h_parent)
 
     # DarkNews's differential width of N -> l- l+ nu (off-shell mediators) at the
