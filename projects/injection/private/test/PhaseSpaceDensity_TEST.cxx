@@ -749,6 +749,32 @@ TEST(DecayMeasureConversion, ParentAtRestConvertsAsIdentity) {
         0.5 * 3.0 + 0.5 * 5.0);
 }
 
+// A parent below the two-body threshold has no rest-frame decay, also when it
+// is at rest in the lab.
+TEST(DecayMeasureConversion, ParentAtRestBelowThresholdIsRejected) {
+    InteractionRecord record = BoostedAsymmetricTwoBodyDecayRecord();
+    record.primary_mass = 0.99 * (record.secondary_masses[0] +
+                                  record.secondary_masses[1]);
+    record.primary_momentum = {record.primary_mass, 0.0, 0.0, 0.0};
+    EXPECT_THROW(siren::injection::ConvertPhaseSpaceDensity(1.0,
+                     PhaseSpaceMeasure::SolidAngleRest(),
+                     PhaseSpaceMeasure::SolidAngleLab(0),
+                     PhaseSpaceTopology::Decay2Body, record),
+                 siren::utilities::MeasureCompatibilityError);
+}
+
+TEST(ThreeBodyMeasureConversion, Scatter2to3RejectsNonPositiveInvariantMass) {
+    InteractionRecord record = AsymmetricThreeBodyDecayRecord();
+    record.primary_mass = 0.0;
+    record.target_mass = 1.0;
+    record.primary_momentum = {-1.0, 0.0, 0.0, 1.0};  // s = 1 - 2 < 0
+    EXPECT_THROW(siren::injection::ConvertPhaseSpaceDensity(1.0,
+                     PhaseSpaceMeasure::Recursive2Body(0, 1, 2),
+                     PhaseSpaceMeasure::DalitzPair(0, 1, 2),
+                     PhaseSpaceTopology::Scatter2to3, record),
+                 siren::utilities::MeasureCompatibilityError);
+}
+
 TEST(ThreeBodyMeasureConversion, DalitzCrossFactorizationHasUnitJacobian) {
     namespace J = siren::injection::phase_space_jacobian;
     InteractionRecord record = AsymmetricThreeBodyDecayRecord();

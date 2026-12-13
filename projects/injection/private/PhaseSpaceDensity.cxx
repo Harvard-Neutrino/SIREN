@@ -311,14 +311,13 @@ double ConvertTwoBodyDecayDensity(
     double py = record.primary_momentum[2];
     double pz = record.primary_momentum[3];
     double p_parent = std::hypot(px, py, pz);
-    // Parent at rest: lab and rest frames coincide.
-    if (p_parent == 0.0) return density;
-
     if (!(p_rest > 0.0))
         ThrowUnconvertible(
             "record's parent mass is at or below the two-body "
             "threshold for these daughter masses",
             from, to, PhaseSpaceTopology::Decay2Body);
+    // Parent at rest: lab and rest frames coincide.
+    if (p_parent == 0.0) return density;
 
     double E_parent = std::hypot(M, p_parent);
     double beta_parent = p_parent / E_parent;
@@ -437,7 +436,10 @@ double ConvertThreeBodyDensity(
     double parent_mass = record.primary_mass;
     if (topology == PhaseSpaceTopology::Scatter2to3) {
         double s = FixedTargetInvariantMassSquared(record);
-        if (s > 0) parent_mass = std::sqrt(s);
+        if (!(s > 0.0))
+            ThrowUnconvertible("non-positive invariant mass squared s",
+                from, to, topology);
+        parent_mass = std::sqrt(s);
     }
 
     auto compute_s_pair = [&](PhaseSpaceMeasure const & m) -> double {
