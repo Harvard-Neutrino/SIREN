@@ -33,7 +33,6 @@ static const double M_MU = 0.10566;   // muon mass
 static const double M_PION = 0.13957;  // charged pion mass
 
 TEST(TwoBodyKinematics, KallenFunction) {
-    // Kallen(a, b, c) = a^2 + b^2 + c^2 - 2(ab + ac + bc), so
     // Kallen(a, b, b) = a^2 - 4ab.
     double a = 1.0, b = 0.1;
     double lam = Kallen(a, b, b);
@@ -97,7 +96,6 @@ TEST(TwoBodyKinematics, MasslessNoCriticalAngle) {
     double cos_crit = CriticalCosTheta(beta, gamma, p_rest, E_rest, m_A);
     EXPECT_EQ(cos_crit, -1.0);
 
-    // Massless daughters have one solution.
     auto solutions = SolveLabAngle(beta, gamma, p_rest, E_rest, m_A, 0.5);
     int n_valid = (solutions[0].valid ? 1 : 0) + (solutions[1].valid ? 1 : 0);
     EXPECT_EQ(n_valid, 1);
@@ -179,8 +177,6 @@ TEST(TwoBodyKinematics, TwoForwardBranchesWhenRestEnergyRoundsToMass) {
 }
 
 TEST(TwoBodyKinematics, MassiveTwoSolutions) {
-    // For massive daughters when beta_parent > beta_daughter_rest,
-    // lab angles below the critical angle should have two solutions.
     double M_parent = 0.300;
     double m_A = M_MU;  // 0.106 GeV
     double m_B = M_PION;  // 0.140 GeV

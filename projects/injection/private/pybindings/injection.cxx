@@ -73,8 +73,6 @@ PYBIND11_MODULE(injection,m) {
     .def_static("Fixed", &VWM::Fixed)
     ;
 
-  // Final-state proposals
-
   m.def("PhaseSpaceDensityConvertible", &PhaseSpaceDensityConvertible,
         arg("topology"), arg("from_measure"), arg("to_measure"),
         "Return whether a density can be converted pointwise in the requested direction.");
@@ -132,7 +130,7 @@ PYBIND11_MODULE(injection,m) {
         arg("mixture"), arg("random"), arg("detector_model"), arg("template_record"),
         arg("samples_per_proposal") = 100,
         "Evaluate each proposal's density at points drawn by the others. "
-        "Returns one message per finding; empty for a healthy mixture.");
+        "Returns one message per problem; empty if there is none.");
 
   class_<Isotropic2BodyProposal, std::shared_ptr<Isotropic2BodyProposal>, FinalStateProposal>(m, "Isotropic2BodyProposal",
       "Samples a two-body decay isotropically in the parent rest frame. "

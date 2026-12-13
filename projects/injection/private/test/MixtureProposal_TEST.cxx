@@ -225,7 +225,6 @@ TEST(MixtureProposalWeights, LengthMismatchThrowsConfigurationError) {
     EXPECT_THROW(
         MixtureProposal(TwoCompatibleProposals(), {1.0}),
         siren::utilities::ConfigurationError);
-    // ConfigurationError derives from std::runtime_error.
     EXPECT_THROW(
         MixtureProposal(TwoCompatibleProposals(), {1.0, 2.0, 3.0}),
         std::runtime_error);
@@ -349,7 +348,6 @@ TEST(AutoConversion, Decay2BodyRestPlusLabDensityAgreesWithPureRest) {
 
     MixtureProposal mc({rest_proposal, lab_proposal}, {0.5, 0.5});
 
-    // SolidAngleRest takes priority over SolidAngleLab.
     EXPECT_EQ(mc.Measure(), PhaseSpaceMeasure::SolidAngleRest());
 
     // Both proposals are isotropic, so the mixture density is 1/(4*pi).

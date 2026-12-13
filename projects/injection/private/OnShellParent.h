@@ -13,8 +13,8 @@ namespace siren {
 namespace injection {
 namespace detail {
 
-// Relative tolerance on the parent energy, so that beam rows with rounded
-// energies still count as on shell.
+// Relative tolerance on the parent energy, so that primaries read from a file
+// with rounded energies still count as on shell.
 constexpr double kOnShellEnergyTolerance = 2e-5;
 
 inline bool OnShellParentValid(siren::dataclasses::InteractionRecord const & record) {

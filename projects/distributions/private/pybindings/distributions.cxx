@@ -288,7 +288,6 @@ PYBIND11_MODULE(distributions,m) {
 
   // VertexPositionDistribution subclasses
 
-  // External distribution
   class_<PrimaryExternalDistribution, std::shared_ptr<PrimaryExternalDistribution>, VertexPositionDistribution>(m,"PrimaryExternalDistribution",
     "Primary distribution driven by an external CSV file.\n\n"
     "The first line is a comma-separated header naming each column and\n"

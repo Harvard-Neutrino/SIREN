@@ -30,8 +30,9 @@ void CheckPhysicalProposalArchiveVersion(std::uint32_t version, char const * pro
 
 } // namespace detail
 
-// A proposal that draws the final state from a Decay model; its density is the
-// model's.
+// A proposal that draws the final state with a Decay model's own sampler; its
+// density is the model's FinalStateProbability. Typically one component of a
+// MixtureProposal.
 class PhysicalDecayProposal : public FinalStateProposal {
 public:
     PhysicalDecayProposal(

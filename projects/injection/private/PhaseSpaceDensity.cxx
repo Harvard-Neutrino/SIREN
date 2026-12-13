@@ -150,8 +150,7 @@ std::optional<PhaseSpaceMeasure> CommonMeasure(
     };
 
     for (MType type : preference) {
-        // Among measures of this type, the one with the smallest particle
-        // indices is chosen, so the result does not depend on the list order.
+        // Ties within a type go to the smallest particle indices.
         std::optional<PhaseSpaceMeasure> common;
         for (PhaseSpaceMeasure const & candidate : measures) {
             if (candidate.type != type) continue;
@@ -406,8 +405,9 @@ double ConvertThreeBodyDensity(
     PhaseSpaceTopology topology,
     siren::dataclasses::InteractionRecord const & record)
 {
-    // Different Dalitz pair choices are related by a linear change among
-    // the three pair invariants, whose absolute Jacobian is one.
+    // Between two Dalitz pair choices the invariants change linearly
+    // (s_12 + s_13 + s_23 is fixed by the masses) and the orientation angles
+    // parametrize the same rotation, so the Jacobian is one.
     if (from.type == MType::DalitzPair &&
         to.type == MType::DalitzPair) {
         return density;
@@ -434,7 +434,7 @@ double ConvertThreeBodyDensity(
         return E*E - px*px - py*py - pz*pz;
     };
 
-    // Two factorizations of the same type convert through the Dalitz measure.
+    // Two Recursive2Body factorizations convert through the Dalitz measure.
     if (from.type == to.type && from != to) {
         double s_pair_from = compute_s_pair(from);
         if (s_pair_from < 0)

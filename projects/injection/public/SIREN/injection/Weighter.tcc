@@ -122,8 +122,8 @@ void ProcessWeighter<ProcessType>::Initialize() {
         }
     }
 
-    // Throws at initialization if a proposal shares no measure with the
-    // physical density of its signature.
+    // WeightingConvention throws MeasureCompatibilityError here if a proposal
+    // shares no measure with the physical density of its signature.
     for(auto const & entry : inj_process->GetFinalStateProposals()) {
         siren::dataclasses::InteractionRecord record;
         record.signature = entry.first;

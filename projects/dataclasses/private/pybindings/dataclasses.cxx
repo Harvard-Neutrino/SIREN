@@ -300,7 +300,8 @@ PYBIND11_MODULE(dataclasses, m) {
       .value("Scatter2to3", PhaseSpaceTopology::Scatter2to3,
              "2->3 scattering.")
       .value("Unspecified", PhaseSpaceTopology::Unspecified,
-             "Topology not declared; blocks mixing with typed proposals.");
+             "Topology not declared; such densities are not converted or "
+             "mixed with declared ones.");
 
     py::enum_<PhaseSpaceMeasure::Type>(m, "PhaseSpaceMeasureType")
       .value("SolidAngleRest", PhaseSpaceMeasure::Type::SolidAngleRest,
@@ -312,7 +313,8 @@ PYBIND11_MODULE(dataclasses, m) {
       .value("Recursive2Body", PhaseSpaceMeasure::Type::Recursive2Body,
              "Recursive two-body decomposition with spectator/pair indices.")
       .value("DalitzPair", PhaseSpaceMeasure::Type::DalitzPair,
-             "Dalitz variables over a chosen pair.")
+             "Pair invariants s_pair, s_spectator_first and the pair "
+             "orientation (dOmega_pair dphi_sub).")
       .value("Q2", PhaseSpaceMeasure::Type::Q2,
              "Momentum-transfer Q^2 with a uniform azimuth integrated out.")
       .value("Q2Phi", PhaseSpaceMeasure::Type::Q2Phi,

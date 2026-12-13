@@ -70,7 +70,8 @@ std::array<TwoBodyLabSolution, 2> SolveLabAngleWithComplement(
     const double q = a*b + std::copysign(root, a);
     if (q == 0.0) return solutions;
 
-    // Evaluate the larger root directly and use their product for the smaller.
+    // Evaluate the larger root directly and the smaller from the product of the
+    // roots, which avoids cancellation.
     const double large = q / denom;
     const double mass_beta = m_daughter * beta;
     const double small = disc == 0.0 ? large : ((mass_beta-rest_term)*(mass_beta+rest_term)) / q;

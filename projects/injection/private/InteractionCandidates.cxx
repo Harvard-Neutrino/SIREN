@@ -126,7 +126,8 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
         }
         scale = std::max(scale, candidate.interaction_density);
     }
-    // Decay widths at rest are scaled to the largest to avoid underflow.
+    // Widths at rest are divided by the largest, so that products with
+    // final-state densities cannot underflow; only ratios enter P(signature).
     if (at_rest && scale > 0.0) {
         for (auto & candidate : candidates) candidate.interaction_density /= scale;
     }

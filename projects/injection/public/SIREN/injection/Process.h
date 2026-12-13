@@ -76,8 +76,8 @@ public:
     std::vector<std::shared_ptr<distributions::WeightableDistribution>> const & GetPhysicalDistributions() const;
     virtual void SetPhysicalDistributions(std::vector<std::shared_ptr<distributions::WeightableDistribution>> const & distributions);
 
-    // The weighter reads the mode of physical processes only, not that of an
-    // injection process.
+    // Used by the Weighter for physical processes only; the mode of an
+    // injection process is ignored.
     void SetWeightingMode(siren::injection::VertexWeightingMode mode) { weighting_mode_ = mode; }
     siren::injection::VertexWeightingMode GetWeightingMode() const { return weighting_mode_; }
 

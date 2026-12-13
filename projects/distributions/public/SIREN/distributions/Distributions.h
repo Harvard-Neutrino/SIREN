@@ -87,6 +87,9 @@ public:
     virtual double PhysicalDensity(std::shared_ptr<siren::detector::DetectorModel const> detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> interactions, siren::dataclasses::InteractionRecord const & record) const {
         return GenerationProbability(detector_model, interactions, record);
     }
+    // True if PhysicalDensity differs from GenerationProbability; such a
+    // distribution is never cancelled between the injection and physical
+    // processes.
     virtual bool PhysicalDensityDiffers() const { return false; }
     virtual std::vector<std::string> DensityVariables() const;
     virtual std::string Name() const = 0;

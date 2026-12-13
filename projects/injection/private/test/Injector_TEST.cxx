@@ -119,7 +119,6 @@ TEST(InjectorHardening, SetPrimaryProcessWithoutVertexDistributionThrows) {
     EXPECT_THROW(injector.SetPrimaryProcess(bad_process),
                  siren::utilities::AddProcessFailure);
 
-    // Every SIREN exception derives from std::runtime_error.
     EXPECT_THROW(injector.SetPrimaryProcess(bad_process), std::runtime_error);
 }
 

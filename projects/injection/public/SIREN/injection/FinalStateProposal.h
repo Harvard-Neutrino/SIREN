@@ -36,8 +36,10 @@ using siren::dataclasses::PhaseSpaceTopologyName;
 using siren::dataclasses::PhaseSpaceMeasureName;
 
 // A distribution from which the injector draws the final state of one
-// signature. Inside a mixture, a proposal must also give its density at points
-// drawn by the other proposals.
+// signature in place of the interaction model. Density() must be normalized to
+// one over phase space in Measure() and nonzero wherever the physical density
+// is. In a mixture it is also evaluated at points drawn by the other
+// proposals.
 class FinalStateProposal {
 public:
     virtual ~FinalStateProposal() = default;
@@ -74,7 +76,8 @@ public:
 
     virtual std::string Name() const = 0;
 
-    // Topology() and Measure() must not change after construction.
+    // Topology() and Measure() must not change after construction: a
+    // MixtureProposal stores the common convention when it is built.
     virtual PhaseSpaceTopology Topology() const = 0;
 
     // Returns the variables in which Density() is differential.

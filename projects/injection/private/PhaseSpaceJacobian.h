@@ -57,8 +57,9 @@ inline double BjorkenXYToQ2YAbsJacobian(
 
 // Fixed-mass 2 -> 2 scattering on a target at rest:
 //   Q^2 = 2 M E y + constant,   |dQ^2 / dy| = 2 M E.
-// The energy-loss y and the recoil y differ by a shift, so both use this
-// Jacobian, with or without the azimuth.
+// The y of the energy loss, (E - E')/E, and the y of the recoil kinetic
+// energy differ by a constant at fixed E, so both use this Jacobian, with or
+// without the azimuth.
 inline double FixedMassYToQ2AbsJacobian(
     double target_mass,
     double incident_energy)

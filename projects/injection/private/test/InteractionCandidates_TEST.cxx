@@ -907,8 +907,8 @@ TEST(ConcreteInteractionSelection, SecondaryExplanationUsesOnlyEnabledTransport)
         }
     };
 
-    // Independent of decay transport, so that only the physical transport
-    // calls are counted.
+    // Constant density and bounds, which query no decay length, so the counter
+    // sees only the Weighter's transport queries.
     class SecondaryPosition final
         : public siren::distributions::SecondaryPhysicalVertexDistribution {
     public:

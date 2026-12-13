@@ -332,7 +332,7 @@ TEST(JacobianBoundary, CriticalAngleMergePoint) {
         }
         if (n_valid < 2) continue;
 
-        // The gap between the two solutions should shrink as eps -> 0
+        // The gap between the two solutions shrinks as eps -> 0.
         double gap = std::abs(
             solutions[0].cos_theta_rest - solutions[1].cos_theta_rest);
         EXPECT_LT(gap, prev_gap + 1e-12)

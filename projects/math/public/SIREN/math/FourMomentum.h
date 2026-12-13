@@ -11,18 +11,21 @@
 
 namespace siren { namespace math {
 
-// A four-momentum (E, px, py, pz) in GeV with metric (+,-,-,-), and whether its
-// mass is known.
+// A four-momentum (E, px, py, pz) in GeV, metric (+,-,-,-). A momentum built
+// from a mass is on shell and keeps that mass exactly; one built from
+// components, or a sum or difference, has no known mass, and its mass is
+// sqrt(E^2 - |p|^2).
 class FourMomentum {
 public:
-    // Returns the components as given, including negative energy and spacelike
-    // transfers. The result has no known mass, so it cannot be boosted.
+    // Wraps the components as given; negative energy and spacelike vectors are
+    // allowed. The result has no known mass and cannot be boosted.
     static FourMomentum FromComponents(std::array<double, 4> const & p) {
         return FourMomentum(rk::P4(p[0], geom3::Vector3(p[1], p[2], p[3])), false);
     }
 
-    // Returns an on-shell momentum with a known mass. Throws std::domain_error
-    // for a negative mass or a nonfinite input.
+    // Returns the on-shell momentum of mass `mass` and three-momentum p, with
+    // E < 0 if negative_energy. Throws std::domain_error for a negative mass or
+    // a nonfinite input.
     static FourMomentum FromMass(double mass, Vector3D const & p,
                                  bool negative_energy = false) {
         if (!std::isfinite(mass) || mass < 0.0
@@ -45,8 +48,9 @@ public:
     // Returns the signed E^2 - |p|^2 of the stored components, which is subject
     // to cancellation.
     double MassSquared() const { return value_.squared(); }
-    // Throws std::domain_error for nonfinite components or, when the mass is not
-    // known, a negative invariant, as for a collinear sum that rounds negative.
+    // Returns the known mass, or sqrt(E^2 - |p|^2). Throws std::domain_error for
+    // nonfinite components or, without a known mass, for E^2 - |p|^2 < 0 (as
+    // for a collinear sum that rounds negative).
     double Mass() const {
         RequireFinite();
         if (!known_mass_ && !(MassSquared() >= 0.0))
@@ -57,10 +61,11 @@ public:
         return mass;
     }
 
-    // Returns this momentum boosted from the rest frame of `frame` to the lab, or
-    // from the lab to that rest frame. Throws std::domain_error unless both
-    // momenta have known masses and finite components, even for a zero boost.
-    // BoostToRest amplifies rounding of the components at large gamma.
+    // Returns this momentum boosted from the rest frame of `frame` to the lab
+    // (BoostToLab) or from the lab to that rest frame (BoostToRest). Throws
+    // std::domain_error unless both momenta have known masses and finite
+    // components and the frame has positive mass and energy. BoostToRest loses
+    // precision at large gamma.
     FourMomentum BoostToLab(FourMomentum const & frame) const {
         return Boost(frame, false);
     }

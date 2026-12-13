@@ -333,9 +333,8 @@ void Injector::SampleFinalStateFromModel(
     } else {
         ThrowUnknownInteraction();
     }
-    // The selected interaction may move the vertex time. The position is
-    // already fixed, so only the time changes, and Finalize passes it on to
-    // the daughters.
+    // The selected interaction may change the vertex time (the position is
+    // fixed); Finalize passes it to the daughters.
     double proposed_time = SampleSelectedTime(selected_interaction, xsec_record, random);
     if (proposed_time != xsec_record.GetInteractionTime()) {
         xsec_record.SetInteractionTime(proposed_time);
@@ -620,8 +619,8 @@ Injector::operator bool() const {
 }
 
 namespace {
-// Marks an archive with a version header. Version 0 archives have no header
-// and begin with the EventsToInject payload.
+// A headered injector archive starts with this word and the class version. A
+// version-0 archive has no header and begins with EventsToInject.
 constexpr std::uint32_t kInjectorArchiveMagic = 0x53494E4A; // "SINJ"
 } // anonymous namespace
 
@@ -657,7 +656,7 @@ void Injector::LoadInjector(std::string const & filename) {
         try {
             archive(magic);
         } catch(...) {
-            // Too short to hold a magic word; fall through to the headerless path.
+            // Too short for the header word: read it as version 0 below.
             magic = 0;
         }
         if(magic == kInjectorArchiveMagic) {
@@ -677,8 +676,7 @@ void Injector::LoadInjector(std::string const & filename) {
             return;
         }
     }
-    // Version 0 has no header: the first word belongs to the EventsToInject
-    // payload, so the stream is read again from the start.
+    // Version 0: read the stream again from the start.
     try {
         std::ifstream is(filename, std::ios::binary);
         ::cereal::BinaryInputArchive archive(is);

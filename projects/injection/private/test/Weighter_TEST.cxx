@@ -282,7 +282,8 @@ TEST(WeighterGuards, InverseWeightOverflowThrowsInsteadOfReturningZero) {
 }
 
 TEST(WeighterGuards, WeightOverflowThrows) {
-    // The first ratio remains representable; the second underflows to zero.
+    // The inverse weight N p_gen / p_phys is subnormal in the first case and
+    // zero in the second; either way the weight overflows.
     for(double generation : {1.0, 1e-100}) {
         auto fixture = BuildWeighterGuardFixture(1, 1e308, generation * 0.01);
         EXPECT_THROW(fixture.weighter->EventWeight(fixture.tree),

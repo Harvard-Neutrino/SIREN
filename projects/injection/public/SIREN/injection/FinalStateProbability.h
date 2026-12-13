@@ -19,7 +19,15 @@ class InjectionProcess;
 
 using PhaseSpaceConvention = siren::dataclasses::PhaseSpaceConvention;
 
-// Returns the convention of the interaction models with the record's signature.
+// The final-state factor of the weight at one vertex is
+//     P(signature) * p(final state | signature),
+// where P(signature) is the interaction density of the candidates with the
+// record's signature over that of all candidates at the vertex, and p is a
+// density in a PhaseSpaceConvention.
+
+// Returns the convention common to the interaction models that produce the
+// record's signature, or a default (Unspecified) convention if none does.
+// Throws MeasureCompatibilityError if the models share no measure.
 PhaseSpaceConvention PhysicalFinalStateConvention(
     PhysicalProcess const & process,
     siren::dataclasses::InteractionRecord const & record);
@@ -40,8 +48,9 @@ PhaseSpaceConvention GenerationFinalStateConvention(
     siren::dataclasses::InteractionRecord const & record);
 
 // Returns P(signature) * p(final state | signature) with which the process
-// generates the record, in the requested convention: P(signature) from the
-// interaction densities, p from the proposal if there is one. Zero if no
+// generates the record, in the requested convention. P(signature) always
+// comes from the interaction densities, because the injector draws its
+// candidate that way; p comes from the proposal if there is one. Zero if no
 // candidate has an interaction density at the vertex.
 double GenerationSignatureAndFinalStateProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
@@ -49,8 +58,9 @@ double GenerationSignatureAndFinalStateProbability(
     siren::dataclasses::InteractionRecord const & record,
     PhaseSpaceConvention const & convention);
 
-// Returns P(signature) * p(final state | signature) from the interaction
-// models of a collection, for decays as well as cross sections.
+// Returns P(signature) * p(final state | signature) from the models of
+// `interactions`, with p in the convention common to the models that produce
+// the signature.
 double SignatureAndFinalStateProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,

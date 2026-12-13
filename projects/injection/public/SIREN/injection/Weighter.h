@@ -42,9 +42,9 @@ namespace injection {
 
 struct VertexWeightFactors;
 
-// Class handling weight calculation for a single pair of injection and physical processes
-// The processes must keep their interaction collections after Initialize;
-// otherwise a weight throws ConfigurationError.
+// Computes the weight factors for one pair of injection and physical
+// processes. The processes must keep the interaction collections they had at
+// Initialize; otherwise computing a weight throws ConfigurationError.
 template<typename ProcessType>
 class ProcessWeighter {
 private:
@@ -86,6 +86,8 @@ private:
     void ListWeightTerms(
         siren::dataclasses::InteractionRecord const & record,
         VertexWeightFactors & factors) const;
+    // Product of the normalizations set on the physical distributions;
+    // multiplies the physical density.
     double normalization;
 public:
     double InteractionProbability(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionRecord const & record) const;
@@ -152,7 +154,8 @@ struct VertexWeightFactors {
     std::vector<std::string> cancelled;
     std::vector<std::string> flags;
 
-    // Returns every value with its unit and convention.
+    // Returns the factors as a text table, each value with its unit and
+    // convention.
     std::string Print() const;
 };
 
@@ -205,6 +208,13 @@ private:
     EventWeightBreakdown PoolEventWeight(siren::dataclasses::InteractionTree const & tree,
         bool with_diagnostics, std::string * problem) const;
 public:
+    // Returns the event weight
+    //   w = 1 / sum_i [ N_i * prod_d p_gen(i, d) / prod_d p_phys(i, d) ],
+    // with N_i the attempts of injector i and d the vertices of the tree.
+    // p_phys uses injector i's bounds. Injectors with N_i = 0 or a zero
+    // generation density add nothing. Zero outside the physical support.
+    // Throws WeightCalculationError for an event that cannot be weighted;
+    // EventWeightWithBreakdown returns NaN with flags instead.
     double EventWeight(siren::dataclasses::InteractionTree const & tree) const;
     EventWeightBreakdown EventWeightWithBreakdown(siren::dataclasses::InteractionTree const & tree) const;
     std::vector<std::shared_ptr<Injector>> const & GetInjectors() const;

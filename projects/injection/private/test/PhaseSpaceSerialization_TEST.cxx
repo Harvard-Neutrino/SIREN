@@ -214,7 +214,7 @@ TEST(PhaseSpaceSerialization, ConventionRoundTripsInJsonAndBinary) {
     EXPECT_EQ(json_loaded, convention);
     EXPECT_EQ(binary_loaded, convention);
 
-    // The lab-angle daughter is stored on its own.
+    // SolidAngleLab keeps its daughter index through the round trip.
     convention.measure = siren::dataclasses::PhaseSpaceMeasure::SolidAngleLab(1);
     auto lab_loaded = RoundTripEqual<
         cereal::JSONOutputArchive,

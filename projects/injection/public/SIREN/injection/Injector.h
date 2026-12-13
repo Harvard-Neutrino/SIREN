@@ -60,6 +60,7 @@ protected:
     unsigned int injection_attempts = 0;
     unsigned int injected_events = 0;
     unsigned int failed_events = 0;
+    // Secondaries with no secondary process, which are left unsimulated.
     unsigned int unregistered_secondary_count_ = 0;
     FailureLedger failure_ledger_;
     std::string last_failure_message_;
@@ -187,8 +188,7 @@ public:
             archive(::cereal::make_nvp("EventsToInject", events_to_inject));
             archive(::cereal::make_nvp("InjectionAttempts", injection_attempts));
             archive(::cereal::make_nvp("InjectedEvents", injected_events));
-            // Version 0 has no failed-event count or RNG state; the caller's
-            // engine is kept.
+            // Version 0 has no failed-event count and no RNG state.
             if(version >= 1) {
                 archive(::cereal::make_nvp("FailedEvents", failed_events));
             }

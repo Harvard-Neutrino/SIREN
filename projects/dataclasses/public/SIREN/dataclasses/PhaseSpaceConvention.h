@@ -21,12 +21,11 @@ enum class PhaseSpaceTopology {
     Scatter2to2,      // A + B -> C + D            (2 DOF for fixed final-state masses; 3 for a
                       //   variable hadronic mass, as in deep inelastic scattering)
     Scatter2to3,      // A + B -> C + D + E        (5 DOF, assuming fixed final-state masses)
-    Unspecified       // opaque to the framework
+    Unspecified       // not declared; no conversions
 };
 
 std::string PhaseSpaceTopologyName(PhaseSpaceTopology topology);
 
-// Returns true when `value` is the integer value of a PhaseSpaceMeasure::Type.
 bool IsPhaseSpaceMeasureType(int value);
 
 // The coordinates in which a phase-space density is differential.
@@ -39,19 +38,30 @@ struct PhaseSpaceMeasure {
     // and Q2Y omit an azimuth phi that is declared uniform,
     // p(x, phi) = p(x) / (2 pi); a density that keeps phi is not converted to
     // them. A model whose azimuth is not uniform declares Unspecified.
+    //
+    // Coordinates. For a factorization P -> s + (a b), with s = spectator,
+    // a = pair_first, b = pair_second: s_pair = (p_a + p_b)^2,
+    // s_spectator_first = (p_s + p_a)^2, Omega_pair is the direction of a + b
+    // in the rest frame, and Omega_sub and phi_sub are the direction and the
+    // azimuth about the pair direction of a in the a-b rest frame. For
+    // scattering k + P -> k' + X on a target at rest: Q^2 = -(k - k')^2,
+    // y = P.(k - k') / P.k, x = Q^2 / (2 P.(k - k')), and phi is the azimuth
+    // of k' about the beam. theta_rest is the angle of a daughter to the
+    // parent direction (decays), or of the outgoing particle, secondary 0, to
+    // the beam in the centre-of-mass frame (scattering).
     enum class Type {
         SolidAngleRest,   // dOmega_rest
         CosThetaRest,     // dcos(theta_rest), uniform azimuth integrated out
         SolidAngleLab,    // dOmega_lab
         Recursive2Body,   // ds_pair dOmega_pair dOmega_sub
         DalitzPair,       // ds_pair ds_spectator_first dOmega_pair dphi_sub
-        Q2,               // dQ^2, azimuth integrated with a uniform conditional
+        Q2,               // dQ^2, uniform azimuth integrated out
         Q2Phi,            // dQ^2 dphi
-        FixedMassY,       // dy, azimuth integrated with a uniform conditional
+        FixedMassY,       // dy, uniform azimuth integrated out
         FixedMassYPhi,    // dy dphi for fixed-mass 2->2 scattering
-        BjorkenXY,        // dx dy, azimuth integrated with a uniform conditional
+        BjorkenXY,        // dx dy, uniform azimuth integrated out
         BjorkenXYPhi,     // dx dy dphi
-        Q2Y,              // dQ^2 dy, azimuth integrated with a uniform conditional
+        Q2Y,              // dQ^2 dy, uniform azimuth integrated out
         Q2YPhi,           // dQ^2 dy dphi
         Unspecified       // model-specific, no auto-conversion
     };
@@ -144,7 +154,7 @@ struct PhaseSpaceMeasureProperties {
     // The same coordinates with the azimuth kept or omitted; the type itself
     // when there is no such partner.
     PhaseSpaceMeasure::Type azimuth_partner;
-    // spectator, pair_first and pair_second take part in the measure.
+    // True if the measure depends on spectator, pair_first and pair_second.
     bool uses_factorization;
 };
 

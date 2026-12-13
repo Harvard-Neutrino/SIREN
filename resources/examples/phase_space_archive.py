@@ -55,8 +55,8 @@ physical.interactions = interactions
 physical.weighting_mode = inj.VertexWeightingMode.Fixed()
 physical.distributions = injection.distributions
 
-# 5. Generate and weight. The weights sum to one decay per parent, within the
-#    statistical spread.
+# 5. Generate and weight. The weights sum to 1, the decay probability of a
+#    parent at a fixed vertex, within the statistical spread.
 injector = inj._Injector(N_EVENTS, detector, injection, utilities.SIREN_random(SEED))
 weighter = inj._Weighter([injector], detector, physical)
 events = [injector.GenerateEvent() for _ in range(N_EVENTS)]

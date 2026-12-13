@@ -19,8 +19,7 @@ int MeasureConvertibilityGroup(
     siren::dataclasses::PhaseSpaceTopology topology,
     siren::dataclasses::PhaseSpaceMeasure const & measure);
 
-// Returns true when the measure integrates over a uniform azimuth
-// (CosThetaRest, Q2, FixedMassY, BjorkenXY, Q2Y).
+// Returns true when the measure omits an azimuth that is declared uniform.
 bool MeasureIntegratesAzimuth(
     siren::dataclasses::PhaseSpaceMeasure const & measure);
 
@@ -30,9 +29,10 @@ bool MeasureIntegratesAzimuth(
 siren::dataclasses::PhaseSpaceMeasure MeasureWithExplicitAzimuth(
     siren::dataclasses::PhaseSpaceMeasure const & measure);
 
-// Returns whether a density in `from` can be evaluated pointwise in `to`. Not
-// symmetric: an azimuth-integrated density converts to an explicit-azimuth
-// one, but not the reverse.
+// Returns whether a density in `from` can be converted to `to` (equal
+// measures, or both in one group of the topology). Not symmetric: an
+// azimuth-integrated density converts to one with the azimuth, but not the
+// reverse.
 bool PhaseSpaceDensityConvertible(
     siren::dataclasses::PhaseSpaceTopology topology,
     siren::dataclasses::PhaseSpaceMeasure const & from,
@@ -53,7 +53,9 @@ siren::dataclasses::PhaseSpaceConvention CommonConvention(
 
 // Converts a final-state density from measure `from` to measure `to` at the
 // kinematic point of `record`: density * |d(from variables)/d(to variables)|.
-// Throws MeasureCompatibilityError if PhaseSpaceDensityConvertible is false.
+// BjorkenXY measures need record.interaction_parameters["bjorken_y"]. Throws
+// MeasureCompatibilityError if PhaseSpaceDensityConvertible is false or the
+// record lacks what the conversion needs.
 double ConvertPhaseSpaceDensity(
     double density,
     siren::dataclasses::PhaseSpaceMeasure const & from,

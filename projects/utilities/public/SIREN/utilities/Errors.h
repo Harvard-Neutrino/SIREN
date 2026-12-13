@@ -56,16 +56,21 @@ public:
     PythonImplementationError(const char * s) : std::runtime_error(s) {};
 };
 
+// A process, proposal or weighter is set up inconsistently.
 class SIREN_EXCEPTION_EXPORT ConfigurationError : public std::runtime_error {
 public:
     ConfigurationError(const std::string& s) : std::runtime_error(s) {};
 };
 
+// Two final-state densities cannot be compared: different topologies or no
+// common measure.
 class SIREN_EXCEPTION_EXPORT MeasureCompatibilityError : public std::runtime_error {
 public:
     MeasureCompatibilityError(const std::string& s) : std::runtime_error(s) {};
 };
 
+// An event weight cannot be computed: invalid densities, overflow, or no
+// injector that can produce the event.
 class SIREN_EXCEPTION_EXPORT WeightCalculationError : public std::runtime_error {
 public:
     WeightCalculationError(const std::string& s) : std::runtime_error(s) {};

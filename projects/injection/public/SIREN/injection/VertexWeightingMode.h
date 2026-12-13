@@ -9,12 +9,13 @@
 namespace siren {
 namespace injection {
 
-// Which factors of the vertex weight the Weighter computes besides the final
-// state: the interaction probability along the path and the position
-// probability. The probability of the signature is kept in every mode.
+// Which transport factors of the physical vertex density the Weighter
+// computes: the probability to interact between the injection bounds,
+// 1 - exp(-tau), and the density of the vertex position along the path [1/m].
+// P(signature) p(final state | signature) is computed in every mode.
 struct VertexWeightingMode {
 
-    // A factor that is not computed is 1.
+    // A factor that is not computed contributes 1 to the weight.
     bool compute_interaction_probability = true;
     bool compute_position_probability = true;
 
@@ -32,7 +33,8 @@ struct VertexWeightingMode {
         return {true, true};
     }
 
-    // The vertex position is given: no interaction or position probability.
+    // The vertex position is given, e.g. a meson decay point read from a file:
+    // no interaction or position probability.
     static VertexWeightingMode Fixed() {
         return {false, false};
     }

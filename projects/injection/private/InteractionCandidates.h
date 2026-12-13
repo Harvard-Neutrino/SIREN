@@ -37,7 +37,9 @@ struct InteractionCandidate {
 // the events drawn for a given seed. If no_target_material is not null, it is set to
 // true when no candidate is a decay and every target has zero number density
 // at the vertex.
-// The summed density must match ProcessWeighter::BuildTransportInputs.
+// The summed density must equal the one the Weighter uses for the interaction
+// depth (ProcessWeighter::BuildTransportInputs), so that injection and
+// weighting agree.
 std::vector<InteractionCandidate> EnumerateInteractionCandidates(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,

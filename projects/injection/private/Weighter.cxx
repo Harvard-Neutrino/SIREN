@@ -240,11 +240,7 @@ EventWeightBreakdown Weighter::PoolEventWeight(
         siren::dataclasses::InteractionTree const & tree,
         bool with_diagnostics,
         std::string * problem) const {
-    //   w = 1 / sum_i [ N_i * prod_d p_gen(i, d) / prod_d p_phys(i, d) ]
-    //
-    // N_i is the number of attempts of injector i and d runs over the tree's
-    // vertices. p_phys depends on the injector's bounds. An injector with
-    // N_i = 0 or a zero generation density at some vertex adds nothing.
+    // See Weighter::EventWeight for the formula.
     EventWeightBreakdown breakdown;
     std::string first_problem;
     auto reject = [&first_problem](std::string const & reason) {
@@ -393,7 +389,6 @@ std::string VertexWeightFactors::Print() const {
         return siren::dataclasses::PhaseSpaceTopologyName(convention.topology) + ", "
             + siren::dataclasses::PhaseSpaceMeasureName(convention.measure);
     };
-    // Rows as left-aligned columns, each as wide as its longest cell.
     auto table = [&out](std::vector<std::vector<std::string>> const & rows) {
         std::vector<std::size_t> widths;
         for(auto const & row : rows) {
@@ -552,7 +547,6 @@ namespace {
 // the archive. A version 0 file has no header and begins with the injectors.
 constexpr std::uint32_t kWeighterArchiveMagic = 0x53575447; // "SWGT"
 
-// Reads the weighter file at path, in either format, into weighter.
 void ReadWeighterFile(std::string const & path, Weighter & weighter) {
     try {
         std::ifstream is(path, std::ios::binary);

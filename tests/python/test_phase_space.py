@@ -307,7 +307,8 @@ def test_declared_cos_theta_densities_match_isotropic_proposal(make_model, paren
 
 
 def test_pooled_weights_of_disjoint_volumes_sum_to_the_total_volume():
-    # Each event weighs the volume of its own sphere per attempt.
+    # The physical process has no vertex density, so each event weighs V / n,
+    # with V the volume of the sphere it was drawn in.
     model = xs.HNLDipoleDecay(1.0, 1e-6, xs.HNLDipoleDecay.ChiralNature.Majorana)
     collection = xs.InteractionCollection(P.N4, [model])
     detector = siren.detector.DetectorModel()
@@ -371,7 +372,8 @@ def test_decay_archive_and_pickle_continue_rng_and_weights(tmp_path):
         copied = pickled.GenerateEvent()
         assert record_state(original) == record_state(loaded) == record_state(copied)
     assert restored.InjectionAttempts() == generator.InjectionAttempts() == 19
-    # The archived weighter owns its own injector snapshot (seven attempts).
+    # The archived weighter holds the injector as saved, after seven attempts,
+    # so its weights are 19/7 times the live ones.
     event = restored.GenerateEvent()
     archived_weight = restored_weighter.EventWeight(event)
     expected_snapshot_weight = weighter.EventWeight(event) * 19 / 7

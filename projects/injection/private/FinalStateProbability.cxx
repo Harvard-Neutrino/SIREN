@@ -14,18 +14,11 @@
 #include "SIREN/dataclasses/InteractionSignature.h"
 #include "SIREN/detector/DetectorModel.h"
 
-// The final-state factor of the weight at one vertex is
-//
-//     P(signature) * p(final state | signature).
-
 namespace siren {
 namespace injection {
 
 namespace {
 
-// Returns the convention common to the models that can produce the record's
-// signature. Throws if they share no measure; returns a default convention if
-// no model produces the signature.
 PhaseSpaceConvention ModelConvention(
     siren::interactions::InteractionCollection const & interactions,
     siren::dataclasses::InteractionRecord const & record)

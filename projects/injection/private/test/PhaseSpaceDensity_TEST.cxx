@@ -148,7 +148,8 @@ InteractionRecord AsymmetricThreeBodyDecayRecord() {
     return record;
 }
 
-// Two index choices are included where the indices matter.
+// Every measure type; Recursive2Body, DalitzPair and SolidAngleLab with two
+// index choices each (17 measures).
 std::vector<PhaseSpaceMeasure> EveryMeasure() {
     std::vector<PhaseSpaceMeasure> measures;
     for (auto const & row : siren::dataclasses::PhaseSpaceMeasureTable()) {
@@ -352,7 +353,6 @@ TEST(ConvertDensityTopology, SolidAngleRestToQ2PhiHonorsScatterTopology) {
 
     double density_rest = 1.0 / (4.0 * M_PI);      // isotropic per dOmega_rest
 
-    // Expected Scatter2to2 conversion value, computed from the kinematics.
     double expected_Q2 = density_rest
         / J::SolidAngleRestToQ2AbsJacobian(s, m_beam, m_target, m_beam, m_target);
     double closed_form = density_rest / (2.0 * p_cm_sq);
@@ -1087,8 +1087,8 @@ std::array<double, 2> Angles(Axes const & axes, ThreeVector const & v) {
 
 struct CoordinateMap {
     PhaseSpaceMeasure measure;
-    // True for a measure that integrates the azimuth with a declared uniform
-    // conditional. Its coordinates are those of its explicit-azimuth partner.
+    // True for a measure that omits a declared uniform azimuth; its coordinates
+    // are those of its partner with the azimuth.
     bool integrates_azimuth;
     // Positions of the cos(theta) coordinates. The azimuth about a polar
     // axis is singular at its poles, so test points stay away from them.
@@ -1620,7 +1620,8 @@ TEST(ConversionJacobian, CoordinateMapsInvertEachOther) {
     }
 }
 
-// Lifting a declared uniform azimuth adds a factor 1/(2 pi).
+// Every allowed conversion factor equals the finite-difference Jacobian, times
+// 1/(2 pi) when a declared uniform azimuth is added.
 TEST(ConversionJacobian, MatchesFiniteDifferenceForEveryAllowedPair) {
     using namespace conversion_check;
     using siren::injection::ConvertPhaseSpaceDensity;

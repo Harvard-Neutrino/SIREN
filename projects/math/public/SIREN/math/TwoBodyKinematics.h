@@ -65,7 +65,8 @@ inline double TwoBodyRestEnergy(double M, double mA, double mB) {
 
 // One rest-frame solution for a daughter seen at a given laboratory angle.
 struct TwoBodyLabSolution {
-    double cos_theta_rest = 0.0; // angle to the parent direction, parent rest frame
+    double cos_theta_rest = 0.0; // cosine of the angle to the parent
+                                 // direction, in the parent rest frame
     double p_lab = 0.0;          // daughter momentum in the laboratory
     double jacobian = 0.0;       // |dOmega_lab / dOmega_rest|
     bool valid = false;
@@ -109,7 +110,7 @@ std::array<TwoBodyLabSolution, 2> SolveLabAngleFromMomenta(
 // Cosine of the largest laboratory angle that a massive daughter can reach.
 // If the daughter's rest-frame velocity p_rest / E_rest is at least the parent
 // velocity, as for a massless daughter, every angle is reachable and the
-// result is -1.
+// result is -1. Returns NaN for nonfinite or negative inputs.
 double CriticalCosTheta(
     double beta_parent,
     double gamma_parent,

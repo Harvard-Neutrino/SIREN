@@ -33,7 +33,8 @@ namespace injection {
 class MixtureProposal : public FinalStateProposal {
 public:
     // Throws MeasureCompatibilityError if the proposals have no common
-    // convention. Empty weights mean uniform weights.
+    // convention and ConfigurationError for invalid weights. Weights are
+    // normalized to sum to one; empty weights mean uniform weights.
     explicit MixtureProposal(
         std::vector<std::shared_ptr<FinalStateProposal>> proposals,
         std::vector<double> weights = {});
@@ -76,7 +77,6 @@ private:
     std::vector<double> weights_;
     PhaseSpaceConvention convention_;
 
-    // Sets convention_ from the proposals, or throws if they have none.
     void FindConvention();
     void ValidateArchivedWeights() const;
 
