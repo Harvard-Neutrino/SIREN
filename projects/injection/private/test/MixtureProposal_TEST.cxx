@@ -585,8 +585,8 @@ TEST(AutoConversion, Scatter2to2Q2PlusSolidAngleClosure) {
     // We test this by computing the conversion manually and checking
     // it matches:
     namespace J = siren::injection::phase_space_jacobian;
-    double converted_back = J::Q2PhiDensityToSolidAngleRestDensity(
-        density_Q2 / (2.0 * M_PI), s, m_beam, m_target);
+    double converted_back = density_Q2 / (2.0 * M_PI)
+        * J::SolidAngleRestToQ2AbsJacobian(s, m_beam, m_target, m_beam, m_target);
 
     EXPECT_NEAR(converted_back, density_rest, 1e-10)
         << "Manual Q2->rest conversion: got " << converted_back
@@ -712,11 +712,9 @@ TEST(AutoConversion, CrossFactorizationRecursive2Body) {
 
     // Through the two-step conversion:
     // Step 1: Recursive2Body(0,1,2) -> Dalitz(0,1,2)
-    double dalitz_d = J::Recursive2BodyDensityToDalitzDensity(
-        density_A, M, m0, m1, m2, s12);
+    double dalitz_d = density_A / jac_A;
     // Step 2: Dalitz -> Recursive2Body(2,0,1)
-    double converted_B = J::DalitzDensityToRecursive2BodyDensity(
-        dalitz_d, M, m2, m0, m1, s01);
+    double converted_B = dalitz_d * jac_B;
 
     // Tolerance reflects the finite-difference precision of the A-side anchor.
     EXPECT_NEAR(converted_B, expected_B, 1e-5 * expected_B)

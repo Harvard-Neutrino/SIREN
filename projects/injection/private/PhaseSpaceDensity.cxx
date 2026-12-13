@@ -444,9 +444,8 @@ double ConvertPhaseSpaceDensity(
                 ThrowUnconvertible(
                     "requires 'bjorken_y' (or 'y') in interaction_parameters",
                     from, to, topology);
-            return J::BjorkenXYDensityToQ2YDensity(
-                density, it->second, record.target_mass,
-                record.primary_momentum[0]);
+            return J::DivideByJacobian(density, J::BjorkenXYToQ2YAbsJacobian(
+                it->second, record.target_mass, record.primary_momentum[0]));
         }
         bool q2y_to_bjorken =
             (from.type == MType::Q2Y &&
@@ -461,9 +460,8 @@ double ConvertPhaseSpaceDensity(
                 ThrowUnconvertible(
                     "requires 'bjorken_y' (or 'y') in interaction_parameters",
                     from, to, topology);
-            return J::Q2YDensityToBjorkenXYDensity(
-                density, it->second, record.target_mass,
-                record.primary_momentum[0]);
+            return density * J::BjorkenXYToQ2YAbsJacobian(
+                it->second, record.target_mass, record.primary_momentum[0]);
         }
 
         // Q2 <-> fixed-mass one-dimensional y. Unlike Bjorken
@@ -474,8 +472,8 @@ double ConvertPhaseSpaceDensity(
             (from.type == MType::FixedMassYPhi &&
              to.type == MType::Q2Phi);
         if (y_to_q2) {
-            return J::FixedMassYDensityToQ2Density(
-                density, record.target_mass, record.primary_momentum[0]);
+            return J::DivideByJacobian(density, J::FixedMassYToQ2AbsJacobian(
+                record.target_mass, record.primary_momentum[0]));
         }
         bool q2_to_y =
             (from.type == MType::Q2 &&
@@ -483,8 +481,8 @@ double ConvertPhaseSpaceDensity(
             (from.type == MType::Q2Phi &&
              to.type == MType::FixedMassYPhi);
         if (q2_to_y) {
-            return J::Q2DensityToFixedMassYDensity(
-                density, record.target_mass, record.primary_momentum[0]);
+            return density * J::FixedMassYToQ2AbsJacobian(
+                record.target_mass, record.primary_momentum[0]);
         }
 
         // SolidAngleRest <-> Q2Phi retains azimuth and is therefore
@@ -499,9 +497,9 @@ double ConvertPhaseSpaceDensity(
             double s = record.primary_mass * record.primary_mass
                      + record.target_mass * record.target_mass
                      + 2.0 * record.target_mass * E;
-            return J::SolidAngleRestDensityToQ2PhiDensity(
-                density, s, record.primary_mass, record.target_mass,
-                record.secondary_masses[0], record.secondary_masses[1]);
+            return J::DivideByJacobian(density, J::SolidAngleRestToQ2AbsJacobian(
+                s, record.primary_mass, record.target_mass,
+                record.secondary_masses[0], record.secondary_masses[1]));
         }
         if (from.type == MType::Q2Phi &&
             to.type == MType::SolidAngleRest) {
@@ -513,8 +511,8 @@ double ConvertPhaseSpaceDensity(
             double s = record.primary_mass * record.primary_mass
                      + record.target_mass * record.target_mass
                      + 2.0 * record.target_mass * E;
-            return J::Q2PhiDensityToSolidAngleRestDensity(
-                density, s, record.primary_mass, record.target_mass,
+            return density * J::SolidAngleRestToQ2AbsJacobian(
+                s, record.primary_mass, record.target_mass,
                 record.secondary_masses[0], record.secondary_masses[1]);
         }
 
@@ -596,11 +594,11 @@ double ConvertPhaseSpaceDensity(
                 ThrowUnconvertible(
                     "negative 'from' pair invariant mass",
                     from, to, topology);
-            double dalitz_density = J::Recursive2BodyDensityToDalitzDensity(
-                density, parent_mass,
-                record.secondary_masses[from.spectator],
-                record.secondary_masses[from.pair_first],
-                record.secondary_masses[from.pair_second], s_pair_from);
+            double dalitz_density = J::DivideByJacobian(density,
+                J::Recursive2BodyToDalitzAbsJacobian(parent_mass,
+                    record.secondary_masses[from.spectator],
+                    record.secondary_masses[from.pair_first],
+                    record.secondary_masses[from.pair_second], s_pair_from));
 
             // Step 2: convert Dalitz to to's Recursive2Body using to's indices
             double s_pair_to = compute_s_pair(to);
@@ -608,8 +606,8 @@ double ConvertPhaseSpaceDensity(
                 ThrowUnconvertible(
                     "negative 'to' pair invariant mass",
                     from, to, topology);
-            return J::DalitzDensityToRecursive2BodyDensity(
-                dalitz_density, parent_mass,
+            return dalitz_density * J::Recursive2BodyToDalitzAbsJacobian(
+                parent_mass,
                 record.secondary_masses[to.spectator],
                 record.secondary_masses[to.pair_first],
                 record.secondary_masses[to.pair_second], s_pair_to);
@@ -622,11 +620,11 @@ double ConvertPhaseSpaceDensity(
                 ThrowUnconvertible(
                     "negative pair invariant mass",
                     from, to, topology);
-            return J::Recursive2BodyDensityToDalitzDensity(
-                density, parent_mass,
-                record.secondary_masses[from.spectator],
-                record.secondary_masses[from.pair_first],
-                record.secondary_masses[from.pair_second], s_pair);
+            return J::DivideByJacobian(density,
+                J::Recursive2BodyToDalitzAbsJacobian(parent_mass,
+                    record.secondary_masses[from.spectator],
+                    record.secondary_masses[from.pair_first],
+                    record.secondary_masses[from.pair_second], s_pair));
         }
         if (from.type == MType::DalitzPair && to.type == MType::Recursive2Body) {
             double s_pair = compute_s_pair(to);
@@ -634,8 +632,8 @@ double ConvertPhaseSpaceDensity(
                 ThrowUnconvertible(
                     "negative pair invariant mass",
                     from, to, topology);
-            return J::DalitzDensityToRecursive2BodyDensity(
-                density, parent_mass,
+            return density * J::Recursive2BodyToDalitzAbsJacobian(
+                parent_mass,
                 record.secondary_masses[to.spectator],
                 record.secondary_masses[to.pair_first],
                 record.secondary_masses[to.pair_second], s_pair);

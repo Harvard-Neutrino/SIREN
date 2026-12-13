@@ -480,8 +480,8 @@ TEST(ConvertDensityTopology, SolidAngleRestToQ2PhiHonorsScatterTopology) {
     double density_rest = 1.0 / (4.0 * M_PI);      // isotropic per dOmega_rest
 
     // Expected Scatter2to2 conversion value, computed from the kinematics.
-    double expected_Q2 = J::SolidAngleRestDensityToQ2PhiDensity(
-        density_rest, s, m_beam, m_target);
+    double expected_Q2 = density_rest
+        / J::SolidAngleRestToQ2AbsJacobian(s, m_beam, m_target, m_beam, m_target);
     double closed_form = density_rest / (2.0 * p_cm_sq);
     ASSERT_NEAR(expected_Q2, closed_form, 1e-12);
 
@@ -767,18 +767,18 @@ TEST(ThreeBodyMeasureConversion, DalitzCrossFactorizationHasUnitJacobian) {
     };
 
     constexpr double alternate_density = 7.0;
-    double old_intermediate = J::Recursive2BodyDensityToDalitzDensity(
-        alternate_density, record.primary_mass,
-        record.secondary_masses[alternate.spectator],
-        record.secondary_masses[alternate.pair_first],
-        record.secondary_masses[alternate.pair_second],
-        pair_mass_squared(alternate.pair_first, alternate.pair_second));
-    double old_converted = J::DalitzDensityToRecursive2BodyDensity(
-        old_intermediate, record.primary_mass,
-        record.secondary_masses[common.spectator],
-        record.secondary_masses[common.pair_first],
-        record.secondary_masses[common.pair_second],
-        pair_mass_squared(common.pair_first, common.pair_second));
+    double old_intermediate = alternate_density
+        / J::Recursive2BodyToDalitzAbsJacobian(record.primary_mass,
+            record.secondary_masses[alternate.spectator],
+            record.secondary_masses[alternate.pair_first],
+            record.secondary_masses[alternate.pair_second],
+            pair_mass_squared(alternate.pair_first, alternate.pair_second));
+    double old_converted = old_intermediate
+        * J::Recursive2BodyToDalitzAbsJacobian(record.primary_mass,
+            record.secondary_masses[common.spectator],
+            record.secondary_masses[common.pair_first],
+            record.secondary_masses[common.pair_second],
+            pair_mass_squared(common.pair_first, common.pair_second));
     ASSERT_GT(std::abs(old_converted - alternate_density), 1e-3);
 
     for (PhaseSpaceTopology topology : {
@@ -836,7 +836,7 @@ TEST(ScatteringMeasureConversion, UsesIncomingAndOutgoingCmMomenta) {
     EXPECT_DOUBLE_EQ(J::SolidAngleRestToQ2AbsJacobian(
         s, m_beam, m_target, m_outgoing, m_recoil), expected);
     EXPECT_NE(J::SolidAngleRestToQ2AbsJacobian(
-        s, m_beam, m_target), expected);
+        s, m_beam, m_target, m_beam, m_target), expected);
 }
 
 TEST(ScatteringMeasureConversion, MixtureProposalUsesInelasticJacobian) {

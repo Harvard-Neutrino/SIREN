@@ -50,11 +50,12 @@ TEST(PhaseSpaceJacobians, RestFrameAndLabSolidAngleIntegralsAgree) {
     for (int i = 0; i < N; ++i) {
         double cos_lab = -1.0 + (i + 0.5) * 2.0 / N;
         double f_lab = 0.0;
-        for (int solution = 0; solution < 2; ++solution) {
-            double lab_to_rest =
-                siren::injection::phase_space_jacobian::LabToRestFrameSolidAngleJacobian(
-                    beta, gamma, p_rest, e_rest, m_a, cos_lab, solution);
-            f_lab += f_rest * lab_to_rest;
+        // dOmega_rest/dOmega_lab, summed over the rest-frame angles that
+        // reach this lab angle.
+        for (auto const & solution : siren::math::SolveLabAngle(
+                 beta, gamma, p_rest, e_rest, m_a, cos_lab)) {
+            if (solution.valid && solution.jacobian > 0.0)
+                f_lab += f_rest / solution.jacobian;
         }
         integral += f_lab * (2.0 / N) * (2.0 * M_PI);
     }
@@ -78,9 +79,7 @@ TEST(PhaseSpaceJacobians, RecursiveAndDalitzIntegralsAgree) {
         double jac =
             siren::injection::phase_space_jacobian::Recursive2BodyToDalitzAbsJacobian(
                 M, m_s, m_1, m_2, s_pair);
-        double dalitz_density =
-            siren::injection::phase_space_jacobian::Recursive2BodyDensityToDalitzDensity(
-                recursive_density, M, m_s, m_1, m_2, s_pair);
+        double dalitz_density = recursive_density / jac;
         double dalitz_range = 2.0 * jac;
         integral += dalitz_density * dalitz_range * (s_max - s_min) / N;
     }
@@ -101,13 +100,11 @@ TEST(PhaseSpaceJacobians, BjorkenAndQ2YIntegralsAgree) {
     double integral = 0.0;
     for (int i = 0; i < N; ++i) {
         double y = y_min + (i + 0.5) * (y_max - y_min) / N;
-        double q2_min = siren::injection::phase_space_jacobian::Q2FromBjorkenXY(
-            x_min, y, M, E);
-        double q2_max = siren::injection::phase_space_jacobian::Q2FromBjorkenXY(
-            x_max, y, M, E);
-        double q2_density =
-            siren::injection::phase_space_jacobian::BjorkenXYDensityToQ2YDensity(
-                bjorken_density, y, M, E);
+        // Q^2 = 2 M E x y
+        double q2_min = 2.0 * M * E * x_min * y;
+        double q2_max = 2.0 * M * E * x_max * y;
+        double q2_density = bjorken_density
+            / siren::injection::phase_space_jacobian::BjorkenXYToQ2YAbsJacobian(y, M, E);
         integral += q2_density * (q2_max - q2_min) * (y_max - y_min) / N;
     }
 
@@ -162,116 +159,6 @@ TEST(JacobianInvertibility, RestLabRoundTrip) {
     }
 }
 
-TEST(JacobianInvertibility, JacobianProductIsUnity) {
-    struct Config {
-        double M, mA, mB, gamma;
-    };
-    Config configs[] = {
-        {1.0,  0.0,   0.2,  3.0},
-        {1.0,  0.3,   0.3,  5.0},
-        {0.7 + 1e-6, 0.3, 0.4, 2.0},
-        {2.0,  0.5,   0.8,  1.5},
-        {10.0, 0.1,   0.2, 100.0},
-    };
-
-    for (auto const & c : configs) {
-        double beta = std::sqrt(1.0 - 1.0 / (c.gamma * c.gamma));
-        double p_rest = siren::math::TwoBodyRestMomentum(c.M, c.mA, c.mB);
-        double e_rest = siren::math::TwoBodyRestEnergy(c.M, c.mA, c.mB);
-
-        for (int i = 0; i < 10; ++i) {
-            double cos_theta_rest = -1.0 + (i + 0.5) * 2.0 / 10.0;
-            auto lab = BoostToLab(
-                beta, c.gamma, p_rest, e_rest, cos_theta_rest);
-
-            // Find which solution matches
-            auto solutions = siren::math::SolveLabAngle(
-                beta, c.gamma, p_rest, e_rest, c.mA, lab.cos_theta_lab);
-            for (int s = 0; s < 2; ++s) {
-                if (!solutions[s].valid) continue;
-                if (std::abs(solutions[s].cos_theta_rest - cos_theta_rest) > 1e-8)
-                    continue;
-
-                double rest_to_lab =
-                    siren::injection::phase_space_jacobian::RestFrameToLabSolidAngleJacobian(
-                        beta, c.gamma, p_rest, e_rest, c.mA, lab.cos_theta_lab, s);
-                double lab_to_rest =
-                    siren::injection::phase_space_jacobian::LabToRestFrameSolidAngleJacobian(
-                        beta, c.gamma, p_rest, e_rest, c.mA, lab.cos_theta_lab, s);
-
-                if (rest_to_lab > 0.0 && lab_to_rest > 0.0) {
-                    EXPECT_NEAR(rest_to_lab * lab_to_rest, 1.0, 1e-10)
-                        << "Product != 1 for M=" << c.M
-                        << " gamma=" << c.gamma
-                        << " cos_theta_rest=" << cos_theta_rest;
-                }
-            }
-        }
-    }
-}
-
-TEST(JacobianInvertibility, BjorkenQ2RoundTrip) {
-    double M = 0.938;
-    double E = 5.0;
-    int N = 20;
-    for (int i = 0; i < N; ++i) {
-        double x = 0.1 + (i + 0.5) * 0.8 / N;
-        for (int j = 0; j < N; ++j) {
-            double y = 0.2 + (j + 0.5) * 0.6 / N;
-            double q2 = siren::injection::phase_space_jacobian::Q2FromBjorkenXY(
-                x, y, M, E);
-            double x_back = siren::injection::phase_space_jacobian::BjorkenXFromQ2Y(
-                q2, y, M, E);
-            EXPECT_NEAR(x_back, x, 1e-12)
-                << "BjorkenQ2RoundTrip failed at x=" << x << " y=" << y;
-        }
-    }
-}
-
-TEST(JacobianInvertibility, BjorkenQ2JacobianProductIsUnity) {
-    double M = 0.938;
-    double E = 5.0;
-    int N = 20;
-    for (int i = 0; i < N; ++i) {
-        double y = 0.1 + (i + 0.5) * 0.8 / N;
-        double j_fwd = siren::injection::phase_space_jacobian::BjorkenXYToQ2YAbsJacobian(
-            y, M, E);
-        double j_inv = siren::injection::phase_space_jacobian::Q2YToBjorkenXYAbsJacobian(
-            y, M, E);
-        EXPECT_NEAR(j_fwd * j_inv, 1.0, 1e-12)
-            << "BjorkenQ2 Jacobian product != 1 at y=" << y;
-    }
-}
-
-TEST(JacobianInvertibility, SolidAngleQ2PhiJacobianProductIsUnity) {
-    // Several (s, m_beam, m_target) configurations
-    struct Config {
-        double s, m_beam, m_target;
-    };
-    // s must exceed (m_beam + m_target)^2 for physical scattering
-    Config configs[] = {
-        {10.0, 0.0,   0.938},    // massless beam
-        {5.0,  0.106, 0.938},    // muon on proton
-        {100.0, 0.5,  1.0},      // heavy particles
-        {2.0,  0.01,  0.5},      // light beam, moderate target
-        {50.0, 0.0,   0.0},      // both massless
-    };
-
-    for (auto const & c : configs) {
-        double j_fwd =
-            siren::injection::phase_space_jacobian::SolidAngleRestToQ2AbsJacobian(
-                c.s, c.m_beam, c.m_target);
-        double j_inv =
-            siren::injection::phase_space_jacobian::Q2ToSolidAngleRestAbsJacobian(
-                c.s, c.m_beam, c.m_target);
-        if (j_fwd > 0.0 && j_inv > 0.0) {
-            EXPECT_NEAR(j_fwd * j_inv, 1.0, 1e-12)
-                << "SolidAngle-Q2Phi product != 1 at s=" << c.s
-                << " m_beam=" << c.m_beam << " m_target=" << c.m_target;
-        }
-    }
-}
-
 // ================================================================== //
 //  Category 2: Normalization integrals                                //
 // ================================================================== //
@@ -317,9 +204,9 @@ TEST(JacobianIntegrals, SolidAngleRestToQ2PhiIntegralAgreement) {
 
     // The converted density is constant (does not depend on Q2), so
     // the integral is simply rho_Q2_phi * Q2_max * 2*pi.
-    double rho_Q2_phi =
-        siren::injection::phase_space_jacobian::SolidAngleRestDensityToQ2PhiDensity(
-            rho_omega, s, m_beam, m_target);
+    double rho_Q2_phi = rho_omega
+        / siren::injection::phase_space_jacobian::SolidAngleRestToQ2AbsJacobian(
+            s, m_beam, m_target, m_beam, m_target);
     double integral = rho_Q2_phi * Q2_max * 2.0 * M_PI;
 
     EXPECT_NEAR(integral, 1.0, 5e-3)
@@ -349,9 +236,9 @@ TEST(JacobianIntegrals, NonTrivialAngularDistributionIntegralAgreement) {
         double f_omega = (3.0 / (16.0 * M_PI)) * (1.0 + cos_theta * cos_theta);
 
         // Convert to Q2 density using the Jacobian
-        double f_Q2 = siren::injection::phase_space_jacobian::
-            SolidAngleRestDensityToQ2PhiDensity(
-                f_omega, s, m_beam, m_target);
+        double f_Q2 = f_omega
+            / siren::injection::phase_space_jacobian::SolidAngleRestToQ2AbsJacobian(
+                s, m_beam, m_target, m_beam, m_target);
 
         integral += f_Q2 * dQ2 * 2.0 * M_PI;
     }
@@ -375,9 +262,8 @@ TEST(JacobianBoundary, ZeroBoostJacobianIsUnity) {
 
     for (int i = 0; i < 20; ++i) {
         double cos_theta = -1.0 + (i + 0.5) * 2.0 / 20.0;
-        double jac =
-            siren::injection::phase_space_jacobian::RestFrameToLabSolidAngleJacobian(
-                beta, gamma, p_rest, e_rest, mA, cos_theta, 0);
+        double jac = siren::math::SolveLabAngle(
+            beta, gamma, p_rest, e_rest, mA, cos_theta)[0].jacobian;
         EXPECT_NEAR(jac, 1.0, 1e-10)
             << "Zero-boost Jacobian != 1 at cos_theta=" << cos_theta;
     }
