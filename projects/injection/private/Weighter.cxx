@@ -159,8 +159,8 @@ static void RecordMixtureDiagnostics(VertexWeightFactors & factors,
             if(entry.convention.topology == weighting.topology
                && PhaseSpaceDensityConvertible(
                       weighting.topology, entry.convention.measure, weighting.measure))
-                entry.density_in_weighting = ConvertPhaseSpaceDensity(
-                    entry.density, entry.convention, weighting, record);
+                entry.density_in_weighting = proposals[c]->DensityIn(
+                    detector_model, record, weighting);
             factors.proposal_densities->push_back(entry);
         }
     }

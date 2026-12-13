@@ -113,46 +113,33 @@ void MixtureProposal::Sample(
     proposals_[selected]->Sample(random, detector_model, record);
 }
 
-double MixtureProposal::ComputeDensity(
+std::vector<double> MixtureProposal::DensityBreakdown(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
-    siren::dataclasses::InteractionRecord const & record,
-    std::vector<double> * weighted) const
+    siren::dataclasses::InteractionRecord const & record) const
 {
-    if (weighted) weighted->reserve(proposals_.size());
-    double density = 0.0;
+    std::vector<double> terms;
+    terms.reserve(proposals_.size());
     for (std::size_t i = 0; i < proposals_.size(); ++i) {
-        double d = proposals_[i]->Density(detector_model, record);
+        double d = proposals_[i]->DensityIn(detector_model, record, convention_);
         if (!std::isfinite(d) || d < 0.0) {
             throw siren::utilities::WeightCalculationError(
                 "Final-state proposal density must be finite and nonnegative");
         }
-        d = ConvertPhaseSpaceDensity(
-            d, proposals_[i]->Measure(), convention_.measure,
-            convention_.topology, record);
-        double contribution = weights_[i] * d;
-        if (weighted) weighted->push_back(contribution);
-        density += contribution;
+        terms.push_back(weights_[i] * d);
     }
-    if (!std::isfinite(density) || density < 0.0) {
-        throw siren::utilities::WeightCalculationError("Invalid mixture density");
-    }
-    return density;
+    return terms;
 }
 
 double MixtureProposal::Density(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     siren::dataclasses::InteractionRecord const & record) const
 {
-    return ComputeDensity(detector_model, record);
-}
-
-std::vector<double> MixtureProposal::DensityBreakdown(
-    std::shared_ptr<siren::detector::DetectorModel const> detector_model,
-    siren::dataclasses::InteractionRecord const & record) const
-{
-    std::vector<double> weighted;
-    ComputeDensity(detector_model, record, &weighted);
-    return weighted;
+    std::vector<double> terms = DensityBreakdown(detector_model, record);
+    double density = std::accumulate(terms.begin(), terms.end(), 0.0);
+    if (!std::isfinite(density)) {
+        throw siren::utilities::WeightCalculationError("Invalid mixture density");
+    }
+    return density;
 }
 
 std::string MixtureProposal::Name() const {
@@ -194,18 +181,14 @@ std::vector<std::string> ValidateMixtureDensities(
                 continue;
             }
 
-            double d_self = ConvertPhaseSpaceDensity(
-                proposals[i]->Density(detector_model, record),
-                proposals[i]->Measure(), convention.measure,
-                convention.topology, record);
+            double d_self = proposals[i]->DensityIn(
+                detector_model, record, convention);
             if (d_self <= 0 || !std::isfinite(d_self)) continue;
 
             for (size_t j = 0; j < proposals.size(); ++j) {
                 if (i == j) continue;
-                double d_other = ConvertPhaseSpaceDensity(
-                    proposals[j]->Density(detector_model, record),
-                    proposals[j]->Measure(), convention.measure,
-                    convention.topology, record);
+                double d_other = proposals[j]->DensityIn(
+                    detector_model, record, convention);
 
                 if (std::isnan(d_other)) {
                     ++n_nan;

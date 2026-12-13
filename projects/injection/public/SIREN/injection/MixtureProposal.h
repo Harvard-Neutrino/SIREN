@@ -59,7 +59,8 @@ public:
         siren::dataclasses::InteractionRecord const & record
     ) const override;
 
-    // The terms weights[i] * density_i of Density(), one per proposal.
+    // The terms weights[i] * density_i of Density(), one per proposal, with
+    // density_i in the mixture's convention.
     std::vector<double> DensityBreakdown(
         std::shared_ptr<siren::detector::DetectorModel const> detector_model,
         siren::dataclasses::InteractionRecord const & record
@@ -82,12 +83,6 @@ private:
     // Sets convention_ from the proposals, or throws if they have none.
     void FindConvention();
     void ValidateArchivedWeights() const;
-
-    double ComputeDensity(
-        std::shared_ptr<siren::detector::DetectorModel const> detector_model,
-        siren::dataclasses::InteractionRecord const & record,
-        std::vector<double> * weighted = nullptr
-    ) const;
 
     template<class Archive>
     void save(Archive & archive, std::uint32_t const version) const {
