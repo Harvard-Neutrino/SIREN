@@ -45,11 +45,8 @@ using namespace pybind11;
 PYBIND11_MODULE(injection,m) {
   using namespace siren::injection;
 
-  // Probabilities of a record's signature and final state for a collection.
   m.def("SignatureAndFinalStateProbability", &SignatureAndFinalStateProbability,
         arg("detector_model"), arg("interactions"), arg("record"));
-  // Former name of SignatureAndFinalStateProbability, deprecated.
-  // TODO remove in next release
   m.def("CrossSectionProbability",
         [](std::shared_ptr<siren::detector::DetectorModel const> detector_model,
            std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
@@ -64,7 +61,6 @@ PYBIND11_MODULE(injection,m) {
   m.def("SignatureProbability", &SignatureProbability,
         arg("detector_model"), arg("interactions"), arg("record"));
 
-  // Vertex weighting mode
   using VWM = siren::injection::VertexWeightingMode;
 
   class_<VWM>(m, "VertexWeightingMode")
@@ -77,15 +73,12 @@ PYBIND11_MODULE(injection,m) {
     .def_static("Fixed", &VWM::Fixed)
     ;
 
-  // Final-state proposal distributions
-  // These sample a final state and report its density in a topology and measure.
+  // Final-state proposals
 
   m.def("PhaseSpaceDensityConvertible", &PhaseSpaceDensityConvertible,
         arg("topology"), arg("from_measure"), arg("to_measure"),
         "Return whether a density can be converted pointwise in the requested direction.");
 
-  // Convert a sampling density between phase-space measures within a topology,
-  // applying the analytic Jacobian (the same conversion the mixture proposal uses).
   m.def("ConvertPhaseSpaceDensity",
         (double (*)(double, PhaseSpaceMeasure const &, PhaseSpaceMeasure const &,
                     PhaseSpaceTopology, siren::dataclasses::InteractionRecord const &))
@@ -206,7 +199,6 @@ PYBIND11_MODULE(injection,m) {
     .def_property("weighting_mode", &PhysicalProcess::GetWeightingMode, &PhysicalProcess::SetWeightingMode)
     ;
 
-  // Base of the two injection processes: adds the final-state proposals.
   class_<InjectionProcess, std::shared_ptr<InjectionProcess>, PhysicalProcess>(m, "InjectionProcess")
     .def("SetFinalStateProposal", &InjectionProcess::SetFinalStateProposal)
     .def("GetFinalStateProposal", &InjectionProcess::GetFinalStateProposal)

@@ -141,7 +141,6 @@ static void RecordMixtureDiagnostics(VertexWeightFactors & factors,
             factors.flags.push_back("proposal densities not evaluated: this injector does not contribute");
             return;
         }
-        // A mixture reports each of its proposals, any other proposal itself.
         std::vector<std::shared_ptr<FinalStateProposal>> proposals{proposal};
         std::vector<double> mixture_weights{1.0};
         if(auto mixture = std::dynamic_pointer_cast<MixtureProposal>(proposal)) {
@@ -241,19 +240,11 @@ EventWeightBreakdown Weighter::PoolEventWeight(
         siren::dataclasses::InteractionTree const & tree,
         bool with_diagnostics,
         std::string * problem) const {
-    // The weight pools every injector i that could have produced the tree:
-    //
     //   w = 1 / sum_i [ N_i * prod_d p_gen(i, d) / prod_d p_phys(i, d) ]
     //
-    // N_i is injector i's attempt count and d runs over the tree's vertices.
-    // An injector with N_i = 0 adds nothing; the weight is undefined if every
-    // injector that can produce the tree has N_i = 0.
-    // The physical interaction and position probabilities depend on each
-    // injector's bounds. The position density's normalization equals the
-    // interaction probability, so their product is the unnormalized position
-    // density. An injector whose generation density vanishes at some vertex
-    // cannot produce the tree and contributes nothing; the weight is undefined
-    // only if no injector can produce it.
+    // N_i is the number of attempts of injector i and d runs over the tree's
+    // vertices. p_phys depends on the injector's bounds. An injector with
+    // N_i = 0 or a zero generation density at some vertex adds nothing.
     EventWeightBreakdown breakdown;
     std::string first_problem;
     auto reject = [&first_problem](std::string const & reason) {
@@ -271,8 +262,6 @@ EventWeightBreakdown Weighter::PoolEventWeight(
     std::string idle_injector;
     for(unsigned int idx = 0; idx < injectors.size() && !tree.tree.empty(); ++idx) {
         std::string const injector_name = "injector " + std::to_string(idx);
-        // N_i is the attempt count of the run that produced the events. An
-        // injector that has made no attempt adds nothing to the sum.
         double const attempts = injectors[idx]->InjectionAttempts();
         double generation = 1.0;  // product of the generation densities
         double physical = 1.0;
@@ -559,9 +548,8 @@ std::vector<double> Weighter::GetSurvivalProbabilities(siren::dataclasses::Inter
 }
 
 namespace {
-// A weighter file starts with this header word and the class version,
-// followed by the archive. A file written by the main branch holds only the
-// version-0 archive, which begins with the injectors.
+// A weighter file starts with this word and the class version, followed by
+// the archive. A version 0 file has no header and begins with the injectors.
 constexpr std::uint32_t kWeighterArchiveMagic = 0x53575447; // "SWGT"
 
 // Reads the weighter file at path, in either format, into weighter.
@@ -597,8 +585,6 @@ void Weighter::SaveWeighter(std::string const & filename) const {
     }
     ::cereal::BinaryOutputArchive archive(os);
     std::uint32_t magic = kWeighterArchiveMagic;
-    // ::cereal::detail::Version<Weighter> is what CEREAL_CLASS_VERSION registered,
-    // so the header version can never drift from the class version.
     std::uint32_t version = ::cereal::detail::Version<Weighter>::version;
     archive(magic, version);
     this->save(archive, version);

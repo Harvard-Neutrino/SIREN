@@ -42,16 +42,13 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
         record.interaction_vertex[2]);
     siren::geometry::Geometry::IntersectionList intersections;
     std::set<siren::dataclasses::ParticleType> available_targets;
-    // Decays do not depend on material. In particular, long-lived
-    // particles can decay outside the finite detector hierarchy; querying
-    // material intersections there is unnecessary and can lose precision.
+    // Decays need no material, and a long-lived parent may decay outside the
+    // detector geometry, so intersections are computed only for cross sections.
     if (interactions->HasCrossSections()) {
         siren::math::Vector3D primary_direction(
             record.primary_momentum[1],
             record.primary_momentum[2],
             record.primary_momentum[3]);
-        // Material is looked up along the direction of motion, which a parent
-        // at rest does not have.
         double speed = primary_direction.magnitude();
         if (!(speed > 0) || !std::isfinite(speed))
             throw siren::utilities::ConfigurationError(
@@ -73,9 +70,6 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
     siren::dataclasses::InteractionRecord candidate_record = record;
     bool has_material_or_decay = false;
 
-    // Cross sections come first, then decays. Each entry carries its own
-    // probability, so the order only fixes where each candidate's interval
-    // lies on the random number line; it keeps the events of a given seed.
     for (auto const target : available_targets) {
         if (possible_targets.find(target) == possible_targets.end()) continue;
         double target_density = detector_model->GetParticleDensity(
@@ -132,8 +126,7 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
         }
         scale = std::max(scale, candidate.interaction_density);
     }
-    // At rest the values are decay widths. Only their ratios are used, so
-    // scale them to the largest to avoid underflow.
+    // Decay widths at rest are scaled to the largest to avoid underflow.
     if (at_rest && scale > 0.0) {
         for (auto & candidate : candidates) candidate.interaction_density /= scale;
     }

@@ -24,10 +24,6 @@ using siren::dataclasses::PhaseSpaceMeasureName;
 using siren::dataclasses::PhaseSpaceTopologyName;
 using MType = PhaseSpaceMeasure::Type;
 
-// ================================================================ //
-//  Table of allowed conversions                                      //
-// ================================================================ //
-
 int MeasureConvertibilityGroup(PhaseSpaceTopology topology,
                                PhaseSpaceMeasure const & measure)
 {
@@ -63,9 +59,8 @@ int MeasureConvertibilityGroup(PhaseSpaceTopology topology,
         }
 
     case PhaseSpaceTopology::Scatter2to2:
-        // SolidAngleLab is excluded: ConvertPhaseSpaceDensity implements the
-        // rest<->lab boost only for Decay2Body, so listing it here would
-        // promise an auto-conversion that throws at evaluation time.
+        // SolidAngleLab is not listed: the boost from the rest frame to the
+        // lab is implemented for Decay2Body only.
         switch (measure.type) {
             case T::SolidAngleRest:
             case T::Q2:
@@ -118,8 +113,6 @@ bool PhaseSpaceDensityConvertible(PhaseSpaceTopology topology,
     int to_family = MeasureConvertibilityGroup(topology, to);
     if (from_family < 0 || from_family != to_family) return false;
 
-    // A pointwise conversion can lift a declared-uniform azimuth but never
-    // integrate one that the density keeps.
     if (!MeasureIntegratesAzimuth(from) && MeasureIntegratesAzimuth(to)) {
         return false;
     }
@@ -138,10 +131,8 @@ std::optional<PhaseSpaceMeasure> CommonMeasure(
         return measures.front();
     }
 
-    // Order of preference. Within a group of convertible measures, the ones
-    // with an explicit azimuth come first, because an azimuth-integrated
-    // measure cannot receive them. Unspecified is absent: it converts to
-    // nothing and nothing converts to it.
+    // Within a group, measures with an explicit azimuth come first, since a
+    // density that keeps the azimuth cannot convert to one that integrates it.
     static const MType preference[] = {
         MType::SolidAngleRest,
         MType::Recursive2Body,
@@ -159,8 +150,8 @@ std::optional<PhaseSpaceMeasure> CommonMeasure(
     };
 
     for (MType type : preference) {
-        // Among given measures of this type, the smallest particle indices
-        // win, so that the choice does not depend on the order of the list.
+        // Among measures of this type, the one with the smallest particle
+        // indices is chosen, so the result does not depend on the list order.
         std::optional<PhaseSpaceMeasure> common;
         for (PhaseSpaceMeasure const & candidate : measures) {
             if (candidate.type != type) continue;
@@ -183,9 +174,6 @@ std::optional<PhaseSpaceMeasure> CommonMeasure(
     return std::nullopt;
 }
 
-// The convention in which densities given in `conventions` can be compared:
-// their common topology and the measure chosen by CommonMeasure. Raises if
-// the list is empty, the topologies differ or no common measure exists.
 PhaseSpaceConvention CommonConvention(
     std::vector<PhaseSpaceConvention> const & conventions)
 {
@@ -228,10 +216,6 @@ PhaseSpaceConvention CommonConvention(
     }
     return {conventions.front().topology, *measure};
 }
-
-// ================================================================ //
-//  Measure conversion (density Jacobians)                            //
-// ================================================================ //
 
 namespace {
 
@@ -352,7 +336,6 @@ double ConvertTwoBodyDecayDensity(
             best_J = sol.jacobian;
         }
     }
-    // An unconvertible point must not pass through unconverted.
     if (best_J <= 0.0 || !std::isfinite(best_J))
         ThrowUnconvertible(
             !std::isfinite(best_dist)
@@ -424,8 +407,7 @@ double ConvertThreeBodyDensity(
     siren::dataclasses::InteractionRecord const & record)
 {
     // Different Dalitz pair choices are related by a linear change among
-    // the three pair invariants, whose absolute Jacobian is one. Do not
-    // route this through the recursive two-body Jacobians below.
+    // the three pair invariants, whose absolute Jacobian is one.
     if (from.type == MType::DalitzPair &&
         to.type == MType::DalitzPair) {
         return density;
@@ -452,10 +434,8 @@ double ConvertThreeBodyDensity(
         return E*E - px*px - py*py - pz*pz;
     };
 
-    // Same type, different indices:
-    // cross-factorization conversion through Dalitz.
+    // Two factorizations of the same type convert through the Dalitz measure.
     if (from.type == to.type && from != to) {
-        // Step 1: convert from's Recursive2Body to Dalitz using from's indices
         double s_pair_from = compute_s_pair(from);
         if (s_pair_from < 0)
             ThrowUnconvertible(
@@ -467,7 +447,6 @@ double ConvertThreeBodyDensity(
                 record.secondary_masses[from.pair_first],
                 record.secondary_masses[from.pair_second], s_pair_from));
 
-        // Step 2: convert Dalitz to to's Recursive2Body using to's indices
         double s_pair_to = compute_s_pair(to);
         if (s_pair_to < 0)
             ThrowUnconvertible(
@@ -480,7 +459,6 @@ double ConvertThreeBodyDensity(
             record.secondary_masses[to.pair_second], s_pair_to);
     }
 
-    // Recursive2Body <-> DalitzPair
     if (from.type == MType::Recursive2Body && to.type == MType::DalitzPair) {
         double s_pair = compute_s_pair(from);
         if (s_pair < 0)

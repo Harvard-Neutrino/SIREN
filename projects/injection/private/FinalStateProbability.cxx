@@ -14,31 +14,18 @@
 #include "SIREN/dataclasses/InteractionSignature.h"
 #include "SIREN/detector/DetectorModel.h"
 
-// The final-state factor of an event weight at one vertex.
+// The final-state factor of the weight at one vertex is
 //
-// At a vertex the primary can undergo one of several interactions: each
-// (model, signature) pair available there is a candidate, with an interaction
-// density in 1/cm (see InteractionCandidate). The final-state factor for a
-// record is
-//
-//     P(signature) * p(final state | signature),
-//
-// where P(signature) = (interaction density of the candidates with the
-// record's signature) / (interaction density of all candidates), and p is a
-// density in the final-state variables.
-// A density is only defined with respect to a set of variables, here a
-// PhaseSpaceConvention (topology and measure). The generation and the
-// physical densities are both expressed in one common convention before
-// their ratio is taken.
+//     P(signature) * p(final state | signature).
 
 namespace siren {
 namespace injection {
 
 namespace {
 
-// The convention in which every model of the collection that can produce the
-// record's signature can express its density. Raises if they have no common
-// measure; unspecified if no model produces the signature.
+// Returns the convention common to the models that can produce the record's
+// signature. Throws if they share no measure; returns a default convention if
+// no model produces the signature.
 PhaseSpaceConvention ModelConvention(
     siren::interactions::InteractionCollection const & interactions,
     siren::dataclasses::InteractionRecord const & record)
@@ -58,10 +45,9 @@ PhaseSpaceConvention ModelConvention(
     return CommonConvention(declared);
 }
 
-// P(signature) * p(final state | signature) for the record, in `convention`.
-// The candidates at the vertex give P(signature). The final-state density is
-// the proposal's if one is given; otherwise it is the mean of the models'
-// densities for the signature, weighted by their interaction densities.
+// Returns P(signature) * p(final state | signature) in `convention`. p is the
+// density of `proposal` if it is not null, otherwise the mean of the models'
+// densities weighted by their interaction densities.
 double FinalStateFactor(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
@@ -104,8 +90,6 @@ double FinalStateFactor(
 
 } // anonymous namespace
 
-// P(signature): the interaction density of the candidates with the record's
-// signature over that of all candidates. Zero if there is no candidate.
 double SignatureProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
@@ -123,8 +107,6 @@ double SignatureProbability(
     return matching / total;
 }
 
-// P(signature) * p(final state | signature) from the interaction models.
-// Applies to decays as well as cross sections.
 double SignatureAndFinalStateProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
@@ -133,8 +115,6 @@ double SignatureAndFinalStateProbability(
     return FinalStateFactor(detector_model, interactions, record, nullptr,
                             ModelConvention(*interactions, record));
 }
-
-// ---- The physical side of the weight ----
 
 PhaseSpaceConvention PhysicalFinalStateConvention(
     PhysicalProcess const & process,
@@ -154,8 +134,6 @@ double PhysicalSignatureAndFinalStateProbability(
                             nullptr, convention);
 }
 
-// ---- The generation side of the weight ----
-
 PhaseSpaceConvention GenerationFinalStateConvention(
     InjectionProcess const & process,
     siren::dataclasses::InteractionRecord const & record)
@@ -166,9 +144,6 @@ PhaseSpaceConvention GenerationFinalStateConvention(
     return ModelConvention(*process.GetInteractions(), record);
 }
 
-// The injector draws its candidate from the interaction densities at the
-// vertex in every weighting mode, so P(signature) is the same as on the
-// physical side; only the final-state density may be a proposal's.
 double GenerationSignatureAndFinalStateProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     InjectionProcess const & process,

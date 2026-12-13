@@ -56,9 +56,6 @@ void ValidateConventionOverride(
 
 } // anonymous namespace
 
-// ================================================================ //
-//  PhysicalDecayProposal                                              //
-// ================================================================ //
 
 PhysicalDecayProposal::PhysicalDecayProposal(
     std::shared_ptr<siren::interactions::Decay> decay,
@@ -118,9 +115,6 @@ PhysicalDecayProposal::GetDecay() const {
     return decay_;
 }
 
-// ================================================================ //
-//  PhysicalCrossSectionProposal                                       //
-// ================================================================ //
 
 PhysicalCrossSectionProposal::PhysicalCrossSectionProposal(
     std::shared_ptr<siren::interactions::CrossSection> cross_section,

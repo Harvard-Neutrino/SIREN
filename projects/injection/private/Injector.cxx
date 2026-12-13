@@ -236,7 +236,6 @@ std::shared_ptr<siren::interactions::Interaction> Injector::SelectCandidate(
 
 namespace {
 
-// SelectCandidate returns only Decay and CrossSection interactions.
 [[noreturn]] void ThrowUnknownInteraction() {
     throw siren::utilities::ConfigurationError(
         "Injector: selected interaction is neither a CrossSection nor a "
@@ -347,9 +346,6 @@ void Injector::SampleProcessFinalState(
     siren::dataclasses::InteractionRecord & record,
     InjectionProcess const & process) const
 {
-    // Draw one candidate (interaction and signature) in proportion to its
-    // interaction density, then
-    // sample the final state from the registered proposal, if there is one.
     std::shared_ptr<siren::interactions::Interaction> selected_interaction =
         SelectCandidate(record, process.GetInteractions());
     auto proposal = process.GetFinalStateProposal(record.signature);
@@ -397,8 +393,8 @@ siren::dataclasses::InteractionTree Injector::GenerateEvent() {
         int primary_pdg = static_cast<int>(primary_process->GetPrimaryType());
         failure_ledger_.Record(0, primary_pdg, e.reason(), e.what());
         last_failure_message_ = e.what();
-        // A vertex-distribution throw fires before Finalize sets the signature,
-        // so stamp the primary type to keep the partial tree readable.
+        // A vertex distribution can fail before Finalize sets the signature;
+        // the primary type is set here so that the partial tree names it.
         if(record.signature.primary_type == siren::dataclasses::ParticleType::unknown) {
             record.signature.primary_type = primary_process->GetPrimaryType();
         }
@@ -505,8 +501,6 @@ double Injector::GenerationProbability(siren::dataclasses::InteractionRecord con
         std::shared_ptr<siren::injection::PrimaryInjectionProcess> process) const {
     double probability = 1.0;
     if(!process) {
-        // The primary vertex carries N, the number of attempts made, as in the
-        // weighter. An injector that has made no attempt contributes nothing.
         process = primary_process;
         probability *= InjectionAttempts();
     }
@@ -625,8 +619,8 @@ Injector::operator bool() const {
 }
 
 namespace {
-// Header word marking a version-stamped injector archive; headerless
-// archives begin directly with the EventsToInject payload.
+// Marks an archive with a version header. Version 0 archives have no header
+// and begin with the EventsToInject payload.
 constexpr std::uint32_t kInjectorArchiveMagic = 0x53494E4A; // "SINJ"
 } // anonymous namespace
 
@@ -640,15 +634,12 @@ void Injector::SaveInjector(std::string const & filename) const {
     }
     ::cereal::BinaryOutputArchive archive(os);
     std::uint32_t magic = kInjectorArchiveMagic;
-    // ::cereal::detail::Version<Injector> is what CEREAL_CLASS_VERSION registered,
-    // so the header version can never drift from the class version.
     std::uint32_t version = ::cereal::detail::Version<Injector>::version;
     archive(magic, version);
     this->save(archive, version);
 }
 
 void Injector::LoadInjector(std::string const & filename) {
-    // A missing file otherwise surfaces as a cryptic cereal stream error; name it.
     {
         std::ifstream is(filename, std::ios::binary);
         if(!is) {
@@ -680,15 +671,13 @@ void Injector::LoadInjector(std::string const & filename) {
                     "Failed to load injector archive '" + filename
                     + "': the headered parse failed: " + e.what());
             }
-            // A version 0 archive has no RNG state; keep the caller's engine.
             if(!random) random = preserved_random;
             stopping_condition = preserved_stopping_condition;
             return;
         }
     }
-    // Headerless version-0 archive: the first word was the
-    // EventsToInject payload, not a magic word. Reparse the whole stream from
-    // the start as the version-0 schema, again into a temporary.
+    // Version 0 has no header: the first word belongs to the EventsToInject
+    // payload, so the stream is read again from the start.
     try {
         std::ifstream is(filename, std::ios::binary);
         ::cereal::BinaryInputArchive archive(is);
@@ -701,7 +690,6 @@ void Injector::LoadInjector(std::string const & filename) {
             + "': not a headered archive and the headerless version-0 parse "
               "failed: " + e.what());
     }
-    // Headerless archives are version 0 and have no RNG state.
     random = preserved_random;
     stopping_condition = preserved_stopping_condition;
 }

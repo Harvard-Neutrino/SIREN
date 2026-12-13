@@ -106,9 +106,6 @@ void InjectionProcess::SetFinalStateProposal(
     siren::dataclasses::InteractionSignature const & sig,
     std::shared_ptr<FinalStateProposal> proposal)
 {
-    // Whether the measure agrees with the physical process is checked by the
-    // weighter, which sees both processes. A null proposal removes the entry,
-    // so the signature is drawn from its interaction model again.
     if (!proposal) {
         final_state_proposals_.erase(sig);
         return;

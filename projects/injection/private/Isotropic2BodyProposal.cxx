@@ -55,12 +55,10 @@ void Isotropic2BodyProposal::Sample(
 
     double p_rest = siren::math::TwoBodyRestMomentum(M_parent, m_A, m_B);
 
-    // Sample isotropic direction in rest frame
     double cos_theta = 2.0 * random->Uniform(0, 1) - 1.0;
     double sin_theta = std::sqrt(1.0 - cos_theta * cos_theta);
     double phi = TWO_PI * random->Uniform(0, 1);
 
-    // Rest-frame 3-momentum of daughter A
     double px_rest = p_rest * sin_theta * std::cos(phi);
     double py_rest = p_rest * sin_theta * std::sin(phi);
     double pz_rest = p_rest * cos_theta;
@@ -88,7 +86,6 @@ double Isotropic2BodyProposal::Density(
     if (!HasTwoBodyDecayPhaseSpace(M_parent, m_A, m_B)) {
         return 0.0;
     }
-    // Isotropic in rest-frame solid angle: density = 1/(4*pi)
     return 1.0 / FOUR_PI;
 }
 
