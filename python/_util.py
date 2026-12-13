@@ -922,7 +922,7 @@ def GenerateEvents(injector, N=None):
     gen_times = []
     prev_time = time.time()
     events = []
-    while (injector.injected_events < injector.number_of_events) and (count < N):
+    while (injector.attempts < injector.number_of_events) and (count < N):
         print("Injecting Event %d/%d  " % (count, N), end="\r")
         event = injector.generate_event()
         events.append(event)
@@ -1100,6 +1100,12 @@ def SaveEvents(events,
     # supplies (a plain list of floats, one per event).
     if gen_times is None:
         gen_times = [0.0] * len(events)
+
+    # Failed attempts return empty trees, which are not saved. They still
+    # count in the weight normalization.
+    kept = [i for i, event in enumerate(events) if len(event.tree) > 0]
+    events = [events[i] for i in kept]
+    gen_times = [gen_times[i] for i in kept]
 
     # Resolve the HepMC3 weight policy up front so per-event central values are
     # computed exactly once (BEFORE any file is written) and shared by the native

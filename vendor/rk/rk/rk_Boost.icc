@@ -77,8 +77,8 @@ namespace rk {
 
     inline P4 operator*(const Boost& b, const P4& p)
     {
-        const double par(b.dir_.dot(p.p_));
-        return P4(b.dir_*(b.c_*par - p.e_*b.s_) + p.p_, p.m(), p.e_ < 0.0);
+        P4 result(p);
+        return result.boost(b);
     }
 
     inline geom3::Vector3 operator*(const Boost& b,

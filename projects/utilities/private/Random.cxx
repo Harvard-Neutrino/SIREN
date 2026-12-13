@@ -5,6 +5,9 @@
 #include <random>
 #include <cstdint>                                      // for uint64_t
 #include <utility>
+#include <algorithm>
+#include <locale>
+#include <sstream>
 #include <unistd.h>
 
 namespace {
@@ -13,6 +16,42 @@ namespace {
 
 namespace siren {
 namespace utilities {
+
+    std::string SIREN_random::EngineStateFormat() {
+#if defined(_LIBCPP_VERSION)
+        return "mt19937_64/libc++/1";
+#elif defined(__GLIBCXX__)
+        return "mt19937_64/libstdc++/1";
+#else
+        throw std::runtime_error("SIREN_random: unsupported C++ standard library for RNG archives");
+#endif
+    }
+
+    std::string SIREN_random::WriteEngineState() const {
+        std::ostringstream stream;
+        stream.imbue(std::locale::classic());
+        stream << configuration;
+        return stream.str();
+    }
+
+    // Throws std::runtime_error for malformed text or an all-zero state, which
+    // is not a valid Mersenne Twister state.
+    std::mt19937_64 SIREN_random::ReadEngineState(std::string const & text) {
+        auto invalid = []() {
+            return std::runtime_error("SIREN_random: invalid engine state in archive");
+        };
+        std::istringstream stream(text);
+        stream.imbue(std::locale::classic());
+        std::mt19937_64 engine;
+        if(!(stream >> engine)) throw invalid();
+        stream >> std::ws;
+        if(!stream.eof()) throw invalid();
+        auto probe = engine;
+        probe.discard(std::mt19937_64::state_size);
+        for(std::size_t i = 0; i < std::mt19937_64::state_size; ++i)
+            if(probe() != 0) return engine;
+        throw invalid();
+    }
 
     SIREN_random::SIREN_random() {
         // default to a generated seed (hashed from time/pid/host)

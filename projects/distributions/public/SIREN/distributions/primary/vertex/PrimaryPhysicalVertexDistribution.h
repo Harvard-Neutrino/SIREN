@@ -2,6 +2,7 @@
 #ifndef SIREN_PrimaryPhysicalVertexDistribution_H
 #define SIREN_PrimaryPhysicalVertexDistribution_H
 
+#include <set>
 #include <tuple>
 #include <limits>
 #include <memory>

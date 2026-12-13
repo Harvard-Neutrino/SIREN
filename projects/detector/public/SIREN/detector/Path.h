@@ -106,6 +106,8 @@ public:
     void EnsureIntersections();
 
     void ClipToOuterBounds();
+    bool ClipToVolume(geometry::Geometry const & volume, DetectorPosition const & start,
+            DetectorDirection const & direction, double max_length);
 
     void Flip();
 

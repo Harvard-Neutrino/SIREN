@@ -9,13 +9,15 @@
 #include <cmath>                                                  // for exp
 #include <initializer_list>                                       // for ini...
 #include <iostream>                                               // for ope...
-#include <set>                                                    // for set
 #include <sstream>                                                // for ost...
 #include <stdexcept>                                              // for out...
+
+#include <type_traits>
 
 #include "SIREN/interactions/Decay.h"            // for Dec...
 #include "SIREN/interactions/CrossSection.h"            // for Cro...
 #include "SIREN/interactions/InteractionCollection.h"  // for Cro...
+#include "SIREN/injection/FinalStateProposal.h"
 #include "SIREN/dataclasses/InteractionRecord.h"         // for Int...
 #include "SIREN/dataclasses/InteractionSignature.h"      // for Int...
 #include "SIREN/detector/DetectorModel.h"                   // for Ear...
@@ -24,22 +26,19 @@
 #include "SIREN/geometry/Geometry.h"                     // for Geo...
 #include "SIREN/injection/Injector.h"                // for Inj...
 #include "SIREN/injection/Process.h"                     // for Phy...
-#include "SIREN/injection/WeightingUtils.h"              // for Cro...
+#include "SIREN/injection/FinalStateProbability.h"
+#include "SIREN/injection/PhaseSpaceDensity.h"
 #include "SIREN/math/Vector3D.h"                         // for Vec...
+#include "SIREN/utilities/Errors.h"
 
 #include <tuple>
-#include <cassert>
 #include <fstream>
 #include <algorithm>
-
-#include "SIREN/injection/Injector.h"
-#include "SIREN/interactions/CrossSection.h"
-#include "SIREN/dataclasses/InteractionSignature.h"
 
 namespace siren {
 namespace injection {
 
-double one_minus_exp_of_negative(double x) {
+inline double one_minus_exp_of_negative(double x) {
     if(x < 1e-1) {
         return std::exp(std::log(x) - x/2.0 + x*x/24.0 - x*x*x*x/2880.0);
     } else {
@@ -47,7 +46,14 @@ double one_minus_exp_of_negative(double x) {
     }
 }
 
-double log_one_minus_exp_of_negative(double x) {
+// 1 - exp(-depth), with the linear limit for a small interaction depth.
+inline double interaction_probability_from_depth(double total_interaction_depth) {
+    if(total_interaction_depth < 1e-6)
+        return total_interaction_depth;
+    return one_minus_exp_of_negative(total_interaction_depth);
+}
+
+inline double log_one_minus_exp_of_negative(double x) {
     if(x < 1e-1) {
         return std::log(x) - x/2.0 + x*x/24.0 - x*x*x*x/2880.0;
     } else if(x > 3) {
@@ -68,6 +74,17 @@ double log_one_minus_exp_of_negative(double x) {
 //---------------
 
 template<typename ProcessType>
+void ProcessWeighter<ProcessType>::RequireInitialInteractions() const {
+    if(inj_process->GetInteractions() != initial_gen_interactions
+            || phys_process->GetInteractions() != initial_phys_interactions) {
+        throw siren::utilities::ConfigurationError(
+            "ProcessWeighter: a process holds another interaction collection than "
+            "when the weighter was built; build the weighter again "
+            "[siren-docs: errors#configuration]");
+    }
+}
+
+template<typename ProcessType>
 void ProcessWeighter<ProcessType>::Initialize() {
     normalization = 1.0;
     for(auto physical_dist : phys_process->GetPhysicalDistributions()) {
@@ -78,74 +95,123 @@ void ProcessWeighter<ProcessType>::Initialize() {
             }
         }
     }
+    // Objects are compared by identity, not by equal(); a distribution whose
+    // PhysicalDensityDiffers() is never left out.
+    auto const & gen_interactions = inj_process->GetInteractions();
+    auto const & phys_interactions = phys_process->GetInteractions();
+    bool const same_interactions = gen_interactions && phys_interactions
+        && (gen_interactions == phys_interactions || *gen_interactions == *phys_interactions);
     unique_gen_distributions = GetInjectionDistributions();
     unique_phys_distributions = phys_process->GetPhysicalDistributions();
+    shared_distributions.clear();
+    cancelled_distribution_names.clear();
+    initial_gen_interactions = gen_interactions;
+    initial_phys_interactions = phys_interactions;
     for(typename std::vector<std::shared_ptr<typename ProcessType::InjectionType>>::reverse_iterator gen_it = unique_gen_distributions.rbegin();
             gen_it != unique_gen_distributions.rend(); ++gen_it) {
         for(std::vector<std::shared_ptr<siren::distributions::WeightableDistribution>>::reverse_iterator phys_it = unique_phys_distributions.rbegin();
                 phys_it != unique_phys_distributions.rend(); ++phys_it) {
-            if((*gen_it) == (*phys_it)) {
+            if(same_interactions && (*gen_it) && (*gen_it) == (*phys_it)
+                    && !(*phys_it)->PhysicalDensityDiffers()) {
+                cancelled_distribution_names.push_back((*gen_it)->Name());
+                shared_distributions.push_back(*gen_it);
                 unique_gen_distributions.erase(std::next(gen_it).base());
                 unique_phys_distributions.erase(std::next(phys_it).base());
                 break;
             }
         }
     }
+
+    // WeightingConvention throws MeasureCompatibilityError here if a proposal
+    // shares no measure with the physical density of its signature.
+    for(auto const & entry : inj_process->GetFinalStateProposals()) {
+        siren::dataclasses::InteractionRecord record;
+        record.signature = entry.first;
+        WeightingConvention(record);
+    }
 }
 
 template<typename ProcessType>
-double ProcessWeighter<ProcessType>::InteractionDepth(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionRecord const & record) const {
-    using siren::detector::DetectorPosition;
+struct ProcessWeighter<ProcessType>::TransportInputs {
+    siren::detector::DetectorPosition vertex;
+    siren::geometry::Geometry::IntersectionList intersections;
+    std::vector<siren::dataclasses::ParticleType> targets;
+    std::vector<double> total_cross_sections;
+    double total_decay_length;
+};
+
+// The interaction density from these inputs, sum over targets of number
+// density times total cross section plus 1 / decay length, must match the sum
+// in EnumerateInteractionCandidates.
+template<typename ProcessType>
+typename ProcessWeighter<ProcessType>::TransportInputs
+ProcessWeighter<ProcessType>::BuildTransportInputs(
+        siren::dataclasses::InteractionRecord const & record) const {
     using siren::detector::DetectorDirection;
-    siren::math::Vector3D interaction_vertex(
+    using siren::detector::DetectorPosition;
+
+    DetectorPosition vertex(siren::math::Vector3D(
             record.interaction_vertex[0],
             record.interaction_vertex[1],
-            record.interaction_vertex[2]);
-
+            record.interaction_vertex[2]));
     siren::math::Vector3D primary_direction(
             record.primary_momentum[1],
             record.primary_momentum[2],
             record.primary_momentum[3]);
     primary_direction.normalize();
 
-    siren::geometry::Geometry::IntersectionList intersections = detector_model->GetIntersections(DetectorPosition(interaction_vertex), DetectorDirection(primary_direction));
-    std::map<siren::dataclasses::ParticleType, std::vector<std::shared_ptr<siren::interactions::CrossSection>>> const & cross_sections_by_target = phys_process->GetInteractions()->GetCrossSectionsByTarget();
+    auto intersections = detector_model->GetIntersections(
+        vertex, DetectorDirection(primary_direction));
+    auto const & cross_sections_by_target =
+        phys_process->GetInteractions()->GetCrossSectionsByTarget();
     std::vector<siren::dataclasses::ParticleType> targets;
     targets.reserve(cross_sections_by_target.size());
     std::vector<double> total_cross_sections;
-    double total_decay_length = phys_process->GetInteractions()->TotalDecayLengthAllFinalStates(record);
+    double total_decay_length =
+        phys_process->GetInteractions()->TotalDecayLengthAllFinalStates(record);
 
-    siren::dataclasses::InteractionRecord fake_record = record;
+    siren::dataclasses::InteractionRecord target_record = record;
     for(auto const & target_xs : cross_sections_by_target) {
         targets.push_back(target_xs.first);
-        fake_record.target_mass = detector_model->GetTargetMass(target_xs.first);
-        std::vector<std::shared_ptr<siren::interactions::CrossSection>> const & xs_list = target_xs.second;
+        target_record.target_mass = detector_model->GetTargetMass(target_xs.first);
         double total_xs = 0.0;
-        for(auto const & xs : xs_list) {
-            std::vector<siren::dataclasses::InteractionSignature> signatures = xs->GetPossibleSignaturesFromParents(record.signature.primary_type, target_xs.first);
+        for(auto const & xs : target_xs.second) {
+            auto signatures = xs->GetPossibleSignaturesFromParents(
+                record.signature.primary_type, target_xs.first);
             for(auto const & signature : signatures) {
-                fake_record.signature = signature;
-                // Add total cross section
-                total_xs += xs->TotalCrossSection(fake_record);
+                target_record.signature = signature;
+                total_xs += xs->TotalCrossSection(target_record);
             }
         }
         total_cross_sections.push_back(total_xs);
     }
 
-    return detector_model->GetInteractionDepthInCGS(intersections, DetectorPosition(std::get<0>(bounds)), DetectorPosition(std::get<1>(bounds)), targets, total_cross_sections, total_decay_length);
+    return {vertex, std::move(intersections), std::move(targets),
+        std::move(total_cross_sections), total_decay_length};
 }
 
 template<typename ProcessType>
-double ProcessWeighter<ProcessType>::InteractionProbability(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionRecord const & record) const {
-    double total_interaction_depth = InteractionDepth(bounds, record);
+double ProcessWeighter<ProcessType>::InteractionDepthFromInputs(
+        std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds,
+        TransportInputs const & inputs) const {
+    using siren::detector::DetectorPosition;
+    return detector_model->GetInteractionDepthInCGS(
+        inputs.intersections, DetectorPosition(std::get<0>(bounds)),
+        DetectorPosition(std::get<1>(bounds)), inputs.targets,
+        inputs.total_cross_sections, inputs.total_decay_length);
+}
 
-    double interaction_probability;
-    if(total_interaction_depth < 1e-6) {
-        interaction_probability = total_interaction_depth;
-    } else {
-        interaction_probability = one_minus_exp_of_negative(total_interaction_depth);
-    }
-    return interaction_probability;
+template<typename ProcessType>
+double ProcessWeighter<ProcessType>::InteractionDepth(
+        std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds,
+        siren::dataclasses::InteractionRecord const & record) const {
+    return InteractionDepthFromInputs(bounds, BuildTransportInputs(record));
+}
+
+// Probability to interact or decay between the bounds: 1 - exp(-depth).
+template<typename ProcessType>
+double ProcessWeighter<ProcessType>::InteractionProbability(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionRecord const & record) const {
+    return interaction_probability_from_depth(InteractionDepth(bounds, record));
 }
 
 template<typename ProcessType>
@@ -164,48 +230,30 @@ double ProcessWeighter<ProcessType>::SurvivalProbability(std::tuple<siren::math:
 }
 
 template<typename ProcessType>
-double ProcessWeighter<ProcessType>::NormalizedPositionProbability(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionRecord const & record) const {
+double ProcessWeighter<ProcessType>::NormalizedPositionProbability(
+        std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds,
+        siren::dataclasses::InteractionRecord const & record) const {
+    auto inputs = BuildTransportInputs(record);
+    return NormalizedPositionProbabilityFromInputs(
+        bounds, inputs, InteractionDepthFromInputs(bounds, inputs));
+}
+
+// Density of the vertex position along the path [1/m], given an interaction
+// between the bounds.
+template<typename ProcessType>
+double ProcessWeighter<ProcessType>::NormalizedPositionProbabilityFromInputs(
+        std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds,
+        TransportInputs const & inputs,
+        double total_interaction_depth) const {
     using siren::detector::DetectorPosition;
-    using siren::detector::DetectorDirection;
-    siren::math::Vector3D interaction_vertex(
-            record.interaction_vertex[0],
-            record.interaction_vertex[1],
-            record.interaction_vertex[2]);
 
-    siren::math::Vector3D primary_direction(
-            record.primary_momentum[1],
-            record.primary_momentum[2],
-            record.primary_momentum[3]);
-    primary_direction.normalize();
-
-    siren::geometry::Geometry::IntersectionList intersections = detector_model->GetIntersections(DetectorPosition(interaction_vertex), DetectorDirection(primary_direction));
-    std::map<siren::dataclasses::ParticleType, std::vector<std::shared_ptr<siren::interactions::CrossSection>>> const & cross_sections_by_target = phys_process->GetInteractions()->GetCrossSectionsByTarget();
-
-    unsigned int n_targets = cross_sections_by_target.size();
-
-    std::vector<siren::dataclasses::ParticleType> targets; targets.reserve(n_targets);
-    std::vector<double> total_cross_sections;
-    double total_decay_length = phys_process->GetInteractions()->TotalDecayLengthAllFinalStates(record);
-    siren::dataclasses::InteractionRecord fake_record = record;
-    for(auto const & target_xs : cross_sections_by_target) {
-        targets.push_back(target_xs.first);
-        fake_record.target_mass = detector_model->GetTargetMass(target_xs.first);
-        std::vector<std::shared_ptr<siren::interactions::CrossSection>> const & xs_list = target_xs.second;
-        double total_xs = 0.0;
-        for(auto const & xs : xs_list) {
-            std::vector<siren::dataclasses::InteractionSignature> signatures = xs->GetPossibleSignaturesFromParents(record.signature.primary_type, target_xs.first);
-            for(auto const & signature : signatures) {
-                fake_record.signature = signature;
-                // Add total cross section
-                total_xs += xs->TotalCrossSection(fake_record);
-            }
-        }
-        total_cross_sections.push_back(total_xs);
-    }
-
-    double total_interaction_depth = detector_model->GetInteractionDepthInCGS(intersections, DetectorPosition(std::get<0>(bounds)), DetectorPosition(std::get<1>(bounds)), targets, total_cross_sections, total_decay_length); // unitless
-    double traversed_interaction_depth = detector_model->GetInteractionDepthInCGS(intersections, DetectorPosition(std::get<0>(bounds)), DetectorPosition(interaction_vertex), targets, total_cross_sections, total_decay_length);
-    double interaction_density = detector_model->GetInteractionDensity(intersections, DetectorPosition(interaction_vertex), targets, total_cross_sections, total_decay_length); //units of m^-1
+    double traversed_interaction_depth = detector_model->GetInteractionDepthInCGS(
+        inputs.intersections, DetectorPosition(std::get<0>(bounds)),
+        inputs.vertex, inputs.targets, inputs.total_cross_sections,
+        inputs.total_decay_length);
+    double interaction_density = detector_model->GetInteractionDensity(
+        inputs.intersections, inputs.vertex, inputs.targets,
+        inputs.total_cross_sections, inputs.total_decay_length); // m^-1
 
     double prob_density;
     // This is equivalent to equation 11 of the SIREN paper
@@ -223,37 +271,154 @@ template<typename ProcessType>
 double ProcessWeighter<ProcessType>::PhysicalProbability(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds,
         siren::dataclasses::InteractionRecord const & record ) const {
 
+    return PhysicalProbability(bounds, record, WeightingConvention(record));
+}
+
+template<typename ProcessType>
+PhaseSpaceConvention ProcessWeighter<ProcessType>::WeightingConvention(
+        siren::dataclasses::InteractionRecord const & record) const {
+    return CommonConvention({
+        GenerationFinalStateConvention(*inj_process, record),
+        PhysicalFinalStateConvention(*phys_process, record)});
+}
+
+template<typename ProcessType>
+double ProcessWeighter<ProcessType>::PhysicalProbability(
+        std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds,
+        siren::dataclasses::InteractionRecord const & record,
+        PhaseSpaceConvention const & convention,
+        VertexWeightFactors * factors) const {
+    RequireInitialInteractions();
+
     double physical_probability = 1.0;
-    double prob = InteractionProbability(bounds, record);
-    physical_probability *= prob;
-
-    prob = NormalizedPositionProbability(bounds, record);
-    physical_probability *= prob;
-
-    prob = siren::injection::CrossSectionProbability(detector_model, phys_process->GetInteractions(), record);
-    physical_probability *= prob;
+    auto mode = phys_process->GetWeightingMode();
+    if (mode.compute_interaction_probability || mode.compute_position_probability) {
+        TransportInputs inputs = BuildTransportInputs(record);
+        double total_interaction_depth = InteractionDepthFromInputs(bounds, inputs);
+        if (mode.compute_interaction_probability) {
+            double probability = interaction_probability_from_depth(total_interaction_depth);
+            if (factors) factors->interaction_prob = probability;
+            physical_probability *= probability;
+        }
+        if (mode.compute_position_probability) {
+            double probability = NormalizedPositionProbabilityFromInputs(
+                bounds, inputs, total_interaction_depth);
+            if (factors) factors->position_prob = probability;
+            physical_probability *= probability;
+        }
+    }
+    physical_probability *= PhysicalSignatureAndFinalStateProbability(
+        detector_model, *phys_process, record, convention);
+    if(physical_probability < 0.0 || !std::isfinite(physical_probability))
+        return physical_probability;
 
     for(auto physical_dist : unique_phys_distributions) {
-        physical_probability *= physical_dist->GenerationProbability(detector_model, phys_process->GetInteractions(), record);
+        double density = physical_dist->PhysicalDensity(detector_model, phys_process->GetInteractions(), record);
+        if(density < 0.0 || !std::isfinite(density))
+            return density;
+        physical_probability *= density;
     }
+    if(!std::isfinite(physical_probability))
+        return physical_probability;
 
+    if(normalization < 0.0 || !std::isfinite(normalization))
+        return normalization;
     return normalization * physical_probability;
 }
 
 template<typename ProcessType>
 double ProcessWeighter<ProcessType>::GenerationProbability(siren::dataclasses::InteractionTreeDatum const & datum ) const {
-    double gen_probability = siren::injection::CrossSectionProbability(detector_model, inj_process->GetInteractions(), datum.record);
+
+    return GenerationProbability(datum, WeightingConvention(datum.record));
+}
+
+template<typename ProcessType>
+double ProcessWeighter<ProcessType>::GenerationProbability(
+        siren::dataclasses::InteractionTreeDatum const & datum,
+        PhaseSpaceConvention const & convention) const {
+    RequireInitialInteractions();
+
+    double gen_probability = GenerationSignatureAndFinalStateProbability(
+        detector_model, *inj_process, datum.record, convention);
+    if(gen_probability < 0.0 || !std::isfinite(gen_probability))
+        return gen_probability;
 
     for(auto gen_dist : unique_gen_distributions) {
-        gen_probability *= gen_dist->GenerationProbability(detector_model, inj_process->GetInteractions(), datum.record);
+        double density = gen_dist->GenerationProbability(detector_model, inj_process->GetInteractions(), datum.record);
+        if(density < 0.0 || !std::isfinite(density))
+            return density;
+        gen_probability *= density;
+    }
+    if(!std::isfinite(gen_probability))
+        return gen_probability;
+    // A shared distribution cancels in the weight, but a zero density still
+    // means that this injector cannot produce the event.
+    for(auto const & distribution : shared_distributions) {
+        double density = distribution->GenerationProbability(detector_model, inj_process->GetInteractions(), datum.record);
+        if(density < 0.0 || !std::isfinite(density))
+            return density;
+        if(density == 0.0)
+            gen_probability = 0.0;
     }
     return gen_probability;
+}
+
+// Lists the factors of GenerationProbability and PhysicalProbability in the
+// order they are multiplied. Needs factors.weighting_convention and the
+// transport factors stored by PhysicalProbability.
+template<typename ProcessType>
+void ProcessWeighter<ProcessType>::ListWeightTerms(
+        siren::dataclasses::InteractionRecord const & record,
+        VertexWeightFactors & factors) const {
+    PhaseSpaceConvention const & convention = factors.weighting_convention;
+    std::string const final_state_name = "final state, P(signature) p(final state | signature)";
+    std::string const final_state_unit = siren::dataclasses::PhaseSpaceDensityUnit(convention.measure);
+
+    auto & generation = factors.generation_terms;
+    generation.push_back({final_state_name, GenerationSignatureAndFinalStateProbability(
+        detector_model, *inj_process, record, convention), final_state_unit});
+    for(auto const & distribution : unique_gen_distributions)
+        generation.push_back({distribution->Name(), distribution->GenerationProbability(
+            detector_model, inj_process->GetInteractions(), record), ""});
+
+    if(!factors.physical) return;
+    auto & physical = factors.physical_terms;
+    physical.push_back({"interaction probability, 1 - exp(-tau)", factors.interaction_prob, "[1]"});
+    physical.push_back({"vertex position along the path", factors.position_prob, "per dl [m^-1]"});
+    physical.push_back({final_state_name, PhysicalSignatureAndFinalStateProbability(
+        detector_model, *phys_process, record, convention), final_state_unit});
+    for(auto const & distribution : unique_phys_distributions)
+        physical.push_back({distribution->Name(), distribution->PhysicalDensity(
+            detector_model, phys_process->GetInteractions(), record), ""});
+    if(normalization != 1.0)
+        physical.push_back({"normalization of the physical distributions", normalization, ""});
 }
 
 template<typename ProcessType>
 double ProcessWeighter<ProcessType>::EventWeight(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds,
         siren::dataclasses::InteractionTreeDatum const & datum) const {
-    return PhysicalProbability(bounds,datum.record)/GenerationProbability(datum);
+    PhaseSpaceConvention convention = WeightingConvention(datum.record);
+    double physical = PhysicalProbability(bounds, datum.record, convention);
+    double generation = GenerationProbability(datum, convention);
+    if(generation <= 0.0 || !std::isfinite(generation)
+       || physical < 0.0 || !std::isfinite(physical)) {
+        std::ostringstream oss;
+        oss << "ProcessWeighter::EventWeight: unusable probabilities for primary type "
+            << datum.record.signature.primary_type
+            << ": generation_probability=" << generation
+            << ", physical_probability=" << physical
+            << " [siren-docs: errors#weight-calc]";
+        throw siren::utilities::WeightCalculationError(oss.str());
+    }
+    double weight = physical / generation;
+    if(!std::isfinite(weight) || weight < 0.0) {
+        std::ostringstream oss;
+        oss << "ProcessWeighter::EventWeight: unusable event weight=" << weight
+            << " for primary type " << datum.record.signature.primary_type
+            << " [siren-docs: errors#weight-calc]";
+        throw siren::utilities::WeightCalculationError(oss.str());
+    }
+    return weight;
 }
 
 template<typename ProcessType>
@@ -265,18 +430,14 @@ ProcessWeighter<ProcessType>::ProcessWeighter(std::shared_ptr<siren::injection::
     Initialize();
 }
 
-//template<typename ProcessType>
-//std::vector<std::shared_ptr<ProcessType::InjectionType>> const & ProcessWeighter<ProcessType>::GetInjectionDistributions() {
-//    return unique_gen_distributions;
-//}
 
 template<>
-std::vector<std::shared_ptr<siren::distributions::PrimaryInjectionDistribution>> const & PrimaryProcessWeighter::GetInjectionDistributions() {
+inline std::vector<std::shared_ptr<siren::distributions::PrimaryInjectionDistribution>> const & PrimaryProcessWeighter::GetInjectionDistributions() {
     return inj_process->GetPrimaryInjectionDistributions();
 }
 
 template<>
-std::vector<std::shared_ptr<siren::distributions::SecondaryInjectionDistribution>> const & SecondaryProcessWeighter::GetInjectionDistributions() {
+inline std::vector<std::shared_ptr<siren::distributions::SecondaryInjectionDistribution>> const & SecondaryProcessWeighter::GetInjectionDistributions() {
     return inj_process->GetSecondaryInjectionDistributions();
 }
 

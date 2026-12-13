@@ -34,7 +34,7 @@ def model():
     return xs.TrivialCrossSection(1.0e-38, [NuMu], [dc.Particle.ParticleType.Nucleon])
 
 
-def _injector(detector, model, seed, energy_min, energy_max, n_inject=32):
+def _injector(detector, model, seed, energy_min, energy_max, n_inject=32, max_distance=25.0, position=None):
     process = inj.PrimaryInjectionProcess()
     process.primary_type = NuMu
     process.interactions = xs.InteractionCollection(NuMu, [model])
@@ -43,7 +43,8 @@ def _injector(detector, model, seed, energy_min, energy_max, n_inject=32):
         dist.PowerLaw(2.0, energy_min, energy_max),
         dist.PrimaryNeutrinoHelicityDistribution(),
         dist.IsotropicDirection(),
-        dist.PointSourcePositionDistribution(smath.Vector3D(0, 0, 0), 25.0),
+        (dist.PointSourcePositionDistribution(smath.Vector3D(0, 0, 0), max_distance)
+         if position is None else position),
     ]
     return inj._Injector(n_inject, detector, process, utilities.SIREN_random(seed))
 
@@ -147,17 +148,6 @@ def test_reference_normalization_can_be_outside_sampling_bounds(reference_energy
     assert physical_density == pytest.approx(7.0 * (reference_energy / 1.5) ** 2)
 
 
-def test_disjoint_energy_injectors_do_not_dilute_each_others_weights(detector, model):
-    injectors = _disjoint_injectors(detector, model)
-    physical = _physical(model, 1.0, 4.0)
-    pooled = inj._Weighter(injectors, detector, physical)
-    for injector in injectors:
-        single = inj._Weighter([injector], detector, physical)
-        for _ in range(32):
-            event = injector.GenerateEvent()
-            assert pooled.EventWeight(event) == pytest.approx(single.EventWeight(event), rel=1e-12, abs=0)
-
-
 def test_physical_flux_outside_its_range_gives_zero_not_nan(detector, model):
     # Above 3.5, both the first injector and the physical flux have zero density.
     injectors = _disjoint_injectors(detector, model)
@@ -169,6 +159,7 @@ def test_physical_flux_outside_its_range_gives_zero_not_nan(detector, model):
         for _ in range(32):
             event = injector.GenerateEvent()
             energy = event.tree[0].record.primary_momentum[0]
+            assert pooled.EventWeightWithBreakdown(event).total == pooled.EventWeight(event)
             if energy > 3.5:
                 outside += 1
                 assert single.EventWeight(event) == 0.0
@@ -177,3 +168,97 @@ def test_physical_flux_outside_its_range_gives_zero_not_nan(detector, model):
                 assert single.EventWeight(event) > 0.0
                 assert pooled.EventWeight(event) == pytest.approx(single.EventWeight(event), rel=1e-12, abs=0)
     assert outside > 0
+
+
+@pytest.mark.parametrize("physical_max", [2.0, 4.0])
+def test_missing_powerlaw_proposal_support_is_an_error(detector, model, physical_max):
+    injectors = _disjoint_injectors(detector, model)
+    pooled = inj._Weighter(injectors, detector, _physical(model, 1.0, physical_max))
+    event = _injector(detector, model, 15, 2.2, 2.8).GenerateEvent()
+    with pytest.raises(RuntimeError, match="no injector can produce"):
+        pooled.EventWeight(event)
+    breakdown = pooled.EventWeightWithBreakdown(event)
+    assert math.isnan(breakdown.total)
+    assert any("no injector can produce" in flag
+               for vertex in breakdown.vertices for flag in vertex.flags)
+
+
+def test_powerlaw_pool_archive_preserves_zero_and_positive_weights(detector, model, tmp_path):
+    injectors = _disjoint_injectors(detector, model)
+    pooled = inj._Weighter(injectors, detector, _physical(model, 1.0, 3.5))
+    events = [injector.GenerateEvent() for injector in injectors for _ in range(32)]
+    expected = [pooled.EventWeight(event) for event in events]
+    assert any(weight == 0 for weight in expected)
+    assert any(weight > 0 for weight in expected)
+    archive = str(tmp_path / "powerlaw-pool")
+    pooled.SaveWeighter(archive)
+    restored = inj._Weighter([], archive)
+    assert [restored.EventWeight(event) for event in events] == expected
+    assert [restored.EventWeightWithBreakdown(event).total for event in events] == expected
+
+
+@pytest.mark.parametrize("shared_position", [False, True])
+@pytest.mark.parametrize("replace_context", [False, True])
+def test_cancellation_retains_interaction_dependent_density_ratio(detector, shared_position, replace_context):
+    proposal_model = xs.TrivialCrossSection(1e-25, [NuMu], [dc.Particle.ParticleType.Nucleon])
+    physical_model = xs.TrivialCrossSection(2e-25, [NuMu], [dc.Particle.ParticleType.Nucleon])
+    generator = _injector(detector, proposal_model, 13, 1.0, 2.0)
+    process = generator.GetPrimaryProcess()
+    physical = _physical(proposal_model if replace_context else physical_model, 1.0, 2.0)
+    physical.weighting_mode = inj.VertexWeightingMode.Fixed()
+    physical.distributions = process.distributions[:-1] + [
+        process.distributions[-1] if shared_position else
+        dist.PointSourcePositionDistribution(smath.Vector3D(0, 0, 0), 25.0)]
+    weighter = inj._Weighter([generator], detector, physical)
+    events = [generator.GenerateEvent() for _ in range(32)]
+    if replace_context:
+        # The weighter refuses a process that now holds another interaction collection.
+        physical.interactions = xs.InteractionCollection(NuMu, [physical_model])
+        with pytest.raises(utilities.ConfigurationError, match="another interaction collection"):
+            weighter.EventWeight(events[0])
+        return
+    ratios = []
+    for event in events:
+        record = event.tree[0].record
+        proposal_density = process.distributions[-1].GenerationProbability(
+            detector, process.interactions, record)
+        physical_density = physical.distributions[-1].GenerationProbability(
+            detector, physical.interactions, record)
+        expected = physical_density / proposal_density / 32
+        ratios.append(physical_density / proposal_density)
+        assert not weighter.EventWeightWithBreakdown(event).vertices[0].cancelled
+        weight = weighter.EventWeight(event)
+        assert weight == pytest.approx(expected, rel=2e-12, abs=0)
+        assert weighter.EventWeightWithBreakdown(event).total == weight
+    assert max(abs(ratio - 1) for ratio in ratios) > 0.1
+
+
+def test_skipped_zero_rate_mixture_is_not_evaluated_for_diagnostics(detector, model):
+    class DensitySentinel(xs.CrossSection):
+        def FinalStateProbability(self, record):
+            raise AssertionError("skipped mixture density was evaluated")
+
+    zero_model = xs.TrivialCrossSection(
+        {NuMu: ([3.0, 4.0], [1e-38, 1e-38])}, [dc.Particle.ParticleType.Nucleon])
+    injectors = [_injector(
+        detector, candidate, seed, 1.0, 2.0,
+        position=dist.SphereVolumePositionDistribution(siren.geometry.Sphere(10.0, 0.0)))
+        for seed, candidate in ((13, zero_model), (14, model))]
+    signature = zero_model.GetPossibleSignatures()[0]
+    density_sentinel = DensitySentinel()
+    mixture = inj.MixtureProposal(
+        [inj.PhysicalCrossSectionProposal(density_sentinel, signature)], [1.0])
+    injectors[0].GetPrimaryProcess().SetFinalStateProposal(signature, mixture)
+    physical = _physical(model, 1.0, 2.0)
+    pooled = inj._Weighter(injectors, detector, physical)
+    single = inj._Weighter([injectors[1]], detector, physical)
+    event = injectors[1].GenerateEvent()
+    with pytest.raises(AssertionError, match="skipped mixture density"):
+        mixture.Density(detector, event.tree[0].record)
+    weight = pooled.EventWeight(event)
+    assert weight == single.EventWeight(event)
+    breakdown = pooled.EventWeightWithBreakdown(event)
+    assert breakdown.total == weight
+    assert breakdown.vertices[0].proposal_densities is None
+    assert any("proposal densities not evaluated" in flag
+               for flag in breakdown.vertices[0].flags)

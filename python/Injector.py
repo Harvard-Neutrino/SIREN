@@ -304,6 +304,12 @@ class Injector:
             return self.__injector.InjectedEvents()
         return 0
 
+    @property
+    def attempts(self):
+        if self.__injector is not None:
+            return self.__injector.InjectionAttempts()
+        return 0
+
     @wraps(_Injector.ResetInjectedEvents)
     def reset_injected_events(self):
         if self.__injector is not None:

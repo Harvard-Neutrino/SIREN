@@ -57,26 +57,15 @@ void SecondaryBoundedVertexDistribution::SampleVertex(std::shared_ptr<siren::uti
     siren::math::Vector3D dir = record.direction;
 
     siren::math::Vector3D endcap_0 = pos;
-    siren::math::Vector3D endcap_1 = endcap_0 + max_length * dir;
 
     siren::detector::Path path(detector_model, DetectorPosition(endcap_0), DetectorDirection(dir), max_length);
     path.ClipToOuterBounds();
 
-    // Check if fiducial volume is provided
-    if(fiducial_volume) {
-        std::vector<siren::geometry::Geometry::Intersection> fid_intersections = fiducial_volume->Intersections(endcap_0, dir);
-        // If the path intersects the fiducial volume, restrict position to that volume
-        if(!fid_intersections.empty()) {
-            // make sure the first intersection happens before the maximum generation length
-            // and the last intersection happens in front of the generation point
-            bool update_path = (fid_intersections.front().distance < max_length
-                    && fid_intersections.back().distance > 0);
-            if(update_path) {
-                siren::math::Vector3D first_point((fid_intersections.front().distance > 0) ? fid_intersections.front().position : endcap_0);
-                siren::math::Vector3D last_point((fid_intersections.back().distance < max_length) ? fid_intersections.back().position : endcap_1);
-                path.SetPoints(DetectorPosition(first_point), DetectorPosition(last_point));
-            }
-        }
+    // The fiducial volume is the support of the vertex distribution.
+    if(fiducial_volume && !path.ClipToVolume(*fiducial_volume, DetectorPosition(endcap_0), DetectorDirection(dir), max_length)) {
+        throw(siren::utilities::InjectionFailure(
+            siren::utilities::FailureReason::NoPathThroughVolume,
+            "Secondary ray does not cross the fiducial volume!"));
     }
 
     std::vector<siren::dataclasses::ParticleType> targets(interactions->TargetTypes().begin(), interactions->TargetTypes().end());
@@ -95,7 +84,7 @@ void SecondaryBoundedVertexDistribution::SampleVertex(std::shared_ptr<siren::uti
 
     double total_interaction_depth = path.GetInteractionDepthInBounds(targets, total_cross_sections, total_decay_length);
     if(total_interaction_depth == 0) {
-        throw(siren::utilities::InjectionFailure("No available interactions along path!"));
+        throw(siren::utilities::InjectionFailure(siren::utilities::FailureReason::NoTargetsOnPath, "No available interactions along path!"));
     }
 
     double traversed_interaction_depth;
@@ -121,27 +110,13 @@ double SecondaryBoundedVertexDistribution::GenerationProbability(std::shared_ptr
     siren::math::Vector3D vertex(record.interaction_vertex);
 
     siren::math::Vector3D endcap_0 = record.primary_initial_position;
-    siren::math::Vector3D endcap_1 = endcap_0 + max_length * dir;
 
     siren::detector::Path path(detector_model, DetectorPosition(endcap_0), DetectorDirection(dir), max_length);
     path.ClipToOuterBounds();
 
-    // Check if fiducial volume is provided
-    if(fiducial_volume) {
-        std::vector<siren::geometry::Geometry::Intersection> fid_intersections = fiducial_volume->Intersections(endcap_0, dir);
-        // If the path intersects the fiducial volume, restrict position to that volume
-        if(!fid_intersections.empty()) {
-            // make sure the first intersection happens before the maximum generation length
-            // and the last intersection happens in front of the generation point
-            bool update_path = (fid_intersections.front().distance < max_length
-                    && fid_intersections.back().distance > 0);
-            if(update_path) {
-                DetectorPosition first_point((fid_intersections.front().distance > 0) ? fid_intersections.front().position : endcap_0);
-                DetectorPosition last_point((fid_intersections.back().distance < max_length) ? fid_intersections.back().position : endcap_1);
-                path.SetPoints(first_point, last_point);
-            }
-        }
-    }
+    // Same support as SampleVertex: zero off the fiducial crossing.
+    if(fiducial_volume && !path.ClipToVolume(*fiducial_volume, DetectorPosition(endcap_0), DetectorDirection(dir), max_length))
+        return 0.0;
 
     if(not path.IsWithinBounds(DetectorPosition(vertex)))
         return 0.0;
@@ -167,6 +142,9 @@ double SecondaryBoundedVertexDistribution::GenerationProbability(std::shared_ptr
     double traversed_interaction_depth = path.GetInteractionDepthInBounds(targets, total_cross_sections, total_decay_length);
 
     double interaction_density = detector_model->GetInteractionDensity(path.GetIntersections(), DetectorPosition(vertex), targets, total_cross_sections, total_decay_length);
+
+    if(total_interaction_depth <= 0)
+        return 0.0;
 
     double prob_density;
     if(total_interaction_depth < 1e-6) {
@@ -200,27 +178,13 @@ std::tuple<siren::math::Vector3D, siren::math::Vector3D> SecondaryBoundedVertexD
     siren::math::Vector3D vertex(record.interaction_vertex);
 
     siren::math::Vector3D endcap_0 = record.primary_initial_position;
-    siren::math::Vector3D endcap_1 = endcap_0 + max_length * dir;
 
     siren::detector::Path path(detector_model, DetectorPosition(endcap_0), DetectorDirection(dir), max_length);
     path.ClipToOuterBounds();
 
-    // Check if fiducial volume is provided
-    if(fiducial_volume) {
-        std::vector<siren::geometry::Geometry::Intersection> fid_intersections = fiducial_volume->Intersections(endcap_0, dir);
-        // If the path intersects the fiducial volume, restrict position to that volume
-        if(!fid_intersections.empty()) {
-            // make sure the first intersection happens before the maximum generation length
-            // and the last intersection happens in front of the generation point
-            bool update_path = (fid_intersections.front().distance < max_length
-                    && fid_intersections.back().distance > 0);
-            if(update_path) {
-                DetectorPosition first_point((fid_intersections.front().distance > 0) ? fid_intersections.front().position : endcap_0);
-                DetectorPosition last_point((fid_intersections.back().distance < max_length) ? fid_intersections.back().position : endcap_1);
-                path.SetPoints(first_point, last_point);
-            }
-        }
-    }
+    // As in SampleVertex, the bounds are the fiducial crossing.
+    if(fiducial_volume && !path.ClipToVolume(*fiducial_volume, DetectorPosition(endcap_0), DetectorDirection(dir), max_length))
+        return std::tuple<siren::math::Vector3D, siren::math::Vector3D>(siren::math::Vector3D(0, 0, 0), siren::math::Vector3D(0, 0, 0));
 
     if(not path.IsWithinBounds(DetectorPosition(vertex)))
         return std::tuple<siren::math::Vector3D, siren::math::Vector3D>(siren::math::Vector3D(0, 0, 0), siren::math::Vector3D(0, 0, 0));
@@ -232,17 +196,18 @@ bool SecondaryBoundedVertexDistribution::equal(WeightableDistribution const & ot
 
     if(!x)
         return false;
-    else
-        return (max_length == x->max_length);
+    return max_length == x->max_length
+        && siren::geometry::GeometryEqual(fiducial_volume, x->fiducial_volume);
 }
 
 bool SecondaryBoundedVertexDistribution::less(WeightableDistribution const & other) const {
     const SecondaryBoundedVertexDistribution* x = dynamic_cast<const SecondaryBoundedVertexDistribution*>(&other);
-    return
-        std::tie(max_length)
-        <
-        std::tie(x->max_length);
+    if(!x)
+        return false;
+    if(max_length != x->max_length)
+        return max_length < x->max_length;
+    return siren::geometry::GeometryLess(fiducial_volume, x->fiducial_volume);
 }
 
 } // namespace distributions
-} // namespace sirenREN
+} // namespace siren

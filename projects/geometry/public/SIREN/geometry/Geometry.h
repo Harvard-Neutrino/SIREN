@@ -224,6 +224,16 @@ enum Geometry_Type : int { SPHERE, BOX, CYLINDER, EXTRPOLY, TRIANGULARMESH, CONE
 
 inline const std::array<std::string, 17>  Geometry_Name = { "sphere", "box", "cylinder", "extrpoly", "triangularmesh", "cone", "trd", "polycone", "polyhedra", "boolean", "torus", "eltube", "cuttube", "trap", "ellipsoid", "para", "genericpolycone"};
 
+// Compares two volumes held by pointer. A null pointer equals only another null pointer and sorts first.
+inline bool GeometryEqual(std::shared_ptr<Geometry const> const & a, std::shared_ptr<Geometry const> const & b) {
+    return (!a && !b) || (a && b && *a == *b);
+}
+inline bool GeometryLess(std::shared_ptr<Geometry const> const & a, std::shared_ptr<Geometry const> const & b) {
+    if(bool(a) != bool(b))
+        return bool(a) < bool(b);
+    return a && *a < *b;
+}
+
 } // namespace geometry
 } // namespace siren
 

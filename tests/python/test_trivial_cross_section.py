@@ -97,6 +97,19 @@ def test_signatures_are_pass_through():
     assert xs.GetPossibleSignaturesFromParents(NuE, Nucleon) == []
 
 
+def test_secondary_masses_by_type_and_for_a_record():
+    xs = _constant_cross_section()
+    # By type: the catalogue masses. For a record: the record's own primary
+    # and target masses, which the pass-through secondaries keep.
+    MuMinus = dc.Particle.ParticleType.MuMinus
+    assert xs.SecondaryMasses([NuMu, MuMinus]) == [0.0, pytest.approx(0.105658, rel=1e-5)]
+    record = dc.InteractionRecord()
+    record.signature = xs.GetPossibleSignaturesFromParents(NuMu, Nucleon)[0]
+    record.primary_mass = 0.25
+    record.target_mass = 0.75
+    assert xs.SecondaryMassesForRecord(record) == [0.25, 0.75]
+
+
 def test_nucleus_target_convention():
     xs = interactions.TrivialCrossSection(SIGMA_CONST, [NuMu], [Ar40Nucleus])
     signatures = xs.GetPossibleSignaturesFromParents(NuMu, Ar40Nucleus)
