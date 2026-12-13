@@ -41,6 +41,10 @@ struct InteractionCandidate {
 // at its vertex.
 // Cross sections come first, then decays; the injector's draw depends on
 // this order.
+//
+// The sum of the candidates' densities must agree with the total interaction
+// density that ProcessWeighter::BuildTransportInputs (Weighter.tcc) passes to
+// the detector model for the same record.
 
 std::vector<InteractionCandidate> EnumerateInteractionCandidates(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,

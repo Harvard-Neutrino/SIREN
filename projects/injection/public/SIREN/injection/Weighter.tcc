@@ -145,6 +145,12 @@ struct ProcessWeighter<ProcessType>::TransportInputs {
     double total_decay_length;
 };
 
+// The detector model turns these inputs into the interaction density at each
+// point: the sum over targets of number density times total cross section,
+// plus 1 / decay length. EnumerateInteractionCandidates (InteractionCandidates.h)
+// sums the same densities at the vertex, one signature at a time. The two
+// sums must agree: the first places the vertex, the second picks the
+// interaction there.
 template<typename ProcessType>
 typename ProcessWeighter<ProcessType>::TransportInputs
 ProcessWeighter<ProcessType>::BuildTransportInputs(
