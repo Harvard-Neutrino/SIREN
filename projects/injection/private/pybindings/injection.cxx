@@ -238,9 +238,9 @@ PYBIND11_MODULE(injection,m) {
         pybind11::dict out;
         for(auto const & item : ledger.entries) {
             pybind11::tuple key = pybind11::make_tuple(
-                item.first.depth, item.first.parent_pdg, item.first.reason);
+                item.first.depth, item.first.parent_or_primary_pdg, item.first.reason);
             pybind11::tuple value = pybind11::make_tuple(
-                item.second.count, item.second.exemplar);
+                item.second.count, item.second.first_message);
             out[key] = value;
         }
         return out;

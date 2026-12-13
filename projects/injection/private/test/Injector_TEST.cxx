@@ -171,8 +171,8 @@ TEST(InjectorHardening, ResetInjectedEventsZeroArgPreservesQuota) {
     EXPECT_EQ(injector.EventsToInject(), 3u);
 }
 
-// FailureLedger aggregates repeated (depth, parent_pdg, reason) keys into one
-// entry whose count increments and whose exemplar is fixed at first-record.
+// FailureLedger aggregates repeated (depth, parent_or_primary_pdg, reason) keys into one
+// entry whose count increments and whose first_message is kept from the first record.
 TEST(FailureLedgerUnit, RecordAggregatesByKeyAndKeepsFirstExemplar) {
     FailureLedger ledger;
 
@@ -185,12 +185,12 @@ TEST(FailureLedgerUnit, RecordAggregatesByKeyAndKeepsFirstExemplar) {
     FailureLedger::Key repeated_key{0, 14, FailureReason::NoTargetsOnPath};
     ASSERT_EQ(ledger.entries.count(repeated_key), 1u);
     EXPECT_EQ(ledger.entries.at(repeated_key).count, 2u);
-    EXPECT_EQ(ledger.entries.at(repeated_key).exemplar, "first message");
+    EXPECT_EQ(ledger.entries.at(repeated_key).first_message, "first message");
 
     FailureLedger::Key distinct_key{1, 14, FailureReason::KinematicallyForbidden};
     ASSERT_EQ(ledger.entries.count(distinct_key), 1u);
     EXPECT_EQ(ledger.entries.at(distinct_key).count, 1u);
-    EXPECT_EQ(ledger.entries.at(distinct_key).exemplar, "other reason");
+    EXPECT_EQ(ledger.entries.at(distinct_key).first_message, "other reason");
 
     ledger.Clear();
     EXPECT_TRUE(ledger.entries.empty());
@@ -204,7 +204,7 @@ TEST(FailureLedgerUnit, KeepsFirstExemplarWhenEmpty) {
     FailureLedger::Key key{1, 14, FailureReason::KinematicallyForbidden};
     ASSERT_EQ(ledger.entries.size(), 1u);
     EXPECT_EQ(ledger.entries.at(key).count, 2u);
-    EXPECT_TRUE(ledger.entries.at(key).exemplar.empty());
+    EXPECT_TRUE(ledger.entries.at(key).first_message.empty());
 }
 
 // A failure thrown without a reason is recorded as Unspecified, not
@@ -242,7 +242,7 @@ TEST(InjectorHardening, PrimaryFailureRecordsLedgerAndPartialTree) {
     FailureLedger::Key key{0, primary_pdg, FailureReason::NoTargetsOnPath};
     ASSERT_EQ(ledger.entries.count(key), 1u);
     EXPECT_EQ(ledger.entries.at(key).count, 1u);
-    EXPECT_NE(ledger.entries.at(key).exemplar.find("forced"), std::string::npos);
+    EXPECT_NE(ledger.entries.at(key).first_message.find("forced"), std::string::npos);
 
     EXPECT_GE(injector.GetLastFailedTree().tree.size(), 1u);
 

@@ -115,7 +115,7 @@ public:
 
     // Sample from the model returned by SelectCandidate. Used as the
     // fallback when no FinalStateProposal is registered for the signature.
-    virtual void SampleMatchingFinalState(
+    virtual void SampleFinalStateFromModel(
         siren::dataclasses::InteractionRecord & record,
         std::shared_ptr<siren::interactions::Interaction> selected_interaction) const;
 

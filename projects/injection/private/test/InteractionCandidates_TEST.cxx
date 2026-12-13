@@ -639,10 +639,10 @@ TEST(ConcreteInteractionSelection, InvalidSelectedInteractionFailsLoudly) {
     record.signature = SharedDecaySignature();
 
     EXPECT_THROW(
-        injector.SampleMatchingFinalState(record, nullptr),
+        injector.SampleFinalStateFromModel(record, nullptr),
         siren::utilities::ConfigurationError);
     EXPECT_THROW(
-        injector.SampleMatchingFinalState(
+        injector.SampleFinalStateFromModel(
             record,
             std::make_shared<siren::interactions::Interaction>()),
         siren::utilities::ConfigurationError);

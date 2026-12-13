@@ -180,7 +180,7 @@ void Injector::SampleCrossSection(siren::dataclasses::InteractionRecord & record
 void Injector::SampleCrossSection(siren::dataclasses::InteractionRecord & record, std::shared_ptr<siren::interactions::InteractionCollection> interactions) const {
     std::shared_ptr<siren::interactions::Interaction> selected =
         SelectCandidate(record, interactions);
-    SampleMatchingFinalState(record, selected);
+    SampleFinalStateFromModel(record, selected);
 }
 
 std::shared_ptr<siren::interactions::Interaction> Injector::SelectCandidate(
@@ -307,7 +307,7 @@ void ApplySelectedInteractionTime(
 
 } // anonymous namespace
 
-void Injector::SampleMatchingFinalState(
+void Injector::SampleFinalStateFromModel(
     siren::dataclasses::InteractionRecord & record,
     std::shared_ptr<siren::interactions::Interaction> selected_interaction) const
 {
@@ -353,7 +353,7 @@ void Injector::SampleProcessFinalState(
         proposal->Sample(random, detector_model, record);
         ApplySelectedInteractionTime(record, selected_interaction, random);
     } else {
-        SampleMatchingFinalState(record, selected_interaction);
+        SampleFinalStateFromModel(record, selected_interaction);
     }
 }
 
@@ -446,10 +446,10 @@ siren::dataclasses::InteractionTree Injector::GenerateEvent() {
             } catch(siren::utilities::InjectionFailure const & e) {
                 failed_events += 1;
                 int secondary_depth = static_cast<int>(parent->depth(tree)) + 1;
-                int parent_pdg = static_cast<int>(parent->record.signature.primary_type);
+                int parent_or_primary_pdg = static_cast<int>(parent->record.signature.primary_type);
                 std::ostringstream oss;
                 oss << e.what() << " (secondary pdg " << current_secondary_pdg << ")";
-                failure_ledger_.Record(secondary_depth, parent_pdg,
+                failure_ledger_.Record(secondary_depth, parent_or_primary_pdg,
                     e.reason(), oss.str());
                 last_failure_message_ = e.what();
                 last_failed_tree_ = std::move(tree);
