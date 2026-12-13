@@ -133,9 +133,8 @@ these cases:
 `GetGeneratedSignatures()`, `GetSkippedSignatures()` and
 `GeneratesSignature(signature)` read the choice.
 
-The functions `SignatureProbability`, `SignatureAndFinalStateProbability` and
-`SignatureAndFinalStateProbabilityWithProposal` give physical probabilities.
-They do not use the two lists.
+The functions `SignatureProbability` and `SignatureAndFinalStateProbability`
+give physical probabilities. They do not use the two lists.
 
 ## Example
 
