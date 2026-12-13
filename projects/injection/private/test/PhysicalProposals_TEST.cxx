@@ -108,10 +108,6 @@ TEST(PhysicalAdapterSignature, PinsDecayTopologyAndMeasure) {
     auto two_body = SignatureWithSecondaries(2);
     auto three_body = SignatureWithSecondaries(3);
 
-    siren::injection::PhysicalDecayProposal unpinned(decay);
-    EXPECT_EQ(unpinned.Topology(), PhaseSpaceTopology::Unspecified);
-    EXPECT_EQ(unpinned.Measure(), PhaseSpaceMeasure::Unspecified());
-
     siren::injection::PhysicalDecayProposal pinned_two(decay, two_body);
     EXPECT_EQ(pinned_two.Topology(), PhaseSpaceTopology::Decay2Body);
     EXPECT_EQ(pinned_two.Measure(), PhaseSpaceMeasure::SolidAngleRest());
@@ -125,10 +121,6 @@ TEST(PhysicalAdapterSignature, PinsCrossSectionTopologyAndMeasure) {
     auto cross_section = std::make_shared<MixedSignatureCrossSection>();
     auto two_body = SignatureWithSecondaries(2);
     auto three_body = SignatureWithSecondaries(3);
-
-    siren::injection::PhysicalCrossSectionProposal unpinned(cross_section);
-    EXPECT_EQ(unpinned.Topology(), PhaseSpaceTopology::Unspecified);
-    EXPECT_EQ(unpinned.Measure(), PhaseSpaceMeasure::Unspecified());
 
     siren::injection::PhysicalCrossSectionProposal pinned_two(
         cross_section, two_body);
@@ -184,17 +176,12 @@ TEST(PhysicalProposals, AcceptExplicitSignatureConventionOverride) {
 TEST(PhysicalProposals, PhysicalDecayMeasureFromModel) {
     auto decay = std::make_shared<MixedArityDecay>();
 
-    PhysicalDecayProposal generic(decay);
     PhysicalDecayProposal two_body(decay, MixedArityDecay::TwoBodySignature());
     PhysicalDecayProposal three_body(decay, MixedArityDecay::ThreeBodySignature());
 
-    // MixedArityDecay declares a measure per signature only. The
-    // signature-blind constructor reads Measure(), which stays Unspecified;
-    // the signature constructors use the per-signature declaration.
-    EXPECT_EQ(generic.Measure().type, PhaseSpaceMeasure::Type::Unspecified);
+    // MixedArityDecay declares a different measure for each signature.
     EXPECT_EQ(two_body.Measure(), PhaseSpaceMeasure::SolidAngleRest());
     EXPECT_EQ(three_body.Measure(), PhaseSpaceMeasure::Recursive2Body());
-
 }
 
 TEST(InteractionMeasureDeclaration, UndeclaredMeasuresAreUnspecified) {
@@ -202,7 +189,6 @@ TEST(InteractionMeasureDeclaration, UndeclaredMeasuresAreUnspecified) {
     // only an override does.
     auto signature = SignatureWithSecondaries(2);
     siren::interactions::DummyCrossSection undeclared;
-    EXPECT_EQ(undeclared.Measure(), PhaseSpaceMeasure::Unspecified());
     EXPECT_EQ(undeclared.MeasureForSignature(signature),
               PhaseSpaceMeasure::Unspecified());
 

@@ -209,26 +209,6 @@ std::vector<std::string> pyCrossSection::DensityVariables() const {
     );
 }
 
-siren::dataclasses::PhaseSpaceTopology pyCrossSection::Topology() const {
-    SELF_OVERRIDE(
-        self,
-        CrossSection,
-        siren::dataclasses::PhaseSpaceTopology,
-        Topology,
-        "Topology"
-    )
-}
-
-siren::dataclasses::PhaseSpaceMeasure pyCrossSection::Measure() const {
-    SELF_OVERRIDE(
-        self,
-        CrossSection,
-        siren::dataclasses::PhaseSpaceMeasure,
-        Measure,
-        "Measure"
-    )
-}
-
 siren::dataclasses::PhaseSpaceTopology pyCrossSection::TopologyForSignature(
     siren::dataclasses::InteractionSignature const & signature) const
 {

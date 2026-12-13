@@ -50,8 +50,6 @@ public:
     std::vector<siren::dataclasses::InteractionSignature> GetPossibleSignaturesFromParent(siren::dataclasses::ParticleType primary_type) const override;
     std::vector<std::string> DensityVariables() const override;
     double FinalStateProbability(dataclasses::InteractionRecord const & record) const override;
-    siren::dataclasses::PhaseSpaceTopology Topology() const override;
-    siren::dataclasses::PhaseSpaceMeasure Measure() const override;
     siren::dataclasses::PhaseSpaceTopology TopologyForSignature(
         siren::dataclasses::InteractionSignature const & signature) const override;
     siren::dataclasses::PhaseSpaceMeasure MeasureForSignature(

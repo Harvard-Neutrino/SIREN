@@ -50,12 +50,10 @@ public:
     virtual std::vector<siren::dataclasses::InteractionSignature> GetPossibleSignaturesFromParent(siren::dataclasses::ParticleType primary) const = 0;
     virtual double FinalStateProbability(dataclasses::InteractionRecord const & record) const = 0;
     virtual std::vector<std::string> DensityVariables() const = 0;
-    // The topology and measure FinalStateProbability is differential in.
-    // Undeclared measures are Unspecified, and an Unspecified density is never
-    // converted or mixed with a declared measure. MeasureForSignature defaults
-    // to Measure(); override it only when signatures use different measures.
-    virtual siren::dataclasses::PhaseSpaceTopology Topology() const;
-    virtual siren::dataclasses::PhaseSpaceMeasure Measure() const;
+    // The topology and measure FinalStateProbability is differential in, for
+    // one signature. The topology follows from the number of secondaries. The
+    // measure is Unspecified unless a model overrides MeasureForSignature, and
+    // an Unspecified density is never converted or mixed with a declared one.
     virtual siren::dataclasses::PhaseSpaceTopology TopologyForSignature(
         siren::dataclasses::InteractionSignature const & signature) const;
     virtual siren::dataclasses::PhaseSpaceMeasure MeasureForSignature(

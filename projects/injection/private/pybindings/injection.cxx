@@ -155,7 +155,6 @@ PYBIND11_MODULE(injection,m) {
       "Samples a Decay's final state with the model's own sampler and reports "
       "its FinalStateProbability. The topology and measure are the model's "
       "declaration for the signature, or the convention passed explicitly.")
-    .def(init<std::shared_ptr<siren::interactions::Decay>>())
     .def(init<std::shared_ptr<siren::interactions::Decay>,
               siren::dataclasses::InteractionSignature const &>())
     .def(init<std::shared_ptr<siren::interactions::Decay>,
@@ -173,7 +172,6 @@ PYBIND11_MODULE(injection,m) {
       "Samples a CrossSection's final state with the model's own sampler and "
       "reports its FinalStateProbability. The topology and measure are the "
       "model's declaration for the signature, or the convention passed explicitly.")
-    .def(init<std::shared_ptr<siren::interactions::CrossSection>>())
     .def(init<std::shared_ptr<siren::interactions::CrossSection>,
               siren::dataclasses::InteractionSignature const &>())
     .def(init<std::shared_ptr<siren::interactions::CrossSection>,

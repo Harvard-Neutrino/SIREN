@@ -87,8 +87,8 @@ Measures with an explicit azimuth come first in that order. A mixture and the
 weighter both use this rule, and they raise `MeasureCompatibilityError` when
 no declared measure receives all the others.
 
-Interaction models declare their measure through `Measure()`, or through
-`MeasureForSignature()` when signatures differ. The default is `Unspecified`.
+Interaction models declare their measure for each signature through
+`MeasureForSignature()`. The default is `Unspecified`.
 Such a density mixes only with proposals of the same undeclared measure.
 `HNLDipoleDecay`, `ElectroweakDecay` and the two-body decays of `HNLDecay`
 declare `CosThetaRest`. The other built-in interactions do not declare a

@@ -241,10 +241,8 @@ public:
     std::vector<std::string> DensityVariables() const override {
         return {"cos_theta"};
     }
-    siren::dataclasses::PhaseSpaceTopology Topology() const override {
-        return siren::dataclasses::PhaseSpaceTopology::Decay2Body;
-    }
-    siren::dataclasses::PhaseSpaceMeasure Measure() const override {
+    siren::dataclasses::PhaseSpaceMeasure MeasureForSignature(
+        siren::dataclasses::InteractionSignature const &) const override {
         return siren::dataclasses::PhaseSpaceMeasure::SolidAngleRest();
     }
     int Tag() const { return tag_; }
@@ -340,10 +338,8 @@ public:
     std::vector<std::string> DensityVariables() const override {
         return {"Q2"};
     }
-    siren::dataclasses::PhaseSpaceTopology Topology() const override {
-        return siren::dataclasses::PhaseSpaceTopology::Scatter2to2;
-    }
-    siren::dataclasses::PhaseSpaceMeasure Measure() const override {
+    siren::dataclasses::PhaseSpaceMeasure MeasureForSignature(
+        siren::dataclasses::InteractionSignature const &) const override {
         return siren::dataclasses::PhaseSpaceMeasure::Q2();
     }
     int Tag() const { return tag_; }

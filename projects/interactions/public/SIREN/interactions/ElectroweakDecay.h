@@ -87,7 +87,8 @@ public:
 public:
     virtual std::vector<std::string> DensityVariables() const override;
     // FinalStateProbability is per rest-frame cos(theta); the decay is isotropic.
-    dataclasses::PhaseSpaceMeasure Measure() const override {
+    dataclasses::PhaseSpaceMeasure MeasureForSignature(
+        dataclasses::InteractionSignature const &) const override {
         return dataclasses::PhaseSpaceMeasure::CosThetaRest();
     }
     template<typename Archive>

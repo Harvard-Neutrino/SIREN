@@ -61,14 +61,6 @@ void ValidateConventionOverride(
 // ================================================================ //
 
 PhysicalDecayProposal::PhysicalDecayProposal(
-    std::shared_ptr<siren::interactions::Decay> decay)
-    : decay_(RequireInteraction(std::move(decay),
-        "PhysicalDecayProposal requires a non-null Decay"))
-    , convention_{decay_->Topology(), decay_->Measure()}
-{
-}
-
-PhysicalDecayProposal::PhysicalDecayProposal(
     std::shared_ptr<siren::interactions::Decay> decay,
     siren::dataclasses::InteractionSignature const & signature)
     : decay_(RequireInteraction(std::move(decay),
@@ -129,14 +121,6 @@ PhysicalDecayProposal::GetDecay() const {
 // ================================================================ //
 //  PhysicalCrossSectionProposal                                       //
 // ================================================================ //
-
-PhysicalCrossSectionProposal::PhysicalCrossSectionProposal(
-    std::shared_ptr<siren::interactions::CrossSection> cross_section)
-    : cross_section_(RequireInteraction(std::move(cross_section),
-        "PhysicalCrossSectionProposal requires a non-null CrossSection"))
-    , convention_{cross_section_->Topology(), cross_section_->Measure()}
-{
-}
 
 PhysicalCrossSectionProposal::PhysicalCrossSectionProposal(
     std::shared_ptr<siren::interactions::CrossSection> cross_section,

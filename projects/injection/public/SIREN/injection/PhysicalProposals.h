@@ -33,8 +33,6 @@ void CheckPhysicalProposalArchiveVersion(std::uint32_t version, char const * pro
 // Proposal that draws from a Decay model and returns the model's own density.
 class PhysicalDecayProposal : public FinalStateProposal {
 public:
-    explicit PhysicalDecayProposal(
-        std::shared_ptr<siren::interactions::Decay> decay);
     PhysicalDecayProposal(
         std::shared_ptr<siren::interactions::Decay> decay,
         siren::dataclasses::InteractionSignature const & signature);
@@ -90,8 +88,6 @@ private:
 
 class PhysicalCrossSectionProposal : public FinalStateProposal {
 public:
-    explicit PhysicalCrossSectionProposal(
-        std::shared_ptr<siren::interactions::CrossSection> cross_section);
     PhysicalCrossSectionProposal(
         std::shared_ptr<siren::interactions::CrossSection> cross_section,
         siren::dataclasses::InteractionSignature const & signature);
