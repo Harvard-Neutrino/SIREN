@@ -38,17 +38,17 @@ std::shared_ptr<Interaction> RequireInteraction(
 void ValidateConventionOverride(
     PhaseSpaceTopology signature_topology,
     PhaseSpaceConvention const & convention,
-    char const * adapter_name)
+    char const * proposal_name)
 {
     if (convention.topology != signature_topology) {
         throw siren::utilities::ConfigurationError(
-            std::string(adapter_name) +
+            std::string(proposal_name) +
             " convention topology does not match the selected signature "
             "[siren-docs: errors#measure-compat]");
     }
     if (convention.measure.type == PhaseSpaceMeasure::Type::Unspecified) {
         throw siren::utilities::ConfigurationError(
-            std::string(adapter_name) +
+            std::string(proposal_name) +
             " convention override requires an explicit measure "
             "[siren-docs: errors#measure-compat]");
     }

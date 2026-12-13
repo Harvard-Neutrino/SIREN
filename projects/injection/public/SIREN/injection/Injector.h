@@ -83,7 +83,7 @@ private:
 public:
     // Constructors
     // Loads an injector archive. An archive that stores RNG state continues
-    // that stream; `random` is used only for archives written before then.
+    // that stream; `random` is used only for a version-0 archive, which has none.
     Injector(unsigned int events_to_inject, std::string filename, std::shared_ptr<siren::utilities::SIREN_random> random);
     Injector(unsigned int events_to_inject, std::shared_ptr<siren::detector::DetectorModel> detector_model, std::shared_ptr<siren::utilities::SIREN_random> random);
     Injector(unsigned int events_to_inject, std::shared_ptr<siren::detector::DetectorModel> detector_model, std::shared_ptr<injection::PrimaryInjectionProcess> primary_process, std::shared_ptr<siren::utilities::SIREN_random> random);

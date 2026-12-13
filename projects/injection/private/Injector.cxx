@@ -681,7 +681,7 @@ void Injector::LoadInjector(std::string const & filename) {
             return;
         }
     }
-    // Headerless (legacy version-0) archive: the first word was the
+    // Headerless version-0 archive: the first word was the
     // EventsToInject payload, not a magic word. Reparse the whole stream from
     // the start as the version-0 schema, again into a temporary.
     try {

@@ -792,20 +792,22 @@ TEST(ThreeBodyMeasureConversion, DalitzCrossFactorizationHasUnitJacobian) {
         return E * E - px * px - py * py - pz * pz;
     };
 
+    // A route through Recursive2Body, with each pair's own Jacobian, gives
+    // another number; the mixture must use the unit Jacobian instead.
     constexpr double alternate_density = 7.0;
-    double old_intermediate = alternate_density
+    double recursive_density = alternate_density
         / J::Recursive2BodyToDalitzAbsJacobian(record.primary_mass,
             record.secondary_masses[alternate.spectator],
             record.secondary_masses[alternate.pair_first],
             record.secondary_masses[alternate.pair_second],
             pair_mass_squared(alternate.pair_first, alternate.pair_second));
-    double old_converted = old_intermediate
+    double through_recursive = recursive_density
         * J::Recursive2BodyToDalitzAbsJacobian(record.primary_mass,
             record.secondary_masses[common.spectator],
             record.secondary_masses[common.pair_first],
             record.secondary_masses[common.pair_second],
             pair_mass_squared(common.pair_first, common.pair_second));
-    ASSERT_GT(std::abs(old_converted - alternate_density), 1e-3);
+    ASSERT_GT(std::abs(through_recursive - alternate_density), 1e-3);
 
     for (PhaseSpaceTopology topology : {
              PhaseSpaceTopology::Decay3Body,

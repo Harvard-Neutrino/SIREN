@@ -204,7 +204,7 @@ TEST(TwoBodyRestMomentum, StaysPositiveJustAboveThreshold) {
         0.0);
 }
 
-TEST(SharedLorentzBoost, RkAdapterMatchesAnalyticBoost) {
+TEST(SharedLorentzBoost, RkBoostMatchesAnalyticBoost) {
     constexpr double parent_mass = 2.0;
     constexpr double gamma = 1.5;
     const double beta = std::sqrt(1.0 - 1.0 / (gamma * gamma));

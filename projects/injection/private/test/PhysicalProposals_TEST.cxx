@@ -103,34 +103,34 @@ public:
 
 } // namespace
 
-TEST(PhysicalAdapterSignature, PinsDecayTopologyAndMeasure) {
+TEST(PhysicalProposalSignature, DecayConventionFollowsSignature) {
     auto decay = std::make_shared<MixedSignatureDecay>();
     auto two_body = SignatureWithSecondaries(2);
     auto three_body = SignatureWithSecondaries(3);
 
-    siren::injection::PhysicalDecayProposal pinned_two(decay, two_body);
-    EXPECT_EQ(pinned_two.Topology(), PhaseSpaceTopology::Decay2Body);
-    EXPECT_EQ(pinned_two.Measure(), PhaseSpaceMeasure::SolidAngleRest());
+    siren::injection::PhysicalDecayProposal two_body_proposal(decay, two_body);
+    EXPECT_EQ(two_body_proposal.Topology(), PhaseSpaceTopology::Decay2Body);
+    EXPECT_EQ(two_body_proposal.Measure(), PhaseSpaceMeasure::SolidAngleRest());
 
-    siren::injection::PhysicalDecayProposal pinned_three(decay, three_body);
-    EXPECT_EQ(pinned_three.Topology(), PhaseSpaceTopology::Decay3Body);
-    EXPECT_EQ(pinned_three.Measure(), PhaseSpaceMeasure::Recursive2Body());
+    siren::injection::PhysicalDecayProposal three_body_proposal(decay, three_body);
+    EXPECT_EQ(three_body_proposal.Topology(), PhaseSpaceTopology::Decay3Body);
+    EXPECT_EQ(three_body_proposal.Measure(), PhaseSpaceMeasure::Recursive2Body());
 }
 
-TEST(PhysicalAdapterSignature, PinsCrossSectionTopologyAndMeasure) {
+TEST(PhysicalProposalSignature, CrossSectionConventionFollowsSignature) {
     auto cross_section = std::make_shared<MixedSignatureCrossSection>();
     auto two_body = SignatureWithSecondaries(2);
     auto three_body = SignatureWithSecondaries(3);
 
-    siren::injection::PhysicalCrossSectionProposal pinned_two(
+    siren::injection::PhysicalCrossSectionProposal two_body_proposal(
         cross_section, two_body);
-    EXPECT_EQ(pinned_two.Topology(), PhaseSpaceTopology::Scatter2to2);
-    EXPECT_EQ(pinned_two.Measure(), PhaseSpaceMeasure::Q2());
+    EXPECT_EQ(two_body_proposal.Topology(), PhaseSpaceTopology::Scatter2to2);
+    EXPECT_EQ(two_body_proposal.Measure(), PhaseSpaceMeasure::Q2());
 
-    siren::injection::PhysicalCrossSectionProposal pinned_three(
+    siren::injection::PhysicalCrossSectionProposal three_body_proposal(
         cross_section, three_body);
-    EXPECT_EQ(pinned_three.Topology(), PhaseSpaceTopology::Scatter2to3);
-    EXPECT_EQ(pinned_three.Measure(), PhaseSpaceMeasure::Q2());
+    EXPECT_EQ(three_body_proposal.Topology(), PhaseSpaceTopology::Scatter2to3);
+    EXPECT_EQ(three_body_proposal.Measure(), PhaseSpaceMeasure::Q2());
 }
 
 TEST(PhysicalProposals, AcceptExplicitSignatureConventionOverride) {

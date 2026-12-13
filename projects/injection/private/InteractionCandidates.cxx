@@ -71,9 +71,9 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
     std::vector<InteractionCandidate> candidates;
     siren::dataclasses::InteractionRecord candidate_record = record;
 
-    // Preserve the historical sampling order: cross sections first, decays
-    // second. The probability is carried by each entry, so model ordering
-    // affects only deterministic RNG interval placement, never precedence.
+    // Cross sections come first, then decays. Each entry carries its own
+    // probability, so the order only fixes where each candidate's interval
+    // lies on the random number line; it keeps the events of a given seed.
     for (auto const target : available_targets) {
         if (possible_targets.find(target) == possible_targets.end()) continue;
         double target_density = detector_model->GetParticleDensity(
