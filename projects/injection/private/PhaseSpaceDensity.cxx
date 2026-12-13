@@ -255,6 +255,260 @@ namespace {
     throw siren::utilities::MeasureCompatibilityError(oss.str());
 }
 
+namespace J = siren::injection::phase_space_jacobian;
+
+// s = m^2 + M^2 + 2 M E for a beam of mass m and energy E on a target of
+// mass M at rest.
+double FixedTargetInvariantMassSquared(
+    siren::dataclasses::InteractionRecord const & record)
+{
+    double m = record.primary_mass;
+    double M = record.target_mass;
+    double E = record.primary_momentum[0];
+    return m * m + M * M + 2.0 * M * E;
+}
+
+// Decay2Body: the rest-frame and the lab-frame solid angle of one daughter.
+// dOmega_lab / dOmega_rest is the Jacobian of the boost out of the parent
+// rest frame, read from the daughter's lab momentum.
+double ConvertTwoBodyDecayDensity(
+    double density,
+    PhaseSpaceMeasure const & from,
+    PhaseSpaceMeasure const & to,
+    siren::dataclasses::InteractionRecord const & record)
+{
+    if (from.type == MType::SolidAngleLab && to.type == MType::SolidAngleLab) {
+        double rest_density = ConvertTwoBodyDecayDensity(
+            density, from, PhaseSpaceMeasure::SolidAngleRest(), record);
+        return ConvertTwoBodyDecayDensity(
+            rest_density, PhaseSpaceMeasure::SolidAngleRest(), to, record);
+    }
+
+    if (record.secondary_masses.size() < 2 ||
+        record.secondary_momenta.size() < 2)
+        ThrowUnconvertible(
+            "Decay2Body rest<->lab requires 2 secondary masses and momenta",
+            from, to, PhaseSpaceTopology::Decay2Body);
+
+    PhaseSpaceMeasure const & lab_measure =
+        from.type == MType::SolidAngleLab ? from : to;
+    int daughter_index = lab_measure.daughter;
+    if (daughter_index < 0 || daughter_index > 1)
+        ThrowUnconvertible(
+            "Decay2Body SolidAngleLab daughter index must be 0 or 1",
+            from, to, PhaseSpaceTopology::Decay2Body);
+    int other_index = 1 - daughter_index;
+
+    double M = record.primary_mass;
+    double m_A = record.secondary_masses[daughter_index];
+    double m_B = record.secondary_masses[other_index];
+    double p_rest = siren::math::TwoBodyRestMomentum(M, m_A, m_B);
+    double E_rest = siren::math::TwoBodyRestEnergy(M, m_A, m_B);
+
+    if (!detail::OnShellParentValid(record))
+        ThrowUnconvertible("invalid on-shell two-body decay parent", from, to, PhaseSpaceTopology::Decay2Body);
+    double px = record.primary_momentum[1];
+    double py = record.primary_momentum[2];
+    double pz = record.primary_momentum[3];
+    double p_parent = std::hypot(px, py, pz);
+    // Parent at rest: lab and rest frames coincide.
+    if (p_parent == 0.0) return density;
+
+    if (!(p_rest > 0.0))
+        ThrowUnconvertible(
+            "record's parent mass is at or below the two-body "
+            "threshold for these daughter masses",
+            from, to, PhaseSpaceTopology::Decay2Body);
+
+    double E_parent = std::hypot(M, p_parent);
+    double beta_parent = p_parent / E_parent;
+    double gamma_parent = E_parent / M;
+
+    auto const & daughter_momentum =
+        record.secondary_momenta[daughter_index];
+    double px_A = daughter_momentum[1];
+    double py_A = daughter_momentum[2];
+    double pz_A = daughter_momentum[3];
+    double p_A = std::hypot(px_A, py_A, pz_A);
+    if (!(p_A > 0.0) || !std::isfinite(p_A))
+        ThrowUnconvertible(
+            "daughter momentum is zero or non-finite, so the lab "
+            "angle is undefined for this record",
+            from, to, PhaseSpaceTopology::Decay2Body);
+
+    if (!std::isfinite(daughter_momentum[0]))
+        ThrowUnconvertible("daughter energy must be finite", from, to, PhaseSpaceTopology::Decay2Body);
+
+    auto solutions = siren::math::SolveLabAngleFromMomenta(
+        beta_parent, gamma_parent, p_rest, E_rest, m_A,
+        {px, py, pz}, {px_A, py_A, pz_A});
+
+    double best_J = 0.0;
+    double best_dist = std::numeric_limits<double>::infinity();
+    for (auto const & sol : solutions) {
+        if (!sol.valid) continue;
+        double dist = std::abs(sol.p_lab - p_A);
+        if (dist < best_dist) {
+            best_dist = dist;
+            best_J = sol.jacobian;
+        }
+    }
+    // An unconvertible point must not pass through unconverted.
+    if (best_J <= 0.0 || !std::isfinite(best_J))
+        ThrowUnconvertible(
+            !std::isfinite(best_dist)
+                ? "no lab<->rest solution matches this record (lab "
+                  "angle outside the kinematically allowed cone; "
+                  "inconsistent record?)"
+                : "lab<->rest Jacobian is singular at this point "
+                  "(record sits on the critical-angle fold)",
+            from, to, PhaseSpaceTopology::Decay2Body);
+
+    if (from.type == MType::SolidAngleRest) {
+        return density / best_J;
+    } else {
+        return density * best_J;
+    }
+}
+
+// Scatter2to2 on a target at rest. Every measure here is a coordinate c of
+// the momentum transfer, with or without the azimuth. A density per dc is a
+// density per dQ^2 times |dQ^2/dc|. The azimuth is untouched, so `from` and
+// `to` are mapped to their partners that keep it.
+double ConvertTwoToTwoDensity(
+    double density,
+    PhaseSpaceMeasure const & from,
+    PhaseSpaceMeasure const & to,
+    siren::dataclasses::InteractionRecord const & record)
+{
+    double const M = record.target_mass;
+    double const E = record.primary_momentum[0];
+    auto q2_jacobian = [&](PhaseSpaceMeasure const & measure) -> double {
+        switch (MeasureWithExplicitAzimuth(measure).type) {
+            case MType::Q2Phi:
+            case MType::Q2YPhi:
+                return 1.0;
+            case MType::FixedMassYPhi:
+                return J::FixedMassYToQ2AbsJacobian(M, E);
+            case MType::BjorkenXYPhi: {
+                auto y = record.interaction_parameters.find("bjorken_y");
+                if (y == record.interaction_parameters.end())
+                    ThrowUnconvertible(
+                        "requires 'bjorken_y' in interaction_parameters",
+                        from, to, PhaseSpaceTopology::Scatter2to2);
+                return J::BjorkenXYToQ2YAbsJacobian(y->second, M, E);
+            }
+            case MType::SolidAngleRest:
+                if (record.secondary_masses.size() < 2)
+                    ThrowUnconvertible(
+                        "SolidAngleRest<->Q2Phi requires 2 secondary masses",
+                        from, to, PhaseSpaceTopology::Scatter2to2);
+                return J::SolidAngleRestToQ2AbsJacobian(
+                    FixedTargetInvariantMassSquared(record),
+                    record.primary_mass, record.target_mass,
+                    record.secondary_masses[0], record.secondary_masses[1]);
+            default:
+                ThrowUnconvertible("no Scatter2to2 Jacobian for this measure",
+                    from, to, PhaseSpaceTopology::Scatter2to2);
+        }
+    };
+    return J::DivideByJacobian(density, q2_jacobian(from)) * q2_jacobian(to);
+}
+
+// Decay3Body and Scatter2to3: the recursive two-body and the Dalitz measures
+// of the factorizations named by the measures' indices.
+double ConvertThreeBodyDensity(
+    double density,
+    PhaseSpaceMeasure const & from,
+    PhaseSpaceMeasure const & to,
+    PhaseSpaceTopology topology,
+    siren::dataclasses::InteractionRecord const & record)
+{
+    // Different Dalitz pair choices are related by a linear change among
+    // the three pair invariants, whose absolute Jacobian is one. Do not
+    // route this through the recursive two-body Jacobians below.
+    if (from.type == MType::DalitzPair &&
+        to.type == MType::DalitzPair) {
+        return density;
+    }
+
+    // For scattering, the parent mass in the Jacobian is the CM
+    // energy sqrt(s), not the beam particle mass.
+    double parent_mass = record.primary_mass;
+    if (topology == PhaseSpaceTopology::Scatter2to3) {
+        double s = FixedTargetInvariantMassSquared(record);
+        if (s > 0) parent_mass = std::sqrt(s);
+    }
+
+    auto compute_s_pair = [&](PhaseSpaceMeasure const & m) -> double {
+        auto const & p1 = record.secondary_momenta[m.pair_first];
+        auto const & p2 = record.secondary_momenta[m.pair_second];
+        double E = p1[0] + p2[0];
+        double px = p1[1] + p2[1];
+        double py = p1[2] + p2[2];
+        double pz = p1[3] + p2[3];
+        return E*E - px*px - py*py - pz*pz;
+    };
+
+    // Same type, different indices:
+    // cross-factorization conversion through Dalitz.
+    if (from.type == to.type && from != to) {
+        // Step 1: convert from's Recursive2Body to Dalitz using from's indices
+        double s_pair_from = compute_s_pair(from);
+        if (s_pair_from < 0)
+            ThrowUnconvertible(
+                "negative 'from' pair invariant mass",
+                from, to, topology);
+        double dalitz_density = J::DivideByJacobian(density,
+            J::Recursive2BodyToDalitzAbsJacobian(parent_mass,
+                record.secondary_masses[from.spectator],
+                record.secondary_masses[from.pair_first],
+                record.secondary_masses[from.pair_second], s_pair_from));
+
+        // Step 2: convert Dalitz to to's Recursive2Body using to's indices
+        double s_pair_to = compute_s_pair(to);
+        if (s_pair_to < 0)
+            ThrowUnconvertible(
+                "negative 'to' pair invariant mass",
+                from, to, topology);
+        return dalitz_density * J::Recursive2BodyToDalitzAbsJacobian(
+            parent_mass,
+            record.secondary_masses[to.spectator],
+            record.secondary_masses[to.pair_first],
+            record.secondary_masses[to.pair_second], s_pair_to);
+    }
+
+    // Recursive2Body <-> DalitzPair
+    if (from.type == MType::Recursive2Body && to.type == MType::DalitzPair) {
+        double s_pair = compute_s_pair(from);
+        if (s_pair < 0)
+            ThrowUnconvertible(
+                "negative pair invariant mass",
+                from, to, topology);
+        return J::DivideByJacobian(density,
+            J::Recursive2BodyToDalitzAbsJacobian(parent_mass,
+                record.secondary_masses[from.spectator],
+                record.secondary_masses[from.pair_first],
+                record.secondary_masses[from.pair_second], s_pair));
+    }
+    if (from.type == MType::DalitzPair && to.type == MType::Recursive2Body) {
+        double s_pair = compute_s_pair(to);
+        if (s_pair < 0)
+            ThrowUnconvertible(
+                "negative pair invariant mass",
+                from, to, topology);
+        return density * J::Recursive2BodyToDalitzAbsJacobian(
+            parent_mass,
+            record.secondary_masses[to.spectator],
+            record.secondary_masses[to.pair_first],
+            record.secondary_masses[to.pair_second], s_pair);
+    }
+
+    ThrowUnconvertible(
+        "no conversion implemented for this measure pair and topology",
+        from, to, topology);
+}
+
 } // anonymous namespace
 
 double ConvertPhaseSpaceDensity(
@@ -265,13 +519,13 @@ double ConvertPhaseSpaceDensity(
     siren::dataclasses::InteractionRecord const & record)
 {
     if (from == to) return density;
-    // Zero is still a density with a convention. Do not let it silently pass
-    // an unsupported conversion, but avoid demanding record kinematics for a
-    // supported conversion whose result is necessarily zero.
-    if (density == 0.0 &&
-        PhaseSpaceDensityConvertible(topology, from, to)) {
-        return density;
-    }
+    if (!PhaseSpaceDensityConvertible(topology, from, to))
+        ThrowUnconvertible(
+            "no conversion between these measures in this topology",
+            from, to, topology);
+    // A zero density converts to zero without reading the record.
+    if (density == 0.0) return density;
+
     // Recursive2Body names the spectator and the pair by their index among
     // the record's secondaries: three distinct particles.
     for (PhaseSpaceMeasure const * measure : {&from, &to}) {
@@ -291,358 +545,29 @@ double ConvertPhaseSpaceDensity(
                 "factorization indices must name three distinct secondaries",
                 from, to, topology);
     }
-    if (topology == PhaseSpaceTopology::Decay2Body &&
-        from.type == MType::CosThetaRest &&
-        (to.type == MType::SolidAngleRest || to.type == MType::SolidAngleLab)) {
-        return ConvertPhaseSpaceDensity(density / (2.0 * M_PI),
-            PhaseSpaceMeasure::SolidAngleRest(), to, topology, record);
-    }
-    namespace J = siren::injection::phase_space_jacobian;
 
-    // ---- Decay2Body: SolidAngleRest <-> SolidAngleLab ----
-
-    if (topology == PhaseSpaceTopology::Decay2Body &&
-        from.type == MType::SolidAngleLab &&
-        to.type == MType::SolidAngleLab) {
-        double rest_density = ConvertPhaseSpaceDensity(
-            density, from, PhaseSpaceMeasure::SolidAngleRest(),
-            topology, record);
-        return ConvertPhaseSpaceDensity(
-            rest_density, PhaseSpaceMeasure::SolidAngleRest(), to,
-            topology, record);
+    // A measure that integrates the azimuth declares it uniform:
+    // p(x, phi) = p(x) / (2 pi). The reverse direction was refused above.
+    PhaseSpaceMeasure source = from;
+    if (MeasureIntegratesAzimuth(from) && !MeasureIntegratesAzimuth(to)) {
+        density /= 2.0 * M_PI;
+        source = MeasureWithExplicitAzimuth(from);
+        if (source == to) return density;
     }
 
-    if (topology == PhaseSpaceTopology::Decay2Body &&
-        ((from.type == MType::SolidAngleRest &&
-          to.type == MType::SolidAngleLab) ||
-         (from.type == MType::SolidAngleLab &&
-          to.type == MType::SolidAngleRest)))
-    {
-        if (record.secondary_masses.size() < 2 ||
-            record.secondary_momenta.size() < 2)
+    switch (topology) {
+        case PhaseSpaceTopology::Decay2Body:
+            return ConvertTwoBodyDecayDensity(density, source, to, record);
+        case PhaseSpaceTopology::Scatter2to2:
+            return ConvertTwoToTwoDensity(density, source, to, record);
+        case PhaseSpaceTopology::Decay3Body:
+        case PhaseSpaceTopology::Scatter2to3:
+            return ConvertThreeBodyDensity(density, source, to, topology, record);
+        default:
             ThrowUnconvertible(
-                "Decay2Body rest<->lab requires 2 secondary masses and momenta",
+                "no conversion implemented for this measure pair and topology",
                 from, to, topology);
-
-        PhaseSpaceMeasure const & lab_measure =
-            from.type == MType::SolidAngleLab ? from : to;
-        int daughter_index = lab_measure.daughter;
-        if (daughter_index < 0 || daughter_index > 1)
-            ThrowUnconvertible(
-                "Decay2Body SolidAngleLab daughter index must be 0 or 1",
-                from, to, topology);
-        int other_index = 1 - daughter_index;
-
-        double M = record.primary_mass;
-        double m_A = record.secondary_masses[daughter_index];
-        double m_B = record.secondary_masses[other_index];
-        double p_rest = siren::math::TwoBodyRestMomentum(M, m_A, m_B);
-        double E_rest = siren::math::TwoBodyRestEnergy(M, m_A, m_B);
-
-        if (!detail::OnShellParentValid(record))
-            ThrowUnconvertible("invalid on-shell two-body decay parent", from, to, topology);
-        double px = record.primary_momentum[1];
-        double py = record.primary_momentum[2];
-        double pz = record.primary_momentum[3];
-        double p_parent = std::hypot(px, py, pz);
-        // Parent at rest: lab and rest frames coincide.
-        if (p_parent == 0.0) return density;
-
-        if (!(p_rest > 0.0))
-            ThrowUnconvertible(
-                "record's parent mass is at or below the two-body "
-                "threshold for these daughter masses",
-                from, to, topology);
-
-        double E_parent = std::hypot(M, p_parent);
-        double beta_parent = p_parent / E_parent;
-        double gamma_parent = E_parent / M;
-
-        auto const & daughter_momentum =
-            record.secondary_momenta[daughter_index];
-        double px_A = daughter_momentum[1];
-        double py_A = daughter_momentum[2];
-        double pz_A = daughter_momentum[3];
-        double p_A = std::hypot(px_A, py_A, pz_A);
-        if (!(p_A > 0.0) || !std::isfinite(p_A))
-            ThrowUnconvertible(
-                "daughter momentum is zero or non-finite, so the lab "
-                "angle is undefined for this record",
-                from, to, topology);
-
-        if (!std::isfinite(daughter_momentum[0]))
-            ThrowUnconvertible("daughter energy must be finite", from, to, topology);
-
-        auto solutions = siren::math::SolveLabAngleFromMomenta(
-            beta_parent, gamma_parent, p_rest, E_rest, m_A,
-            {px, py, pz}, {px_A, py_A, pz_A});
-
-        double best_J = 0.0;
-        double best_dist = std::numeric_limits<double>::infinity();
-        for (auto const & sol : solutions) {
-            if (!sol.valid) continue;
-            double dist = std::abs(sol.p_lab - p_A);
-            if (dist < best_dist) {
-                best_dist = dist;
-                best_J = sol.jacobian;
-            }
-        }
-        // An unconvertible point must not pass through unconverted.
-        if (best_J <= 0.0 || !std::isfinite(best_J))
-            ThrowUnconvertible(
-                !std::isfinite(best_dist)
-                    ? "no lab<->rest solution matches this record (lab "
-                      "angle outside the kinematically allowed cone; "
-                      "inconsistent record?)"
-                    : "lab<->rest Jacobian is singular at this point "
-                      "(record sits on the critical-angle fold)",
-                from, to, topology);
-
-        if (from.type == MType::SolidAngleRest) {
-            return density / best_J;
-        } else {
-            return density * best_J;
-        }
     }
-
-    // ---- Scatter2to2 conversions ----
-
-    if (topology == PhaseSpaceTopology::Scatter2to2) {
-        if (!MeasureIntegratesAzimuth(from) &&
-            MeasureIntegratesAzimuth(to)) {
-            ThrowUnconvertible(
-                "cannot marginalize an explicit azimuth pointwise; evaluate "
-                "the mixture in an explicit-azimuth measure",
-                from, to, topology);
-        }
-
-        // Lift an azimuth-integrated physical density using its declared
-        // uniform conditional p(phi)=1/(2*pi). Opaque/nonuniform omitted
-        // azimuths must use Unspecified rather than one of these measures.
-        if (MeasureIntegratesAzimuth(from) &&
-            !MeasureIntegratesAzimuth(to)) {
-            PhaseSpaceMeasure lifted = MeasureWithExplicitAzimuth(from);
-            double joint_density = density / (2.0 * M_PI);
-            if (lifted == to) return joint_density;
-            return ConvertPhaseSpaceDensity(
-                joint_density, lifted, to, topology, record);
-        }
-
-        // Bjorken (x,y) <-> (Q2,y). These measures have two non-azimuthal
-        // coordinates; they are intentionally distinct from one-dimensional
-        // Q2.
-        bool bjorken_to_q2y =
-            (from.type == MType::BjorkenXY &&
-             to.type == MType::Q2Y) ||
-            (from.type == MType::BjorkenXYPhi &&
-             to.type == MType::Q2YPhi);
-        if (bjorken_to_q2y) {
-            auto it = record.interaction_parameters.find("bjorken_y");
-            if (it == record.interaction_parameters.end())
-                it = record.interaction_parameters.find("y");
-            if (it == record.interaction_parameters.end())
-                ThrowUnconvertible(
-                    "requires 'bjorken_y' (or 'y') in interaction_parameters",
-                    from, to, topology);
-            return J::DivideByJacobian(density, J::BjorkenXYToQ2YAbsJacobian(
-                it->second, record.target_mass, record.primary_momentum[0]));
-        }
-        bool q2y_to_bjorken =
-            (from.type == MType::Q2Y &&
-             to.type == MType::BjorkenXY) ||
-            (from.type == MType::Q2YPhi &&
-             to.type == MType::BjorkenXYPhi);
-        if (q2y_to_bjorken) {
-            auto it = record.interaction_parameters.find("bjorken_y");
-            if (it == record.interaction_parameters.end())
-                it = record.interaction_parameters.find("y");
-            if (it == record.interaction_parameters.end())
-                ThrowUnconvertible(
-                    "requires 'bjorken_y' (or 'y') in interaction_parameters",
-                    from, to, topology);
-            return density * J::BjorkenXYToQ2YAbsJacobian(
-                it->second, record.target_mass, record.primary_momentum[0]);
-        }
-
-        // Q2 <-> fixed-mass one-dimensional y. Unlike Bjorken
-        // (x,y), this Jacobian has no extra factor of y.
-        bool y_to_q2 =
-            (from.type == MType::FixedMassY &&
-             to.type == MType::Q2) ||
-            (from.type == MType::FixedMassYPhi &&
-             to.type == MType::Q2Phi);
-        if (y_to_q2) {
-            return J::DivideByJacobian(density, J::FixedMassYToQ2AbsJacobian(
-                record.target_mass, record.primary_momentum[0]));
-        }
-        bool q2_to_y =
-            (from.type == MType::Q2 &&
-             to.type == MType::FixedMassY) ||
-            (from.type == MType::Q2Phi &&
-             to.type == MType::FixedMassYPhi);
-        if (q2_to_y) {
-            return density * J::FixedMassYToQ2AbsJacobian(
-                record.target_mass, record.primary_momentum[0]);
-        }
-
-        // SolidAngleRest <-> Q2Phi retains azimuth and is therefore
-        // an ordinary pointwise Jacobian with no 2*pi factor.
-        if (from.type == MType::SolidAngleRest &&
-            to.type == MType::Q2Phi) {
-            if (record.secondary_masses.size() < 2)
-                ThrowUnconvertible(
-                    "SolidAngleRest<->Q2Phi requires 2 secondary masses",
-                    from, to, topology);
-            double E = record.primary_momentum[0];
-            double s = record.primary_mass * record.primary_mass
-                     + record.target_mass * record.target_mass
-                     + 2.0 * record.target_mass * E;
-            return J::DivideByJacobian(density, J::SolidAngleRestToQ2AbsJacobian(
-                s, record.primary_mass, record.target_mass,
-                record.secondary_masses[0], record.secondary_masses[1]));
-        }
-        if (from.type == MType::Q2Phi &&
-            to.type == MType::SolidAngleRest) {
-            if (record.secondary_masses.size() < 2)
-                ThrowUnconvertible(
-                    "SolidAngleRest<->Q2Phi requires 2 secondary masses",
-                    from, to, topology);
-            double E = record.primary_momentum[0];
-            double s = record.primary_mass * record.primary_mass
-                     + record.target_mass * record.target_mass
-                     + 2.0 * record.target_mass * E;
-            return density * J::SolidAngleRestToQ2AbsJacobian(
-                s, record.primary_mass, record.target_mass,
-                record.secondary_masses[0], record.secondary_masses[1]);
-        }
-
-        // Compose the remaining fixed-mass measures through a Q2 coordinate
-        // with the same azimuth treatment.
-        auto fixed_marginal = [](MType type) {
-            return type == MType::Q2
-                || type == MType::FixedMassY;
-        };
-        if (fixed_marginal(from.type) && fixed_marginal(to.type)) {
-            double d = ConvertPhaseSpaceDensity(density, from,
-                PhaseSpaceMeasure::Q2(), topology, record);
-            return ConvertPhaseSpaceDensity(d, PhaseSpaceMeasure::Q2(),
-                to, topology, record);
-        }
-        auto fixed_joint = [](MType type) {
-            return type == MType::SolidAngleRest
-                || type == MType::Q2Phi
-                || type == MType::FixedMassYPhi;
-        };
-        if (fixed_joint(from.type) && fixed_joint(to.type)) {
-            double d = ConvertPhaseSpaceDensity(density, from,
-                PhaseSpaceMeasure::Q2Phi(), topology, record);
-            return ConvertPhaseSpaceDensity(d, PhaseSpaceMeasure::Q2Phi(),
-                to, topology, record);
-        }
-
-        if (from.type == MType::SolidAngleLab || to.type == MType::SolidAngleLab) {
-            ThrowUnconvertible(
-                "SolidAngleLab boost conversions are only implemented for "
-                "Decay2Body topology (the rest<->lab Jacobian is the "
-                "parent-rest-frame two-body boost; a topology-correct CM "
-                "boost for scattering is not implemented)",
-                from, to, topology);
-        }
-    }
-
-    // ---- Decay3Body / Scatter2to3: 3-body measure conversions ----
-    // Uses the measure's index fields to read the correct momenta.
-
-    if (topology == PhaseSpaceTopology::Decay3Body ||
-        topology == PhaseSpaceTopology::Scatter2to3) {
-
-        // Different Dalitz pair choices are related by a linear change among
-        // the three pair invariants, whose absolute Jacobian is one. Do not
-        // route this through the recursive two-body Jacobians below.
-        if (from.type == MType::DalitzPair &&
-            to.type == MType::DalitzPair) {
-            return density;
-        }
-
-        // For scattering, the parent mass in the Jacobian is the CM
-        // energy sqrt(s), not the beam particle mass.
-        double parent_mass = record.primary_mass;
-        if (topology == PhaseSpaceTopology::Scatter2to3) {
-            double E = record.primary_momentum[0];
-            double m_beam = record.primary_mass;
-            double m_target = record.target_mass;
-            double s = m_beam * m_beam + m_target * m_target + 2.0 * m_target * E;
-            if (s > 0) parent_mass = std::sqrt(s);
-        }
-
-        auto compute_s_pair = [&](PhaseSpaceMeasure const & m) -> double {
-            auto const & p1 = record.secondary_momenta[m.pair_first];
-            auto const & p2 = record.secondary_momenta[m.pair_second];
-            double E = p1[0] + p2[0];
-            double px = p1[1] + p2[1];
-            double py = p1[2] + p2[2];
-            double pz = p1[3] + p2[3];
-            return E*E - px*px - py*py - pz*pz;
-        };
-
-        // Same type, different indices:
-        // cross-factorization conversion through Dalitz.
-        if (from.type == to.type && from != to) {
-            // Step 1: convert from's Recursive2Body to Dalitz using from's indices
-            double s_pair_from = compute_s_pair(from);
-            if (s_pair_from < 0)
-                ThrowUnconvertible(
-                    "negative 'from' pair invariant mass",
-                    from, to, topology);
-            double dalitz_density = J::DivideByJacobian(density,
-                J::Recursive2BodyToDalitzAbsJacobian(parent_mass,
-                    record.secondary_masses[from.spectator],
-                    record.secondary_masses[from.pair_first],
-                    record.secondary_masses[from.pair_second], s_pair_from));
-
-            // Step 2: convert Dalitz to to's Recursive2Body using to's indices
-            double s_pair_to = compute_s_pair(to);
-            if (s_pair_to < 0)
-                ThrowUnconvertible(
-                    "negative 'to' pair invariant mass",
-                    from, to, topology);
-            return dalitz_density * J::Recursive2BodyToDalitzAbsJacobian(
-                parent_mass,
-                record.secondary_masses[to.spectator],
-                record.secondary_masses[to.pair_first],
-                record.secondary_masses[to.pair_second], s_pair_to);
-        }
-
-        // Recursive2Body <-> DalitzPair
-        if (from.type == MType::Recursive2Body && to.type == MType::DalitzPair) {
-            double s_pair = compute_s_pair(from);
-            if (s_pair < 0)
-                ThrowUnconvertible(
-                    "negative pair invariant mass",
-                    from, to, topology);
-            return J::DivideByJacobian(density,
-                J::Recursive2BodyToDalitzAbsJacobian(parent_mass,
-                    record.secondary_masses[from.spectator],
-                    record.secondary_masses[from.pair_first],
-                    record.secondary_masses[from.pair_second], s_pair));
-        }
-        if (from.type == MType::DalitzPair && to.type == MType::Recursive2Body) {
-            double s_pair = compute_s_pair(to);
-            if (s_pair < 0)
-                ThrowUnconvertible(
-                    "negative pair invariant mass",
-                    from, to, topology);
-            return density * J::Recursive2BodyToDalitzAbsJacobian(
-                parent_mass,
-                record.secondary_masses[to.spectator],
-                record.secondary_masses[to.pair_first],
-                record.secondary_masses[to.pair_second], s_pair);
-        }
-    }
-
-    ThrowUnconvertible(
-        "no conversion implemented for this measure pair and topology",
-        from, to, topology);
 }
 
 double ConvertPhaseSpaceDensity(
