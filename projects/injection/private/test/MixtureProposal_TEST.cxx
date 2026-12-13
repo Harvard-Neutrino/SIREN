@@ -116,7 +116,7 @@ InteractionRecord Make2BodyRecord(
 // SolidAngleLab and evaluates its density in lab-frame measure.
 class LabFrameIsotropicProposal : public siren::injection::FinalStateProposal {
 public:
-    LabFrameIsotropicProposal() : iso_(0) {}
+    LabFrameIsotropicProposal() = default;
 
     void Sample(
         std::shared_ptr<siren::utilities::SIREN_random> random,
@@ -197,8 +197,8 @@ private:
 std::vector<std::shared_ptr<siren::injection::FinalStateProposal>>
 TwoCompatibleProposals() {
     return {
-        std::make_shared<Isotropic2BodyProposal>(0),
-        std::make_shared<Isotropic2BodyProposal>(0),
+        std::make_shared<Isotropic2BodyProposal>(),
+        std::make_shared<Isotropic2BodyProposal>(),
     };
 }
 
@@ -327,7 +327,7 @@ TEST(MixtureProposalConventions, ScatteringLabAngleMixtureIsNotConvertible) {
 
 TEST(MixtureProposalCompat, UnspecifiedTopologyMismatchDetected) {
     EXPECT_THROW(
-        MixtureProposal({std::make_shared<Isotropic2BodyProposal>(0),
+        MixtureProposal({std::make_shared<Isotropic2BodyProposal>(),
                                 std::make_shared<CustomTestProposal>()}),
         siren::utilities::MeasureCompatibilityError);
 }
@@ -343,7 +343,7 @@ TEST(MixtureProposalCompat, NonConvertibleMeasuresThrow) {
 }
 
 TEST(MixtureProposalCompat, ConvertibleMixedMeasureSamplesWithoutThrowing) {
-    auto rest_proposal = std::make_shared<Isotropic2BodyProposal>(0);
+    auto rest_proposal = std::make_shared<Isotropic2BodyProposal>();
     auto lab_proposal = std::make_shared<LabFrameIsotropicProposal>();
     ASSERT_EQ(rest_proposal->Measure(), PhaseSpaceMeasure::SolidAngleRest());
     ASSERT_EQ(lab_proposal->Measure(), PhaseSpaceMeasure::SolidAngleLab());
@@ -381,7 +381,7 @@ TEST(CoreMixture, InvalidComponentCannotBeMaskedByPositivePeer) {
 
 TEST(AutoConversion, Decay2BodyRestPlusLabDensityAgreesWithPureRest) {
 
-    auto rest_proposal = std::make_shared<Isotropic2BodyProposal>(0);
+    auto rest_proposal = std::make_shared<Isotropic2BodyProposal>();
     auto lab_proposal = std::make_shared<LabFrameIsotropicProposal>();
 
     // Verify they report different measures
@@ -423,7 +423,7 @@ TEST(AutoConversion, Decay2BodyMixedWeightsClosure) {
     // compute the mixture density, compute the physical density
     // (1/(4*pi)), and verify the ratio is stable (constant).
 
-    auto rest_proposal = std::make_shared<Isotropic2BodyProposal>(0);
+    auto rest_proposal = std::make_shared<Isotropic2BodyProposal>();
     auto lab_proposal = std::make_shared<LabFrameIsotropicProposal>();
 
     MixtureProposal mc({rest_proposal, lab_proposal}, {0.1, 0.9});

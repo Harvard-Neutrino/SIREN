@@ -19,12 +19,11 @@
 namespace siren {
 namespace injection {
 
-// Uniform proposal with density 1/(4*pi) in rest-frame solid angle.
+// Uniform proposal with density 1/(4*pi) in rest-frame solid angle. The
+// density is the same whichever daughter's direction defines the angle.
 class Isotropic2BodyProposal : public FinalStateProposal {
 public:
-    // daughter_index: which secondary (0 or 1) in the record is
-    // the "daughter A" whose direction we track.
-    explicit Isotropic2BodyProposal(int daughter_index = 0);
+    Isotropic2BodyProposal() = default;
 
     void Sample(
         std::shared_ptr<siren::utilities::SIREN_random> random,
@@ -48,12 +47,9 @@ public:
 private:
     friend class cereal::access;
 
-    int daughter_index_;
-
     template<class Archive>
     void save(Archive & archive, std::uint32_t const version) const {
         if(version == 0) {
-            archive(::cereal::make_nvp("DaughterIndex", daughter_index_));
             archive(::cereal::virtual_base_class<FinalStateProposal>(this));
         } else {
             throw std::runtime_error(
@@ -64,7 +60,6 @@ private:
     template<class Archive>
     void load(Archive & archive, std::uint32_t const version) {
         if(version == 0) {
-            archive(::cereal::make_nvp("DaughterIndex", daughter_index_));
             archive(::cereal::virtual_base_class<FinalStateProposal>(this));
         } else {
             throw std::runtime_error(

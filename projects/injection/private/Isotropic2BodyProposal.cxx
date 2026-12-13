@@ -34,15 +34,6 @@ bool HasTwoBodyDecayPhaseSpace(double parent_mass,
 
 } // namespace
 
-Isotropic2BodyProposal::Isotropic2BodyProposal(int daughter_index)
-    : daughter_index_(daughter_index)
-{
-    if (daughter_index_ != 0 && daughter_index_ != 1) {
-        throw std::runtime_error(
-            "Isotropic2BodyProposal daughter_index must be 0 or 1");
-    }
-}
-
 void Isotropic2BodyProposal::Sample(
     std::shared_ptr<siren::utilities::SIREN_random> random,
     std::shared_ptr<siren::detector::DetectorModel const>,
@@ -52,8 +43,8 @@ void Isotropic2BodyProposal::Sample(
     detail::RequireOnShellParent(record);
 
     double M_parent = record.primary_mass;
-    double m_A = record.secondary_masses[daughter_index_];
-    double m_B = record.secondary_masses[1 - daughter_index_];
+    double m_A = record.secondary_masses[0];
+    double m_B = record.secondary_masses[1];
 
     if (!HasTwoBodyDecayPhaseSpace(M_parent, m_A, m_B)) {
         throw siren::utilities::InjectionFailure(
@@ -79,8 +70,8 @@ void Isotropic2BodyProposal::Sample(
         m_A, {px_rest, py_rest, pz_rest}).BoostToLab(parent);
     auto second = siren::math::FourMomentum::FromMass(
         m_B, {-px_rest, -py_rest, -pz_rest}).BoostToLab(parent);
-    record.SetSecondaryFourMomentum(daughter_index_, first);
-    record.SetSecondaryFourMomentum(1 - daughter_index_, second);
+    record.SetSecondaryFourMomentum(0, first);
+    record.SetSecondaryFourMomentum(1, second);
 }
 
 double Isotropic2BodyProposal::Density(
@@ -92,8 +83,8 @@ double Isotropic2BodyProposal::Density(
         return 0.0;
     }
     double M_parent = record.primary_mass;
-    double m_A = record.secondary_masses[daughter_index_];
-    double m_B = record.secondary_masses[1 - daughter_index_];
+    double m_A = record.secondary_masses[0];
+    double m_B = record.secondary_masses[1];
     if (!HasTwoBodyDecayPhaseSpace(M_parent, m_A, m_B)) {
         return 0.0;
     }

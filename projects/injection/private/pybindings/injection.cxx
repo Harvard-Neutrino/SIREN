@@ -144,7 +144,7 @@ PYBIND11_MODULE(injection,m) {
   class_<Isotropic2BodyProposal, std::shared_ptr<Isotropic2BodyProposal>, FinalStateProposal>(m, "Isotropic2BodyProposal",
       "Samples a two-body decay isotropically in the parent rest frame. "
       "Topology Decay2Body, measure SolidAngleRest.")
-    .def(init<int>(), arg("daughter_index") = 0)
+    .def(init<>())
     .def(pybind11::pickle(
         &(siren::serialization::pickle_save<Isotropic2BodyProposal>),
         &(siren::serialization::pickle_load<Isotropic2BodyProposal>)

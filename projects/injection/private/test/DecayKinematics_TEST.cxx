@@ -123,7 +123,7 @@ TEST(DecayKinematics, ForwardLabDensityUsesTheObservedMassiveBranch) {
 }
 
 TEST(KinematicInjectionFailure, IsotropicTwoBodyRejectsSubThresholdDecay) {
-    siren::injection::Isotropic2BodyProposal proposal(0);
+    siren::injection::Isotropic2BodyProposal proposal;
     InteractionRecord record = TwoBodyDecayRecord();
     record.primary_mass = 0.9;
     record.primary_momentum = {0.9, 0.0, 0.0, 0.0};
@@ -138,7 +138,7 @@ TEST(KinematicInjectionFailure, IsotropicTwoBodyRejectsSubThresholdDecay) {
 }
 
 TEST(KinematicInjectionFailure, IsotropicTwoBodyAcceptsExactThreshold) {
-    siren::injection::Isotropic2BodyProposal proposal(1);
+    siren::injection::Isotropic2BodyProposal proposal;
     InteractionRecord record = TwoBodyDecayRecord();
     record.primary_mass = 1.0;
     record.primary_momentum = {1.0, 0.0, 0.0, 0.0};

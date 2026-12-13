@@ -158,14 +158,14 @@ std::vector<std::pair<std::string, ProposalPtr>> MakeConcreteProposals() {
 
     auto inner_mixture = std::make_shared<MixtureProposal>(
         std::vector<ProposalPtr>{
-            std::make_shared<Isotropic2BodyProposal>(0),
-            std::make_shared<Isotropic2BodyProposal>(1)},
+            std::make_shared<Isotropic2BodyProposal>(),
+            std::make_shared<Isotropic2BodyProposal>()},
         std::vector<double>{0.4, 0.6});
 
     std::vector<std::pair<std::string, ProposalPtr>> proposals;
     proposals.emplace_back(
         "Isotropic2Body",
-        std::make_shared<Isotropic2BodyProposal>(1));
+        std::make_shared<Isotropic2BodyProposal>());
     proposals.emplace_back(
         "PhysicalDecay",
         std::make_shared<PhysicalDecayProposal>(
@@ -251,8 +251,8 @@ TEST(PhaseSpaceSerialization, TamperedConventionTopologyIsRejected) {
 TEST(PhaseSpaceSerialization, MixtureProposalStateRoundTrips) {
     auto mixture = std::make_shared<MixtureProposal>(
         std::vector<ProposalPtr>{
-            std::make_shared<Isotropic2BodyProposal>(0),
-            std::make_shared<Isotropic2BodyProposal>(1)},
+            std::make_shared<Isotropic2BodyProposal>(),
+            std::make_shared<Isotropic2BodyProposal>()},
         std::vector<double>{0.3, 0.7});
 
     auto json_loaded = RoundTripEqual<
@@ -274,7 +274,7 @@ TEST(PhaseSpaceSerialization, MixtureProposalStateRoundTrips) {
 
 TEST(PhaseSpaceSerialization, MixtureIsValidatedOnLoad) {
     using Loaded = std::shared_ptr<MixtureProposal>;
-    auto isotropic = std::make_shared<Isotropic2BodyProposal>(0);
+    auto isotropic = std::make_shared<Isotropic2BodyProposal>();
     auto mixture = std::make_shared<MixtureProposal>(
         std::vector<ProposalPtr>{isotropic, isotropic},
         std::vector<double>{0.3, 0.7});
@@ -309,13 +309,13 @@ TEST(PhaseSpaceSerialization, MixtureIsValidatedOnLoad) {
 TEST(PhaseSpaceSerialization, MixtureInsideMixtureIsRestored) {
     auto inner = std::make_shared<MixtureProposal>(
         std::vector<ProposalPtr>{
-            std::make_shared<Isotropic2BodyProposal>(0),
-            std::make_shared<Isotropic2BodyProposal>(1)},
+            std::make_shared<Isotropic2BodyProposal>(),
+            std::make_shared<Isotropic2BodyProposal>()},
         std::vector<double>{0.2, 0.8});
 
     auto outer = std::make_shared<MixtureProposal>(
         std::vector<ProposalPtr>{
-            inner, std::make_shared<Isotropic2BodyProposal>(0)},
+            inner, std::make_shared<Isotropic2BodyProposal>()},
         std::vector<double>{0.65, 0.35});
 
     auto loaded = RoundTripEqual<
