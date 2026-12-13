@@ -2,7 +2,7 @@
 #include "SIREN/injection/FinalStateProposal.h"
 #include "SIREN/injection/PhaseSpaceDensity.h"
 #include "SIREN/injection/Process.h"
-#include "InteractionSelection.h"
+#include "InteractionCandidates.h"
 
 #include <vector>
 

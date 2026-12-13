@@ -28,7 +28,7 @@
 #include "SIREN/geometry/Geometry.h"
 #include "SIREN/injection/Process.h"
 #include "SIREN/injection/FinalStateProbability.h"
-#include "InteractionSelection.h"
+#include "InteractionCandidates.h"
 #include "SIREN/math/Vector3D.h"
 #include "SIREN/utilities/Constants.h"
 #include "SIREN/utilities/Errors.h"

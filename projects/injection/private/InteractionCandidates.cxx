@@ -1,4 +1,4 @@
-#include "InteractionSelection.h"
+#include "InteractionCandidates.h"
 
 #include <set>
 #include <cmath>

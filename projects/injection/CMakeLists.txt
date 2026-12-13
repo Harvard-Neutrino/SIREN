@@ -3,7 +3,7 @@
 LIST (APPEND injection_SOURCES
     ${PROJECT_SOURCE_DIR}/projects/injection/private/Process.cxx
     ${PROJECT_SOURCE_DIR}/projects/injection/private/Injector.cxx
-    ${PROJECT_SOURCE_DIR}/projects/injection/private/InteractionSelection.cxx
+    ${PROJECT_SOURCE_DIR}/projects/injection/private/InteractionCandidates.cxx
     ${PROJECT_SOURCE_DIR}/projects/injection/private/FinalStateProbability.cxx
     ${PROJECT_SOURCE_DIR}/projects/injection/private/Weighter.cxx
     ${PROJECT_SOURCE_DIR}/projects/injection/private/PhaseSpaceDensity.cxx
@@ -49,12 +49,12 @@ if(NOT CIBUILDWHEEL AND NOT DEFINED SKBUILD)
     # pybind11 headers (header-only; no Python embedding required).
     target_link_libraries(UnitTest_Weighter pybind11::headers)
 endif()
-package_add_test(UnitTest_InteractionSelection ${PROJECT_SOURCE_DIR}/projects/injection/private/test/InteractionSelection_TEST.cxx)
+package_add_test(UnitTest_InteractionCandidates ${PROJECT_SOURCE_DIR}/projects/injection/private/test/InteractionCandidates_TEST.cxx)
 package_add_test(UnitTest_PhaseSpaceDensity ${PROJECT_SOURCE_DIR}/projects/injection/private/test/PhaseSpaceDensity_TEST.cxx)
 package_add_test(UnitTest_MixtureProposal ${PROJECT_SOURCE_DIR}/projects/injection/private/test/MixtureProposal_TEST.cxx)
 package_add_test(UnitTest_DecayKinematics ${PROJECT_SOURCE_DIR}/projects/injection/private/test/DecayKinematics_TEST.cxx)
 if(NOT CIBUILDWHEEL AND NOT DEFINED SKBUILD)
-    target_link_libraries(UnitTest_InteractionSelection pybind11::headers)
+    target_link_libraries(UnitTest_InteractionCandidates pybind11::headers)
     target_link_libraries(UnitTest_PhaseSpaceDensity pybind11::headers)
     target_link_libraries(UnitTest_MixtureProposal pybind11::headers)
     target_link_libraries(UnitTest_DecayKinematics pybind11::headers)
