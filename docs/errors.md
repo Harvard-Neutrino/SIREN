@@ -2,7 +2,7 @@
 
 Error messages end with a tag such as `[siren-docs: errors#configuration]`
 that names a section below. Examples are in
-[Final-state proposals](phase_space.md).
+[Final-state proposals](final_state_proposals.md).
 
 <a id="configuration"></a>
 ## Configuration errors

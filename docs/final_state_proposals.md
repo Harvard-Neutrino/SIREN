@@ -87,12 +87,63 @@ Measures with an explicit azimuth come first in that order. A mixture and the
 weighter both use this rule, and they raise `MeasureCompatibilityError` when
 no declared measure receives all the others.
 
+## Topologies and measures
+
+The topology names the kind of process: a decay into two, three or more
+daughters, or a scattering into two or three final particles. The measure
+names the coordinates in which a density is differential. Table 1 lists the
+measures. Here *s* is an invariant mass squared, Q² is the four-momentum
+transfer squared, *x* is Bjorken *x*, and *y* is the inelasticity.
+
+Table 1. Measures, their coordinates and the unit of a density in them.
+
+| Measure | Coordinates | Unit | Index fields |
+|---|---|---|---|
+| `SolidAngleRest` | daughter direction in the rest frame (centre-of-mass frame for scattering) | sr⁻¹ | none |
+| `CosThetaRest` | cos θ in the rest frame; uniform azimuth integrated | 1 | none |
+| `SolidAngleLab` | direction of one daughter in the laboratory frame | sr⁻¹ | `daughter` |
+| `Recursive2Body` | *s* of a pair, pair direction, daughter direction in the pair rest frame | GeV⁻² sr⁻² | `spectator`, `pair_first`, `pair_second` |
+| `DalitzPair` | *s* of the pair, *s* of spectator and first pair daughter, pair direction, azimuth in the pair | GeV⁻⁴ sr⁻¹ rad⁻¹ | `spectator`, `pair_first`, `pair_second` |
+| `Q2` | Q²; uniform azimuth integrated | GeV⁻² | none |
+| `Q2Phi` | Q², azimuth | GeV⁻² rad⁻¹ | none |
+| `FixedMassY` | *y* at a fixed final-state mass; uniform azimuth integrated | 1 | none |
+| `FixedMassYPhi` | *y* at a fixed final-state mass, azimuth | rad⁻¹ | none |
+| `BjorkenXY` | *x*, *y*; uniform azimuth integrated | 1 | none |
+| `BjorkenXYPhi` | *x*, *y*, azimuth | rad⁻¹ | none |
+| `Q2Y` | Q², *y*; uniform azimuth integrated | GeV⁻² | none |
+| `Q2YPhi` | Q², *y*, azimuth | GeV⁻² rad⁻¹ | none |
+| `Unspecified` | the model's own variables, not declared | not declared | none |
+
+The index fields give the daughters that a measure refers to. For a
+three-body state, `spectator` is the daughter outside the pair. A
+`Recursive2Body` or `DalitzPair` measure with one choice of pair converts to
+the same measure with another choice.
+
+Table 2 lists the conversions for each topology. Densities convert within one
+group of a row. A density that keeps the azimuth does not convert to a measure
+that integrates it, because that would need an integral.
+
+Table 2. Groups of measures that convert into each other.
+
+| Topology | Groups |
+|---|---|
+| `Decay2Body` | {`SolidAngleRest`, `CosThetaRest`, `SolidAngleLab`} |
+| `Decay3Body` | {`Recursive2Body`, `DalitzPair`}; {`SolidAngleRest`} |
+| `DecayNBody` | {`SolidAngleRest`} |
+| `Scatter2to2` | {`SolidAngleRest`, `Q2`, `Q2Phi`, `FixedMassY`, `FixedMassYPhi`}; {`BjorkenXY`, `BjorkenXYPhi`, `Q2Y`, `Q2YPhi`} |
+| `Scatter2to3` | {`Recursive2Body`, `DalitzPair`}; {`SolidAngleRest`} |
+| `Unspecified` | none |
+
+A density in `Unspecified`, or in a measure outside every group of its
+topology, does not convert. It combines only with densities in the same
+measure.
+
 Interaction models declare their measure for each signature through
 `MeasureForSignature()`. The default is `Unspecified`.
-Such a density mixes only with proposals of the same undeclared measure.
 `HNLDipoleDecay`, `ElectroweakDecay` and the two-body decays of `HNLDecay`
 declare `CosThetaRest`. The other built-in interactions do not declare a
 measure yet.
+
 
 ## Failed attempts and normalization
 
@@ -133,5 +184,28 @@ from `SIREN/injection/WeightingUtils.h` and takes the same arguments. In Python,
 `siren.injection.CrossSectionProbability` remains for one release and gives a
 deprecation warning.
 
-Momentum values and record conversions are described in
-[four-momentum and records](four_momentum.md).
+## Four-momentum values and records
+
+`SIREN/math/FourMomentum.h` provides `siren::math::FourMomentum`, a value type
+backed by rk. Components are `(E, px, py, pz)` in GeV, with metric `(+,-,-,-)`.
+
+```cpp
+#include "SIREN/dataclasses/InteractionRecord.h"
+#include "SIREN/math/FourMomentum.h"
+using siren::math::FourMomentum;
+
+auto recorded = record.PrimaryFourMomentum();
+auto parent = FourMomentum::FromMass(record.primary_mass, recorded.Momentum());
+auto daughter = FourMomentum::FromMass(daughter_mass, rest_momentum);
+record.SetSecondaryFourMomentum(0, daughter.BoostToLab(parent));
+```
+
+Use `FromMass(mass, three_momentum)` for a particle whose mass is known. Use
+`FromComponents(array)` for raw components, such as a spacelike transfer.
+Boosts need a known mass for both the particle and the frame, so build both
+with `FromMass`.
+
+`InteractionRecord` returns its momenta as four-vectors with
+`PrimaryFourMomentum()` and `SecondaryFourMomentum(i)`, and stores one with
+`SetSecondaryFourMomentum(i, momentum)`. The fields `primary_momentum` and
+`secondary_momenta` hold the same components as plain arrays.
