@@ -15,7 +15,7 @@
 namespace siren {
 namespace interactions {
 
-std::vector<double> TrivialCrossSection::SecondaryMasses(dataclasses::InteractionRecord const & record) const {
+std::vector<double> TrivialCrossSection::SecondaryMassesForRecord(dataclasses::InteractionRecord const & record) const {
     return {record.primary_mass, record.target_mass};
 }
 

@@ -30,7 +30,7 @@ double CrossSection::TotalCrossSectionAllFinalStates(siren::dataclasses::Interac
     return total_cross_section;
 }
 
-std::vector<double> CrossSection::SecondaryMasses(dataclasses::InteractionRecord const & record) const {
+std::vector<double> CrossSection::SecondaryMassesForRecord(dataclasses::InteractionRecord const & record) const {
     return SecondaryMasses(record.signature.secondary_types);
 }
 

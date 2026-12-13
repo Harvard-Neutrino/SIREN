@@ -267,7 +267,7 @@ void PrepareRecordForProposal(
     } else if (auto cross_section =
             std::dynamic_pointer_cast<siren::interactions::CrossSection>(
                 selected_interaction)) {
-        secondary_masses = cross_section->SecondaryMasses(record);
+        secondary_masses = cross_section->SecondaryMassesForRecord(record);
         secondary_helicities = cross_section->SecondaryHelicities(record);
     } else {
         ThrowUnknownInteraction();
