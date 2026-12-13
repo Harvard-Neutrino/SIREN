@@ -196,7 +196,7 @@ bool PrimaryBoundedVertexDistribution::equal(WeightableDistribution const & othe
     if(!x)
         return false;
     return max_length == x->max_length
-        && siren::geometry::SameOptionalGeometry(fiducial_volume, x->fiducial_volume);
+        && siren::geometry::GeometryEqual(fiducial_volume, x->fiducial_volume);
 }
 
 bool PrimaryBoundedVertexDistribution::less(WeightableDistribution const & other) const {
@@ -205,7 +205,7 @@ bool PrimaryBoundedVertexDistribution::less(WeightableDistribution const & other
         return false;
     if(max_length != x->max_length)
         return max_length < x->max_length;
-    return siren::geometry::OptionalGeometryLess(fiducial_volume, x->fiducial_volume);
+    return siren::geometry::GeometryLess(fiducial_volume, x->fiducial_volume);
 }
 
 } // namespace distributions

@@ -234,7 +234,7 @@ bool FixedTargetPositionDistribution::equal(WeightableDistribution const & other
     if(!x)
         return false;
     return cylinder == x->cylinder && max_length == x->max_length
-        && siren::geometry::SameOptionalGeometry(fiducial_volume, x->fiducial_volume);
+        && siren::geometry::GeometryEqual(fiducial_volume, x->fiducial_volume);
 }
 
 bool FixedTargetPositionDistribution::less(WeightableDistribution const & other) const {
@@ -245,7 +245,7 @@ bool FixedTargetPositionDistribution::less(WeightableDistribution const & other)
         return cylinder < x->cylinder;
     if(max_length != x->max_length)
         return max_length < x->max_length;
-    return siren::geometry::OptionalGeometryLess(fiducial_volume, x->fiducial_volume);
+    return siren::geometry::GeometryLess(fiducial_volume, x->fiducial_volume);
 }
 
 bool FixedTargetPositionDistribution::AreEquivalent(std::shared_ptr<siren::detector::DetectorModel const> detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> interactions, std::shared_ptr<WeightableDistribution const> distribution, std::shared_ptr<siren::detector::DetectorModel const> second_detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> second_interactions) const {
