@@ -95,9 +95,8 @@ void ProcessWeighter<ProcessType>::Initialize() {
             }
         }
     }
-    // The same distribution object in both processes, with equal interactions,
-    // has the same density on both sides and is left out of both products.
-    // Objects are compared by identity, not by equal().
+    // Objects are compared by identity, not by equal(); a distribution whose
+    // PhysicalDensityDiffers() is never left out.
     auto const & gen_interactions = inj_process->GetInteractions();
     auto const & phys_interactions = phys_process->GetInteractions();
     bool const same_interactions = gen_interactions && phys_interactions

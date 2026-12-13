@@ -131,8 +131,8 @@ std::optional<PhaseSpaceMeasure> CommonMeasure(
         return measures.front();
     }
 
-    // Within a group, measures with an explicit azimuth come first, since a
-    // density that keeps the azimuth cannot convert to one that integrates it.
+    // Order of preference among measures that every other measure in the list
+    // converts to. It fixes the result independently of the list order.
     static const MType preference[] = {
         MType::SolidAngleRest,
         MType::Recursive2Body,
@@ -353,10 +353,10 @@ double ConvertTwoBodyDecayDensity(
     }
 }
 
-// Scatter2to2 on a target at rest. Every measure here is a coordinate c of
-// the momentum transfer, with or without the azimuth. A density per dc is a
-// density per dQ^2 times |dQ^2/dc|. The azimuth is untouched, so `from` and
-// `to` are mapped to their partners that keep it.
+// Scatter2to2 on a target at rest. Each measure is converted through Q^2 (or
+// Q^2 and y): a density per dc is a density per dQ^2 times |dQ^2/dc|. The
+// azimuth is unchanged, so both measures are first mapped to their partners
+// with phi.
 double ConvertTwoToTwoDensity(
     double density,
     PhaseSpaceMeasure const & from,

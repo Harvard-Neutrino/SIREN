@@ -298,7 +298,8 @@ TEST(ConversionTable, EveryAllowedPairConverts) {
             }
         }
     }
-    // The diagonal alone gives 19 pairs for each of the six topologies.
+    // EveryMeasure has 17 entries, so the diagonal gives 6 * 17 pairs; the
+    // bound also needs off-diagonal conversions.
     EXPECT_GT(allowed_pairs, 6 * 19);
 }
 
@@ -654,8 +655,9 @@ TEST(ThreeBodyMeasureConversion, DalitzCrossFactorizationHasUnitJacobian) {
         return E * E - px * px - py * py - pz * pz;
     };
 
-    // A route through Recursive2Body, with each pair's own Jacobian, gives
-    // another number; the mixture must use the unit Jacobian instead.
+    // Dividing by one pair's Recursive2Body Jacobian and multiplying by the
+    // other's would give a different number; Dalitz measures of different
+    // pairs differ by a unit Jacobian.
     constexpr double alternate_density = 7.0;
     double recursive_density = alternate_density
         / J::Recursive2BodyToDalitzAbsJacobian(record.primary_mass,

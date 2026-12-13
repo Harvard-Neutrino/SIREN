@@ -103,8 +103,8 @@ PYBIND11_MODULE(injection,m) {
       R"pbdoc(
       A proposal that draws from proposal i with probability weights[i]. Its
       density at a final state x is g(x) = sum_i weights[i] g_i(x). Each proposal
-      must therefore support all points the others can draw. A mixture is itself
-      a proposal, so these may be nested.
+      must therefore return its density, possibly zero, at every point the
+      others can draw. A mixture is itself a proposal, so these may be nested.
       )pbdoc");
 
   mixture_proposal

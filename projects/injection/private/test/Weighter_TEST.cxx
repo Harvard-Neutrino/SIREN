@@ -365,7 +365,8 @@ TEST(WeighterGuards, CancelledDistributionsRetainSupportAndValidation) {
     }
 }
 
-// The weighter compares the processes once, when it is built.
+// A weighter refuses to weight once a process holds another interaction
+// collection than at construction.
 TEST(WeighterGuards, ChangedInteractionCollectionIsAConfigurationError) {
     auto fixture = BuildWeighterGuardFixture(1, 1.0, 2.0);
     EXPECT_DOUBLE_EQ(fixture.weighter->EventWeight(fixture.tree), 0.5);

@@ -75,8 +75,9 @@ struct TwoBodyLabSolution {
 // cos_theta_lab to the parent direction. This inverts the boost
 //   p_lab cos(theta_lab) = gamma (p_rest cos(theta_rest) + beta E_rest)
 //   p_lab sin(theta_lab) = p_rest sin(theta_rest).
-// A massive daughter that is slower than the parent in the rest frame has two
-// solutions inside the critical angle and none outside. Otherwise there is one.
+// If the daughter's rest-frame speed p_rest / E_rest is below the parent speed
+// beta, there are two solutions inside the critical angle and none outside;
+// otherwise there is one.
 // Each solution carries
 //   |dOmega_lab / dOmega_rest| = gamma p_rest |p_lab - beta E_lab cos(theta_lab)| / p_lab^2.
 //

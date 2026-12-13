@@ -37,8 +37,9 @@ public:
     PhysicalDecayProposal(
         std::shared_ptr<siren::interactions::Decay> decay,
         siren::dataclasses::InteractionSignature const & signature);
-    // Takes the convention of the model's density from `convention`, for a
-    // model that does not declare one. Its topology must match the signature.
+    // Uses `convention` in place of the model's declared convention, e.g. for
+    // a model that declares Unspecified. Throws ConfigurationError if its
+    // topology differs from the signature's or its measure is Unspecified.
     PhysicalDecayProposal(
         std::shared_ptr<siren::interactions::Decay> decay,
         siren::dataclasses::InteractionSignature const & signature,

@@ -130,7 +130,7 @@ TEST(TwoBodyKinematics, MassiveCancellationAndFold) {
     EXPECT_NEAR(back[0].p_lab, expected, 1e-13*expected);
     EXPECT_NEAR(back[0].cos_theta_rest, -1., 1e-13);
 
-    // Just inside the fold both roots must survive, with opposite rest-angle branches.
+    // At theta_lab = 0 both branches exist, with cos_theta_rest = +1 and -1.
     constexpr double mass = .25;
     double energy = std::hypot(p,mass);
     auto forward = SolveLabAngle(beta, gamma, p, energy, mass, 1.);

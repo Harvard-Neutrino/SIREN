@@ -193,8 +193,10 @@ private:
     void RecordVertexDiagnostics(unsigned int idx,
         std::shared_ptr<siren::dataclasses::InteractionTreeDatum> const & datum,
         VertexWeightFactors & factors, bool evaluate_densities = true) const;
-    // Evaluates the physical factors only where the injector can produce the
-    // vertex.
+    // Returns the physical factors of injector idx at one vertex, using that
+    // injector's bounds; the generation density is left for the caller. Throws
+    // ConfigurationError if the injector has no secondary weighter for the
+    // vertex particle.
     VertexWeightFactors ComputeVertexFactors(unsigned int idx,
         std::shared_ptr<siren::dataclasses::InteractionTreeDatum> const & datum,
         bool with_diagnostics = false) const;

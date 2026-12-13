@@ -31,13 +31,14 @@ bool IsPhaseSpaceMeasureType(int value);
 
 // The coordinates in which a phase-space density is differential.
 struct PhaseSpaceMeasure {
-    // A density is differential in every coordinate of its measure.
-    // Recursive2Body and DalitzPair cover all five coordinates of
-    // P -> A + B + C, so an isotropic model includes 1/(4*pi) per solid angle.
-    // CosThetaRest, Q2, FixedMassY, BjorkenXY and Q2Y omit an azimuth phi that
-    // is declared uniform, p(x, phi) = p(x) / (2*pi); conversion to them from a
-    // measure that keeps phi is refused. A model whose azimuth is not uniform
-    // declares Unspecified.
+    // A density is differential in every coordinate of its measure. "Rest" is
+    // the parent rest frame for a decay and the centre-of-mass frame for
+    // scattering. Recursive2Body and DalitzPair cover all five coordinates of
+    // P -> A + B + C, so an isotropic model includes 1/(4 pi) for each solid
+    // angle and 1/(2 pi) for phi_sub. CosThetaRest, Q2, FixedMassY, BjorkenXY
+    // and Q2Y omit an azimuth phi that is declared uniform,
+    // p(x, phi) = p(x) / (2 pi); a density that keeps phi is not converted to
+    // them. A model whose azimuth is not uniform declares Unspecified.
     enum class Type {
         SolidAngleRest,   // dOmega_rest
         CosThetaRest,     // dcos(theta_rest), uniform azimuth integrated out

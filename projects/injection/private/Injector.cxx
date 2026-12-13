@@ -200,7 +200,8 @@ std::shared_ptr<siren::interactions::Interaction> Injector::SelectCandidate(
         throw(siren::utilities::InjectionFailure("No particle interaction!"));
     }
 
-    // Sum of the candidates' interaction densities [1/cm].
+    // Sum of the candidates' interaction densities [1/cm; no unit for a parent
+    // at rest].
     double total_interaction_density = 0.0;
     bool no_target_material = false;
     std::vector<detail::InteractionCandidate> candidates =

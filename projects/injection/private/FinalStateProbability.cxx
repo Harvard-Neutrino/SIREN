@@ -55,7 +55,7 @@ double FinalStateFactor(
     FinalStateProposal const * proposal,
     PhaseSpaceConvention const & convention)
 {
-    double total = 0.0;       // interaction density of all candidates [1/cm]
+    double total = 0.0;       // interaction density of all candidates [1/cm; no unit at rest]
     double matching = 0.0;    // of the candidates with the record's signature
     double weighted = 0.0;    // sum of interaction density * model density
     for (auto const & candidate : detail::EnumerateInteractionCandidates(
