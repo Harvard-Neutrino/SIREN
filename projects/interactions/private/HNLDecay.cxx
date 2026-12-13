@@ -13,6 +13,7 @@
 #include "SIREN/dataclasses/Particle.h"
 #include "SIREN/dataclasses/ParticleMasses.h"
 
+#include "SIREN/math/TwoBodyKinematics.h"
 #include "SIREN/math/Vector3D.h"
 
 #include "SIREN/utilities/Errors.h"
@@ -28,10 +29,6 @@
 // HELPER FUNCTIONS
 ///////////////////
 
-double lambda(double a, double b, double c){
-  return a*a + b*b + c*c - 2*a*b - 2*a*c - 2*b*c;
-}
-
 // Functions to get three body decay widths
 // Follows 1905.00284v2
 
@@ -39,14 +36,14 @@ double integrand1(double s, void * params) {
   double x = ((double*)params)[0];
   double y = ((double*)params)[1];
   double z = ((double*)params)[2];
-  return 12 * (1./s) * (s - x - y) * (1 + z - s) * sqrt(lambda(s,x,y)*lambda(1,s,z));
+  return 12 * (1./s) * (s - x - y) * (1 + z - s) * sqrt(siren::math::Kallen(s,x,y)*siren::math::Kallen(1,s,z));
 }
 
 double integrand2(double s, void * params) {
   double x = ((double*)params)[0];
   double y = ((double*)params)[1];
   double z = ((double*)params)[2];
-  return 24 * sqrt(y*z) * (1./s) * (1 + x - s) * sqrt(lambda(s,y,z)*lambda(1,s,x));
+  return 24 * sqrt(y*z) * (1./s) * (1 + x - s) * sqrt(siren::math::Kallen(s,y,z)*siren::math::Kallen(1,s,x));
 }
 
 double I1(double x, double y, double z) {
@@ -101,8 +98,8 @@ double integrand(double x, void * params){
   double xu = ((double*)params)[0];
   double xd = ((double*)params)[1];
   double xl = ((double*)params)[2];
-  //return (x - xl*xl - xd*xd) * (1 + xu*xu - x) * sqrt(lambda(x,xl*xl,xd*xd)*lambda(1,x,xu*xu));
-  return 12 * 1./x * (x - xl*xl - xd*xd) * (1 + xu*xu - x) * sqrt(lambda(x,xl*xl,xd*xd)*lambda(1,x,xu*xu));
+  //return (x - xl*xl - xd*xd) * (1 + xu*xu - x) * sqrt(siren::math::Kallen(x,xl*xl,xd*xd)*siren::math::Kallen(1,x,xu*xu));
+  return 12 * 1./x * (x - xl*xl - xd*xd) * (1 + xu*xu - x) * sqrt(siren::math::Kallen(x,xl*xl,xd*xd)*siren::math::Kallen(1,x,xu*xu));
 }
 
 double I(double xu, double xd, double xl) {
@@ -525,7 +522,7 @@ double HNLDecay::TotalDecayWidth(dataclasses::InteractionRecord const & record) 
       }
       else if(pseudoscalar && charged) {
         constant = pow(f,2) * pow(siren::utilities::Constants::FermiConstant,2) / (16 * siren::utilities::Constants::pi);
-        width = constant * pow(hnl_mass,3) * pow(mixing_element,2) * pow(Vqq,2) * sqrt(lambda(1,pow(x_meson,2),pow(x_alpha,2))) * (1 - pow(x_meson,2) - pow(x_alpha,2)*(2 + pow(x_meson,2) - pow(x_alpha,2)));
+        width = constant * pow(hnl_mass,3) * pow(mixing_element,2) * pow(Vqq,2) * sqrt(siren::math::Kallen(1,pow(x_meson,2),pow(x_alpha,2))) * (1 - pow(x_meson,2) - pow(x_alpha,2)*(2 + pow(x_meson,2) - pow(x_alpha,2)));
       }
       else if(!pseudoscalar && !charged) {
         constant = pow(f,2) * pow(gV,2) * pow(siren::utilities::Constants::FermiConstant,2) / (32 * siren::utilities::Constants::pi);
@@ -533,7 +530,7 @@ double HNLDecay::TotalDecayWidth(dataclasses::InteractionRecord const & record) 
       }
       else if(!pseudoscalar && charged) {
         constant = pow(f,2) * pow(siren::utilities::Constants::FermiConstant,2) / (16 * siren::utilities::Constants::pi);
-        width = constant * pow(hnl_mass,3) / pow(m_meson,2) * pow(mixing_element,2) * pow(Vqq,2) * sqrt(lambda(1,pow(x_meson,2),pow(x_alpha,2))) * ((1 - pow(x_meson,2))*(1+2*pow(x_meson,2)) + pow(x_alpha,2)*(pow(x_meson,2) + pow(x_alpha,2) - 2));
+        width = constant * pow(hnl_mass,3) / pow(m_meson,2) * pow(mixing_element,2) * pow(Vqq,2) * sqrt(siren::math::Kallen(1,pow(x_meson,2),pow(x_alpha,2))) * ((1 - pow(x_meson,2))*(1+2*pow(x_meson,2)) + pow(x_alpha,2)*(pow(x_meson,2) + pow(x_alpha,2) - 2));
       }
       else {
         throw std::runtime_error("Could not find total decay width");
@@ -1191,7 +1188,7 @@ double HNLDecay::ThreeBodyDifferentialDecayWidth(dataclasses::InteractionRecord 
   double x3 = m_alpha/hnl_mass;
   double x4 = m_beta/hnl_mass;
   double A0sq = C1*(s2 - x3*x3) * (1 + x4*x4 - s2) + C2*(s1 - x4*x4)*(1 + x3*x3 - s1) + 2*C3*x3*x4*(s1 + s2 - x3*x3 - x4*x4);
-  double A1sq = (C4*(s2-x3*x3) - 2*C6*x3*x4)*sqrt(lambda(1,s2,x4*x4))*CosTheta4 + (C5*(s1-x4*x4) - 2*C6*x3*x4)*sqrt(lambda(1,s1,x3*x3))*CosTheta3;
+  double A1sq = (C4*(s2-x3*x3) - 2*C6*x3*x4)*sqrt(siren::math::Kallen(1,s2,x4*x4))*CosTheta4 + (C5*(s1-x4*x4) - 2*C6*x3*x4)*sqrt(siren::math::Kallen(1,s1,x3*x3))*CosTheta3;
   double prefactor = pow(siren::utilities::Constants::FermiConstant,2)*pow(hnl_mass,5) / (128*pow(siren::utilities::Constants::pi,5));
   double GammaPlus = prefactor*(A0sq+A1sq);
   double GammaMinus = prefactor*(A0sq-A1sq);

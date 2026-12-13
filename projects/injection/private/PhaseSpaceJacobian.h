@@ -68,19 +68,14 @@ inline double Recursive2BodyToDalitzAbsJacobian(
 {
     if (pair_mass_squared <= 0.0) return 0.0;
     double pair_mass = std::sqrt(pair_mass_squared);
-
-    double lambda_parent = siren::math::Kallen(
-        parent_mass * parent_mass,
-        spectator_mass * spectator_mass,
-        pair_mass_squared);
-    double lambda_pair = siren::math::Kallen(
-        pair_mass_squared,
-        first_mass * first_mass,
-        second_mass * second_mass);
-    if (lambda_parent <= 0.0 || lambda_pair <= 0.0) return 0.0;
-
-    double p_spectator_in_pair_frame = std::sqrt(lambda_parent) / (2.0 * pair_mass);
-    double p_first_in_pair_frame = std::sqrt(lambda_pair) / (2.0 * pair_mass);
+    // The spectator's momentum in the pair rest frame is its momentum in the
+    // parent rest frame scaled by M / m_pair.
+    double p_spectator_in_pair_frame =
+        siren::math::TwoBodyRestMomentumFromS(
+            parent_mass * parent_mass, spectator_mass, pair_mass)
+        * parent_mass / pair_mass;
+    double p_first_in_pair_frame = siren::math::TwoBodyRestMomentumFromS(
+        pair_mass_squared, first_mass, second_mass);
     return 2.0 * p_spectator_in_pair_frame * p_first_in_pair_frame;
 }
 
