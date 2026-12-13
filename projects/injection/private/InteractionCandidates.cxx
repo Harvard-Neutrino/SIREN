@@ -22,7 +22,8 @@ namespace detail {
 std::vector<InteractionCandidate> EnumerateInteractionCandidates(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
-    siren::dataclasses::InteractionRecord const & record)
+    siren::dataclasses::InteractionRecord const & record,
+    bool * no_target_material)
 {
     if (!interactions) {
         throw siren::utilities::ConfigurationError(
@@ -70,6 +71,7 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
 
     std::vector<InteractionCandidate> candidates;
     siren::dataclasses::InteractionRecord candidate_record = record;
+    bool has_material_or_decay = false;
 
     // Cross sections come first, then decays. Each entry carries its own
     // probability, so the order only fixes where each candidate's interval
@@ -87,6 +89,7 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
                      record.signature.primary_type, target)) {
                 candidate_record.signature = signature;
                 candidate_record.target_mass = target_mass;
+                has_material_or_decay = has_material_or_decay || target_density > 0.0;
                 candidates.push_back(InteractionCandidate{
                     signature,
                     target_mass,
@@ -108,6 +111,7 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
                  decay->GetPossibleSignaturesFromParent(
                      record.signature.primary_type)) {
                 candidate_record.signature = signature;
+                has_material_or_decay = true;
                 candidates.push_back(InteractionCandidate{
                     signature,
                     0.0,  // a decay has no target
@@ -135,6 +139,7 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
     }
     candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
         [](InteractionCandidate const & c) { return c.interaction_density == 0.0; }), candidates.end());
+    if (no_target_material) *no_target_material = !has_material_or_decay;
     return candidates;
 }
 

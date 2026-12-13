@@ -41,6 +41,9 @@ struct InteractionCandidate {
 // at its vertex.
 // Cross sections come first, then decays; the injector's draw depends on
 // this order.
+// If no_target_material is given, it is set to true when no candidate is a
+// decay and every candidate's target has zero number density at the vertex.
+// Then the primary has nothing to interact with there, whatever its energy.
 //
 // The sum of the candidates' densities must agree with the total interaction
 // density that ProcessWeighter::BuildTransportInputs (Weighter.tcc) passes to
@@ -49,7 +52,8 @@ struct InteractionCandidate {
 std::vector<InteractionCandidate> EnumerateInteractionCandidates(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
-    siren::dataclasses::InteractionRecord const & record);
+    siren::dataclasses::InteractionRecord const & record,
+    bool * no_target_material = nullptr);
 
 } // namespace detail
 } // namespace injection

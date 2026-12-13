@@ -514,6 +514,40 @@ TEST(ConcreteInteractionSelection, SameSignatureCrossSectionsKeepRateProbability
     }
 }
 
+// With no target material at the vertex the attempt fails as NoTargetsOnPath;
+// with material but zero cross sections it fails as KinematicallyForbidden.
+TEST(ConcreteInteractionSelection, FailureReasonSeparatesMissingMaterialFromZeroRate) {
+    auto failure_reason = [&](double rate, double mass_density) {
+        auto detector = std::make_shared<siren::detector::DetectorModel>();
+        detector->ClearSectors();
+        siren::detector::DetectorSector world;
+        world.name = "world";
+        world.material_id = 0;
+        world.level = 0;
+        world.geo = siren::geometry::Sphere(100.0, 0.0).create();
+        world.density = siren::detector::ConstantDensityDistribution(mass_density).create();
+        detector->AddSector(world);
+        auto interactions =
+            std::make_shared<siren::interactions::InteractionCollection>(
+                siren::dataclasses::ParticleType::NuMu,
+                std::vector<std::shared_ptr<siren::interactions::CrossSection>>{
+                    std::make_shared<TaggedCrossSection>(1, rate, 2.0)});
+        auto random = std::make_shared<siren::utilities::SIREN_random>(1);
+        siren::injection::Injector injector(
+            1, detector, SelectionProcess(interactions), random);
+        InteractionRecord record = SelectionRecord();
+        try {
+            injector.SelectCandidate(record, interactions);
+        } catch (siren::utilities::InjectionFailure const & e) {
+            return e.reason();
+        }
+        ADD_FAILURE() << "expected an InjectionFailure";
+        return siren::utilities::FailureReason::Unspecified;
+    };
+    EXPECT_EQ(failure_reason(1.0, 0.0), siren::utilities::FailureReason::NoTargetsOnPath);
+    EXPECT_EQ(failure_reason(0.0, 1.0), siren::utilities::FailureReason::KinematicallyForbidden);
+}
+
 std::pair<int, int> GenerateTaggedDecayCounts(bool use_proposal) {
     constexpr int sample_count = 240;
     auto detector = SelectionDetector();

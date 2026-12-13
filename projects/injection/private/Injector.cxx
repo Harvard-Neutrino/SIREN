@@ -202,9 +202,10 @@ std::shared_ptr<siren::interactions::Interaction> Injector::SelectCandidate(
 
     // Sum of the candidates' interaction densities [1/cm].
     double total_interaction_density = 0.0;
+    bool no_target_material = false;
     std::vector<detail::InteractionCandidate> candidates =
         detail::EnumerateInteractionCandidates(
-            detector_model, interactions, record);
+            detector_model, interactions, record, &no_target_material);
     std::vector<double> cumulative_interaction_density;
     cumulative_interaction_density.reserve(candidates.size());
     for (detail::InteractionCandidate const & candidate : candidates) {
@@ -214,6 +215,10 @@ std::shared_ptr<siren::interactions::Interaction> Injector::SelectCandidate(
 
     if (!std::isfinite(total_interaction_density))
         throw siren::utilities::ConfigurationError("Total interaction density is not finite");
+    if(total_interaction_density == 0 && no_target_material)
+        throw(siren::utilities::InjectionFailure(
+            siren::utilities::FailureReason::NoTargetsOnPath,
+            "No target material for this primary at the vertex!"));
     if(total_interaction_density == 0)
         throw(siren::utilities::InjectionFailure(
             siren::utilities::FailureReason::KinematicallyForbidden,
