@@ -68,7 +68,9 @@ double SignatureAndFinalStateProbability(
 
 // Returns the interaction density of the candidates with the record's
 // signature over that of all candidates at the vertex; zero if the latter is
-// zero.
+// zero. With a declared parent width it is multiplied by the fraction of the
+// parent's interaction density that the models describe, as in
+// SignatureAndFinalStateProbability.
 double SignatureProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,

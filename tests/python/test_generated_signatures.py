@@ -70,6 +70,9 @@ def test_generated_signature_keeps_parent_lifetime_and_branch(energy, width, mix
         record = event.tree[0].record
         assert record.signature == signature
         assert collection.TotalDecayWidthAllFinalStates(record) == width
+        assert inj.SignatureProbability(
+            generator.GetDetectorModel(), collection, record
+        ) == pytest.approx(0.2, rel=2e-12, abs=0)
         assert weighter.EventWeight(event) == pytest.approx(0.2 / 32, rel=2e-12, abs=0)
         assert weighter.EventWeightWithBreakdown(event).total == weighter.EventWeight(
             event

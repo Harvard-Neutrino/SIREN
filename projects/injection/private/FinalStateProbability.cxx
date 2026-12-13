@@ -140,14 +140,19 @@ double SignatureProbability(
 {
     double total = 0.0;
     double matching = 0.0;
-    for (auto const & candidate : detail::EnumerateInteractionCandidates(
-             detector_model, interactions, record)) {
+    std::vector<detail::InteractionCandidate> candidates =
+        detail::EnumerateInteractionCandidates(detector_model, interactions, record);
+    for (auto const & candidate : candidates) {
         total += candidate.interaction_density;
         if (candidate.signature == record.signature)
             matching += candidate.interaction_density;
     }
     if (total == 0) return 0.0;
-    return matching / total;
+    double branch_fraction = 1.0;
+    double parent_width = interactions->ParentDecayWidth(record);
+    if (parent_width > 0.0)
+        branch_fraction = ModeledBranchFraction(interactions, record, parent_width, candidates, total);
+    return branch_fraction * matching / total;
 }
 
 double SignatureAndFinalStateProbability(
