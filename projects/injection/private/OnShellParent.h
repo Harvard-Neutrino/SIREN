@@ -3,6 +3,7 @@
 #define SIREN_Injection_OnShellParent_H
 
 #include <cmath>
+#include <sstream>
 
 #include "SIREN/dataclasses/InteractionRecord.h"
 #include "SIREN/math/FourMomentum.h"
@@ -37,10 +38,11 @@ inline siren::math::FourMomentum OnShellParent(siren::dataclasses::InteractionRe
 
 inline void RequireOnShellParent(siren::dataclasses::InteractionRecord const & record) {
     if (!OnShellParentValid(record)) {
+        std::ostringstream message;
+        message << "Decay parent needs a positive mass and an energy within a relative "
+                << kOnShellEnergyTolerance << " of its mass shell";
         throw siren::utilities::InjectionFailure(
-            siren::utilities::FailureReason::KinematicallyForbidden,
-            "Decay parent needs a positive mass and an energy within a relative "
-            "2e-5 of its mass shell");
+            siren::utilities::FailureReason::KinematicallyForbidden, message.str());
     }
 }
 
