@@ -224,6 +224,18 @@ enum Geometry_Type : int { SPHERE, BOX, CYLINDER, EXTRPOLY, TRIANGULARMESH, CONE
 
 inline const std::array<std::string, 17>  Geometry_Name = { "sphere", "box", "cylinder", "extrpoly", "triangularmesh", "cone", "trd", "polycone", "polyhedra", "boolean", "torus", "eltube", "cuttube", "trap", "ellipsoid", "para", "genericpolycone"};
 
+// Comparison of optional volumes, such as a fiducial volume that may be
+// absent (null). Two volumes are equal if both are absent or both are present
+// and equal. In the order, an absent volume comes first.
+inline bool SameOptionalGeometry(std::shared_ptr<Geometry const> const & a, std::shared_ptr<Geometry const> const & b) {
+    return (!a && !b) || (a && b && *a == *b);
+}
+inline bool OptionalGeometryLess(std::shared_ptr<Geometry const> const & a, std::shared_ptr<Geometry const> const & b) {
+    if(bool(a) != bool(b))
+        return bool(a) < bool(b);
+    return a && *a < *b;
+}
+
 } // namespace geometry
 } // namespace siren
 

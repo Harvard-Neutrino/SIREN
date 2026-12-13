@@ -310,6 +310,21 @@ void Path::ClipToOuterBounds() {
     }
 }
 
+bool Path::ClipToVolume(geometry::Geometry const & volume, DetectorPosition const & start,
+        DetectorDirection const & direction, double max_length) {
+    std::vector<geometry::Geometry::Intersection> crossings = volume.Intersections(start.get(), direction.get());
+    bool crosses = !crossings.empty()
+            && crossings.front().distance < max_length
+            && crossings.back().distance > 0;
+    if(!crosses)
+        return false;
+    math::Vector3D end = start.get() + max_length * direction.get();
+    math::Vector3D first = (crossings.front().distance > 0) ? crossings.front().position : start.get();
+    math::Vector3D last = (crossings.back().distance < max_length) ? crossings.back().position : end;
+    SetPoints(DetectorPosition(first), DetectorPosition(last));
+    return true;
+}
+
 void Path::Flip() {
     std::swap(first_point_, last_point_);
     std::swap(first_point_det_, last_point_det_);

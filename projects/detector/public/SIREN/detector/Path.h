@@ -106,6 +106,14 @@ public:
     void EnsureIntersections();
 
     void ClipToOuterBounds();
+    // Restrict the path to the part of a ray that lies inside `volume`. The
+    // ray starts at `start` and runs a distance `max_length` along the unit
+    // vector `direction`, in detector coordinates. Returns false, leaving the
+    // path unchanged, if the ray does not cross the volume within that
+    // distance. A ray that starts inside the volume keeps its start, and one
+    // that ends inside keeps its end.
+    bool ClipToVolume(geometry::Geometry const & volume, DetectorPosition const & start,
+            DetectorDirection const & direction, double max_length);
 
     void Flip();
 
