@@ -75,6 +75,9 @@ public:
 
     virtual std::string Name() const = 0;
 
+    // The topology and the measure of a proposal are fixed once it is
+    // constructed: a mixture and the weighter read them once.
+
     // Structural shape of the final state.
     virtual PhaseSpaceTopology Topology() const = 0;
 

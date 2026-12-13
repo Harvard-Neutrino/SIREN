@@ -50,7 +50,7 @@ MixtureProposal::MixtureProposal(
     : proposals_(std::move(proposals))
 {
     SetWeights(std::move(weights));
-    RequireCompatibleConvention();
+    FindConvention();
 }
 
 void MixtureProposal::SetWeights(std::vector<double> weights) {
@@ -79,85 +79,19 @@ void MixtureProposal::ValidateArchivedWeights() const {
     }
 }
 
-MixtureProposal::ConventionEvaluation
-MixtureProposal::EvaluateConventions() const {
-    if (proposals_.empty()) {
-        throw siren::utilities::ConfigurationError("MixtureProposal has no proposals");
-    }
-    // Read the conventions once per call. A model behind a proposal may
-    // change, and one sample or density must use one set of conventions.
-    ConventionEvaluation result;
-    result.measures.reserve(proposals_.size());
-    for (std::size_t i = 0; i < proposals_.size(); ++i) {
-        auto const * proposal = proposals_[i].get();
-        if (!proposal) {
+void MixtureProposal::FindConvention() {
+    std::vector<PhaseSpaceConvention> conventions;
+    for (auto const & proposal : proposals_) {
+        if (!proposal)
             throw siren::utilities::ConfigurationError("Null final-state proposal");
-        }
-        PhaseSpaceConvention convention = proposal->Convention();
-        result.measures.push_back(convention.measure);
-        if (i == 0) {
-            result.common = convention;
-        } else if (convention.topology != result.common.topology) {
-            std::ostringstream message;
-            message << "Topology mismatch: proposal 0 (" << proposals_[0]->Name()
-                    << ") is " << PhaseSpaceTopologyName(result.common.topology)
-                    << " but proposal " << i << " (" << proposal->Name()
-                    << ") is " << PhaseSpaceTopologyName(convention.topology)
-                    << " [siren-docs: errors#measure-compat]";
-            result.diagnostics.push_back(
-                {MeasureDiagnostic::Severity::Fatal, message.str()});
-        }
+        conventions.push_back(proposal->Convention());
     }
-    // A measure comparison is meaningful only when topologies agree.
-    if (!result.diagnostics.empty()) return result;
-
-    auto const & measures = result.measures;
-    auto common_measure = CommonMeasure(result.common.topology, measures);
-    if (!common_measure) {
-        std::ostringstream message;
-        message << "Measure incompatibility: no measure of the proposals "
-                << "receives all the others within "
-                << PhaseSpaceTopologyName(result.common.topology)
-                << " topology (";
-        for (std::size_t i = 0; i < proposals_.size(); ++i) {
-            if (i > 0) message << ", ";
-            message << "proposal " << i << " (" << proposals_[i]->Name()
-                    << ") uses " << PhaseSpaceMeasureName(measures[i]);
-        }
-        message << ") [siren-docs: errors#measure-compat]";
-        result.diagnostics.push_back(
-            {MeasureDiagnostic::Severity::Fatal, message.str()});
-        return result;
-    }
-    result.common.measure = *common_measure;
-
-    for (std::size_t i = 0; i < proposals_.size(); ++i) {
-        if (measures[i] == result.common.measure) continue;
-        std::ostringstream message;
-        message << "Proposal " << i << " (" << proposals_[i]->Name()
-                << ") uses " << PhaseSpaceMeasureName(measures[i])
-                << "; will auto-convert to "
-                << PhaseSpaceMeasureName(result.common.measure);
-        result.diagnostics.push_back(
-            {MeasureDiagnostic::Severity::Info, message.str()});
-    }
-    return result;
-}
-
-MixtureProposal::ConventionEvaluation
-MixtureProposal::RequireCompatibleConvention() const {
-    auto result = EvaluateConventions();
-    std::string errors;
-    for (auto const & diagnostic : result.diagnostics) {
-        if (diagnostic.severity == MeasureDiagnostic::Severity::Fatal) {
-            errors += "\n  - " + diagnostic.message;
-        }
-    }
-    if (!errors.empty()) {
+    try {
+        convention_ = CommonConvention(conventions);
+    } catch (siren::utilities::MeasureCompatibilityError const & e) {
         throw siren::utilities::MeasureCompatibilityError(
-            "MixtureProposal: incompatible proposals:" + errors);
+            std::string("MixtureProposal: incompatible proposals: ") + e.what());
     }
-    return result;
 }
 
 void MixtureProposal::Sample(
@@ -165,8 +99,6 @@ void MixtureProposal::Sample(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     siren::dataclasses::InteractionRecord & record) const
 {
-    RequireCompatibleConvention();
-
     double r = random->Uniform(0, 1);
     double cumulative = 0.0;
     int selected = static_cast<int>(proposals_.size()) - 1;
@@ -184,7 +116,6 @@ void MixtureProposal::Sample(
 double MixtureProposal::ComputeDensity(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     siren::dataclasses::InteractionRecord const & record,
-    ConventionEvaluation const & conventions,
     std::vector<double> * weighted) const
 {
     if (weighted) weighted->reserve(proposals_.size());
@@ -196,8 +127,8 @@ double MixtureProposal::ComputeDensity(
                 "Final-state proposal density must be finite and nonnegative");
         }
         d = ConvertPhaseSpaceDensity(
-            d, conventions.measures[i], conventions.common.measure,
-            conventions.common.topology, record);
+            d, proposals_[i]->Measure(), convention_.measure,
+            convention_.topology, record);
         double contribution = weights_[i] * d;
         if (weighted) weighted->push_back(contribution);
         density += contribution;
@@ -212,7 +143,7 @@ double MixtureProposal::Density(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     siren::dataclasses::InteractionRecord const & record) const
 {
-    return ComputeDensity(detector_model, record, RequireCompatibleConvention());
+    return ComputeDensity(detector_model, record);
 }
 
 std::vector<double> MixtureProposal::DensityBreakdown(
@@ -220,7 +151,7 @@ std::vector<double> MixtureProposal::DensityBreakdown(
     siren::dataclasses::InteractionRecord const & record) const
 {
     std::vector<double> weighted;
-    ComputeDensity(detector_model, record, RequireCompatibleConvention(), &weighted);
+    ComputeDensity(detector_model, record, &weighted);
     return weighted;
 }
 
@@ -229,16 +160,11 @@ std::string MixtureProposal::Name() const {
 }
 
 PhaseSpaceTopology MixtureProposal::Topology() const {
-    return RequireCompatibleConvention().common.topology;
+    return convention_.topology;
 }
 
 PhaseSpaceMeasure MixtureProposal::Measure() const {
-    return RequireCompatibleConvention().common.measure;
-}
-
-std::vector<MixtureProposal::MeasureDiagnostic>
-MixtureProposal::MeasureDiagnostics() const {
-    return EvaluateConventions().diagnostics;
+    return convention_.measure;
 }
 
 std::vector<std::string> ValidateMixtureDensities(
@@ -249,8 +175,6 @@ std::vector<std::string> ValidateMixtureDensities(
     int samples_per_proposal)
 {
     std::vector<std::string> diagnostics;
-    for (auto const & diagnostic : mixture.MeasureDiagnostics())
-        diagnostics.push_back(diagnostic.message);
 
     auto const & proposals = mixture.Proposals();
     auto convention = mixture.Convention();

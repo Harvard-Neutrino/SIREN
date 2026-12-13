@@ -47,34 +47,6 @@ using siren::injection::test::ConfigurableProposal;
 
 namespace {
 
-class CountingConventionProposal final : public FinalStateProposal {
-public:
-    mutable int topology_calls = 0;
-    mutable int measure_calls = 0;
-
-    void Sample(
-        std::shared_ptr<siren::utilities::SIREN_random>,
-        std::shared_ptr<siren::detector::DetectorModel const>,
-        InteractionRecord &) const override {}
-
-    double Density(
-        std::shared_ptr<siren::detector::DetectorModel const>,
-        InteractionRecord const &) const override
-    {
-        return 1.0;
-    }
-
-    std::string Name() const override { return "CountingConvention"; }
-    PhaseSpaceTopology Topology() const override {
-        ++topology_calls;
-        return PhaseSpaceTopology::Decay2Body;
-    }
-    PhaseSpaceMeasure Measure() const override {
-        ++measure_calls;
-        return PhaseSpaceMeasure::SolidAngleRest();
-    }
-};
-
 MixtureProposal TwoProposalMixture(std::vector<double> weights) {
     return MixtureProposal(
         {std::make_shared<ConstantProposal>(), std::make_shared<ConstantProposal>()},
@@ -343,57 +315,14 @@ TEST(MixtureProposalWeights, InvalidUpdatesPreserveSamplingWeights) {
     EXPECT_EQ(mc.Weights(), (std::vector<double>{0.5, 0.5}));
 }
 
-TEST(MixtureProposalConventions, DensityEvaluatesEachConventionOnce) {
-    auto first = std::make_shared<CountingConventionProposal>();
-    auto second = std::make_shared<CountingConventionProposal>();
-    MixtureProposal mixture({first, second});
-    InteractionRecord record;
-
-    for (int i = 0; i < 100; ++i) {
-        EXPECT_DOUBLE_EQ(mixture.Density(nullptr, record), 1.0);
-    }
-    // One observation per proposal at construction and for every evaluation.
-    EXPECT_EQ(first->topology_calls, 101);
-    EXPECT_EQ(first->measure_calls, 101);
-    EXPECT_EQ(second->topology_calls, 101);
-    EXPECT_EQ(second->measure_calls, 101);
-}
-
-TEST(MixtureProposalConventions, DensityUsesChangedConvention) {
-    auto proposal = std::make_shared<ConstantProposal>(
-        2.0, PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::Q2());
-    MixtureProposal mixture({proposal});
-    InteractionRecord record;
-
-    EXPECT_DOUBLE_EQ(mixture.Density(nullptr, record), 2.0);
-    EXPECT_EQ(mixture.Measure(), PhaseSpaceMeasure::Q2());
-
-    proposal->SetConvention(PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::FixedMassY());
-    EXPECT_EQ(mixture.Measure(), PhaseSpaceMeasure::FixedMassY());
-    EXPECT_DOUBLE_EQ(mixture.Density(nullptr, record), 2.0);
-}
-
-TEST(MixtureProposalConventions, ScatteringLabAngleMixtureIsFatalNotConvertible) {
-    auto first = std::make_shared<ConstantProposal>(
-        1.0, PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::Q2());
-    auto second = std::make_shared<ConstantProposal>(
-        1.0, PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::Q2());
-    MixtureProposal mixture({first, second});
-    second->SetConvention(PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::SolidAngleLab());
-
-    auto diagnostics = mixture.MeasureDiagnostics();
-    ASSERT_EQ(diagnostics.size(), 1u);
-    EXPECT_EQ(diagnostics[0].severity,
-              MixtureProposal::MeasureDiagnostic::Severity::Fatal);
-    EXPECT_NE(diagnostics[0].message.find("Measure incompatibility"),
-              std::string::npos);
-
-    InteractionRecord record = ScatteringRecord(10.0, 1.0, 0.1, 1.0);
-    auto random = std::make_shared<siren::utilities::SIREN_random>(8675309);
-    EXPECT_THROW(mixture.Density(nullptr, record),
-                 siren::utilities::MeasureCompatibilityError);
-    EXPECT_THROW(mixture.Sample(random, nullptr, record),
-                 siren::utilities::MeasureCompatibilityError);
+TEST(MixtureProposalConventions, ScatteringLabAngleMixtureIsNotConvertible) {
+    EXPECT_THROW(
+        MixtureProposal({
+            std::make_shared<ConstantProposal>(
+                1.0, PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::Q2()),
+            std::make_shared<ConstantProposal>(
+                1.0, PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::SolidAngleLab())}),
+        siren::utilities::MeasureCompatibilityError);
 }
 
 TEST(MixtureProposalCompat, UnspecifiedTopologyMismatchDetected) {
@@ -411,33 +340,6 @@ TEST(MixtureProposalCompat, NonConvertibleMeasuresThrow) {
             std::make_shared<ConfigurableProposal>(
                 PhaseSpaceTopology::Decay2Body, PhaseSpaceMeasure::Q2())}),
         siren::utilities::MeasureCompatibilityError);
-}
-
-TEST(MixtureProposalCompat, RejectsChangedConventionsThroughInnerMixture) {
-    auto changing = std::make_shared<ConfigurableProposal>(
-        PhaseSpaceTopology::Decay2Body, PhaseSpaceMeasure::SolidAngleRest());
-    auto peer = std::make_shared<Isotropic2BodyProposal>(0);
-    auto inner = std::make_shared<MixtureProposal>(
-        std::vector<std::shared_ptr<siren::injection::FinalStateProposal>>{changing, peer});
-    MixtureProposal outer({inner, peer});
-    auto random = std::make_shared<siren::utilities::SIREN_random>(42);
-    InteractionRecord record = Make2BodyRecord(1.0, 0.1, 0.2, 5.0);
-    auto expect_incompatible = [&] {
-        EXPECT_THROW(outer.Sample(random, nullptr, record),
-                     siren::utilities::MeasureCompatibilityError);
-        EXPECT_THROW(outer.Density(nullptr, record),
-                     siren::utilities::MeasureCompatibilityError);
-        EXPECT_THROW(outer.DensityBreakdown(nullptr, record),
-                     siren::utilities::MeasureCompatibilityError);
-    };
-
-    changing->SetConvention(PhaseSpaceTopology::Decay2Body, PhaseSpaceMeasure::Q2());
-    expect_incompatible();
-    changing->SetConvention(PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::Q2());
-    expect_incompatible();
-    changing->SetConvention(PhaseSpaceTopology::Decay2Body, PhaseSpaceMeasure::SolidAngleRest());
-    EXPECT_NO_THROW(outer.Sample(random, nullptr, record));
-    EXPECT_NO_THROW(outer.Density(nullptr, record));
 }
 
 TEST(MixtureProposalCompat, ConvertibleMixedMeasureSamplesWithoutThrowing) {
@@ -493,13 +395,6 @@ TEST(AutoConversion, Decay2BodyRestPlusLabDensityAgreesWithPureRest) {
 
     // The mixture's measure should be SolidAngleRest (higher priority)
     EXPECT_EQ(mc.Measure(), PhaseSpaceMeasure::SolidAngleRest());
-
-    // Validation should pass (same topology, compatible measures)
-    // Should have an info diagnostic about auto-conversion, not an error
-    for (auto const & d : mc.MeasureDiagnostics()) {
-        EXPECT_EQ(d.severity, MixtureProposal::MeasureDiagnostic::Severity::Info)
-            << "Unexpected incompatibility: " << d.message;
-    }
 
     // Sample many events and verify the combined density equals 1/(4*pi)
     // for each event (since both proposals sample isotropically).
@@ -741,13 +636,6 @@ TEST(ProcessProposalValidation, SetFinalStateProposalChecksOnlyTheMixture) {
     EXPECT_NO_THROW(process.SetFinalStateProposal(signature, ConstantMixture(
         PhaseSpaceTopology::Decay2Body, PhaseSpaceMeasure::SolidAngleRest())));
 
-    auto first = std::make_shared<ConstantProposal>();
-    auto second = std::make_shared<ConstantProposal>();
-    auto inconsistent = std::make_shared<MixtureProposal>(
-        std::vector<std::shared_ptr<FinalStateProposal>>{first, second});
-    second->SetConvention(PhaseSpaceTopology::Scatter2to2, PhaseSpaceMeasure::Q2Phi());
-    EXPECT_THROW(process.SetFinalStateProposal(signature, inconsistent),
-                 siren::utilities::MeasureCompatibilityError);
 }
 
 TEST(ProcessProposalValidation, WeighterRejectsProposalWithoutCommonMeasure) {

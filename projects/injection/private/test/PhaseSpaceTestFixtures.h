@@ -54,10 +54,6 @@ public:
     std::string Name() const override { return "Constant"; }
     PhaseSpaceTopology Topology() const override { return topology_; }
     PhaseSpaceMeasure Measure() const override { return measure_; }
-    void SetConvention(PhaseSpaceTopology topology, PhaseSpaceMeasure measure) {
-        topology_ = topology;
-        measure_ = measure;
-    }
 
 private:
     double density_;
@@ -216,10 +212,6 @@ public:
     std::string Name() const override { return "Configurable"; }
     PhaseSpaceTopology Topology() const override { return topo_; }
     PhaseSpaceMeasure Measure() const override { return meas_; }
-    void SetConvention(PhaseSpaceTopology topology, PhaseSpaceMeasure measure) {
-        topo_ = topology;
-        meas_ = measure;
-    }
 private:
     PhaseSpaceTopology topo_;
     PhaseSpaceMeasure meas_;

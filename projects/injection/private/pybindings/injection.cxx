@@ -114,19 +114,6 @@ PYBIND11_MODULE(injection,m) {
       a proposal, so these may be nested.
       )pbdoc");
 
-  // Severity-tagged compatibility diagnostic returned by MeasureDiagnostics,
-  // bound as a nested type so the MeasureDiagnostics return type crosses.
-  {
-    class_<MixtureProposal::MeasureDiagnostic> proposal_diagnostic(
-        mixture_proposal, "MeasureDiagnostic");
-    enum_<MixtureProposal::MeasureDiagnostic::Severity>(proposal_diagnostic, "Severity")
-      .value("Info", MixtureProposal::MeasureDiagnostic::Severity::Info)
-      .value("Fatal", MixtureProposal::MeasureDiagnostic::Severity::Fatal);
-    proposal_diagnostic
-      .def_readonly("severity", &MixtureProposal::MeasureDiagnostic::severity)
-      .def_readonly("message", &MixtureProposal::MeasureDiagnostic::message);
-  }
-
   mixture_proposal
     .def(init<std::vector<std::shared_ptr<FinalStateProposal>>, std::vector<double>>(),
          arg("proposals"), arg("weights") = std::vector<double>{})
@@ -142,7 +129,6 @@ PYBIND11_MODULE(injection,m) {
          arg("detector_model"), arg("record"),
          "The terms weights[i] * g_i(x) of the density at record, one per "
          "proposal.")
-    .def("MeasureDiagnostics", &MixtureProposal::MeasureDiagnostics)
     .def(pybind11::pickle(
         &(siren::serialization::pickle_save<MixtureProposal>),
         &(siren::serialization::pickle_load<MixtureProposal>)

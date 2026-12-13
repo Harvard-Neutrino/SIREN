@@ -63,7 +63,6 @@ def test_mixture_inside_mixture_samples_and_pickles():
     random = utilities.SIREN_random(7)
 
     assert outer.Convention() == inner.Convention()
-    assert outer.MeasureDiagnostics() == []
     outer.Sample(random, None, record)
     assert outer.Density(None, record) == inner.Density(None, record)
     assert inj.ValidateMixtureDensities(outer, random, None, record, 1) == []

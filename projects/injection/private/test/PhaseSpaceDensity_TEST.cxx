@@ -1042,33 +1042,17 @@ TEST(CommonMeasure, FollowsTheOrderOfPreferenceInAnyListOrder) {
     EXPECT_FALSE(CommonMeasure(decay, {rest, PhaseSpaceMeasure::Unspecified()}));
 }
 
+// A mixture of Unspecified proposals with a specified one, even with a zero
+// density, has no common measure.
 TEST(CommonMeasure, UnspecifiedProposalsHaveNoCommonMeasureWithSpecifiedOne) {
-    auto first = std::make_shared<ConstantProposal>(2.0);
-    auto second = std::make_shared<ConstantProposal>(4.0);
-    auto third = std::make_shared<ConstantProposal>(8.0);
-    MixtureProposal mixture({first, second, third}, {0.25, 0.25, 0.5});
-    first->SetConvention(PhaseSpaceTopology::Decay2Body, PhaseSpaceMeasure::Unspecified());
-    second->SetConvention(PhaseSpaceTopology::Decay2Body, PhaseSpaceMeasure::Unspecified());
-
-    auto diagnostics = mixture.MeasureDiagnostics();
-    ASSERT_EQ(diagnostics.size(), 1u);
-    EXPECT_EQ(diagnostics[0].severity,
-              MixtureProposal::MeasureDiagnostic::Severity::Fatal);
-    EXPECT_NE(diagnostics[0].message.find("uses Unspecified"),
-              std::string::npos);
-    InteractionRecord record;
-    EXPECT_THROW(mixture.Density(nullptr, record), siren::utilities::MeasureCompatibilityError);
-    EXPECT_THROW(mixture.DensityBreakdown(nullptr, record), siren::utilities::MeasureCompatibilityError);
-}
-
-TEST(CommonMeasure, ZeroUnspecifiedDensityCannotBypassMixedMeasureRejection) {
-    auto first = std::make_shared<ConstantProposal>(8.0);
-    auto second = std::make_shared<ConstantProposal>(0.0);
-    MixtureProposal mixture({first, second});
-    second->SetConvention(PhaseSpaceTopology::Decay2Body, PhaseSpaceMeasure::Unspecified());
-
-    InteractionRecord record;
-    EXPECT_THROW(mixture.Density(nullptr, record), siren::utilities::MeasureCompatibilityError);
+    for (double unspecified_density : {2.0, 0.0}) {
+        EXPECT_THROW(MixtureProposal({
+            std::make_shared<ConstantProposal>(
+                unspecified_density, PhaseSpaceTopology::Decay2Body,
+                PhaseSpaceMeasure::Unspecified()),
+            std::make_shared<ConstantProposal>(8.0)}),
+            siren::utilities::MeasureCompatibilityError);
+    }
 }
 
 TEST(CommonMeasure, AllUnspecifiedProposalsRemainUnspecified) {

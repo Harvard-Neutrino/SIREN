@@ -29,9 +29,9 @@ namespace injection {
 
 // A proposal that draws from proposal i with probability weights[i]. Its
 // density is sum_i weights[i] * proposals[i]->Density(...), with every term
-// converted to the measure chosen by CommonMeasure (PhaseSpaceDensity.h).
-// Topology() and Measure() report the result, and throw
-// MeasureCompatibilityError if the proposals have no such measure.
+// converted to the convention chosen by CommonConvention (PhaseSpaceDensity.h).
+// The convention is found once, when the mixture is built or loaded; the
+// constructor throws MeasureCompatibilityError if the proposals have none.
 class MixtureProposal : public FinalStateProposal {
 public:
     explicit MixtureProposal(
@@ -46,14 +46,6 @@ public:
     // Normalize the supplied weights, or use uniform weights for an empty
     // vector. A failed update leaves the existing weights intact.
     void SetWeights(std::vector<double> weights);
-
-    // Severity-tagged compatibility diagnostic.  Fatal entries block a mixture
-    // (measures not convertible); Info entries report a supported auto-conversion.
-    struct MeasureDiagnostic {
-        enum class Severity { Info, Fatal };
-        Severity severity;
-        std::string message;
-    };
 
     // Draw one proposal with probability weights[i] and sample from it.
     void Sample(
@@ -77,10 +69,6 @@ public:
     PhaseSpaceTopology Topology() const override;
     PhaseSpaceMeasure Measure() const override;
 
-    // Validate topology and measure compatibility, returning every diagnostic
-    // (Fatal and Info) with a severity tag. Info describes auto-conversions.
-    std::vector<MeasureDiagnostic> MeasureDiagnostics() const;
-
 private:
     friend class cereal::access;
     // Cereal creates an empty object before loading and validating its fields.
@@ -88,21 +76,16 @@ private:
 
     std::vector<std::shared_ptr<FinalStateProposal>> proposals_;
     std::vector<double> weights_;
+    // The common convention of the proposals, in which Density() is given.
+    PhaseSpaceConvention convention_;
 
-    struct ConventionEvaluation {
-        PhaseSpaceConvention common;
-        std::vector<PhaseSpaceMeasure> measures;
-        std::vector<MeasureDiagnostic> diagnostics;
-    };
-
-    ConventionEvaluation EvaluateConventions() const;
-    ConventionEvaluation RequireCompatibleConvention() const;
+    // Sets convention_ from the proposals, or throws if they have none.
+    void FindConvention();
     void ValidateArchivedWeights() const;
 
     double ComputeDensity(
         std::shared_ptr<siren::detector::DetectorModel const> detector_model,
         siren::dataclasses::InteractionRecord const & record,
-        ConventionEvaluation const & conventions,
         std::vector<double> * weighted = nullptr
     ) const;
 
@@ -142,9 +125,10 @@ private:
         loaded.proposals_ = std::move(loaded_proposals);
         loaded.weights_ = std::move(loaded_weights);
         loaded.ValidateArchivedWeights();
-        loaded.RequireCompatibleConvention();
+        loaded.FindConvention();
         proposals_ = std::move(loaded.proposals_);
         weights_ = std::move(loaded.weights_);
+        convention_ = loaded.convention_;
     }
 };
 
