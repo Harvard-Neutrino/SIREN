@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include <cereal/cereal.hpp>
 
@@ -30,6 +31,10 @@ std::string PhaseSpaceTopologyName(PhaseSpaceTopology topology);
 // ------------------------------------------------------------------ //
 //  Measure: parameterization the density is differential in           //
 // ------------------------------------------------------------------ //
+
+// True when `value` is the integer value of a measure type in the table
+// below. Used to check archives.
+bool IsPhaseSpaceMeasureType(int value);
 
 struct PhaseSpaceMeasure {
     // Describes how the density is parameterized. Densities are differential
@@ -109,27 +114,10 @@ struct PhaseSpaceMeasure {
             archive(::cereal::make_nvp("PairSecond", loaded_pair_second));
             archive(::cereal::make_nvp("Daughter", loaded_daughter));
 
-            switch (static_cast<Type>(type_int)) {
-                case Type::SolidAngleRest:
-                case Type::CosThetaRest:
-                case Type::SolidAngleLab:
-                case Type::Recursive2Body:
-                case Type::DalitzPair:
-                case Type::Q2:
-                case Type::Q2Phi:
-                case Type::FixedMassY:
-                case Type::FixedMassYPhi:
-                case Type::BjorkenXY:
-                case Type::BjorkenXYPhi:
-                case Type::Q2Y:
-                case Type::Q2YPhi:
-                case Type::Unspecified:
-                    break;
-                default:
-                    throw std::runtime_error(
-                        "PhaseSpaceMeasure: invalid Type value "
-                        + std::to_string(type_int) + " in archive");
-            }
+            if (!IsPhaseSpaceMeasureType(type_int))
+                throw std::runtime_error(
+                    "PhaseSpaceMeasure: invalid Type value "
+                    + std::to_string(type_int) + " in archive");
 
             type = static_cast<Type>(type_int);
             spectator = loaded_spectator;
@@ -163,10 +151,29 @@ struct PhaseSpaceMeasure {
     static PhaseSpaceMeasure Unspecified();
 };
 
-std::string PhaseSpaceMeasureName(PhaseSpaceMeasure const & measure);
+// One row per measure type: its name, the unit of a density in it, and the
+// rules that depend on the type alone. The table is in
+// PhaseSpaceConvention.cxx; a new measure adds a row there.
+struct PhaseSpaceMeasureProperties {
+    PhaseSpaceMeasure::Type type;
+    char const * name;
+    // The differential and unit of a density, for printouts, e.g.
+    // "per dOmega_rest [sr^-1]". Energies are in GeV, angles in sr or rad.
+    char const * unit;
+    // The density omits an azimuth that is declared uniform.
+    bool integrates_azimuth;
+    // The same coordinates with the azimuth kept (for a measure that
+    // integrates it) or omitted (for one that keeps it). The type itself
+    // when there is no such partner.
+    PhaseSpaceMeasure::Type azimuth_partner;
+    // spectator, pair_first and pair_second take part in the measure.
+    bool uses_factorization;
+};
 
-// The differential and unit of a density in this measure, for printouts,
-// e.g. "per dOmega_rest [sr^-1]". Energies are in GeV, angles in sr or rad.
+std::vector<PhaseSpaceMeasureProperties> const & PhaseSpaceMeasureTable();
+PhaseSpaceMeasureProperties const & MeasureProperties(PhaseSpaceMeasure::Type type);
+
+std::string PhaseSpaceMeasureName(PhaseSpaceMeasure const & measure);
 std::string PhaseSpaceDensityUnit(PhaseSpaceMeasure const & measure);
 
 // ------------------------------------------------------------------ //

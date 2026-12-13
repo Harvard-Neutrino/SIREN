@@ -151,27 +151,24 @@ InteractionRecord AsymmetricThreeBodyDecayRecord() {
     return record;
 }
 
-// Every measure type, with two index choices where the indices matter.
+// Every measure type in the table, with two index choices where the
+// indices matter.
 std::vector<PhaseSpaceMeasure> EveryMeasure() {
-    return {
-        PhaseSpaceMeasure::CosThetaRest(),
-        PhaseSpaceMeasure::SolidAngleRest(),
-        PhaseSpaceMeasure::SolidAngleLab(0),
-        PhaseSpaceMeasure::SolidAngleLab(1),
-        PhaseSpaceMeasure::Recursive2Body(0, 1, 2),
-        PhaseSpaceMeasure::Recursive2Body(1, 0, 2),
-        PhaseSpaceMeasure::DalitzPair(0, 1, 2),
-        PhaseSpaceMeasure::DalitzPair(1, 0, 2),
-        PhaseSpaceMeasure::Q2(),
-        PhaseSpaceMeasure::Q2Phi(),
-        PhaseSpaceMeasure::FixedMassY(),
-        PhaseSpaceMeasure::FixedMassYPhi(),
-        PhaseSpaceMeasure::BjorkenXY(),
-        PhaseSpaceMeasure::BjorkenXYPhi(),
-        PhaseSpaceMeasure::Q2Y(),
-        PhaseSpaceMeasure::Q2YPhi(),
-        PhaseSpaceMeasure::Unspecified(),
-    };
+    std::vector<PhaseSpaceMeasure> measures;
+    for (auto const & row : siren::dataclasses::PhaseSpaceMeasureTable()) {
+        PhaseSpaceMeasure measure;
+        measure.type = row.type;
+        if (row.uses_factorization) {
+            measures.push_back(measure);
+            measure.spectator = 1;
+            measure.pair_first = 0;
+        } else if (row.type == PhaseSpaceMeasure::Type::SolidAngleLab) {
+            measures.push_back(measure);
+            measure.daughter = 1;
+        }
+        measures.push_back(measure);
+    }
+    return measures;
 }
 
 MixtureProposal RestPlusLabMixture(PhaseSpaceMeasure lab_measure) {
@@ -334,7 +331,6 @@ TEST(ConvertibilityGroups, DensityConversionIsDirectional) {
 }
 
 TEST(AzimuthTaxonomy, PredicatesAndCompletionsAgree) {
-    using siren::injection::MeasureHasExplicitAzimuth;
     using siren::injection::MeasureIntegratesAzimuth;
     using siren::injection::MeasureWithExplicitAzimuth;
 
@@ -346,8 +342,6 @@ TEST(AzimuthTaxonomy, PredicatesAndCompletionsAgree) {
     };
     for (auto const & [marginal, joint] : lifts) {
         EXPECT_TRUE(MeasureIntegratesAzimuth(marginal));
-        EXPECT_FALSE(MeasureHasExplicitAzimuth(marginal));
-        EXPECT_TRUE(MeasureHasExplicitAzimuth(joint));
         EXPECT_FALSE(MeasureIntegratesAzimuth(joint));
         EXPECT_EQ(MeasureWithExplicitAzimuth(marginal), joint);
         EXPECT_EQ(MeasureWithExplicitAzimuth(joint), joint);
@@ -357,13 +351,11 @@ TEST(AzimuthTaxonomy, PredicatesAndCompletionsAgree) {
               PhaseSpaceMeasure::SolidAngleRest());
     for (auto const & solid_angle :
          {PhaseSpaceMeasure::SolidAngleRest(), PhaseSpaceMeasure::SolidAngleLab()}) {
-        EXPECT_TRUE(MeasureHasExplicitAzimuth(solid_angle));
         EXPECT_FALSE(MeasureIntegratesAzimuth(solid_angle));
         EXPECT_EQ(MeasureWithExplicitAzimuth(solid_angle), solid_angle);
         EXPECT_FALSE(siren::injection::PhaseSpaceDensityConvertible(
             PhaseSpaceTopology::Decay2Body, solid_angle, PhaseSpaceMeasure::CosThetaRest()));
     }
-    EXPECT_FALSE(MeasureHasExplicitAzimuth(PhaseSpaceMeasure::Unspecified()));
     EXPECT_FALSE(MeasureIntegratesAzimuth(PhaseSpaceMeasure::Unspecified()));
 }
 

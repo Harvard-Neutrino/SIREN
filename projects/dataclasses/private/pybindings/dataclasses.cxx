@@ -344,12 +344,10 @@ PYBIND11_MODULE(dataclasses, m) {
       .def("__eq__", &PhaseSpaceMeasure::operator==)
       .def("__ne__", &PhaseSpaceMeasure::operator!=)
       .def("__hash__", [](PhaseSpaceMeasure const & m) {
-          // Mirror operator==: the factorization indices only participate in
-          // equality (and therefore in the hash) for the index-relevant types.
+          // Mirror operator==: an index takes part in the hash only where it
+          // takes part in equality.
           size_t h = std::hash<int>()(static_cast<int>(m.type));
-          bool indices_relevant =
-              m.type == PhaseSpaceMeasure::Type::Recursive2Body ||
-              m.type == PhaseSpaceMeasure::Type::DalitzPair;
+          bool indices_relevant = MeasureProperties(m.type).uses_factorization;
           if (m.type == PhaseSpaceMeasure::Type::SolidAngleLab)
               h ^= std::hash<int>()(m.daughter) + 0x9e3779b9 + (h << 6) + (h >> 2);
           if (indices_relevant) {

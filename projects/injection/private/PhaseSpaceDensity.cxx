@@ -97,45 +97,15 @@ int MeasureConvertibilityGroup(PhaseSpaceTopology topology,
     return -1;
 }
 
-bool MeasureHasExplicitAzimuth(PhaseSpaceMeasure const & measure) {
-    using T = PhaseSpaceMeasure::Type;
-    switch (measure.type) {
-        case T::SolidAngleRest:
-        case T::SolidAngleLab:
-        case T::Q2Phi:
-        case T::FixedMassYPhi:
-        case T::BjorkenXYPhi:
-        case T::Q2YPhi:
-            return true;
-        default:
-            return false;
-    }
-}
-
 bool MeasureIntegratesAzimuth(PhaseSpaceMeasure const & measure) {
-    using T = PhaseSpaceMeasure::Type;
-    switch (measure.type) {
-        case T::CosThetaRest:
-        case T::Q2:
-        case T::FixedMassY:
-        case T::BjorkenXY:
-        case T::Q2Y:
-            return true;
-        default:
-            return false;
-    }
+    return siren::dataclasses::MeasureProperties(measure.type).integrates_azimuth;
 }
 
 PhaseSpaceMeasure MeasureWithExplicitAzimuth(PhaseSpaceMeasure const & measure) {
-    using T = PhaseSpaceMeasure::Type;
-    switch (measure.type) {
-        case T::CosThetaRest: return PhaseSpaceMeasure::SolidAngleRest();
-        case T::Q2:  return PhaseSpaceMeasure::Q2Phi();
-        case T::FixedMassY:    return PhaseSpaceMeasure::FixedMassYPhi();
-        case T::BjorkenXY:     return PhaseSpaceMeasure::BjorkenXYPhi();
-        case T::Q2Y: return PhaseSpaceMeasure::Q2YPhi();
-        default:               return measure;
-    }
+    if (!MeasureIntegratesAzimuth(measure)) return measure;
+    PhaseSpaceMeasure lifted;
+    lifted.type = siren::dataclasses::MeasureProperties(measure.type).azimuth_partner;
+    return lifted;
 }
 
 bool PhaseSpaceDensityConvertible(PhaseSpaceTopology topology,
@@ -149,8 +119,8 @@ bool PhaseSpaceDensityConvertible(PhaseSpaceTopology topology,
     if (from_family < 0 || from_family != to_family) return false;
 
     // A pointwise conversion can lift a declared-uniform azimuth but never
-    // integrate an explicit one.
-    if (MeasureHasExplicitAzimuth(from) && MeasureIntegratesAzimuth(to)) {
+    // integrate one that the density keeps.
+    if (!MeasureIntegratesAzimuth(from) && MeasureIntegratesAzimuth(to)) {
         return false;
     }
     return true;
@@ -438,7 +408,7 @@ double ConvertPhaseSpaceDensity(
     // ---- Scatter2to2 conversions ----
 
     if (topology == PhaseSpaceTopology::Scatter2to2) {
-        if (MeasureHasExplicitAzimuth(from) &&
+        if (!MeasureIntegratesAzimuth(from) &&
             MeasureIntegratesAzimuth(to)) {
             ThrowUnconvertible(
                 "cannot marginalize an explicit azimuth pointwise; evaluate "
@@ -450,7 +420,7 @@ double ConvertPhaseSpaceDensity(
         // uniform conditional p(phi)=1/(2*pi). Opaque/nonuniform omitted
         // azimuths must use Unspecified rather than one of these measures.
         if (MeasureIntegratesAzimuth(from) &&
-            MeasureHasExplicitAzimuth(to)) {
+            !MeasureIntegratesAzimuth(to)) {
             PhaseSpaceMeasure lifted = MeasureWithExplicitAzimuth(from);
             double joint_density = density / (2.0 * M_PI);
             if (lifted == to) return joint_density;

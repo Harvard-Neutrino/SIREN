@@ -23,17 +23,45 @@ std::string PhaseSpaceTopologyName(PhaseSpaceTopology topology) {
 //  PhaseSpaceMeasure                                                  //
 // ------------------------------------------------------------------ //
 
-namespace {
-bool IndicesRelevant(PhaseSpaceMeasure::Type t) {
-    return t == PhaseSpaceMeasure::Type::Recursive2Body
-        || t == PhaseSpaceMeasure::Type::DalitzPair;
+std::vector<PhaseSpaceMeasureProperties> const & PhaseSpaceMeasureTable() {
+    using T = PhaseSpaceMeasure::Type;
+    // type, name, unit, integrates azimuth, azimuth partner, uses factorization
+    static std::vector<PhaseSpaceMeasureProperties> const table = {
+        {T::SolidAngleRest, "SolidAngleRest", "per dOmega_rest [sr^-1]", false, T::CosThetaRest, false},
+        {T::CosThetaRest, "CosThetaRest", "per dcos(theta_rest) [1]", true, T::SolidAngleRest, false},
+        {T::SolidAngleLab, "SolidAngleLab", "per dOmega_lab [sr^-1]", false, T::SolidAngleLab, false},
+        {T::Recursive2Body, "Recursive2Body", "per ds_pair dOmega_pair dOmega_sub [GeV^-2 sr^-2]", false, T::Recursive2Body, true},
+        {T::DalitzPair, "DalitzPair", "per ds_pair ds_spectator_first dOmega_pair dphi_sub [GeV^-4 sr^-1 rad^-1]", false, T::DalitzPair, true},
+        {T::Q2, "Q2", "per dQ^2 [GeV^-2]", true, T::Q2Phi, false},
+        {T::Q2Phi, "Q2Phi", "per dQ^2 dphi [GeV^-2 rad^-1]", false, T::Q2, false},
+        {T::FixedMassY, "FixedMassY", "per dy [1]", true, T::FixedMassYPhi, false},
+        {T::FixedMassYPhi, "FixedMassYPhi", "per dy dphi [rad^-1]", false, T::FixedMassY, false},
+        {T::BjorkenXY, "BjorkenXY", "per dx dy [1]", true, T::BjorkenXYPhi, false},
+        {T::BjorkenXYPhi, "BjorkenXYPhi", "per dx dy dphi [rad^-1]", false, T::BjorkenXY, false},
+        {T::Q2Y, "Q2Y", "per dQ^2 dy [GeV^-2]", true, T::Q2YPhi, false},
+        {T::Q2YPhi, "Q2YPhi", "per dQ^2 dy dphi [GeV^-2 rad^-1]", false, T::Q2Y, false},
+        {T::Unspecified, "Unspecified", "per the model's own variables [not declared]", false, T::Unspecified, false},
+    };
+    return table;
 }
-} // anonymous namespace
+
+PhaseSpaceMeasureProperties const & MeasureProperties(PhaseSpaceMeasure::Type type) {
+    for (PhaseSpaceMeasureProperties const & row : PhaseSpaceMeasureTable())
+        if (row.type == type) return row;
+    throw std::invalid_argument("PhaseSpaceMeasure: unknown Type value "
+        + std::to_string(static_cast<int>(type)));
+}
+
+bool IsPhaseSpaceMeasureType(int value) {
+    for (PhaseSpaceMeasureProperties const & row : PhaseSpaceMeasureTable())
+        if (static_cast<int>(row.type) == value) return true;
+    return false;
+}
 
 bool PhaseSpaceMeasure::operator==(PhaseSpaceMeasure const & o) const {
     if (type != o.type) return false;
     if (type == Type::SolidAngleLab) return daughter == o.daughter;
-    if (!IndicesRelevant(type)) return true;
+    if (!MeasureProperties(type).uses_factorization) return true;
     return spectator == o.spectator
         && pair_first == o.pair_first
         && pair_second == o.pair_second;
@@ -83,44 +111,11 @@ PhaseSpaceMeasure PhaseSpaceMeasure::Unspecified() {
 }
 
 std::string PhaseSpaceMeasureName(PhaseSpaceMeasure const & measure) {
-    switch (measure.type) {
-        case PhaseSpaceMeasure::Type::CosThetaRest: return "CosThetaRest";
-        case PhaseSpaceMeasure::Type::SolidAngleRest:  return "SolidAngleRest";
-        case PhaseSpaceMeasure::Type::SolidAngleLab:   return "SolidAngleLab";
-        case PhaseSpaceMeasure::Type::Recursive2Body:  return "Recursive2Body";
-        case PhaseSpaceMeasure::Type::DalitzPair:      return "DalitzPair";
-        case PhaseSpaceMeasure::Type::Q2:    return "Q2";
-        case PhaseSpaceMeasure::Type::Q2Phi: return "Q2Phi";
-        case PhaseSpaceMeasure::Type::FixedMassY:      return "FixedMassY";
-        case PhaseSpaceMeasure::Type::FixedMassYPhi:   return "FixedMassYPhi";
-        case PhaseSpaceMeasure::Type::BjorkenXY:       return "BjorkenXY";
-        case PhaseSpaceMeasure::Type::BjorkenXYPhi:    return "BjorkenXYPhi";
-        case PhaseSpaceMeasure::Type::Q2Y:   return "Q2Y";
-        case PhaseSpaceMeasure::Type::Q2YPhi: return "Q2YPhi";
-        case PhaseSpaceMeasure::Type::Unspecified:     return "Unspecified";
-    }
-    return "Unknown";
+    return MeasureProperties(measure.type).name;
 }
 
 std::string PhaseSpaceDensityUnit(PhaseSpaceMeasure const & measure) {
-    using T = PhaseSpaceMeasure::Type;
-    switch (measure.type) {
-        case T::CosThetaRest:     return "per dcos(theta_rest) [1]";
-        case T::SolidAngleRest:   return "per dOmega_rest [sr^-1]";
-        case T::SolidAngleLab:    return "per dOmega_lab [sr^-1]";
-        case T::Recursive2Body:   return "per ds_pair dOmega_pair dOmega_sub [GeV^-2 sr^-2]";
-        case T::DalitzPair:       return "per ds_pair ds_spectator_first dOmega_pair dphi_sub [GeV^-4 sr^-1 rad^-1]";
-        case T::Q2:     return "per dQ^2 [GeV^-2]";
-        case T::Q2Phi:  return "per dQ^2 dphi [GeV^-2 rad^-1]";
-        case T::FixedMassY:       return "per dy [1]";
-        case T::FixedMassYPhi:    return "per dy dphi [rad^-1]";
-        case T::BjorkenXY:        return "per dx dy [1]";
-        case T::BjorkenXYPhi:     return "per dx dy dphi [rad^-1]";
-        case T::Q2Y:    return "per dQ^2 dy [GeV^-2]";
-        case T::Q2YPhi: return "per dQ^2 dy dphi [GeV^-2 rad^-1]";
-        case T::Unspecified:      return "per the model's own variables [not declared]";
-    }
-    return "unknown";
+    return MeasureProperties(measure.type).unit;
 }
 
 } // namespace dataclasses
