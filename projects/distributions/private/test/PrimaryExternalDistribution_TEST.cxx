@@ -10,11 +10,13 @@
 
 #include "SIREN/utilities/Random.h"
 #include "SIREN/distributions/primary/PrimaryExternalDistribution.h"
+#include "SIREN/distributions/primary/vertex/FixedTargetPositionDistribution.h"
 #include "SIREN/distributions/primary/vertex/PrimaryBoundedVertexDistribution.h"
 #include "SIREN/distributions/primary/vertex/PrimaryPhysicalVertexDistribution.h"
 #include "SIREN/distributions/secondary/vertex/SecondaryBoundedVertexDistribution.h"
 #include "SIREN/dataclasses/InteractionRecord.h"
 #include "SIREN/detector/DetectorModel.h"
+#include "SIREN/geometry/Cylinder.h"
 #include "SIREN/geometry/Placement.h"
 #include "SIREN/interactions/DummyCrossSection.h"
 #include "SIREN/interactions/InteractionCollection.h"
@@ -465,6 +467,15 @@ TEST(BoundedVertexDistribution, RayMissingFiducialVolumeHasNoSupport) {
     vertex.interaction_vertex = {0, 0, 5};
     EXPECT_EQ(primary.GenerationProbability(detector, interactions, vertex), 0.0);
     EXPECT_EQ(secondary.GenerationProbability(detector, interactions, vertex), 0.0);
+
+    // A thin target at the origin whose rays along z miss the sphere.
+    siren::distributions::FixedTargetPositionDistribution fixed_target(
+        siren::geometry::Cylinder(0.1, 0.0, 1.0), fiducial, 100.0);
+    expect_miss([&] { fixed_target.Sample(random, detector, interactions, primary_record); });
+    EXPECT_EQ(fixed_target.GenerationProbability(detector, interactions, vertex), 0.0);
+    auto bounds = fixed_target.InjectionBounds(detector, interactions, vertex);
+    EXPECT_EQ(std::get<0>(bounds), siren::math::Vector3D(0, 0, 0));
+    EXPECT_EQ(std::get<1>(bounds), siren::math::Vector3D(0, 0, 0));
 }
 
 // In an empty detector the path has no interaction depth, so neither
