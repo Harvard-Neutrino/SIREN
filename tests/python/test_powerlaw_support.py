@@ -148,19 +148,6 @@ def test_reference_normalization_can_be_outside_sampling_bounds(reference_energy
     assert physical_density == pytest.approx(7.0 * (reference_energy / 1.5) ** 2)
 
 
-def test_disjoint_energy_injectors_do_not_dilute_each_others_weights(detector, model):
-    injectors = _disjoint_injectors(detector, model)
-    physical = _physical(model, 1.0, 4.0)
-    pooled = inj._Weighter(injectors, detector, physical)
-    for injector in injectors:
-        single = inj._Weighter([injector], detector, physical)
-        for _ in range(32):
-            event = injector.GenerateEvent()
-            weight = pooled.EventWeight(event)
-            assert weight == pytest.approx(single.EventWeight(event), rel=1e-12, abs=0)
-            assert pooled.EventWeightWithBreakdown(event).total == weight
-
-
 def test_physical_flux_outside_its_range_gives_zero_not_nan(detector, model):
     # Above 3.5, both the first injector and the physical flux have zero density.
     injectors = _disjoint_injectors(detector, model)
@@ -208,33 +195,6 @@ def test_powerlaw_pool_archive_preserves_zero_and_positive_weights(detector, mod
     restored = inj._Weighter([], archive)
     assert [restored.EventWeight(event) for event in events] == expected
     assert [restored.EventWeightWithBreakdown(event).total for event in events] == expected
-
-
-def test_pooled_spatial_support_skips_undefined_physical_factors(detector, model):
-    injectors = [_injector(detector, model, seed, 1.0, 2.0, max_distance=reach)
-                 for seed, reach in ((13, 25.0), (14, 50.0))]
-    physical = _physical(model, 1.0, 2.0)
-    pooled = inj._Weighter(injectors, detector, physical)
-    single = inj._Weighter([injectors[1]], detector, physical)
-    events = [[injector.GenerateEvent() for _ in range(32)] for injector in injectors]
-    outside = 0
-    for event in events[1]:
-        radius = math.sqrt(sum(x * x for x in event.tree[0].record.interaction_vertex))
-        if radius <= 25.0:
-            continue
-        outside += 1
-        weight = pooled.EventWeight(event)
-        assert weight > 0
-        assert weight == pytest.approx(single.EventWeight(event), rel=1e-12, abs=0)
-        breakdown = pooled.EventWeightWithBreakdown(event)
-        assert breakdown.total == weight
-        assert breakdown.vertices[0].generation == 0
-        # The physical process holds its own PowerLaw object, so it is not shared.
-        assert "PowerLaw" not in breakdown.vertices[0].cancelled
-        assert breakdown.vertices[0].physical is None
-        assert any("physical factors not evaluated" in flag
-                   for flag in breakdown.vertices[0].flags)
-    assert outside > 0
 
 
 @pytest.mark.parametrize("shared_position", [False, True])

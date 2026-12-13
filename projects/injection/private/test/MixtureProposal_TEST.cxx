@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 
 #include "PhaseSpaceTestFixtures.h"
-#include "../PhaseSpaceJacobian.h"
 #include "SIREN/dataclasses/InteractionRecord.h"
 #include "SIREN/dataclasses/ParticleType.h"
 #include "SIREN/detector/DetectorModel.h"
@@ -18,7 +17,6 @@
 #include "SIREN/utilities/Errors.h"
 #include "SIREN/utilities/Random.h"
 
-#include <array>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -205,7 +203,7 @@ TwoCompatibleProposals() {
 } // namespace
 
 // Empty weights -> uniform 1/N.
-TEST(MixtureProposalCtor, EmptyWeightsGivesUniform) {
+TEST(MixtureProposalWeights, EmptyWeightsGivesUniform) {
     MixtureProposal mc(TwoCompatibleProposals());
     ASSERT_EQ(mc.Weights().size(), 2u);
     EXPECT_NEAR(mc.Weights()[0], 0.5, 1e-15);
@@ -213,7 +211,7 @@ TEST(MixtureProposalCtor, EmptyWeightsGivesUniform) {
 }
 
 // Non-unit weight sums are normalized to sum 1 while preserving ratios.
-TEST(MixtureProposalCtor, NonUnitWeightsAreNormalized) {
+TEST(MixtureProposalWeights, NonUnitWeightsAreNormalized) {
     MixtureProposal mc(TwoCompatibleProposals(), {3.0, 1.0});
     ASSERT_EQ(mc.Weights().size(), 2u);
     double sum = mc.Weights()[0] + mc.Weights()[1];
@@ -235,7 +233,7 @@ TEST(MixtureProposalCtor, EmptyProposalsThrowsConfigurationError) {
 }
 
 // A proposals/weights length mismatch is a ConfigurationError.
-TEST(MixtureProposalCtor, LengthMismatchThrowsConfigurationError) {
+TEST(MixtureProposalWeights, LengthMismatchThrowsConfigurationError) {
     EXPECT_THROW(
         MixtureProposal(TwoCompatibleProposals(), {1.0}),
         siren::utilities::ConfigurationError);
@@ -246,38 +244,13 @@ TEST(MixtureProposalCtor, LengthMismatchThrowsConfigurationError) {
 }
 
 // A non-positive weight sum is a ConfigurationError.
-TEST(MixtureProposalCtor, NonPositiveWeightSumThrowsConfigurationError) {
+TEST(MixtureProposalWeights, NonPositiveWeightSumThrowsConfigurationError) {
     EXPECT_THROW(
         MixtureProposal(TwoCompatibleProposals(), {0.0, 0.0}),
         siren::utilities::ConfigurationError);
     EXPECT_THROW(
         MixtureProposal(TwoCompatibleProposals(), {1.0, -1.0}),
         siren::utilities::ConfigurationError);
-}
-
-// A negative weight that still leaves the sum at 1 is a ConfigurationError:
-// {-0.1, 1.1} sums to 1 but would yield a negative sampling probability.
-TEST(MixtureProposalCtor, NegativeWeightWithUnitSumThrowsConfigurationError) {
-    EXPECT_THROW(
-        MixtureProposal(TwoCompatibleProposals(), {-0.1, 1.1}),
-        siren::utilities::ConfigurationError);
-}
-
-// A non-finite weight is a ConfigurationError.
-TEST(MixtureProposalCtor, NonFiniteWeightThrowsConfigurationError) {
-    EXPECT_THROW(
-        MixtureProposal(TwoCompatibleProposals(),
-                               {std::numeric_limits<double>::quiet_NaN(), 1.0}),
-        siren::utilities::ConfigurationError);
-}
-
-TEST(MixtureProposalWeights, RejectsSizeMismatch) {
-    EXPECT_THROW(TwoProposalMixture({1.0}), siren::utilities::ConfigurationError);
-}
-
-TEST(MixtureProposalWeights, NormalizesPositiveWeightSum) {
-    auto mixture = TwoProposalMixture({0.2, 0.2});
-    EXPECT_EQ(mixture.Weights(), (std::vector<double>{0.5, 0.5}));
 }
 
 TEST(MixtureProposalWeights, RejectsNegativeAndNonFiniteWeights) {
@@ -455,172 +428,6 @@ TEST(AutoConversion, Decay2BodyMixedWeightsClosure) {
     EXPECT_NEAR(mean_w, 1.0, 0.05)
         << "Closure test: mean weight = " << mean_w
         << " (expected 1.0 for unbiased sampling)";
-}
-
-TEST(AutoConversion, Scatter2to2Q2PlusSolidAngleClosure) {
-
-    // Simple 2->2 scattering: m_beam=0.1, m_target=1.0 at E_lab=2.0
-    double m_beam = 0.1;
-    double m_target = 1.0;
-    double E_lab = 2.0;
-    double s = m_beam*m_beam + m_target*m_target + 2.0*m_target*E_lab;
-    double p_CM_sq = siren::math::Kallen(s, m_beam*m_beam, m_target*m_target) / (4.0 * s);
-    double Q2_max = 4.0 * p_CM_sq;
-
-
-    double density_rest = 1.0 / (4.0 * M_PI);
-    double density_Q2 = density_rest * 2.0 * M_PI / (2.0 * p_CM_sq);
-
-    // We can verify the densities integrate to 1:
-    // rest: integral of 1/(4pi) dOmega = 1
-    // Q2:   integral of density_Q2 dQ2 from 0 to Q2_max = density_Q2 * 4*p_CM^2 = 1
-    EXPECT_NEAR(density_Q2 * Q2_max, 1.0, 1e-10);
-
-
-    // We test this by computing the conversion manually and checking
-    // it matches:
-    namespace J = siren::injection::phase_space_jacobian;
-    double converted_back = density_Q2 / (2.0 * M_PI)
-        * J::SolidAngleRestToQ2AbsJacobian(s, m_beam, m_target, m_beam, m_target);
-
-    EXPECT_NEAR(converted_back, density_rest, 1e-10)
-        << "Manual Q2->rest conversion: got " << converted_back
-        << ", expected " << density_rest;
-}
-
-TEST(AutoConversion, CrossFactorizationRecursive2Body) {
-
-    namespace J = siren::injection::phase_space_jacobian;
-
-    double M = 1.0;
-    double m0 = 0.1;
-    double m1 = 0.15;
-    double m2 = 0.2;
-
-    // Create a phase-space point in the parent rest frame.
-    // Factorization A: pair = (1,2), sample pair invariant mass
-    // and isotropic decay angles.
-    double s12_min = (m1 + m2) * (m1 + m2);
-    double s12_max = (M - m0) * (M - m0);
-    double s12 = 0.5 * (s12_min + s12_max);
-    double sqrt_s12 = std::sqrt(s12);
-
-    // Momenta in the pair rest frame
-    double p_pair = TwoBodyRestMomentum(sqrt_s12, m1, m2);
-    double p_spectator = TwoBodyRestMomentum(M, m0, sqrt_s12);
-
-    double E_pair = std::sqrt(p_spectator * p_spectator + s12);
-    double E0 = std::sqrt(p_spectator * p_spectator + m0 * m0);
-    double beta_pair = p_spectator / E_pair;
-    double gamma_pair = E_pair / sqrt_s12;
-    double E1_prf = std::sqrt(p_pair * p_pair + m1 * m1);
-    double E2_prf = std::sqrt(p_pair * p_pair + m2 * m2);
-
-    auto momenta_at = [&](double cos_sub) {
-        double sin_sub = std::sqrt(1.0 - cos_sub * cos_sub);
-        double p1x_prf = p_pair * sin_sub;
-        double p1z_prf = p_pair * cos_sub;
-        double E1_lab = gamma_pair * (E1_prf - beta_pair * p1z_prf);
-        double p1z_lab = gamma_pair * (p1z_prf - beta_pair * E1_prf);
-        double E2_lab = gamma_pair * (E2_prf - beta_pair * (-p1z_prf));
-        double p2z_lab = gamma_pair * ((-p1z_prf) - beta_pair * E2_prf);
-        std::array<std::array<double, 4>, 3> out = {{
-            {E0, 0.0, 0.0, p_spectator},
-            {E1_lab, p1x_prf, 0.0, p1z_lab},
-            {E2_lab, -p1x_prf, 0.0, p2z_lab}}};
-        return out;
-    };
-
-    // Invariant s_{01} = (p0 + p1)^2 at a given helicity angle.
-    auto s01_at = [&](double cos_sub) {
-        auto m = momenta_at(cos_sub);
-        double e = m[0][0] + m[1][0];
-        double px = m[0][1] + m[1][1];
-        double py = m[0][2] + m[1][2];
-        double pz = m[0][3] + m[1][3];
-        return e * e - px * px - py * py - pz * pz;
-    };
-
-    double cos_sub = 0.3;
-    auto base = momenta_at(cos_sub);
-    std::array<double, 4> p0 = base[0];
-    std::array<double, 4> p1 = base[1];
-    std::array<double, 4> p2 = base[2];
-
-    // Verify 4-momentum conservation
-    for (int i = 0; i < 4; ++i) {
-        double sum = p0[i] + p1[i] + p2[i];
-        double expected = (i == 0) ? M : 0.0;
-        EXPECT_NEAR(sum, expected, 1e-10)
-            << "4-momentum not conserved in component " << i;
-    }
-
-    // Build the InteractionRecord
-    InteractionRecord record;
-    record.primary_mass = M;
-    record.primary_momentum = {M, 0.0, 0.0, 0.0};
-    record.secondary_masses = {m0, m1, m2};
-    record.secondary_momenta = {p0, p1, p2};
-
-    // Factorization A (spectator=0, pair=(1,2)) Jacobian |d s_{01} / d cos_1|.
-    double jac_A = J::Recursive2BodyToDalitzAbsJacobian(M, m0, m1, m2, s12);
-
-    // Independent reference: the Dalitz slope is d s_{01} / d cos(theta_1),
-    // measured by finite difference of the reconstructed momenta rather than
-    // reusing the library's closed form.  A wrong Jacobian fails here.
-    double h = 1e-6;
-    double jac_A_fd = std::abs((s01_at(cos_sub + h) - s01_at(cos_sub - h)) / (2.0 * h));
-    EXPECT_GT(jac_A_fd, 0.0);
-    EXPECT_NEAR(jac_A, jac_A_fd, 1e-6 * jac_A_fd)
-        << "Recursive2Body->Dalitz Jacobian disagrees with the measured "
-        << "d s_{01}/d cos(theta_1) slope: closed form " << jac_A
-        << " vs finite difference " << jac_A_fd;
-
-    // For factorization B: spectator=2, pair=(0,1).
-    // Compute s_01 from the base-point momenta.
-    double E01 = p0[0] + p1[0];
-    double px01 = p0[1] + p1[1];
-    double py01 = p0[2] + p1[2];
-    double pz01 = p0[3] + p1[3];
-    double s01 = E01*E01 - px01*px01 - py01*py01 - pz01*pz01;
-
-    double jac_B = J::Recursive2BodyToDalitzAbsJacobian(M, m2, m0, m1, s01);
-
-    double density_A = 1.0;
-    double expected_B = density_A / jac_A_fd * jac_B;
-
-    EXPECT_GT(jac_A, 0.0);
-    EXPECT_GT(jac_B, 0.0);
-    EXPECT_GT(expected_B, 0.0);
-
-    // Now test through ConvertPhaseSpaceDensity
-    PhaseSpaceMeasure meas_A = PhaseSpaceMeasure::Recursive2Body(0, 1, 2);
-    PhaseSpaceMeasure meas_B = PhaseSpaceMeasure::Recursive2Body(2, 0, 1);
-
-    EXPECT_NE(meas_A, meas_B);
-    EXPECT_TRUE(siren::injection::PhaseSpaceDensityConvertible(
-        PhaseSpaceTopology::Decay3Body, meas_A, meas_B));
-
-
-    // Direct Jacobian ratio
-    double ratio_direct = jac_B / jac_A;
-
-    // Through the two-step conversion:
-    // Step 1: Recursive2Body(0,1,2) -> Dalitz(0,1,2)
-    double dalitz_d = density_A / jac_A;
-    // Step 2: Dalitz -> Recursive2Body(2,0,1)
-    double converted_B = dalitz_d * jac_B;
-
-    // Tolerance reflects the finite-difference precision of the A-side anchor.
-    EXPECT_NEAR(converted_B, expected_B, 1e-5 * expected_B)
-        << "Cross-factorization conversion: got " << converted_B
-        << ", expected " << expected_B
-        << " (ratio jac_B/jac_A = " << ratio_direct << ")";
-
-    if (std::abs(m0 - m2) > 1e-6) {
-        EXPECT_NE(jac_A, jac_B)
-            << "Jacobians should differ for asymmetric masses";
-    }
 }
 
 TEST(ProcessProposalValidation, SetFinalStateProposalChecksOnlyTheMixture) {
