@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 siren = pytest.importorskip("siren")
-dn = pytest.importorskip("DarkNews")
+dn = pytest.importorskip("DarkNews", minversion="1.0.1")
 
 from siren import _util
 
@@ -74,8 +74,8 @@ def test_on_shell_vector_width(hnl_type, channels, m4, mzprime):
     width = module.PyDarkNewsDecay(case).HelicityStateWidth()
     expected = channels * _chiral_vector_width(abs(case.Dih) ** 2, case.m_parent, case.mzprime)
     assert width == pytest.approx(expected, rel=1e-10, abs=0)
-    # DarkNews's analytic total_width() for this case lacks (m_N/m_V)^2.
-    assert float(np.real(case.total_width())) == pytest.approx(width * (mzprime / m4) ** 2, rel=1e-10, abs=0)
+    # DarkNews's analytic total_width() is the same width
+    assert float(np.real(case.total_width())) == pytest.approx(width, rel=1e-10, abs=0)
 
 
 def _helicity_pair(module, projectile_helicity=-0.5, case=None):
@@ -697,18 +697,19 @@ def _spinor(p, m, helicity, antiparticle=False):
 def _reference_density(case, parent, lepton_minus, lepton_plus, daughter, helicity, parent_kind):
     """Differential width of N -> nu l- l+ through off-shell Z', Z and h' in DarkNews's variables, from
     explicit spinors rather than DarkNews's decay_rates. The parent has `helicity`; `parent_kind`
-    selects its currents (from g X_mu nubar gamma^mu P_L N + s h' nubar P_L N + h.c.):
+    selects its currents, from g X_mu nubar gamma^mu P_L N + s h' nubar P_R N + h.c. (the light
+    neutrino is left-handed in both):
 
                     vector                              scalar
-        'N'         ubar(nu) gamma^mu P_L u(N)          ubar(nu) P_L u(N)
-        'Nbar'      vbar(N) gamma^mu P_L v(nubar)       vbar(N) P_R v(nubar)
+        'N'         ubar(nu) gamma^mu P_L u(N)          ubar(nu) P_R u(N)
+        'Nbar'      vbar(N) gamma^mu P_L v(nubar)       vbar(N) P_L v(nubar)
         'majorana'  ubar(nu) gamma^mu (P_L - P_R) u(N)  (no h')
 
     They contract with ubar(l-) gamma_mu (gL P_L + gR P_R) v(l+), each X coupling to leptons as
-    v - a gamma5, and with ubar(l-) v(l+) Ds s / (t - m_h'^2). |M|^2 is summed over the final helicities.
+    v - a gamma5, and with ubar(l-) v(l+) Ds s / (t - m_h'^2). The vector propagator
+    -g_mu nu / (t - m_X^2) gives the vector amplitude the opposite sign to the scalar one.
+    |M|^2 is summed over the final helicities.
     """
-    # DarkNews's Majorana h' terms keep one charge channel, and its Dirac pseudoscalar term has the
-    # opposite sign: neither is a reference here
     assert case.Dp == 0 and (parent_kind != "majorana" or case.Sih == 0)
     m1, m_lepton, m4 = case.m_parent, case.mm, case.m_daughter
     pair = lepton_minus + lepton_plus
@@ -728,10 +729,10 @@ def _reference_density(case, parent, lepton_minus, lepton_plus, daughter, helici
     for h4 in (-0.5, 0.5):
         if parent_kind == "N":
             nu, n = _spinor(daughter, m4, h4), _spinor(parent, m1, helicity)
-            heavy, heavy_scalar = current(nu, _P_L, n), bilinear(nu, _P_L, n)
+            heavy, heavy_scalar = current(nu, _P_L, n), bilinear(nu, _P_R, n)
         elif parent_kind == "Nbar":
             n, nu = _spinor(parent, m1, helicity, antiparticle=True), _spinor(daughter, m4, h4, antiparticle=True)
-            heavy, heavy_scalar = current(n, _P_L, nu), bilinear(n, _P_R, nu)
+            heavy, heavy_scalar = current(n, _P_L, nu), bilinear(n, _P_L, nu)
         else:
             nu, n = _spinor(daughter, m4, h4), _spinor(parent, m1, helicity)
             heavy, heavy_scalar = current(nu, _P_L - _P_R, n), 0.0
@@ -740,7 +741,7 @@ def _reference_density(case, parent, lepton_minus, lepton_plus, daughter, helici
                 minus, plus = _spinor(lepton_minus, m_lepton, h2), _spinor(lepton_plus, m_lepton, h3, antiparticle=True)
                 light = current(minus, g_left * _P_L + g_right * _P_R, plus)
                 light_scalar = g_scalar * bilinear(minus, np.eye(4), plus)
-                squared += abs(np.sum(_METRIC * heavy * light) + heavy_scalar * light_scalar) ** 2
+                squared += abs(-np.sum(_METRIC * heavy * light) + heavy_scalar * light_scalar) ** 2
     return squared / (2 * m1) / (32 * m1**2 * (2 * math.pi) ** 4)
 
 
@@ -868,7 +869,8 @@ def test_width_is_recomputed_without_a_stored_estimate():
     """Without a stored estimate the width is DarkNews's total_width(), here a stand-in of 4e-24 GeV."""
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
     decay = _old_controller_decay(module, None)
-    decay.dec_case.total_width = lambda: 4.0e-24
+    # DarkNews returns [width, integrand normalization, integrator]
+    decay.dec_case.total_width = lambda return_norm, return_dec: [4.0e-24, {"diff_decay_rate_0": 1.0}, None]
     assert decay.HelicityStateWidth() == pytest.approx(4.0e-24, rel=1e-12, abs=0)
 
 

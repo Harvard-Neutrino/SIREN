@@ -22,7 +22,7 @@ import numpy as np
 import pytest
 
 siren = pytest.importorskip("siren")
-dn = pytest.importorskip("DarkNews")
+dn = pytest.importorskip("DarkNews", minversion="1.0.1")
 
 from siren import _util
 
@@ -273,9 +273,8 @@ def test_sampled_angles_follow_the_density(kind, beam, at_rest, helicity):
 
 @pytest.mark.parametrize("reuse_integrator", [False, True])
 def test_three_body_decay_samples_on_installed_darknews(reuse_integrator, monkeypatch):
-    """Off-shell mediators: SIREN calls DarkNews's SamplePS once, with arguments
-    the released DarkNews accepts (existing_integrator only when SIREN holds a
-    trained VEGAS integrator, as after unpickling), and samples valid decays."""
+    """Off-shell mediators: SIREN calls DarkNews's SamplePS once, with the trained
+    VEGAS integrator SIREN holds (as after unpickling) or none, and samples valid decays."""
     module = _load()
     # m_Z' above m_N: N -> nu e+ e- through an off-shell Z'
     decay = module.PyDarkNewsDecay(_vector_case(-1, m4=0.15, mzprime=1.25))
@@ -284,8 +283,8 @@ def test_three_body_decay_samples_on_installed_darknews(reuse_integrator, monkey
     assert decay.DensityVariables() == "t,u,c3,phi34"
     if reuse_integrator:
         import vegas
-        trained = vegas.Integrator(4 * [[0., 1.]], uses_jac=True)
-        decay.decay_integrator = pickle.loads(pickle.dumps(trained))
+        trained = pickle.loads(pickle.dumps(vegas.Integrator(4 * [[0., 1.]], uses_jac=True)))
+        decay.decay_integrator = trained
     sampler = Mock(wraps=decay.dec_case.SamplePS)
     monkeypatch.setattr(decay.dec_case, "SamplePS", sampler)
     rng = siren.utilities.SIREN_random(7)
@@ -300,9 +299,10 @@ def test_three_body_decay_samples_on_installed_darknews(reuse_integrator, monkey
     # the points DarkNews drew, one row per variable (t, u, c3, phi34)
     assert decay.PS_samples.shape[0] == 4
     if reuse_integrator:
-        sampler.assert_called_once_with(existing_integrator=decay.decay_integrator)
+        # the width, computed after sampling, brings a new integrator; the samples came from this one
+        sampler.assert_called_once_with(existing_integrator=trained)
     else:
-        sampler.assert_called_once_with()
+        sampler.assert_called_once_with(existing_integrator=None)
 
 
 def _three_body_point(case, point):
