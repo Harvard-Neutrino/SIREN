@@ -4,16 +4,15 @@
 #include "SIREN/injection/Process.h"
 #include "InteractionSelection.h"
 
-#include <vector>                                                 // for vector
-#include <sstream>
+#include <vector>
 
-#include "SIREN/utilities/Errors.h"                     // for MeasureCompatibilityError
-#include "SIREN/interactions/CrossSection.h"            // for Cro...
-#include "SIREN/interactions/InteractionCollection.h"  // for Cro...
-#include "SIREN/interactions/Decay.h"                   // for Decay
-#include "SIREN/dataclasses/InteractionRecord.h"         // for Int...
-#include "SIREN/dataclasses/InteractionSignature.h"      // for Int...
-#include "SIREN/detector/DetectorModel.h"                   // for Ear...
+#include "SIREN/utilities/Errors.h"
+#include "SIREN/interactions/CrossSection.h"
+#include "SIREN/interactions/InteractionCollection.h"
+#include "SIREN/interactions/Decay.h"
+#include "SIREN/dataclasses/InteractionRecord.h"
+#include "SIREN/dataclasses/InteractionSignature.h"
+#include "SIREN/detector/DetectorModel.h"
 
 // The final-state factor of an event weight at one vertex.
 //
@@ -28,157 +27,79 @@
 // record's signature) / (interaction density of all candidates), and p is a
 // density in the final-state variables.
 // A density is only defined with respect to a set of variables, here a
-// PhaseSpaceConvention (topology and measure). The injection and physical
-// densities are both expressed in one common convention before their ratio
-// is taken.
+// PhaseSpaceConvention (topology and measure). The generation and the
+// physical densities are both expressed in one common convention before
+// their ratio is taken.
 
 namespace siren {
 namespace injection {
 
 namespace {
 
-// A model's final-state density for the record, expressed in `convention`.
-// Model is Decay or CrossSection. The two classes have these methods under
-// the same names but share no base class that declares them.
-template<typename Model>
-double ModelDensityInConvention(
-    Model const & model,
-    siren::dataclasses::InteractionSignature const & signature,
-    siren::dataclasses::InteractionRecord const & record,
-    PhaseSpaceConvention const & convention)
-{
-    return ConvertPhaseSpaceDensity(
-        model.FinalStateProbability(record),
-        {model.TopologyForSignature(signature),
-         model.MeasureForSignature(signature)},
-        convention, record);
-}
-
-// Call visit(model) for every decay and cross section of the collection that
-// can produce the record's signature. `visit` is a generic lambda, because
-// the model is a Decay or a CrossSection.
-template<typename Visit>
-void ForEachModelWithSignature(
-    std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
-    siren::dataclasses::InteractionRecord const & record,
-    Visit && visit)
-{
-    for (auto const & decay : interactions->GetDecays()) {
-        for (auto const & signature :
-             decay->GetPossibleSignaturesFromParent(
-                 record.signature.primary_type)) {
-            if (signature == record.signature) visit(*decay);
-        }
-    }
-    for (auto const & target_xs : interactions->GetCrossSectionsByTarget()) {
-        for (auto const & cross_section : target_xs.second) {
-            for (auto const & signature :
-                 cross_section->GetPossibleSignaturesFromParents(
-                     record.signature.primary_type, target_xs.first)) {
-                if (signature == record.signature) visit(*cross_section);
-            }
-        }
-    }
-}
-
-// The candidates at a vertex and their summed interaction densities [1/cm].
-// Enumerating candidates traverses the geometry, so each probability
-// enumerates them once.
-struct CandidateInteractionDensities {
-    std::vector<detail::InteractionCandidate> candidates;
-    double total = 0.0;               // sum over all candidates
-    double matching_signature = 0.0;  // sum over candidates with the record's signature
-};
-
-// Enumerate the candidates at the record's vertex and sum their interaction
-// densities.
-
-CandidateInteractionDensities SumCandidateInteractionDensities(
-    std::shared_ptr<siren::detector::DetectorModel const> detector_model,
-    std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
+// The convention in which every model of the collection that can produce the
+// record's signature can express its density. Raises if they have no common
+// measure; unspecified if no model produces the signature.
+PhaseSpaceConvention ModelConvention(
+    siren::interactions::InteractionCollection const & interactions,
     siren::dataclasses::InteractionRecord const & record)
 {
-    CandidateInteractionDensities densities;
-    densities.candidates = detail::EnumerateInteractionCandidates(
-        detector_model, interactions, record);
-    for (detail::InteractionCandidate const & candidate : densities.candidates) {
-        densities.total += candidate.interaction_density;
-        if (candidate.signature == record.signature) {
-            densities.matching_signature += candidate.interaction_density;
-        }
-    }
-    return densities;
+    auto const & signature = record.signature;
+    std::vector<PhaseSpaceConvention> declared;
+    for (auto const & decay : interactions.GetDecays())
+        for (auto const & s : decay->GetPossibleSignaturesFromParent(signature.primary_type))
+            if (s == signature)
+                declared.push_back({decay->TopologyForSignature(s), decay->MeasureForSignature(s)});
+    for (auto const & [target, cross_sections] : interactions.GetCrossSectionsByTarget())
+        for (auto const & xs : cross_sections)
+            for (auto const & s : xs->GetPossibleSignaturesFromParents(signature.primary_type, target))
+                if (s == signature)
+                    declared.push_back({xs->TopologyForSignature(s), xs->MeasureForSignature(s)});
+    if (declared.empty()) return PhaseSpaceConvention();
+    return CommonConvention(declared);
 }
 
-// Sum of (interaction density) * (final-state density) over the candidates
-// with the record's signature, with each model's final-state density expressed
-// in `convention`. Not normalized: divide by densities.total for
-// P(signature) * p(final state | signature), or by densities.matching_signature for
-// p(final state | signature).
-double SumWeightedFinalStateDensity(
-    std::vector<detail::InteractionCandidate> const & candidates,
-    siren::dataclasses::InteractionRecord const & record,
-    PhaseSpaceConvention const & convention)
-{
-    double weighted_density = 0.0;
-    for (detail::InteractionCandidate const & candidate : candidates) {
-        if (candidate.signature != record.signature) continue;
-        double density;
-        if (auto decay = std::dynamic_pointer_cast<siren::interactions::Decay>(
-                candidate.interaction)) {
-            density = ModelDensityInConvention(
-                *decay, candidate.signature, record, convention);
-        } else if (auto cross_section =
-                std::dynamic_pointer_cast<siren::interactions::CrossSection>(
-                    candidate.interaction)) {
-            density = ModelDensityInConvention(
-                *cross_section, candidate.signature, record, convention);
-        } else {
-            throw siren::utilities::ConfigurationError(
-                "Interaction candidate is neither a CrossSection nor a Decay "
-                "[siren-docs: errors#configuration]");
-        }
-        weighted_density += candidate.interaction_density * density;
-    }
-
-    return weighted_density;
-}
-
-// P(signature) * p(final state | signature) for the record. With a proposal
-// (`proposal` not null) the density is the proposal's; otherwise it is the
-// mean density of the interaction models, weighted by interaction density.
-double SignatureAndFinalStateProbabilityInConvention(
+// P(signature) * p(final state | signature) for the record, in `convention`.
+// The candidates at the vertex give P(signature). The final-state density is
+// the proposal's if one is given; otherwise it is the mean of the models'
+// densities for the signature, weighted by their interaction densities.
+double FinalStateFactor(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
-    CandidateInteractionDensities const & densities,
+    std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record,
     FinalStateProposal const * proposal,
     PhaseSpaceConvention const & convention)
 {
-    if (densities.total == 0) return 0.0;
-    if (proposal) {
-        if (densities.matching_signature == 0) return 0.0;
-        double density = proposal->DensityIn(detector_model, record, convention);
-        return (densities.matching_signature * density) / densities.total;
+    double total = 0.0;       // interaction density of all candidates [1/cm]
+    double matching = 0.0;    // of the candidates with the record's signature
+    double weighted = 0.0;    // sum of interaction density * model density
+    for (auto const & candidate : detail::EnumerateInteractionCandidates(
+             detector_model, interactions, record)) {
+        total += candidate.interaction_density;
+        if (candidate.signature != record.signature) continue;
+        matching += candidate.interaction_density;
+        if (proposal) continue;
+        // Decay and CrossSection name these methods alike but share no base.
+        auto model_density = [&](auto const & model) {
+            return ConvertPhaseSpaceDensity(model.FinalStateProbability(record),
+                {model.TopologyForSignature(candidate.signature),
+                 model.MeasureForSignature(candidate.signature)},
+                convention, record);
+        };
+        double density;
+        if (auto decay = std::dynamic_pointer_cast<siren::interactions::Decay>(candidate.interaction))
+            density = model_density(*decay);
+        else if (auto xs = std::dynamic_pointer_cast<siren::interactions::CrossSection>(candidate.interaction))
+            density = model_density(*xs);
+        else
+            throw siren::utilities::ConfigurationError(
+                "Interaction candidate is neither a CrossSection nor a Decay "
+                "[siren-docs: errors#configuration]");
+        weighted += candidate.interaction_density * density;
     }
-    return SumWeightedFinalStateDensity(densities.candidates, record, convention)
-        / densities.total;
-}
-
-// One convention in which every model that can produce the record's
-// signature can express its density. Raises if the models declare conventions
-// with no common measure. Returns an unspecified convention if no model
-// produces the signature.
-PhaseSpaceConvention ConventionForSignature(
-    std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
-    siren::dataclasses::InteractionRecord const & record)
-{
-    std::vector<PhaseSpaceConvention> declared;
-    ForEachModelWithSignature(interactions, record, [&](auto const & model) {
-        declared.push_back({model.TopologyForSignature(record.signature),
-                            model.MeasureForSignature(record.signature)});
-    });
-    if (declared.empty()) return PhaseSpaceConvention();
-    return CommonConvention(declared);
+    if (total == 0) return 0.0;
+    if (!proposal) return weighted / total;
+    if (matching == 0) return 0.0;
+    return (matching * proposal->DensityIn(detector_model, record, convention)) / total;
 }
 
 } // anonymous namespace
@@ -190,10 +111,16 @@ double SignatureProbability(
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record)
 {
-    CandidateInteractionDensities densities =
-        SumCandidateInteractionDensities(detector_model, interactions, record);
-    if (densities.total == 0) return 0.0;
-    return densities.matching_signature / densities.total;
+    double total = 0.0;
+    double matching = 0.0;
+    for (auto const & candidate : detail::EnumerateInteractionCandidates(
+             detector_model, interactions, record)) {
+        total += candidate.interaction_density;
+        if (candidate.signature == record.signature)
+            matching += candidate.interaction_density;
+    }
+    if (total == 0) return 0.0;
+    return matching / total;
 }
 
 // P(signature) * p(final state | signature) from the interaction models.
@@ -203,44 +130,32 @@ double SignatureAndFinalStateProbability(
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record)
 {
-    auto convention = ConventionForSignature(interactions, record);
-    CandidateInteractionDensities densities = SumCandidateInteractionDensities(detector_model, interactions, record);
-    return SignatureAndFinalStateProbabilityInConvention(detector_model, densities, record, nullptr, convention);
+    return FinalStateFactor(detector_model, interactions, record, nullptr,
+                            ModelConvention(*interactions, record));
 }
 
 // ---- The physical side of the weight ----
 
-// The convention of the physical final-state density for this record: that of
-// the interaction models with the record's signature.
 PhaseSpaceConvention PhysicalFinalStateConvention(
     PhysicalProcess const & process,
     siren::dataclasses::InteractionRecord const & record)
 {
     if (!process.GetInteractions()) return PhaseSpaceConvention();
-    return ConventionForSignature(process.GetInteractions(), record);
+    return ModelConvention(*process.GetInteractions(), record);
 }
 
-// The physical final-state factor for the record, in `convention`:
-// P(signature) * p(final state | signature) from the interaction models. It
-// does not depend on the weighting mode. It is zero if no candidate has an
-// interaction density at the vertex, because the event cannot occur there.
 double PhysicalSignatureAndFinalStateProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     PhysicalProcess const & process,
     siren::dataclasses::InteractionRecord const & record,
     PhaseSpaceConvention const & convention)
 {
-    CandidateInteractionDensities densities = SumCandidateInteractionDensities(
-        detector_model, process.GetInteractions(), record);
-    return SignatureAndFinalStateProbabilityInConvention(
-        detector_model, densities, record, nullptr, convention);
+    return FinalStateFactor(detector_model, process.GetInteractions(), record,
+                            nullptr, convention);
 }
 
 // ---- The generation side of the weight ----
 
-// The convention of the density from which an injection process draws the
-// final state: that of its proposal for the signature, or else that of the
-// interaction models.
 PhaseSpaceConvention GenerationFinalStateConvention(
     InjectionProcess const & process,
     siren::dataclasses::InteractionRecord const & record)
@@ -248,13 +163,12 @@ PhaseSpaceConvention GenerationFinalStateConvention(
     auto proposal = process.GetFinalStateProposal(record.signature);
     if (proposal) return proposal->Convention();
     if (!process.GetInteractions()) return PhaseSpaceConvention();
-    return ConventionForSignature(process.GetInteractions(), record);
+    return ModelConvention(*process.GetInteractions(), record);
 }
 
-// The factor P(signature) * p(final state | signature) with which an
-// injection process generates the record, in `convention`. It does not depend
-// on the weighting mode: the injector draws its candidate from the interaction
-// densities at the vertex in every mode, and fails where no candidate has one.
+// The injector draws its candidate from the interaction densities at the
+// vertex in every weighting mode, so P(signature) is the same as on the
+// physical side; only the final-state density may be a proposal's.
 double GenerationSignatureAndFinalStateProbability(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     InjectionProcess const & process,
@@ -262,10 +176,8 @@ double GenerationSignatureAndFinalStateProbability(
     PhaseSpaceConvention const & convention)
 {
     auto proposal = process.GetFinalStateProposal(record.signature);
-    CandidateInteractionDensities densities = SumCandidateInteractionDensities(
-        detector_model, process.GetInteractions(), record);
-    return SignatureAndFinalStateProbabilityInConvention(
-        detector_model, densities, record, proposal.get(), convention);
+    return FinalStateFactor(detector_model, process.GetInteractions(), record,
+                            proposal.get(), convention);
 }
 
 } // namespace injection
