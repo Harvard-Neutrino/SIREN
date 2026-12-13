@@ -97,8 +97,14 @@ jobs:
             -DSIREN_PYTHON_PACKAGE=OFF -DSIREN_REQUIRE_HEPMC3=ON \
             -DSIREN_WITH_MARLEY=OFF -DSIREN_WITH_PYTHIA8=OFF
           cmake --build native-build --parallel 2
+          # Run every SIREN C++ test except the four below.
+          # DISFromSpline, DipoleFromTable and CCM_HNL read cross-section and
+          # detector files from paths that exist on one development machine.
+          # HNLDISFromSpline expects a zero mass for an unknown particle type,
+          # but GetParticleMass throws for it.
           ctest --test-dir native-build --output-on-failure --no-tests=error \
-            -R '^UnitTest_(StandaloneLoad|Vector3D|Random|Weighter|HepMC3Writer|HepMC3RoundTrip|PhaseSpaceJacobian|PhaseSpaceDensity|PhaseSpaceSerialization|MixtureProposal|PhysicalProposals|InteractionCandidates|DecayKinematics|Injector|FourMomentum|TwoBodyKinematics|InteractionRecord|PrimaryExternalDistribution|WeightableDistribution|CharmDISClosure|CharmSerialization)$'
+            -R '^UnitTest_' \
+            -E '^UnitTest_(DISFromSpline|DipoleFromTable|HNLDISFromSpline|CCM_HNL)$'
           python -c 'import ctypes; ctypes.CDLL("native-build/libSIREN.so"); import siren' \
             > native-import.log 2>&1 && exit 1
           grep -q 'use separate processes' native-import.log
