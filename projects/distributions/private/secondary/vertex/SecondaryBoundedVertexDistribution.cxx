@@ -61,8 +61,7 @@ void SecondaryBoundedVertexDistribution::SampleVertex(std::shared_ptr<siren::uti
     siren::detector::Path path(detector_model, DetectorPosition(endcap_0), DetectorDirection(dir), max_length);
     path.ClipToOuterBounds();
 
-    // The fiducial volume is the support: a ray that misses it fails the
-    // attempt instead of placing the vertex elsewhere on the path.
+    // The fiducial volume is the support of the vertex distribution.
     if(fiducial_volume && !path.ClipToVolume(*fiducial_volume, DetectorPosition(endcap_0), DetectorDirection(dir), max_length)) {
         throw(siren::utilities::InjectionFailure(
             siren::utilities::FailureReason::NoPathThroughVolume,
@@ -115,8 +114,7 @@ double SecondaryBoundedVertexDistribution::GenerationProbability(std::shared_ptr
     siren::detector::Path path(detector_model, DetectorPosition(endcap_0), DetectorDirection(dir), max_length);
     path.ClipToOuterBounds();
 
-    // As in SampleVertex, a ray that misses the fiducial volume has zero
-    // density, and a crossing ray is normalized over the crossing.
+    // Same support as SampleVertex: zero off the fiducial crossing.
     if(fiducial_volume && !path.ClipToVolume(*fiducial_volume, DetectorPosition(endcap_0), DetectorDirection(dir), max_length))
         return 0.0;
 

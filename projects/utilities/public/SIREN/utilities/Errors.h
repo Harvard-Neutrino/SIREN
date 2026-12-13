@@ -4,14 +4,8 @@
 #include <string>
 #include <stdexcept>
 
-// Exception classes are thrown from libSIREN and caught by exception
-// translators registered in the pybind11 extension modules, which are
-// compiled with hidden symbol visibility.  On Itanium-ABI platforms
-// (macOS/Linux) RTTI equality is pointer-based, so default visibility on
-// the class is required for the typeinfo to unify across shared-library
-// boundaries; without it the typed catch fails and Python sees a plain
-// RuntimeError.  MSVC compares RTTI by name, so no export attribute is
-// needed on Windows.
+// Default visibility lets the pybind11 modules, built with hidden visibility,
+// catch these exceptions by type across shared libraries.
 #if defined(_WIN32)
 #define SIREN_EXCEPTION_EXPORT
 #else
@@ -21,8 +15,7 @@
 namespace siren {
 namespace utilities {
 
-// Coarse cause categories attached to InjectionFailure so aggregated failure
-// accounting can key on the reason without string parsing.
+// The cause of an InjectionFailure.
 enum class FailureReason {
     Unspecified,
     NoPathThroughVolume,

@@ -224,8 +224,8 @@ void ElectroweakDecay::SampleFinalState(dataclasses::CrossSectionDistributionRec
     pX_Bosonrest.rotate(rand_rot);
 
     rk::P4 pX = pX_Bosonrest.boost(boost_to_lab);
-    // Build Y from its momentum and known mass, as HNLDecay does: the mass of
-    // pBoson - pX is rounding noise, or NaN, for a massless daughter.
+    // Y takes its known mass: the mass of pBoson - pX is rounding noise, or
+    // NaN, for a massless daughter.
     rk::P4 pY(pBoson.momentum() - pX.momentum(), mY);
 
     siren::dataclasses::SecondaryParticleRecord & X = record.GetSecondaryParticleRecord(0);

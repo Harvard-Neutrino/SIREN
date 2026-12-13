@@ -18,10 +18,7 @@ std::array<TwoBodyLabSolution, 2> SolveLabAngleWithComplement(
 {
     std::array<TwoBodyLabSolution, 2> solutions{};
 
-    // This routine is called after several inverse-trigonometric and boost
-    // operations. Reject invalid inputs explicitly: comparisons against NaN
-    // are false, so the range checks below cannot safely detect NaNs on their
-    // own.
+    // Comparisons with NaN are false, so the range checks alone would accept NaN.
     if (!std::isfinite(beta) || !std::isfinite(gamma) ||
         !std::isfinite(p_rest) || !std::isfinite(E_rest) ||
         !std::isfinite(m_daughter) || !std::isfinite(cos_theta_lab) ||
@@ -31,8 +28,7 @@ std::array<TwoBodyLabSolution, 2> SolveLabAngleWithComplement(
         return solutions;
     }
 
-    // Dot products of normalized directions can overshoot by a few ulps.
-    // Accept that harmless roundoff, but reject genuinely invalid angles.
+    // Dot products of normalized directions can overshoot +-1 by a few ulps.
     constexpr double cos_tolerance = 1e-12;
     if (cos_theta_lab < -1.0 - cos_tolerance ||
         cos_theta_lab > 1.0 + cos_tolerance) {
@@ -142,11 +138,8 @@ double CriticalCosTheta(
         return std::numeric_limits<double>::quiet_NaN();
     }
 
-    // The critical angle exists when the daughter's rest-frame velocity
-    // is less than the parent's velocity (beta_daughter_rest < beta_parent).
-    // beta_daughter_rest = p_rest / E_rest
+    // A critical angle exists only when p_rest / E_rest < beta.
     if (p_rest >= E_rest * beta) {
-        // No critical angle: all lab directions are accessible
         return -1.0;
     }
 
@@ -158,9 +151,8 @@ double CriticalCosTheta(
     double denominator = m_daughter * beta;
     if (!(denominator > 0.0) || !std::isfinite(denominator)) return -1.0;
 
-    // The exact result is a cosine. Near threshold, p_rest is obtained from
-    // the cancellation-prone Kallen function while E_rest uses a different
-    // formula, so roundoff can put this ratio a few ulps above one.
+    // Near threshold, p_rest and E_rest round differently and can put this
+    // ratio a few ulps above one.
     double cos_critical = std::sqrt(arg) / denominator;
     if (!std::isfinite(cos_critical)) {
         return std::numeric_limits<double>::quiet_NaN();

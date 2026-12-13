@@ -106,7 +106,6 @@ void PrimaryExternalDistribution::LoadInputFile(std::string const & _filename) {
 }
 
 void PrimaryExternalDistribution::ComputeProvidedVariables() {
-    // Compute provided_variables_ from the CSV columns
     provided_variables_.clear();
     for (auto const & k : keys) {
         if (k == "E") {

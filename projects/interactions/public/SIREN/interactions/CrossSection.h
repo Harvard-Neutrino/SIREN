@@ -43,9 +43,8 @@ public:
     virtual double InteractionThreshold(dataclasses::InteractionRecord const &) const = 0;
     virtual void SampleFinalState(dataclasses::CrossSectionDistributionRecord &, std::shared_ptr<siren::utilities::SIREN_random>) const = 0;
     virtual double SampleInteractionTime(siren::dataclasses::CrossSectionDistributionRecord const & record, std::shared_ptr<siren::utilities::SIREN_random> random) const;
-    // Masses of the secondaries [GeV] for one record. The default is the
-    // masses of the record's secondary types; override it when the masses
-    // depend on the record itself.
+    // Returns the secondary masses [GeV] for one record; by default the masses
+    // of the record's secondary types.
     virtual std::vector<double> SecondaryMassesForRecord(dataclasses::InteractionRecord const & record) const;
     virtual std::vector<double> SecondaryMasses(std::vector<dataclasses::ParticleType> const & secondary_types) const;
     virtual std::vector<double> SecondaryHelicities(dataclasses::InteractionRecord const & record) const;
@@ -58,10 +57,9 @@ public:
     virtual std::vector<dataclasses::InteractionSignature> GetPossibleSignaturesFromParents(siren::dataclasses::ParticleType primary_type, siren::dataclasses::ParticleType target_type) const = 0;
     virtual double FinalStateProbability(dataclasses::InteractionRecord const & record) const = 0;
     virtual std::vector<std::string> DensityVariables() const = 0;
-    // The topology and measure FinalStateProbability is differential in, for
-    // one signature. The topology follows from the number of secondaries. The
-    // measure is Unspecified unless a model overrides MeasureForSignature, and
-    // an Unspecified density is never converted or mixed with a declared one.
+    // Returns the topology and measure in which FinalStateProbability is
+    // differential for `signature`. By default the topology follows from the
+    // number of secondaries and the measure is Unspecified.
     virtual siren::dataclasses::PhaseSpaceTopology TopologyForSignature(
         siren::dataclasses::InteractionSignature const & signature) const;
     virtual siren::dataclasses::PhaseSpaceMeasure MeasureForSignature(

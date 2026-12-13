@@ -3,10 +3,6 @@
 namespace siren {
 namespace dataclasses {
 
-// ------------------------------------------------------------------ //
-//  Topology names                                                     //
-// ------------------------------------------------------------------ //
-
 std::string PhaseSpaceTopologyName(PhaseSpaceTopology topology) {
     switch (topology) {
         case PhaseSpaceTopology::Decay2Body:   return "Decay2Body";
@@ -18,10 +14,6 @@ std::string PhaseSpaceTopologyName(PhaseSpaceTopology topology) {
     }
     return "Unknown";
 }
-
-// ------------------------------------------------------------------ //
-//  PhaseSpaceMeasure                                                  //
-// ------------------------------------------------------------------ //
 
 std::vector<PhaseSpaceMeasureProperties> const & PhaseSpaceMeasureTable() {
     using T = PhaseSpaceMeasure::Type;

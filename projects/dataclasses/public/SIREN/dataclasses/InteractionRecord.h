@@ -326,15 +326,15 @@ public:
     std::vector<double> secondary_times;
     std::map<std::string, double> interaction_parameters;
 
-    // The momenta as four-vectors (E, px, py, pz) in GeV. A caller includes
-    // SIREN/math/FourMomentum.h. The secondary index is range-checked.
+    // The momenta as four-vectors (E, px, py, pz) in GeV. A secondary index
+    // out of range throws std::out_of_range.
     siren::math::FourMomentum PrimaryFourMomentum() const;
     siren::math::FourMomentum SecondaryFourMomentum(std::size_t index) const;
     void SetSecondaryFourMomentum(std::size_t index, siren::math::FourMomentum const & momentum);
 
-    // True if the secondary types, masses and momenta each have `count`
-    // entries. RequireSecondaries raises std::runtime_error otherwise;
-    // `context` names the caller in the message.
+    // Returns true if the secondary types, masses and momenta each have
+    // `count` entries. RequireSecondaries throws std::runtime_error otherwise,
+    // with `context` at the start of the message.
     bool HasSecondaries(std::size_t count) const;
     void RequireSecondaries(std::size_t count, char const * context) const;
 

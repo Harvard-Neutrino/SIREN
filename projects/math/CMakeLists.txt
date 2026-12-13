@@ -49,7 +49,7 @@ install(DIRECTORY "${PROJECT_SOURCE_DIR}/projects/math/public/"
     PATTERN "*.tcc"
 )
 
-# Public momentum headers include rk; keep its expected include layout.
+# The public momentum headers include rk as <rk/...>.
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/vendor/rk/rk"
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
     FILES_MATCHING PATTERN "*.hh" PATTERN "*.icc"

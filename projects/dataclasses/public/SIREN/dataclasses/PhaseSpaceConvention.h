@@ -12,10 +12,8 @@
 namespace siren {
 namespace dataclasses {
 
-// ------------------------------------------------------------------ //
-//  Topology: structural shape of the final state                      //
-// ------------------------------------------------------------------ //
-
+// The shape of an interaction's final state, with its number of kinematic
+// degrees of freedom.
 enum class PhaseSpaceTopology {
     Decay2Body,       // P -> A + B                (2 orientational DOF)
     Decay3Body,       // P -> A + B + C            (5 DOF)
@@ -28,33 +26,18 @@ enum class PhaseSpaceTopology {
 
 std::string PhaseSpaceTopologyName(PhaseSpaceTopology topology);
 
-// ------------------------------------------------------------------ //
-//  Measure: parameterization the density is differential in           //
-// ------------------------------------------------------------------ //
-
-// True when `value` is the integer value of a measure type in the table
-// below. Used to check archives.
+// Returns true when `value` is the integer value of a PhaseSpaceMeasure::Type.
 bool IsPhaseSpaceMeasureType(int value);
 
+// The coordinates in which a phase-space density is differential.
 struct PhaseSpaceMeasure {
-    // Describes how the density is parameterized. Densities are differential
-    // in every coordinate of their measure; only the five azimuth-integrated
-    // measures below omit a coordinate in their density, and in those cases
-    // the distribution is assumed to be uniform in azimuth.
-    //
-    // The three-body measures (Recursive2Body, DalitzPair)
-    // cover all five coordinates of P -> A + B + C, orientation included.
-    // A model with an isotropic orientation puts the uniform factor in its
-    // density, for example 1/(4*pi) per isotropic solid angle.
-    //
-    // CosThetaRest, Q2, FixedMassY, BjorkenXY and Q2Y
-    // omit an azimuth phi that their partner (SolidAngleRest or the *Phi
-    // measure) keeps. Declaring one of these asserts that phi is uniform, so
-    // p(x, phi) = p(x) / (2*pi). Transforming from SolidAngleRest or the *Phi
-    // distributions that are differential in phi to a measure that omits phi
-    // is refused. We never perform integration over an omitted dimension.
-    // A model whose omitted azimuth is not uniform, or not known, should
-    // declare "Unspecified".
+    // A density is differential in every coordinate of its measure.
+    // Recursive2Body and DalitzPair cover all five coordinates of
+    // P -> A + B + C, so an isotropic model includes 1/(4*pi) per solid angle.
+    // CosThetaRest, Q2, FixedMassY, BjorkenXY and Q2Y omit an azimuth phi that
+    // is declared uniform, p(x, phi) = p(x) / (2*pi); conversion to them from a
+    // measure that keeps phi is refused. A model whose azimuth is not uniform
+    // declares Unspecified.
     enum class Type {
         SolidAngleRest,   // dOmega_rest
         CosThetaRest,     // dcos(theta_rest), uniform azimuth integrated out
@@ -74,10 +57,9 @@ struct PhaseSpaceMeasure {
 
     Type type = Type::Unspecified;
 
-    // Indices into the record's secondaries. spectator, pair_first and
-    // pair_second give the factorization of Recursive2Body and DalitzPair.
-    // daughter is the daughter whose lab angle defines
-    // SolidAngleLab. Each is ignored for the other types.
+    // Indices into the record's secondaries: spectator, pair_first and
+    // pair_second for Recursive2Body and DalitzPair, daughter for
+    // SolidAngleLab. Ignored for the other types.
     int spectator = 0;
     int pair_first = 1;
     int pair_second = 2;
@@ -130,7 +112,6 @@ struct PhaseSpaceMeasure {
         }
     }
 
-    // Convenience factories
     static PhaseSpaceMeasure SolidAngleRest();
     static PhaseSpaceMeasure CosThetaRest();
     static PhaseSpaceMeasure SolidAngleLab(int daughter = 0);
@@ -151,19 +132,15 @@ struct PhaseSpaceMeasure {
     static PhaseSpaceMeasure Unspecified();
 };
 
-// One row per measure type: its name, the unit of a density in it, and the
-// rules that depend on the type alone. The table is in
-// PhaseSpaceConvention.cxx; a new measure adds a row there.
+// The name, density unit and azimuth rules of one measure type.
 struct PhaseSpaceMeasureProperties {
     PhaseSpaceMeasure::Type type;
     char const * name;
-    // The differential and unit of a density, for printouts, e.g.
-    // "per dOmega_rest [sr^-1]". Energies are in GeV, angles in sr or rad.
+    // The differential and unit of a density, e.g. "per dOmega_rest [sr^-1]".
     char const * unit;
     // The density omits an azimuth that is declared uniform.
     bool integrates_azimuth;
-    // The same coordinates with the azimuth kept (for a measure that
-    // integrates it) or omitted (for one that keeps it). The type itself
+    // The same coordinates with the azimuth kept or omitted; the type itself
     // when there is no such partner.
     PhaseSpaceMeasure::Type azimuth_partner;
     // spectator, pair_first and pair_second take part in the measure.
@@ -176,13 +153,8 @@ PhaseSpaceMeasureProperties const & MeasureProperties(PhaseSpaceMeasure::Type ty
 std::string PhaseSpaceMeasureName(PhaseSpaceMeasure const & measure);
 std::string PhaseSpaceDensityUnit(PhaseSpaceMeasure const & measure);
 
-// ------------------------------------------------------------------ //
-//  Convention: a topology plus a measure                              //
-// ------------------------------------------------------------------ //
-
-// A complete phase-space convention. A density value is only meaningful
-// relative to one of these; the weighter resolves a single convention per
-// vertex and evaluates both sides of the weight ratio in it.
+// A topology and a measure. A density value is meaningful only relative to
+// its convention.
 struct PhaseSpaceConvention {
     PhaseSpaceTopology topology = PhaseSpaceTopology::Unspecified;
     PhaseSpaceMeasure measure = PhaseSpaceMeasure::Unspecified();
@@ -194,7 +166,6 @@ struct PhaseSpaceConvention {
         return !(*this == o);
     }
 
-    // The topology is saved as its integer value and checked on load.
     template<class Archive>
     void save(Archive & archive, std::uint32_t const version) const {
         if (version == 0) {

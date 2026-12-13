@@ -34,8 +34,8 @@ namespace utilities {
         return stream.str();
     }
 
-    // Reads a state written by WriteEngineState with the same standard
-    // library. An all-zero state is not a valid Mersenne Twister state.
+    // Throws std::runtime_error for malformed text or an all-zero state, which
+    // is not a valid Mersenne Twister state.
     std::mt19937_64 SIREN_random::ReadEngineState(std::string const & text) {
         auto invalid = []() {
             return std::runtime_error("SIREN_random: invalid engine state in archive");

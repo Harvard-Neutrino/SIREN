@@ -22,7 +22,6 @@ inline double Kallen(double a, double b, double c) {
 
 // Momentum of either daughter in the parent rest frame,
 //   p* = sqrt(lambda(M^2, mA^2, mB^2)) / (2 M).
-// The factorized form avoids cancellation close to threshold.
 // Returns 0 at or below threshold.
 inline double TwoBodyRestMomentum(double parent_mass,
                                   double mass_a,
@@ -37,8 +36,8 @@ inline double TwoBodyRestMomentum(double parent_mass,
     return std::sqrt(product) / (2.0 * parent_mass);
 }
 
-// The same momentum from the invariant s = M^2 and the masses a and b.
-// It stays positive when sqrt(s) rounds onto the threshold a + b.
+// The same momentum from the invariant s = M^2 and the daughter masses a and
+// b. It stays positive when sqrt(s) rounds onto the threshold a + b.
 inline double TwoBodyRestMomentumFromS(double s, double a, double b) {
     if (!(s > 0.0) || !std::isfinite(s)) return 0.0;
     int exponent;
@@ -94,8 +93,8 @@ std::array<TwoBodyLabSolution, 2> SolveLabAngle(
 );
 
 // The same solutions, with the laboratory angle taken from the parent and
-// daughter three-momenta. The angle is computed from their cross product, so
-// 1 - |cos(theta_lab)| keeps its precision for nearly collinear momenta.
+// daughter three-momenta. 1 - |cos(theta_lab)| keeps its precision for nearly
+// collinear momenta.
 std::array<TwoBodyLabSolution, 2> SolveLabAngleFromMomenta(
     double beta_parent,
     double gamma_parent,

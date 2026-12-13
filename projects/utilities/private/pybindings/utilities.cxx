@@ -26,7 +26,6 @@ PYBIND11_MODULE(utilities,m) {
   pybind11::register_exception<MeasureCompatibilityError>(m, "MeasureCompatibilityError", PyExc_RuntimeError);
   pybind11::register_exception<WeightCalculationError>(m, "WeightCalculationError", PyExc_RuntimeError);
 
-  // Why an injection attempt gave no event.
   enum_<FailureReason>(m, "FailureReason")
     .value("Unspecified", FailureReason::Unspecified)
     .value("NoPathThroughVolume", FailureReason::NoPathThroughVolume)

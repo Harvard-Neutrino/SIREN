@@ -288,8 +288,6 @@ PYBIND11_MODULE(dataclasses, m) {
 
     m.def("GetParticleMass", &GetParticleMass, py::arg("particle_type"));
 
-    // Phase-space topology, measure and convention
-
     py::enum_<PhaseSpaceTopology>(m, "PhaseSpaceTopology")
       .value("Decay2Body", PhaseSpaceTopology::Decay2Body,
              "Two-body final state from a single parent.")
@@ -344,8 +342,7 @@ PYBIND11_MODULE(dataclasses, m) {
       .def("__eq__", &PhaseSpaceMeasure::operator==)
       .def("__ne__", &PhaseSpaceMeasure::operator!=)
       .def("__hash__", [](PhaseSpaceMeasure const & m) {
-          // Mirror operator==: an index takes part in the hash only where it
-          // takes part in equality.
+          // Hashes only the fields that operator== compares.
           size_t h = std::hash<int>()(static_cast<int>(m.type));
           bool indices_relevant = MeasureProperties(m.type).uses_factorization;
           if (m.type == PhaseSpaceMeasure::Type::SolidAngleLab)
