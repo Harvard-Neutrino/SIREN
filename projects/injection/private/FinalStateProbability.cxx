@@ -73,26 +73,27 @@ double ModeledFraction(
     return modeled_fraction;
 }
 
-// Returns P(signature) * p(final state | signature) in `convention`. p is the
-// density of `proposal` if it is not null, otherwise the mean of the models'
-// densities weighted by their interaction densities.
-// If generation is not null, this is the generation side: only the signatures
-// that this injection process generates are candidates. If it is null, this is
-// the physical side: all signatures are candidates, and a declared parent
-// width multiplies the factor by the modeled fraction.
+// Returns P(signature) * p(final state | signature) in `convention`.
+// A null injection_process means the physical side: all signatures are
+// candidates, p is the mean of the models' densities weighted by their
+// interaction densities, and a declared parent width multiplies the factor by
+// the modeled fraction. Otherwise only the signatures that the process
+// generates are candidates, and p is the density of its proposal for the
+// signature if it has one.
 double FinalStateFactor(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record,
-    FinalStateProposal const * proposal,
     PhaseSpaceConvention const & convention,
-    InjectionProcess const * generation)
+    InjectionProcess const * injection_process)
 {
+    std::shared_ptr<FinalStateProposal> proposal = injection_process
+        ? injection_process->GetFinalStateProposal(record.signature) : nullptr;
     double total = 0.0;       // interaction density of all candidates [1/cm; no unit at rest]
     double matching = 0.0;    // of the candidates with the record's signature
     double weighted = 0.0;    // sum of interaction density * model density
     std::vector<detail::InteractionCandidate> candidates =
-        detail::EnumerateInteractionCandidates(detector_model, interactions, record, generation);
+        detail::EnumerateInteractionCandidates(detector_model, interactions, record, injection_process);
     for (auto const & candidate : candidates) {
         total += candidate.interaction_density;
         if (candidate.signature != record.signature) continue;
@@ -116,10 +117,10 @@ double FinalStateFactor(
                 "[siren-docs: errors#configuration]");
         weighted += candidate.interaction_density * density;
     }
-    if (generation && !std::isfinite(total))
+    if (injection_process && !std::isfinite(total))
         throw siren::utilities::WeightCalculationError("The summed interaction density of the generated signatures is not finite");
     double modeled_fraction = 1.0;
-    double parent_width = generation ? 0.0 : interactions->ParentDecayWidth(record);
+    double parent_width = injection_process ? 0.0 : interactions->ParentDecayWidth(record);
     if (parent_width > 0.0) {
         if (!(total > 0.0) || !std::isfinite(total))
             throw siren::utilities::WeightCalculationError(
@@ -161,7 +162,7 @@ double SignatureAndFinalStateProbability(
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record)
 {
-    return FinalStateFactor(detector_model, interactions, record, nullptr,
+    return FinalStateFactor(detector_model, interactions, record,
                             ModelConvention(*interactions, record), nullptr);
 }
 
@@ -180,7 +181,7 @@ double PhysicalSignatureAndFinalStateProbability(
     PhaseSpaceConvention const & convention)
 {
     return FinalStateFactor(detector_model, process.GetInteractions(), record,
-                            nullptr, convention, nullptr);
+                            convention, nullptr);
 }
 
 PhaseSpaceConvention GenerationFinalStateConvention(
@@ -199,9 +200,8 @@ double GenerationSignatureAndFinalStateProbability(
     siren::dataclasses::InteractionRecord const & record,
     PhaseSpaceConvention const & convention)
 {
-    auto proposal = process.GetFinalStateProposal(record.signature);
     return FinalStateFactor(detector_model, process.GetInteractions(), record,
-                            proposal.get(), convention, &process);
+                            convention, &process);
 }
 
 } // namespace injection

@@ -38,8 +38,8 @@ struct InteractionCandidate {
 // Returns all candidates with nonzero interaction density for the record's
 // primary at its vertex, cross sections first and then decays. The order fixes
 // the events drawn for a given seed.
-// If generation is not null, the signatures that this injection process does
-// not generate are left out; the physical side passes null and gets all.
+// If injection_process is not null, the signatures that it does not generate
+// are left out; the physical side passes null and gets all.
 // If no_target_material is not null, it is set to true when no candidate is a
 // decay and every target has zero number density at the vertex.
 // The summed density must equal the one the Weighter uses for the interaction
@@ -49,7 +49,7 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record,
-    InjectionProcess const * generation = nullptr,
+    InjectionProcess const * injection_process = nullptr,
     bool * no_target_material = nullptr);
 
 } // namespace detail

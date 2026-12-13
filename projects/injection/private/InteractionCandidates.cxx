@@ -24,7 +24,7 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record,
-    InjectionProcess const * generation,
+    InjectionProcess const * injection_process,
     bool * no_target_material)
 {
     if (!interactions) {
@@ -38,7 +38,7 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
             "[siren-docs: errors#configuration]");
     }
 
-    if (generation) generation->ValidateSignatureSelection();
+    if (injection_process) injection_process->ValidateSignatureSelection();
 
     siren::math::Vector3D interaction_vertex(
         record.interaction_vertex[0],
@@ -88,7 +88,7 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
                 candidate_record.signature = signature;
                 candidate_record.target_mass = target_mass;
                 has_material_or_decay = has_material_or_decay || target_density > 0.0;
-                if(generation && !generation->GeneratesSignature(signature)) continue;
+                if(injection_process && !injection_process->GeneratesSignature(signature)) continue;
                 candidates.push_back(InteractionCandidate{
                     signature,
                     target_mass,
@@ -112,7 +112,7 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
         for (auto const & signature :
              decay->GetPossibleSignaturesFromParent(
                  record.signature.primary_type)) {
-            if(generation && !generation->GeneratesSignature(signature)) continue;
+            if(injection_process && !injection_process->GeneratesSignature(signature)) continue;
             candidate_record.signature = signature;
             has_material_or_decay = true;
             candidates.push_back(InteractionCandidate{
