@@ -384,9 +384,10 @@ class PyDarkNewsDecay(DarkNewsDecay):
         return 1.0 if np.isclose(-helicity / projectile_helicity, self.dec_case.h_parent) else 0.0
 
     # True when the parent's l- and l+ swap roles relative to DarkNews's decay
-    # case, which describes an N made by a neutrino: by CP, an N-bar of helicity
-    # h with l+ at p and l- at q decays like an N of helicity -h with l- at p and
-    # l+ at q (HelicityFraction picks the case of opposite helicity). True for an
+    # case, which describes an N made by a neutrino. By CPT, with the same
+    # couplings (complex ones too), an N-bar of helicity h with l+ at p and l- at
+    # q decays like an N of helicity -h with l- at p and l+ at q
+    # (HelicityFraction picks the case of opposite helicity). True for an
     # N-bar (also a decay-only N4Bar without a projectile) and a Majorana N from
     # an antineutrino beam; an unpolarized Majorana N decays the same either way.
     def _leptons_exchanged(self):

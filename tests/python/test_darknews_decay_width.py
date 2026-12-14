@@ -782,7 +782,7 @@ def test_three_body_density_is_the_amplitude_of_the_parent(model, hnl_type, proj
                                                            helicity, at_rest):
     """Off-shell mediators: the record's density is the explicit-spinor differential width of the
     parent's own decay, with l- and l+ where the record has them. A parent from an antineutrino decays as
-    DarkNews's N of opposite helicity with l- and l+ exchanged (CP); one of unknown origin or
+    DarkNews's N of opposite helicity with l- and l+ exchanged (CPT); one of unknown origin or
     without a recorded helicity is unpolarized."""
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
     decays = _three_body_cases(module, hnl_type, projectile, decay_only_nbar, model)

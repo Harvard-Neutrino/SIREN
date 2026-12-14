@@ -5,7 +5,7 @@ helicity amplitudes, and SIREN's sampled decays against the density.
 For m_Z' << m_N the Z' is mostly longitudinal, F_L = 1 / (1 + 2 r^2) with r = m_Z' / m_N,
 so l- goes as sin^2(theta*) about the Z' direction; the Z' helicity is correlated with its
 direction, and helicity 0 and transverse states interfere in the l- azimuth. Records carry
-the parent's physical helicity; an N-bar decays by CP as an N of opposite helicity with
+the parent's physical helicity; an N-bar decays by CPT as an N of opposite helicity with
 l- and l+ exchanged. A parent at rest is polarized along z.
 """
 
@@ -371,7 +371,7 @@ def test_density_is_proportional_to_spinor_matrix_element(case, helicity, at_res
 
 @pytest.mark.parametrize("at_rest", [False, True], ids=["in flight", "at rest"])
 def test_decay_only_nbar_has_the_lepton_roles_of_an_nbar(at_rest):
-    """A decay-only N4Bar (no projectile) averages the two helicity cases, and CP
+    """A decay-only N4Bar (no projectile) averages the two helicity cases, and CPT
     still exchanges its l- and l+: each case has the density it has for an N-bar
     from an antineutrino beam, which the spinor test above checks."""
     module = _load()
@@ -392,7 +392,7 @@ def test_decay_only_nbar_has_the_lepton_roles_of_an_nbar(at_rest):
 
 def _h_effective(beam, helicity):
     """h of the N whose decay the parent's mirrors: the N-bar of helicity lambda
-    decays as the N of helicity -lambda (CP)."""
+    decays as the N of helicity -lambda (CPT)."""
     return 2.0 * helicity if beam == ParticleType.NuMu else -2.0 * helicity
 
 

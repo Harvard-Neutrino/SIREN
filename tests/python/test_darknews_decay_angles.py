@@ -10,7 +10,7 @@ spin-summed spinor amplitudes give
     h'     (chiral scalar):     a = +h
     photon (transition dipole): a = -h
 
-An N-bar, from an antineutrino beam, decays by CP as an N of opposite helicity.
+An N-bar, from an antineutrino beam, decays by CPT as an N of opposite helicity.
 """
 
 import math
@@ -85,7 +85,7 @@ BEAM_IDS = ["nu", "nubar"]
 
 def _reference_slope(kind, beam, helicity):
     """Slope of the boson for a parent of physical `helicity` made by `beam`."""
-    # an N has h = 2 helicity; an N-bar decays as an N of the opposite helicity (CP)
+    # an N has h = 2 helicity; an N-bar decays as an N of the opposite helicity (CPT)
     h = 2.0 * helicity if beam == ParticleType.NuMu else -2.0 * helicity
     if kind == "vector":
         r2 = (M_MEDIATOR / M4) ** 2
@@ -325,7 +325,7 @@ def _three_body_point(case, point):
 def test_three_body_momenta_are_those_of_the_point_drawn(beam, helicity, at_rest, monkeypatch):
     """Off-shell mediators: the momenta SIREN writes read back as the point of
     DarkNews's decay integrand it drew, and the record's density is the integrand
-    there. The integrand is that of an N; an N-bar decays as its CP image, so its
+    there. The integrand is that of an N; an N-bar decays as its CPT image, so its
     e+ takes DarkNews's l-. A parent at rest decays about z, with finite momenta."""
     module = _load()
     decay = _selected_decay(module, lambda h: _vector_case(h, m4=0.15, mzprime=1.25), beam, helicity)
