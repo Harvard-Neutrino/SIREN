@@ -497,11 +497,12 @@ def _mass_mixed_case(h_parent, hnl_type="dirac"):
         final_lepton2=-dn.pdg.electron, h_parent=h_parent, TheoryModel=model)
 
 
-def _scalar_and_vector_muon_case(h_parent, hnl_type="dirac", deP=0.0):
+def _scalar_and_vector_muon_case(h_parent, hnl_type="dirac", deP=0.0, d_45=1.0):
     """N5 (600 MeV) -> N4 (100 MeV) mu- mu+ through an off-shell Z' (1.25 GeV) and h' (1.5 GeV),
-    with vector and scalar muon couplings, and the pseudoscalar coupling deP. Without deP the Z'-h'
-    interference, which needs a massive daughter, is the only term that tells mu- from mu+."""
-    model = dn.model.GenericHNLModel(m4=0.10, m5=0.60, mzprime=1.25, mhprime=1.5, d_45=1.0, s_45=1.0,
+    with vector and scalar muon couplings, the pseudoscalar coupling deP, and the Z' coupling d_45 to
+    the heavy current. Without deP the Z'-h' interference, which needs a massive daughter, is the only
+    term that tells mu- from mu+."""
+    model = dn.model.GenericHNLModel(m4=0.10, m5=0.60, mzprime=1.25, mhprime=1.5, d_45=d_45, s_45=1.0,
                                      deV=1e-3, deS=1e-3, deP=deP, HNLtype=hnl_type)
     return dn.processes.FermionDileptonDecay(
         nu_parent=dn.pdg.neutrino5, nu_daughter=dn.pdg.neutrino4, final_lepton1=dn.pdg.muon,
@@ -515,6 +516,8 @@ THREE_BODY_MODELS = {
     "Z-Z' mass mixing": _mass_mixed_case,
     "h' and Z', muons": _scalar_and_vector_muon_case,
     "pseudoscalar h' and Z', muons": lambda h, hnl_type="dirac": _scalar_and_vector_muon_case(h, hnl_type, deP=1e-3),
+    "complex Z' coupling, muons": lambda h, hnl_type="dirac": _scalar_and_vector_muon_case(
+        h, hnl_type, d_45=np.exp(0.7j)),
 }
 
 
@@ -562,16 +565,19 @@ def _relative_phase_case(h_parent, hnl_type="dirac"):
         final_lepton2=-dn.pdg.electron, h_parent=h_parent, TheoryModel=model)
 
 
+@pytest.mark.parametrize("projectile", [ParticleType.NuMu, ParticleType.NuMuBar], ids=["nu", "nubar"])
 @pytest.mark.parametrize("hnl_type", ["dirac", "majorana"])
 @pytest.mark.parametrize("h_parent", [-1, +1])
 @pytest.mark.parametrize("energy,cos_parent,phi_parent", [(1.0, 0.3, 1.1), (0.15, 1.0, 0.0)],
                          ids=["in flight", "at rest"])
-def test_off_shell_density_keeps_the_sign_of_phi34(hnl_type, h_parent, energy, cos_parent, phi_parent):
+def test_off_shell_density_keeps_the_sign_of_phi34(hnl_type, h_parent, energy, cos_parent, phi_parent, projectile):
     """With a relative phase of the couplings, the density at phi34 differs from the density at -phi34.
-    The record's density is DarkNews's integrand at the signed phi34 that made the momenta."""
+    The record's density is DarkNews's integrand at the signed phi34 that made the momenta. A parent
+    from an antineutrino has l- and l+ in exchanged roles, so its record has the generator's l+ as l-."""
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
     decay = module.PyDarkNewsDecay(_relative_phase_case(h_parent, hnl_type))
-    module.assign_helicity_cases([decay], ParticleType.NuMu)
+    module.assign_helicity_cases([decay], projectile)
+    assert decay._leptons_exchanged() == (projectile == ParticleType.NuMuBar)
     decay._helicity_state_width = 1.0  # the width only normalizes; skip its VEGAS integral
     unit = np.random.default_rng(236).random((200, 4))
     momenta, expected, _ = _three_body_events(decay.dec_case, unit, energy, cos_parent, phi_parent)
@@ -580,7 +586,10 @@ def test_off_shell_density_keeps_the_sign_of_phi34(hnl_type, h_parent, energy, c
     _, mirrored, _ = _three_body_events(decay.dec_case, mirrored_unit, energy, cos_parent, phi_parent)
     assert np.median(np.abs(mirrored / expected - 1.0)) > 0.05
     for i in range(len(unit)):
-        record = _three_body_record(decay, *(p[i] for p in momenta))
+        parent, lepton_minus, lepton_plus, daughter = (p[i] for p in momenta)
+        if decay._leptons_exchanged():
+            lepton_minus, lepton_plus = lepton_plus, lepton_minus
+        record = _three_body_record(decay, parent, lepton_minus, lepton_plus, daughter)
         assert decay.DifferentialDecayWidth(record) == pytest.approx(expected[i], rel=1e-6, abs=0)
 
 
@@ -688,23 +697,27 @@ def _reference_density(case, parent, lepton_minus, lepton_plus, daughter, helici
     """Differential width of N -> nu l- l+ through off-shell Z', Z and h' in DarkNews's variables, from
     explicit spinors rather than DarkNews's decay_rates. The parent has `helicity`; `parent_kind`
     selects its currents, from g X_mu nubar gamma^mu P_L N + s h' nubar P_R N + h.c. (the light
-    neutrino is left-handed in both; g and s real):
+    neutrino is left-handed in both):
 
-                    vector                              scalar
-        'N'         ubar(nu) gamma^mu P_L u(N)          ubar(nu) P_R u(N)
-        'Nbar'      vbar(N) gamma^mu P_L v(nubar)       vbar(N) P_L v(nubar)
-        'majorana'  ubar(nu) gamma^mu (P_L - P_R) u(N)  ubar(nu) (P_R + P_L) u(N)
+                    vector                                   scalar
+        'N'         g ubar(nu) gamma^mu P_L u(N)             s ubar(nu) P_R u(N)
+        'Nbar'      g* vbar(N) gamma^mu P_L v(nubar)         s* vbar(N) P_L v(nubar)
+        'majorana'  ubar(nu) gamma^mu (g P_L - g* P_R) u(N)  ubar(nu) (s P_R + s* P_L) u(N)
 
     They contract with ubar(l-) gamma_mu (v - a gamma5) v(l+) for each X, and with
-    ubar(l-) (Ds + i Dp gamma5) v(l+) for the h'. The vector propagator -(g_mu nu - q_mu q_nu / m_X^2) / (t - m_X^2) gives the vector amplitude
-    the opposite sign to the scalar one. Its q_mu q_nu term is kept for the Z' (it sees the axial lepton
-    coupling of a mass-mixed Z') and dropped for the Z, as in DarkNews (a term of order m_l m_N / m_Z^2).
+    ubar(l-) (Ds + i Dp gamma5) v(l+) for the h'. The vector propagator
+    -(g_mu nu - q_mu q_nu / m_X^2) / (t - m_X^2) gives the vector amplitude the opposite sign to the
+    scalar one. Its q_mu q_nu term is kept for the Z' (it sees the axial lepton coupling of a
+    mass-mixed Z') and dropped for the Z, as in DarkNews (a term of order m_l m_N / m_Z^2).
     The light daughter is not observed: |M|^2 is summed over its final helicities and over the daughter
     states of the case (one per light flavour), each with its own couplings c (Z), d (Z') and s (h').
     """
     m1, m_lepton, m4 = case.m_parent, case.mm, case.m_daughter
     q = lepton_minus + lepton_plus
     t = q[0] ** 2 - q[1:] @ q[1:]
+    # the lepton couplings are real in the models tested here
+    assert all(np.imag(x) == 0 for x in (case.Cv, case.Ca, case.Dv, case.Da, case.Ds, case.Dp))
+    lepton_scalar_vertex = case.Ds * np.eye(4) + 1j * case.Dp * _GAMMA5
 
     def current(left, vertex, right):  # left-bar gamma^mu vertex right, mu = 0..3
         return np.array([left.conj() @ _GAMMA[0] @ gamma @ vertex @ right for gamma in _GAMMA])
@@ -717,31 +730,38 @@ def _reference_density(case, parent, lepton_minus, lepton_plus, daughter, helici
 
     squared = 0.0
     for state in case.daughter_states:
-        # real couplings and no W exchange in the models tested here
-        assert all(np.imag(state[key]) == 0 for key in ("c", "d", "s")) and state["cc_lnc"] == state["cc_lnv"] == 0
-        # (coupling to the heavy current, v, a, mass, keeps q_mu q_nu)
-        bosons = ((state["d"], case.Dv, case.Da, case.mzprime, True), (state["c"], case.Cv, case.Ca, dn.const.m_Z, False))
-        g_scalar = state["s"] / (t - case.mhprime**2)
-        lepton_scalar_vertex = case.Ds * np.eye(4) + 1j * case.Dp * _GAMMA5
+        assert state["cc_lnc"] == state["cc_lnv"] == 0  # no W exchange in the models tested here
+        d, c, s = state["d"], state["c"], state["s"]
+        if parent_kind == "N":
+            zprime_vertex, z_vertex, scalar_vertex = d * _P_L, c * _P_L, s * _P_R
+        elif parent_kind == "Nbar":
+            zprime_vertex, z_vertex, scalar_vertex = np.conj(d) * _P_L, np.conj(c) * _P_L, np.conj(s) * _P_L
+        else:
+            zprime_vertex = d * _P_L - np.conj(d) * _P_R
+            z_vertex = c * _P_L - np.conj(c) * _P_R
+            scalar_vertex = s * _P_R + np.conj(s) * _P_L
+        vectors = (
+            dict(heavy_vertex=zprime_vertex, v=case.Dv, a=case.Da, mass=case.mzprime, keep_q_q=True),
+            dict(heavy_vertex=z_vertex, v=case.Cv, a=case.Ca, mass=dn.const.m_Z, keep_q_q=False),
+        )
         for h4 in (-0.5, 0.5):
-            if parent_kind == "N":
-                nu, n = _spinor(daughter, m4, h4), _spinor(parent, m1, helicity)
-                heavy, heavy_scalar = current(nu, _P_L, n), bilinear(nu, _P_R, n)
-            elif parent_kind == "Nbar":
-                n, nu = _spinor(parent, m1, helicity, antiparticle=True), _spinor(daughter, m4, h4, antiparticle=True)
-                heavy, heavy_scalar = current(n, _P_L, nu), bilinear(n, _P_L, nu)
+            if parent_kind == "Nbar":
+                left = _spinor(parent, m1, helicity, antiparticle=True)
+                right = _spinor(daughter, m4, h4, antiparticle=True)
             else:
-                nu, n = _spinor(daughter, m4, h4), _spinor(parent, m1, helicity)
-                heavy, heavy_scalar = current(nu, _P_L - _P_R, n), bilinear(nu, _P_R + _P_L, n)
+                left, right = _spinor(daughter, m4, h4), _spinor(parent, m1, helicity)
+            heavy_scalar = bilinear(left, scalar_vertex, right) / (t - case.mhprime**2)
+            heavy_vectors = [current(left, vector["heavy_vertex"], right) for vector in vectors]
             for h2 in (-0.5, 0.5):
                 for h3 in (-0.5, 0.5):
                     minus = _spinor(lepton_minus, m_lepton, h2)
                     plus = _spinor(lepton_plus, m_lepton, h3, antiparticle=True)
-                    amplitude = heavy_scalar * g_scalar * bilinear(minus, lepton_scalar_vertex, plus)
-                    for g, v, a, mass, longitudinal in bosons:
-                        light = g / (t - mass**2) * current(minus, (v + a) * _P_L + (v - a) * _P_R, plus)
+                    amplitude = heavy_scalar * bilinear(minus, lepton_scalar_vertex, plus)
+                    for vector, heavy in zip(vectors, heavy_vectors):
+                        v, a, mass = vector["v"], vector["a"], vector["mass"]
+                        light = current(minus, (v + a) * _P_L + (v - a) * _P_R, plus) / (t - mass**2)
                         amplitude -= dot(heavy, light)
-                        if longitudinal:
+                        if vector["keep_q_q"]:
                             amplitude += dot(heavy, q) * dot(light, q) / mass**2
                     squared += abs(amplitude) ** 2
     return squared / (2 * m1) / (32 * m1**2 * (2 * math.pi) ** 4)
