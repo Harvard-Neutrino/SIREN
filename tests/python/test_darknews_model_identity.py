@@ -196,6 +196,8 @@ def test_loader_does_not_reuse_the_pickled_cross_section_of_another_model(tmp_pa
     assert loaded.ups_case is requested.ups_cases[key]
 
 
+@pytest.mark.skipif(hasattr(dn.processes.FermionDileptonDecay, "vanishes"),
+                    reason="DarkNews >= 1.1: the pseudoscalar coupling is supported")
 def test_unpickling_an_unsupported_decay_is_refused():
     """A pickled decay that a new PyDarkNewsDecay refuses (a Dirac three-body decay with a pseudoscalar
     h' lepton coupling) is refused by pickle.loads itself, with no loader involved."""

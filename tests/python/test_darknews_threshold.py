@@ -484,7 +484,7 @@ UPSCATTERING_MODELS = {
         "has_vector_coupling"),
     "Z-Z' mass mixing": (lambda: dn.model.ThreePortalModel(
         m4=0.106, mzprime=0.3, Umu4=math.sqrt(2.0e-10), UD4=1.0, epsilon=8e-4, epsilonZ=1e-3, gD=2.0,
-        HNLtype="dirac"), "is_mass_mixed"),
+        HNLtype="dirac"), "epsilonZ"),
     "scalar": (lambda: dn.model.GenericHNLModel(
         m4=0.106, mhprime=0.3, s_mu4=1e-3, duS=1e-3, ddS=1e-3, HNLtype="dirac"), "has_scalar_coupling"),
     "dipole": (lambda: dn.model.GenericHNLModel(m4=0.106, mu_tr_mu4=6e-7, HNLtype="dirac"), "has_TMM"),

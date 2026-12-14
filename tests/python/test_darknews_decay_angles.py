@@ -286,6 +286,7 @@ def test_three_body_decay_samples_on_installed_darknews(reuse_integrator, monkey
         import vegas
         trained = vegas.Integrator(4 * [[0., 1.]], uses_jac=True)
         decay.decay_integrator = pickle.loads(pickle.dumps(trained))
+    integrator = decay.decay_integrator  # DarkNews >= 1.0: the width, computed later, replaces it
     sampler = Mock(wraps=decay.dec_case.SamplePS)
     monkeypatch.setattr(decay.dec_case, "SamplePS", sampler)
     rng = siren.utilities.SIREN_random(7)
@@ -300,7 +301,7 @@ def test_three_body_decay_samples_on_installed_darknews(reuse_integrator, monkey
     # the points DarkNews drew, one row per variable (t, u, c3, phi34)
     assert decay.PS_samples.shape[0] == 4
     if reuse_integrator:
-        sampler.assert_called_once_with(existing_integrator=decay.decay_integrator)
+        sampler.assert_called_once_with(existing_integrator=integrator)
     else:
         sampler.assert_called_once_with()
 

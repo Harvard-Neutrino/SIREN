@@ -29,6 +29,9 @@ DARKNEWS_DIR = os.path.join(
 
 HBARC_GEV_M = 1.973269804e-16  # hbar c in GeV m
 
+# DarkNews 1.1 or later, told by a method it added (development builds of 1.1 carry a 1.0 version)
+DARKNEWS_1_1 = hasattr(dn.processes.FermionDileptonDecay, "vanishes")
+
 
 def _load(name, module_name):
     """`name`.py of the source tree as a module; skips if it is absent or does not load."""
@@ -74,8 +77,9 @@ def test_on_shell_vector_width(hnl_type, channels, m4, mzprime):
     width = module.PyDarkNewsDecay(case).HelicityStateWidth()
     expected = channels * _chiral_vector_width(abs(case.Dih) ** 2, case.m_parent, case.mzprime)
     assert width == pytest.approx(expected, rel=1e-10, abs=0)
-    # DarkNews's analytic total_width() for this case lacks (m_N/m_V)^2.
-    assert float(np.real(case.total_width())) == pytest.approx(width * (mzprime / m4) ** 2, rel=1e-10, abs=0)
+    # DarkNews's analytic total_width() for this case lacks (m_N/m_V)^2 before 1.0.
+    missing = 1.0 if module._DARKNEWS_VERSION >= (1, 0) else (mzprime / m4) ** 2
+    assert float(np.real(case.total_width())) == pytest.approx(width * missing, rel=1e-10, abs=0)
 
 
 def _helicity_pair(module, projectile_helicity=-0.5, case=None):
@@ -491,7 +495,7 @@ def _mass_mixed_case(h_parent, hnl_type="dirac"):
     with Z-Z' mass mixing (epsilonZ = 1e-3), which gives the Z' an axial coupling to electrons."""
     model = dn.model.ThreePortalModel(m4=0.15, mzprime=1.25, Umu4=math.sqrt(2.0e-10), UD4=1.0, epsilon=8e-4,
                                       epsilonZ=1e-3, gD=2.0, HNLtype=hnl_type)
-    assert model.is_mass_mixed
+    assert model.epsilonZ != 0
     return dn.processes.FermionDileptonDecay(
         nu_parent=dn.pdg.neutrino4, nu_daughter=dn.pdg.nulight, final_lepton1=dn.pdg.electron,
         final_lepton2=-dn.pdg.electron, h_parent=h_parent, TheoryModel=model)
@@ -548,6 +552,36 @@ def test_off_shell_density_is_the_generator_integrand(hnl_type, h_parent, energy
         # TotalDecayWidth is 1 here, so this is the shape itself
         assert decay.DifferentialDecayWidth(record) == pytest.approx(expected[i], rel=1e-6, abs=0)
         assert decay.FinalStateProbability(record) == pytest.approx(expected[i], rel=1e-6, abs=0)
+
+
+@pytest.mark.skipif(not DARKNEWS_1_1, reason="the T-odd term is new in DarkNews 1.1")
+@pytest.mark.parametrize("h_parent", [-1, +1])
+@pytest.mark.parametrize("energy,cos_parent,phi_parent", [(0.6, 1.0, 0.0), (1.0, 0.3, 1.1), (10.0, -0.6, 4.0)],
+                         ids=["at rest", "1 GeV", "10 GeV"])
+def test_off_shell_density_follows_the_sign_of_phi34(h_parent, energy, cos_parent, phi_parent):
+    """With a relative phase between the Z' and h' couplings the rate has a T-odd term, proportional to
+    sin(phi34): the record's density is the generator integrand at the phi34 that made the momenta, and
+    not at -phi34. The model also has a pseudoscalar lepton coupling, refused before DarkNews 1.1."""
+    module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
+    model = dn.model.GenericHNLModel(m4=0.10, m5=0.60, mzprime=1.25, mhprime=1.5, d_45=1.0, s_45=1.0j,
+                                     deV=1e-3, deS=1e-3, deP=1e-3, HNLtype="dirac")
+    case = dn.processes.FermionDileptonDecay(
+        nu_parent=dn.pdg.neutrino5, nu_daughter=dn.pdg.neutrino4, final_lepton1=dn.pdg.muon,
+        final_lepton2=-dn.pdg.muon, h_parent=h_parent, TheoryModel=model)
+    decay = module.PyDarkNewsDecay(case)
+    module.assign_helicity_cases([decay], ParticleType.NuMu)
+    decay._helicity_state_width = 1.0  # the width only normalizes; skip its VEGAS integral
+    unit = np.random.default_rng(235).random((200, 4))
+    momenta, expected, _ = _three_body_events(case, unit, energy, cos_parent, phi_parent)
+    mirrored = unit.copy()
+    mirrored[:, 3] = 1.0 - unit[:, 3]  # phi34 -> 2 pi - phi34
+    _, reflected, _ = _three_body_events(case, mirrored, energy, cos_parent, phi_parent)
+    assert np.all(expected > 0)
+    # the test can tell the two signs apart
+    assert np.median(np.abs(reflected / expected - 1)) > 0.01
+    for i in range(len(unit)):
+        record = _three_body_record(decay, *(p[i] for p in momenta))
+        assert decay.DifferentialDecayWidth(record) == pytest.approx(expected[i], rel=1e-6, abs=0)
 
 
 @pytest.mark.parametrize("energy", [1.0, 100.0])
@@ -613,15 +647,16 @@ def test_off_shell_density_integrates_to_one(model):
 @pytest.mark.parametrize("hnl_type, deP, refused", [("dirac", 1e-3, True), ("dirac", 0.0, False),
                                                     ("majorana", 1e-3, False)])
 def test_dirac_three_body_decay_with_a_pseudoscalar_lepton_coupling_is_refused(hnl_type, deP, refused):
-    """DarkNews's Dirac rate gives the pseudoscalar coupling a negative |M|^2: with it alone the
-    width is negative, and with a vector mediator too it is positive but wrong."""
+    """Before 1.1, DarkNews's Dirac rate gives the pseudoscalar coupling a negative |M|^2: with it
+    alone the width is negative, and with a vector mediator too it is positive but wrong. From 1.1
+    the rate is positive and the decay is accepted."""
     module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
     model = dn.model.GenericHNLModel(m4=0.10, m5=0.60, mzprime=1.25, mhprime=1.5, d_45=1.0, s_45=1.0,
                                      deV=1e-3, deS=1e-3, deP=deP, HNLtype=hnl_type)
     case = dn.processes.FermionDileptonDecay(
         nu_parent=dn.pdg.neutrino5, nu_daughter=dn.pdg.neutrino4, final_lepton1=dn.pdg.muon,
         final_lepton2=-dn.pdg.muon, h_parent=-1, TheoryModel=model)
-    if refused:
+    if refused and not DARKNEWS_1_1:
         with pytest.raises(NotImplementedError, match="pseudoscalar"):
             module.PyDarkNewsDecay(case)
     else:
@@ -637,6 +672,7 @@ def test_negative_width_is_refused(monkeypatch, width):
         decay.HelicityStateWidth()
 
 
+@pytest.mark.skipif(DARKNEWS_1_1, reason="DarkNews >= 1.1: the pseudoscalar coupling is supported")
 def test_restored_decays_are_checked(tmp_path):
     """A decay restored from a pickle, by the collection or by the loader, is refused like a new one
     (here the pickle of a decay made before the refusal), and so is a restored negative width."""
@@ -697,26 +733,34 @@ def _spinor(p, m, helicity, antiparticle=False):
 def _reference_density(case, parent, lepton_minus, lepton_plus, daughter, helicity, parent_kind):
     """Differential width of N -> nu l- l+ through off-shell Z', Z and h' in DarkNews's variables, from
     explicit spinors rather than DarkNews's decay_rates. The parent has `helicity`; `parent_kind`
-    selects its currents (from g X_mu nubar gamma^mu P_L N + s h' nubar P_L N + h.c.):
+    selects its currents (from g X_mu nubar gamma^mu P_L N + s h' nubar P_R N + h.c.; before
+    DarkNews 1.1 the h' vertex is nubar P_L N, and P_L and P_R trade places in the scalar column):
 
                     vector                              scalar
-        'N'         ubar(nu) gamma^mu P_L u(N)          ubar(nu) P_L u(N)
-        'Nbar'      vbar(N) gamma^mu P_L v(nubar)       vbar(N) P_R v(nubar)
+        'N'         ubar(nu) gamma^mu P_L u(N)          ubar(nu) P_R u(N)
+        'Nbar'      vbar(N) gamma^mu P_L v(nubar)       vbar(N) P_L v(nubar)
         'majorana'  ubar(nu) gamma^mu (P_L - P_R) u(N)  (no h')
 
-    They contract with ubar(l-) gamma_mu (gL P_L + gR P_R) v(l+), each X coupling to leptons as
-    v - a gamma5, and with ubar(l-) v(l+) Ds s / (t - m_h'^2). |M|^2 is summed over the final helicities.
+    They contract with ubar(l-) gamma_mu (v - a gamma5) v(l+) for each X, and with
+    ubar(l-) v(l+) Ds s / (t - m_h'^2). |M|^2 is summed over the final helicities.
     """
-    # DarkNews's Majorana h' terms keep one charge channel, and its Dirac pseudoscalar term has the
-    # opposite sign: neither is a reference here
+    # The Majorana h' terms and the pseudoscalar coupling are not in the reference
     assert case.Dp == 0 and (parent_kind != "majorana" or case.Sih == 0)
     m1, m_lepton, m4 = case.m_parent, case.mm, case.m_daughter
     pair = lepton_minus + lepton_plus
     t = pair[0] ** 2 - pair[1:] @ pair[1:]
-    bosons = ((case.Dih, case.Dv, case.Da, case.mzprime), (case.Cih, case.Cv, case.Ca, dn.const.m_Z))
-    g_left = sum(g * (v + a) / (t - mass**2) for g, v, a, mass in bosons)
-    g_right = sum(g * (v - a) / (t - mass**2) for g, v, a, mass in bosons)
-    g_scalar = case.Sih * case.Ds / (t - case.mhprime**2)
+    # DarkNews >= 1.1 sums the rate over the light daughter states, each with its own couplings (the Z
+    # and Z' couplings of a light neutrino have opposite signs), has the h' vertex nubar P_R N, and
+    # gives the h' exchange the sign opposite to the vector exchanges (the propagators differ by -1).
+    # It also keeps the q_mu q_nu / m_Z'^2 term of the Z' propagator.
+    states = getattr(case, "daughter_states", None)
+    scalar_sign, scalar_n, scalar_nbar = (-1.0, _P_R, _P_L) if states is not None else (+1.0, _P_L, _P_R)
+    longitudinal = 1.0 if states is not None else 0.0
+    q_lower = _METRIC * pair
+    if states is None:
+        states = [dict(c=case.Cih, d=case.Dih, s=case.Sih)]
+    # no W exchange in the reference
+    assert all(state.get("cc_lnc", 0) == 0 and state.get("cc_lnv", 0) == 0 for state in states)
 
     def current(left, vertex, right):  # left-bar gamma^mu vertex right, mu = 0..3
         return np.array([left.conj() @ _GAMMA[0] @ gamma @ vertex @ right for gamma in _GAMMA])
@@ -725,22 +769,31 @@ def _reference_density(case, parent, lepton_minus, lepton_plus, daughter, helici
         return left.conj() @ _GAMMA[0] @ vertex @ right
 
     squared = 0.0
-    for h4 in (-0.5, 0.5):
-        if parent_kind == "N":
-            nu, n = _spinor(daughter, m4, h4), _spinor(parent, m1, helicity)
-            heavy, heavy_scalar = current(nu, _P_L, n), bilinear(nu, _P_L, n)
-        elif parent_kind == "Nbar":
-            n, nu = _spinor(parent, m1, helicity, antiparticle=True), _spinor(daughter, m4, h4, antiparticle=True)
-            heavy, heavy_scalar = current(n, _P_L, nu), bilinear(n, _P_R, nu)
-        else:
-            nu, n = _spinor(daughter, m4, h4), _spinor(parent, m1, helicity)
-            heavy, heavy_scalar = current(nu, _P_L - _P_R, n), 0.0
-        for h2 in (-0.5, 0.5):
-            for h3 in (-0.5, 0.5):
-                minus, plus = _spinor(lepton_minus, m_lepton, h2), _spinor(lepton_plus, m_lepton, h3, antiparticle=True)
-                light = current(minus, g_left * _P_L + g_right * _P_R, plus)
-                light_scalar = g_scalar * bilinear(minus, np.eye(4), plus)
-                squared += abs(np.sum(_METRIC * heavy * light) + heavy_scalar * light_scalar) ** 2
+    for state in states:
+        # (coupling to the neutral line, v, a, mass, coefficient of the q q / mass^2 term)
+        bosons = ((state["d"], case.Dv, case.Da, case.mzprime, longitudinal),
+                  (state["c"], case.Cv, case.Ca, dn.const.m_Z, 0.0))
+        g_scalar = scalar_sign * state["s"] * case.Ds / (t - case.mhprime**2)
+        for h4 in (-0.5, 0.5):
+            if parent_kind == "N":
+                nu, n = _spinor(daughter, m4, h4), _spinor(parent, m1, helicity)
+                heavy, heavy_scalar = current(nu, _P_L, n), bilinear(nu, scalar_n, n)
+            elif parent_kind == "Nbar":
+                n, nu = _spinor(parent, m1, helicity, antiparticle=True), _spinor(daughter, m4, h4, antiparticle=True)
+                heavy, heavy_scalar = current(n, _P_L, nu), bilinear(n, scalar_nbar, nu)
+            else:
+                nu, n = _spinor(daughter, m4, h4), _spinor(parent, m1, helicity)
+                heavy, heavy_scalar = current(nu, _P_L - _P_R, n), 0.0
+            for h2 in (-0.5, 0.5):
+                for h3 in (-0.5, 0.5):
+                    minus = _spinor(lepton_minus, m_lepton, h2)
+                    plus = _spinor(lepton_plus, m_lepton, h3, antiparticle=True)
+                    amplitude = heavy_scalar * g_scalar * bilinear(minus, np.eye(4), plus)
+                    for g, v, a, mass, q_term in bosons:
+                        light = current(minus, v * np.eye(4) - a * _GAMMA5, plus)
+                        amplitude += g / (t - mass**2) * (
+                            np.sum(_METRIC * heavy * light) - q_term * (q_lower @ heavy) * (q_lower @ light) / mass**2)
+                    squared += abs(amplitude) ** 2
     return squared / (2 * m1) / (32 * m1**2 * (2 * math.pi) ** 4)
 
 

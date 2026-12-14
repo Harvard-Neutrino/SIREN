@@ -1,5 +1,6 @@
 import collections
 import os
+import re
 import warnings
 from types import SimpleNamespace
 import numpy as np
@@ -24,6 +25,13 @@ from DarkNews.processes import FermionDileptonDecay, FermionSinglePhotonDecay
 from DarkNews import Cfourvec as Cfv
 from DarkNews import phase_space
 from DarkNews import decay_rates
+import DarkNews
+
+# (major, minor) of the installed DarkNews
+_DARKNEWS_VERSION = tuple(int(n) for n in re.match(r"(\d+)\.(\d+)", DarkNews.__version__).groups())
+# DarkNews 1.1 or later, told by a method it added: development builds of 1.1
+# carry a 1.0 version number
+_DARKNEWS_1_1 = hasattr(FermionDileptonDecay, "vanishes")
 
 # Four-momenta are (E, px, py, pz) in GeV, with the metric (+, -, -, -).
 
@@ -220,10 +228,13 @@ def assign_helicity_cases(decays, projectile_type=None, *, signed_hnl=True):
         decay.projectile_helicity = projectile_helicity
 
 
-# Raises for a decay case whose DarkNews rate is wrong: DarkNews's Dirac N -> nu l- l+
-# rate counts the pseudoscalar h' lepton coupling with a negative |M|^2. Called on
-# construction and by the loaders on every decay restored from a pickle.
+# Raises for a decay case whose DarkNews rate is wrong: before DarkNews 1.1 the Dirac
+# N -> nu l- l+ rate counts the pseudoscalar h' lepton coupling with a negative |M|^2
+# (from 1.1 the lepton vertex is dS + i dP gamma^5 and the rate is positive). Called
+# on construction and by the loaders on every decay restored from a pickle.
 def refuse_unsupported_decay(dec_case):
+    if _DARKNEWS_1_1:
+        return
     if (isinstance(dec_case, FermionDileptonDecay) and dec_case.vector_off_shell and dec_case.scalar_off_shell
             and dec_case.HNLtype.lower() == "dirac" and dec_case.Sih != 0 and dec_case.Dp != 0):
         raise NotImplementedError("DarkNews's Dirac three-body rate is wrong with a pseudoscalar h' lepton coupling")
@@ -427,8 +438,8 @@ class PyDarkNewsDecay(DarkNewsDecay):
         if isinstance(dec, FermionDileptonDecay) and dec.vector_on_shell and dec.scalar_off_shell:
             # Integral of DarkNews's diff_gamma_Ni_to_Nj_V, the rate its generator
             # uses: g^2 m_N^3 / (32 pi m_V^2) (1 - r^2)^2 (1 + 2 r^2), r = m_V / m_N,
-            # for a chiral coupling. DarkNews's total_width() (gamma_Ni_to_Nj_V) is
-            # smaller by (m_N / m_V)^2. Linear in cos(theta): the quadrature is exact.
+            # for a chiral coupling. Before DarkNews 1.0, total_width() (gamma_Ni_to_Nj_V)
+            # is smaller by (m_N / m_V)^2. Linear in cos(theta): the quadrature is exact.
             cost, weights = np.polynomial.legendre.leggauss(8)
             diff = self._two_body_shape(cost)
             return float(np.real(np.sum(weights * diff)))
@@ -593,14 +604,16 @@ class PyDarkNewsDecay(DarkNewsDecay):
 
     # DarkNews's differential width of N -> nu X (X a photon, or an on-shell Z'
     # or h') in cost, the cosine of the angle of X from the parent's direction of
-    # flight in its rest frame (the vector formula takes the daughter's, -cost).
+    # flight in its rest frame. DarkNews >= 1.0 takes the daughter's cosine, -cost,
+    # in all three formulas; before 1.0 only the vector formula did.
     # dec_case.differential_width's factor Gamma(X -> l+ l-) is left out: it is
     # constant in angle and, from deV or deS alone, zero for a deA-only mediator.
     def _two_body_shape(self, cost):
         dec = self.dec_case
+        cost_photon_scalar = -cost if _DARKNEWS_VERSION >= (1, 0) else cost
         if isinstance(dec, FermionSinglePhotonDecay):
             return decay_rates.diff_gamma_Ni_to_Nj_gamma(
-                cost=cost, vertex_ij=dec.Tih, mi=dec.m_parent, mj=dec.m_daughter,
+                cost=cost_photon_scalar, vertex_ij=dec.Tih, mi=dec.m_parent, mj=dec.m_daughter,
                 HNLtype=dec.HNLtype, h=dec.h_parent)
         if dec.vector_on_shell:
             if str(dec.HNLtype).lower() == "majorana":
@@ -624,7 +637,7 @@ class PyDarkNewsDecay(DarkNewsDecay):
                 cost=-cost, vertex_ij=dec.Dih, mi=dec.m_parent, mj=dec.m_daughter,
                 mV=dec.mzprime, HNLtype=dec.HNLtype, h=dec.h_parent)
         return decay_rates.diff_gamma_Ni_to_Nj_S(
-            cost=cost, vertex_ij=dec.Sih, mi=dec.m_parent, mj=dec.m_daughter,
+            cost=cost_photon_scalar, vertex_ij=dec.Sih, mi=dec.m_parent, mj=dec.m_daughter,
             mS=dec.mhprime, HNLtype=dec.HNLtype, h=dec.h_parent)
 
     # DarkNews's differential width of N -> l- l+ nu (off-shell mediators) at the
@@ -633,8 +646,10 @@ class PyDarkNewsDecay(DarkNewsDecay):
     #     t = (p_l- + p_l+)^2,   u = (p_l- + p_nu)^2,
     #     c3 = cosine of the l+ angle from the parent's direction of flight,
     #     phi34 = azimuth of the nu about the l+ direction.
-    # phi34 enters only through the nu angle c4 = c3 c34 - s3 s34 cos(phi34), c34
-    # fixed by t and u. DarkNews 0.4.8's differential_width passes p_l-.p_l+ and
+    # phi34 enters through the nu angle c4 = c3 c34 - s3 s34 cos(phi34), c34 fixed
+    # by t and u, and from DarkNews 1.1 through a T-odd term in sin(phi34), present
+    # for couplings with a relative phase or Dp != 0.
+    # DarkNews 0.4.8's differential_width passes p_l-.p_l+ and
     # p_l-.p_nu as t and u, and an azimuth difference as phi34, so it is not used.
     # Zero outside phase space; leptons in DarkNews's roles (_leptons_exchanged).
     def _three_body_shape(self, parent, lepton_minus, lepton_plus, daughter):
@@ -673,11 +688,15 @@ class PyDarkNewsDecay(DarkNewsDecay):
         energy4 = (m1**2 + m4**2 - t) / (2 * m1)
         c34 = (t + u - m2**2 - m1**2 + 2 * energy3 * energy4) / (
             2 * np.sqrt(energy3**2 - m3**2) * np.sqrt(energy4**2 - m4**2))
-        # phi34 from c4 = c3 c34 - s3 s34 cos(phi34)
+        # phi34 from c4 = c3 c34 - s3 s34 cos(phi34), with the sign of z.(k3 x k4),
+        # k3 the l+ and k4 the daughter. The triple product involves only components
+        # transverse to the flight axis, so lab momenta give the rest-frame sign.
         sines = np.sqrt(max((1 - c3**2) * (1 - c34**2), 0.0))
         cos_phi34 = np.clip((c3 * c34 - c4) / sines, -1.0, 1.0) if sines > 0 else 1.0
+        handedness = _flight_axis(parent) @ np.cross(lepton_plus[1:], daughter[1:])
+        phi34 = np.copysign(np.arccos(cos_phi34), handedness)
         v = m1**2 + m2**2 + m3**2 + m4**2 - t - u
-        return decay_rates.diff_gamma_Ni_to_Nj_ell_ell([t, u, v, c3, np.arccos(cos_phi34)], dec)
+        return decay_rates.diff_gamma_Ni_to_Nj_ell_ell([t, u, v, c3, phi34], dec)
 
     # --------------------------------------- Z' -> l- l+ with the Z' on shell
 
@@ -692,8 +711,8 @@ class PyDarkNewsDecay(DarkNewsDecay):
     # Dv, Da, and Q = P - m_N s for the parent of momentum P and spin
     # s = (0, h_parent n) in its rest frame, n its direction of flight (z at
     # rest). Vertices: ubar(k) gamma^mu P_L u(P), ubar(p1) gamma^nu (cV - cA gamma^5) v(p2).
-    # tests/python/test_darknews_zprime_polarization.py checks W. DarkNews's
-    # three-body |M|^2 lacks the cA^2 m_l^2 term (its Z' propagator omits q q / m_Z'^2).
+    # tests/python/test_darknews_zprime_polarization.py checks W. Before DarkNews 1.1
+    # its three-body |M|^2 lacks the cA^2 m_l^2 term (its Z' propagator omits q q / m_Z'^2).
     #
     # W is a sum of channels (Q, exchange), exchange swapping l- and l+:
     # - a parent with _leptons_exchanged has exchange set (matters only if cA != 0);

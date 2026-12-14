@@ -165,7 +165,7 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
     # cancellation between its terms.
     #
     # Used instead of DarkNews's phase_space.upscattering_Q2min and
-    # upscattering_Q2max: for m < 1e-3 sqrt(s) their Q2min is m^4 / (4 E^2),
+    # upscattering_Q2max: before 1.1, for m < 1e-3 sqrt(s) their Q2min is m^4 / (4 E^2),
     # the m << E limit, which near threshold lies below the true limit and
     # lets unphysical Q2 into DarkNews's total.
     def _q2_limits(self, energy):
