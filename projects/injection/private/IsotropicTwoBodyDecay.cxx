@@ -17,18 +17,8 @@ IsotropicTwoBodyDecay::IsotropicTwoBodyDecay(siren::dataclasses::InteractionSign
     std::optional<double> parent_width,
     std::optional<std::vector<double>> masses,
     std::optional<std::vector<double>> helicities)
-    : signature_(std::move(signature)), partial_width_(partial_width)
+    : signature_(std::move(signature)), partial_width_(partial_width), parent_width_(parent_width)
 {
-    if (parent_width) {
-        // Zero is the stored value for "not declared", so it is not a valid declaration.
-        if (!(*parent_width > 0)) {
-            std::ostringstream text;
-            text << "IsotropicTwoBodyDecay parent width must be positive, not " << *parent_width
-                 << " GeV [siren-docs: errors#configuration]";
-            throw siren::utilities::ConfigurationError(text.str());
-        }
-        parent_width_ = *parent_width;
-    }
     if (masses) {
         masses_ = std::move(*masses);
     } else {
@@ -56,8 +46,8 @@ void IsotropicTwoBodyDecay::Validate() const {
         text << "partial width " << partial_width_ << " GeV ";
         fail("must be finite and positive");
     }
-    if (parent_width_ != 0 && (!std::isfinite(parent_width_) || parent_width_ < partial_width_)) {
-        text << "parent width " << parent_width_ << " GeV ";
+    if (parent_width_ && (!std::isfinite(*parent_width_) || *parent_width_ < partial_width_)) {
+        text << "parent width " << *parent_width_ << " GeV ";
         fail("must be finite and at least the partial width");
     }
     if (masses_.size() != 2 || helicities_.size() != 2) {
@@ -83,10 +73,9 @@ bool IsotropicTwoBodyDecay::equal(siren::interactions::Decay const & other) cons
 }
 
 double IsotropicTwoBodyDecay::ParentDecayWidth(siren::dataclasses::InteractionRecord const & record) const {
-    return record.signature.primary_type == signature_.primary_type ? parent_width_ : 0;
+    return record.signature.primary_type == signature_.primary_type ? parent_width_.value_or(0) : 0;
 }
 
-// This model has one signature, so the sum over its final states is the partial width.
 double IsotropicTwoBodyDecay::TotalDecayWidthAllFinalStates(siren::dataclasses::InteractionRecord const & record) const {
     return TotalDecayWidth(record.signature.primary_type);
 }
@@ -117,7 +106,6 @@ void IsotropicTwoBodyDecay::SampleFinalState(siren::dataclasses::CrossSectionDis
     // The isotropic proposal holds the two-body kinematics. It reads the
     // parent momentum and the daughter masses from an InteractionRecord.
     siren::dataclasses::InteractionRecord record = output.record;
-    record.interaction_parameters = output.GetInteractionParameters();
     record.secondary_masses = masses_;
     record.secondary_helicities = helicities_;
     record.secondary_momenta.resize(2);
@@ -128,7 +116,6 @@ void IsotropicTwoBodyDecay::SampleFinalState(siren::dataclasses::CrossSectionDis
         daughter.SetFourMomentum(record.secondary_momenta[i]);
         daughter.SetHelicity(helicities_[i]);
     }
-    output.SetInteractionParameters(record.interaction_parameters);
 }
 
 std::vector<double> IsotropicTwoBodyDecay::SecondaryMasses(
@@ -139,7 +126,9 @@ std::vector<double> IsotropicTwoBodyDecay::SecondaryMasses(
 }
 
 std::vector<double> IsotropicTwoBodyDecay::SecondaryHelicities(
-    siren::dataclasses::InteractionRecord const &) const {
+    siren::dataclasses::InteractionRecord const & record) const {
+    if (record.signature.secondary_types != signature_.secondary_types)
+        throw std::invalid_argument("IsotropicTwoBodyDecay secondary types do not match its signature");
     return helicities_;
 }
 

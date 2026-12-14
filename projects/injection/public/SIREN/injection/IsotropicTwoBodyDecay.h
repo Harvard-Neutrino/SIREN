@@ -10,6 +10,7 @@
 
 #include <cereal/cereal.hpp>
 #include <cereal/types/base_class.hpp>
+#include <cereal/types/optional.hpp>
 #include <cereal/types/polymorphic.hpp>
 #include <cereal/types/vector.hpp>
 
@@ -46,9 +47,13 @@ public:
 
     // Widths [GeV]. Each returns zero for a parent or signature that is not
     // the one of this model.
+    // parent_width, or zero if it was not given.
     double ParentDecayWidth(siren::dataclasses::InteractionRecord const &) const override;
+    // partial_width: the model has one signature, so this is its sum over final states.
     double TotalDecayWidthAllFinalStates(siren::dataclasses::InteractionRecord const &) const override;
+    // partial_width for the parent type of the signature.
     double TotalDecayWidth(siren::dataclasses::ParticleType) const override;
+    // partial_width for the record's signature.
     double TotalDecayWidth(siren::dataclasses::InteractionRecord const &) const override;
     // partial_width / (4 pi) [GeV / sr].
     double DifferentialDecayWidth(siren::dataclasses::InteractionRecord const &) const override;
@@ -57,6 +62,8 @@ public:
 
     void SampleFinalState(siren::dataclasses::CrossSectionDistributionRecord &,
         std::shared_ptr<siren::utilities::SIREN_random>) const override;
+    // The stored masses [GeV] and helicities. Both throw if the daughter types
+    // are not those of the signature.
     std::vector<double> SecondaryMasses(std::vector<siren::dataclasses::ParticleType> const &) const override;
     std::vector<double> SecondaryHelicities(siren::dataclasses::InteractionRecord const &) const override;
 
@@ -69,6 +76,8 @@ public:
     siren::dataclasses::PhaseSpaceMeasure MeasureForSignature(
         siren::dataclasses::InteractionSignature const &) const override;
 
+    // Separate save and load, because Decay has them: a serialize function
+    // here would give cereal two candidates.
     template<class Archive> void save(Archive & ar, std::uint32_t version) const {
         if (version != 0) throw std::runtime_error("IsotropicTwoBodyDecay only supports archive version 0");
         ar(cereal::make_nvp("Signature", signature_),
@@ -95,7 +104,7 @@ private:
 
     siren::dataclasses::InteractionSignature signature_;
     double partial_width_ = 0;         // [GeV]
-    double parent_width_ = 0;          // [GeV]; zero means "not declared"
+    std::optional<double> parent_width_;  // [GeV]
     std::vector<double> masses_;       // [GeV], one per daughter
     std::vector<double> helicities_;   // one per daughter
 };
