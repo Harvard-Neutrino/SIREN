@@ -2,6 +2,8 @@
 #define SIREN_injection_serializable_H
 
 #include "SIREN/injection/Injector.h"
+#include "SIREN/injection/RestFrameEnvelope2BodyChannel.h"
+#include "SIREN/injection/OnShellCascadeChannel.h"
 #include "SIREN/injection/Isotropic2BodyProposal.h"
 #include "SIREN/injection/FinalStateProposal.h"
 #include "SIREN/injection/MixtureProposal.h"

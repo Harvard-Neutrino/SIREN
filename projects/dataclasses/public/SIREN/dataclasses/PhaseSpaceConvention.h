@@ -63,7 +63,8 @@ struct PhaseSpaceMeasure {
         BjorkenXYPhi,     // dx dy dphi
         Q2Y,              // dQ^2 dy, uniform azimuth integrated out
         Q2YPhi,           // dQ^2 dy dphi
-        Unspecified       // model-specific, no auto-conversion
+        Unspecified,      // model-specific, no auto-conversion
+        OnShellCascade    // dOmega_pair dOmega_sub at fixed pair mass
     };
 
     Type type = Type::Unspecified;
@@ -75,54 +76,58 @@ struct PhaseSpaceMeasure {
     int pair_first = 1;
     int pair_second = 2;
     int daughter = 0;
+    double pair_mass = 0.0;
 
     bool operator==(PhaseSpaceMeasure const & o) const;
     bool operator!=(PhaseSpaceMeasure const & o) const { return !(*this == o); }
 
     template<class Archive>
     void save(Archive & archive, std::uint32_t const version) const {
-        if (version == 0) {
-            archive(::cereal::make_nvp("Type", static_cast<int>(type)));
-            archive(::cereal::make_nvp("Spectator", spectator));
-            archive(::cereal::make_nvp("PairFirst", pair_first));
-            archive(::cereal::make_nvp("PairSecond", pair_second));
-            archive(::cereal::make_nvp("Daughter", daughter));
-        } else {
-            throw std::runtime_error(
-                "PhaseSpaceMeasure only supports version <= 0!");
-        }
+        if (version != 1)
+            throw std::runtime_error("PhaseSpaceMeasure is saved as version 1!");
+        if (type == Type::OnShellCascade)
+            OnShellCascade(pair_mass, spectator, pair_first, pair_second);
+        archive(::cereal::make_nvp("Type", static_cast<int>(type)));
+        archive(::cereal::make_nvp("Spectator", spectator));
+        archive(::cereal::make_nvp("PairFirst", pair_first));
+        archive(::cereal::make_nvp("PairSecond", pair_second));
+        archive(::cereal::make_nvp("Daughter", daughter));
+        archive(::cereal::make_nvp("PairMass", pair_mass));
     }
 
     template<class Archive>
     void load(Archive & archive, std::uint32_t const version) {
-        if (version == 0) {
-            int type_int;
-            int loaded_spectator;
-            int loaded_pair_first;
-            int loaded_pair_second;
-            int loaded_daughter;
-            archive(::cereal::make_nvp("Type", type_int));
-            archive(::cereal::make_nvp("Spectator", loaded_spectator));
-            archive(::cereal::make_nvp("PairFirst", loaded_pair_first));
-            archive(::cereal::make_nvp("PairSecond", loaded_pair_second));
-            archive(::cereal::make_nvp("Daughter", loaded_daughter));
-
-            if (!IsPhaseSpaceMeasureType(type_int))
-                throw std::runtime_error(
-                    "PhaseSpaceMeasure: invalid Type value "
-                    + std::to_string(type_int) + " in archive");
-
-            type = static_cast<Type>(type_int);
-            spectator = loaded_spectator;
-            pair_first = loaded_pair_first;
-            pair_second = loaded_pair_second;
-            daughter = loaded_daughter;
-        } else {
+        if (version > 1)
             throw std::runtime_error(
-                "PhaseSpaceMeasure only supports version <= 0!");
-        }
+                "PhaseSpaceMeasure only supports version <= 1!");
+        int type_int;
+        PhaseSpaceMeasure loaded;
+        archive(::cereal::make_nvp("Type", type_int));
+        archive(::cereal::make_nvp("Spectator", loaded.spectator));
+        archive(::cereal::make_nvp("PairFirst", loaded.pair_first));
+        archive(::cereal::make_nvp("PairSecond", loaded.pair_second));
+        archive(::cereal::make_nvp("Daughter", loaded.daughter));
+        // Version 0 has no pair mass.
+        if (version >= 1) archive(::cereal::make_nvp("PairMass", loaded.pair_mass));
+
+        if (!IsPhaseSpaceMeasureType(type_int))
+            throw std::runtime_error(
+                "PhaseSpaceMeasure: invalid Type value "
+                + std::to_string(type_int) + " in archive");
+        loaded.type = static_cast<Type>(type_int);
+        if (loaded.type == Type::OnShellCascade)
+            loaded = OnShellCascade(loaded.pair_mass, loaded.spectator,
+                                    loaded.pair_first, loaded.pair_second);
+        else if (loaded.pair_mass != 0)
+            throw std::runtime_error(
+                "PhaseSpaceMeasure: a pair mass in the archive of a measure "
+                "other than OnShellCascade");
+        *this = loaded;
     }
 
+    static PhaseSpaceMeasure OnShellCascade(double pair_mass, int spectator = 0,
+                                            int pair_first = 1,
+                                            int pair_second = 2);
     static PhaseSpaceMeasure SolidAngleRest();
     static PhaseSpaceMeasure CosThetaRest();
     static PhaseSpaceMeasure SolidAngleLab(int daughter = 0);
@@ -222,7 +227,7 @@ struct PhaseSpaceConvention {
 } // namespace dataclasses
 } // namespace siren
 
-CEREAL_CLASS_VERSION(siren::dataclasses::PhaseSpaceMeasure, 0);
+CEREAL_CLASS_VERSION(siren::dataclasses::PhaseSpaceMeasure, 1);
 CEREAL_CLASS_VERSION(siren::dataclasses::PhaseSpaceConvention, 0);
 
 #endif // SIREN_PhaseSpaceConvention_H

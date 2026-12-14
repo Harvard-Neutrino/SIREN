@@ -1,4 +1,5 @@
 #include "SIREN/dataclasses/PhaseSpaceConvention.h"
+#include <cmath>
 
 namespace siren {
 namespace dataclasses {
@@ -33,6 +34,7 @@ std::vector<PhaseSpaceMeasureProperties> const & PhaseSpaceMeasureTable() {
         {T::Q2Y, "Q2Y", "per dQ^2 dy [GeV^-2]", true, T::Q2YPhi, false},
         {T::Q2YPhi, "Q2YPhi", "per dQ^2 dy dphi [GeV^-2 rad^-1]", false, T::Q2Y, false},
         {T::Unspecified, "Unspecified", "per the model's own variables [not declared]", false, T::Unspecified, false},
+        {T::OnShellCascade, "OnShellCascade", "per dOmega_pair dOmega_sub at fixed pair mass [sr^-2]", false, T::OnShellCascade, true},
     };
     return table;
 }
@@ -52,6 +54,7 @@ bool IsPhaseSpaceMeasureType(int value) {
 
 bool PhaseSpaceMeasure::operator==(PhaseSpaceMeasure const & o) const {
     if (type != o.type) return false;
+    if (type == Type::OnShellCascade && pair_mass != o.pair_mass) return false;
     if (type == Type::SolidAngleLab) return daughter == o.daughter;
     if (!MeasureProperties(type).uses_factorization) return true;
     return spectator == o.spectator
@@ -61,6 +64,12 @@ bool PhaseSpaceMeasure::operator==(PhaseSpaceMeasure const & o) const {
 
 PhaseSpaceMeasure PhaseSpaceMeasure::CosThetaRest() {
     return {Type::CosThetaRest, 0, 1, 2};
+}
+PhaseSpaceMeasure PhaseSpaceMeasure::OnShellCascade(double mass, int s, int f, int sec) {
+    if (!std::isfinite(mass) || mass <= 0 || s < 0 || f < 0 || sec < 0
+        || s > 2 || f > 2 || sec > 2 || s == f || s == sec || f == sec)
+        throw std::invalid_argument("OnShellCascade requires a positive finite mass and a permutation of 0,1,2");
+    return {Type::OnShellCascade, s, f, sec, 0, mass};
 }
 PhaseSpaceMeasure PhaseSpaceMeasure::SolidAngleRest() {
     return {Type::SolidAngleRest, 0, 1, 2};
