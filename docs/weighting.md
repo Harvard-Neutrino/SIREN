@@ -46,34 +46,42 @@ isotropic direction distributions then assign probability one.
 The weighting mode states how the position of a vertex enters the physical
 side of the weight. It also states what the source of the particles describes.
 SIREN cannot read this from the events: two sources can give identical records
-and still differ in normalisation. Choose the mode that matches the source.
-It has three presets.
+and still differ in normalization. Choose the mode that matches the source.
+
+Two positions on the path of the particle enter the modes. The *creation
+point* is where the particle is produced; a record stores it as
+`primary_initial_position`. The *injection bounds* are the two ends of the
+segment in which the injector places vertices. `tau_upstream` is the
+interaction depth from the creation point to the first injection bound.
+
+The weighting mode has three presets.
 
 | Mode | What the source describes | Position factors on the physical side |
 |---|---|---|
-| `PropagatedFromCreation()` | particles as they are produced; `primary_initial_position` is the production point | survival from the production point to the first injection bound, `exp(-tau_upstream)`; probability to interact or decay between the bounds; density of the position along that path |
+| `PropagatedFromCreation()` | particles at their creation point | survival to the first injection bound, `exp(-tau_upstream)`; probability to interact or decay between the bounds; density of the position along that path |
 | `Propagated()` | particles that arrive at the first injection bound, for example a flux at the detector or a table that already contains the losses on the way | probability to interact or decay between the bounds; density of the position along that path |
 | `Fixed()` | a given position that does not result from transport in SIREN | none |
 
 `PropagatedFromCreation()` is the default. A particle that scatters then needs
 target material in the detector model along its path.
 
-When the production point is the first injection bound, the two propagated
-modes give the same weight. The column depth, range, decay range and volume
-position distributions record the first bound as the initial position. For
-them the two propagated modes agree.
+When the creation point is the first injection bound, the two propagated
+modes give the same weight. The column depth, range, decay range, sphere
+volume and cylinder volume position distributions record the first bound as
+the initial position. For them the two propagated modes agree.
 
 The bounded and physical vertex distributions, of primaries and of
-secondaries, keep the production point. The fixed target distribution keeps
-it too. With a fiducial volume downstream of the production point, the two
-propagated modes then differ by the factor `exp(-tau_upstream)`.
+secondaries, keep the creation point as the initial position. The fixed
+target distribution records a creation point inside the target. With a
+fiducial volume downstream of the creation point, the two propagated modes
+then differ by the factor `exp(-tau_upstream)`.
 
 A point source records its origin as the initial position. With the origin
 inside the detector model, the origin is the first bound and the two propagated
-modes agree. With the origin outside the model, they differ by `exp(-tau)` of
-the path outside the model.
+modes agree. With the origin outside the model, they differ by the factor
+`exp(-tau_upstream)` of the path outside the model.
 
-For a decay length `L`, a distance `d` from the production point to the first
+For a decay length `L`, a distance `d` from the creation point to the first
 bound, and a path length `l` inside the bounds, the probability to decay
 inside through a signature with branching fraction `B` is
 
@@ -87,7 +95,7 @@ survival.
 
 `Fixed()` suits a decay position read from an external table, or a study of
 the final state alone. The weight keeps the signature factor and the
-final-state factor in both modes.
+final-state factor in every mode.
 
 Set the mode on the physical process:
 
@@ -101,16 +109,17 @@ Each process has its own mode, so the primary vertex and each type of
 secondary vertex are set separately. The mode does not change how the injector
 samples, and it does not change the generation side of the weight.
 
-The position factors can also be switched separately, through the fields
+A mode has three fields, one for each position factor:
 `compute_interaction_probability`, `compute_position_probability` and
-`survival_from_creation` of the mode. `PropagatedFromCreation()` sets all
-three. `Propagated()` sets the first two and clears the third. `Fixed()`
-clears all three. The survival needs the other two factors, and SIREN rejects
-a mode that asks for it without them.
+`survival_from_creation`. `PropagatedFromCreation()` sets all three.
+`Propagated()` sets the first two. `Fixed()` sets none. In Python the fields
+can be read but not assigned; choose a mode through one of the presets.
 
-With survival from the production point, note the following:
+With survival from the creation point, note the following:
 
-- A record without injection bounds gets a survival of one, without an error.
+- If the path of a record misses the region of the vertex distribution, the
+  record has no injection bounds, and its survival is one. The injector cannot
+  generate such a record, so this value does not change the weight.
 - The weight breakdown reports the factor as `survival_from_creation`.
 - Do not multiply the weight by a survival factor a second time in later
   analysis code, for example by the values of `survival_probabilities`.

@@ -1,86 +1,120 @@
 # Decay accounting
 
-A particle often has many decay modes, and a simulation usually needs only
-one or two of them. Three quantities must then be kept apart:
+A long-lived particle often has many decay modes, and a study usually needs
+only one or two of them. SIREN can generate only those decays and still give
+each event its physical weight. For this it keeps three quantities apart:
 
 - the **lifetime** of the parent, which follows from its inclusive width;
-- the **branching fraction** of the decay that is generated;
-- the **choice of which decays to generate**.
+- the **branching fraction** of each decay;
+- the **choice of decays** that the injector generates.
 
-This page describes how SIREN takes each of them, and how a parent that was
-created far upstream is weighted for its survival. In this page a *signature*
-is one decay mode or one scattering process: a parent, a target (or "decay"),
-and a list of daughters. The widths and the particle masses always come from
-the interaction models. SIREN does not supply a missing decay mode or its
-width.
-
-The page builds on [Event weights](weighting.md) and
+This page explains how each of them is given to SIREN and how each enters the
+event weight. It also describes the probability that the parent survives from
+the point where it is created to the detector. The page builds on
+[Event weights](weighting.md) and
 [Final-state proposals](final_state_proposals.md).
 
-## The widths of a decay model
+## Terms
 
-A decay model gives two kinds of width, both in GeV.
+- A **signature** is one decay mode or one scattering process: a parent, a
+  target, and a list of daughters. The target of a decay is the type `Decay`.
+- The **partial width** `Gamma_b` of a decay signature `b` is its width in GeV.
+- The **parent width** `Gamma_parent` is the inclusive width of the parent in
+  GeV. It includes decays that no model in the simulation describes.
+- The **branching fraction** of a decay signature `b` is
+  `Gamma_b / Gamma_parent`.
+- The **creation point** is the position where the parent is produced. A
+  record stores it as `primary_initial_position`.
+- The **injection bounds** are the two ends of the segment of the path of the
+  parent in which the injector places vertices.
 
-- The **partial width** of each of its signatures.
-- Optionally the **parent width**: the inclusive width of the parent,
-  including decays that no model in the simulation describes. A model returns
-  it from `ParentDecayWidth(parent)`, where `parent` is the particle type.
-  The default is zero, which means that the model does not declare it.
+The widths and the particle masses always come from the interaction models.
+SIREN does not add a decay mode or a width of its own.
 
-An `InteractionCollection` holds all models of one parent. It combines their
-widths by one of two rules.
+| To do this | Use |
+|---|---|
+| [Give the lifetime of a parent with decays that are not modeled](#how-siren-obtains-the-lifetime-of-the-parent) | `ParentDecayWidth` of a decay model |
+| [Describe a two-body decay by its widths](#a-two-body-decay-with-known-widths) | `IsotropicTwoBodyDecay` |
+| [Generate only some signatures](#generating-only-some-signatures) | `SetGeneratedSignatures`, `SetSkippedSignatures` |
+| [Include the survival from the creation point](#survival-from-the-creation-point) | `VertexWeightingMode.PropagatedFromCreation()`, the default |
 
-**No model declares a parent width.** The width of the parent is the sum of the
-partial widths of all models:
+## How SIREN obtains the lifetime of the parent
 
-```
-Gamma_parent = sum of Gamma_b over all modeled signatures b
-```
+Every decay model gives the partial width of each of its signatures. A model
+can also declare the parent width. It returns this width from
+`ParentDecayWidth(parent)`, where `parent` is a particle type. The default
+return value is zero, which means that the model declares no parent width.
 
-This is the rule of earlier versions of SIREN. It is correct only if the
-models together describe every decay of the parent.
+An `InteractionCollection` holds all models of one parent. It obtains the
+parent width by one of two rules:
 
-**At least one model declares a parent width.** That value is the width of the
-parent. It sets the decay length:
+- **No model declares a parent width.** The parent width is the sum of the
+  widths of all models. This is correct only if the models together describe
+  every decay of the parent.
+- **One or more models declare a parent width.** The declared value is the
+  parent width. The decays that no model describes account for the
+  difference between this value and the sum of the partial widths.
+
+The parent width sets the decay length in the laboratory frame:
 
 ```
 L = (p / m) * hbar c / Gamma_parent
 ```
 
-with `p` and `m` the momentum and mass of the parent. Two conditions apply,
-and SIREN raises an error if either fails:
+Here `p` is the momentum of the parent and `m` its mass, both in GeV.
+`hbar c` is in GeV m, so `L` is in m.
 
-- all models that declare a parent width declare the same value;
-- the sum of the partial widths does not exceed the parent width.
+### The branching fraction in the weight
 
-The collection compares the declared parent widths once, when it is built.
-
-The physical weight of an event then contains the branching fraction of its
-signature with respect to the parent width:
+If the parent can only decay, the physical weight of an event with signature
+`b` contains the factor
 
 ```
-P(signature b) = Gamma_b / Gamma_parent
+P(b) = Gamma_b / Gamma_parent
 ```
 
-If the parent can also scatter, the decays that no model describes compete
-with scattering and with the modeled decays. The probability of signature `b`
-is then its interaction density divided by the total, where the total includes
-the density of the missing width `Gamma_parent - sum of Gamma_b`.
+The same factor applies to a parent at rest. Such a parent has no decay
+length, so SIREN compares the widths directly. A parent at rest cannot
+scatter.
 
-A parent at rest has no decay length. SIREN then compares the widths directly,
-so the branching fraction is the same as above. A parent at rest cannot
-scatter, and SIREN raises an error if the collection has a cross section.
+If the parent can also scatter, the decays compete with scattering. The
+probability of a signature is then its interaction density divided by the sum
+of the interaction densities of all signatures. With a declared parent width,
+the sum also contains the density of the decays that no model describes:
 
-For a parent at rest, and for a parent with a declared parent width, SIREN
-checks every width at each vertex. A width that is negative or not finite then
-raises an error. This holds also for a signature that is not generated.
+```
+P(b) = n_b / (sum of n_a over all signatures a + n_missing)
 
-## A two-body decay with given widths
+n_missing = (m / p) * (Gamma_parent - sum of Gamma_a over modeled decays) / (hbar c)
+```
+
+The interaction density `n` is in 1/m. For a decay it is the inverse of the
+decay length of that signature. For scattering it is the number density of
+the target times the cross section.
+
+### Checks of the widths
+
+SIREN raises a `ConfigurationError` if the widths are not consistent:
+
+- A declared parent width is negative or not finite.
+- Two models declare different parent widths.
+- The partial widths together exceed the declared parent width.
+- A width is negative or not finite.
+- A parent at rest has a collection with a cross section.
+
+The collection checks the declared parent widths when it is built. SIREN
+checks the other widths at each vertex, for a parent at rest and for a parent
+with a declared parent width. This check includes the signatures that are not
+generated.
+
+## A two-body decay with known widths
 
 `IsotropicTwoBodyDecay` is a decay model for one two-body signature whose
-widths are known numbers, for example from a measured lifetime and branching
-fraction. The two daughters are uniform in solid angle in the rest frame of
-the parent. This is the distribution of a spin-zero or unpolarized parent.
+widths are known numbers. The widths can come, for example, from a measured
+lifetime and branching fraction. The two daughters are uniform in solid angle
+in the rest frame of the parent. This is the angular distribution for a parent
+with spin zero or without polarization. A decay with another angular
+distribution needs its own model class.
 
 ```python
 model = siren.interactions.IsotropicTwoBodyDecay(
@@ -91,69 +125,78 @@ model = siren.interactions.IsotropicTwoBodyDecay(
 |---|---|---|
 | `signature` | the parent and its two daughters | required |
 | `partial_width` | width of this signature, in GeV | required |
-| `parent_width` | inclusive width of the parent, in GeV | the model declares no parent width |
+| `parent_width` | parent width, in GeV | the model declares no parent width |
 | `masses` | masses of the two daughters, in GeV | the masses of the particle table |
 | `helicities` | helicities of the two daughters | zero |
 
-A decay with another angular distribution needs its own model class.
+The partial width must be positive. The parent width, if given, must be at
+least the partial width. Otherwise the model raises a `ConfigurationError`.
 
-## Choosing which signatures are generated
+The widths do not depend on the mass or the energy of the parent. If the
+parent is lighter than the sum of the masses of the daughters, the injection
+attempt fails with the reason `KinematicallyForbidden`.
 
-By default the injector generates every signature of a parent, each in
-proportion to its interaction density. Two methods of the injection process
-change this:
+## Generating only some signatures
+
+By default the injector generates every signature of a parent. It chooses
+among them in proportion to their interaction densities. Two methods of the
+injection process restrict this choice:
 
 ```python
-process.SetGeneratedSignatures([signature, ...])   # generate only these; None: all
-process.SetSkippedSignatures([signature, ...])     # generate all but these
+process.SetGeneratedSignatures([signature, ...])   # generate only these; None generates all
+process.SetSkippedSignatures([signature, ...])     # generate all except these
 ```
 
-Only one of the two lists is in force at a time. A call to
-`SetGeneratedSignatures` empties the list of skipped signatures. A call to
-`SetSkippedSignatures` unsets the list of generated signatures, so that all
-others are generated. In Python, a call that discards a list that was set
-gives a `UserWarning`.
+A process uses one of the two lists at a time. Setting one list clears the
+other. In Python, a call that clears a list that was set gives a
+`UserWarning`. Both lists apply to decays and to scattering.
 
-Both lists apply to decays and to scattering. They change generation only:
+The lists change only the generation of events:
 
 - The injector chooses among the generated signatures, in proportion to their
   interaction densities.
-- The decay length, the interaction length and the physical weight still use
-  all signatures of all models.
+- The decay length, the interaction length and the physical weight use all
+  signatures of all models.
 
-An event therefore keeps the physical probability of its signature. If only a
-decay with a branching fraction of 20% is generated, every event has that
-decay, and the weights of `N` attempts sum to 0.2.
+Each event therefore keeps the physical probability of its signature. For
+example, if only a decay with a branching fraction of 0.2 is generated, every
+event has this decay, and every weight contains the factor 0.2. The weighted
+sum then estimates the rate of this decay alone.
 
-The lists are set on the injection process, not on the interaction
-collection, because the collection describes the physics and can be shared
-with the physical process.
+The lists belong to the injection process and not to the interaction
+collection. The collection describes the physics, and the physical process
+can use the same collection.
 
-SIREN checks the list when it is set and again at each generated vertex.
-It raises a configuration error in these cases, and a setter then keeps the
-previous lists:
+SIREN raises a `ConfigurationError` in these cases:
 
-- the list of generated signatures is empty (use `None` to generate all);
-- the list names a signature twice;
-- the list names a signature that no model of the process has;
-- the skipped signatures leave nothing to generate.
+- The list of generated signatures is empty. Use `None` to generate all
+  signatures.
+- The list names a signature twice.
+- The list names a signature that no model of the process has.
+- The skipped signatures leave nothing to generate.
+
+SIREN checks the list when it is set. A method that raises the error keeps the
+previous choice. The models of a process can be replaced after the list is
+set, so SIREN checks the list again at each vertex.
 
 `GetGeneratedSignatures()`, `GetSkippedSignatures()` and
-`GeneratesSignature(signature)` read the choice.
-
-The functions `SignatureProbability` and `SignatureAndFinalStateProbability`
-give physical probabilities. They do not use the two lists.
+`GeneratesSignature(signature)` return the current choice. The functions
+`SignatureProbability` and `SignatureAndFinalStateProbability` return physical
+probabilities, so they do not use the two lists.
 
 ## Example
 
-In this unit the settings are made on the process objects. Only the classes
-`_Injector` and `_Weighter` accept these objects. The keywords of
-`siren.Injector` follow in the next unit.
+A parent `N4` has a parent width of 1e-16 GeV. One decay has 20% of this
+width and is generated. A second decay has 30% of the width. It is modeled
+but not generated. No model describes the remaining 50%.
 
-A parent has a width of 1e-16 GeV. One decay with 20% of the width is
-generated. A second decay with 30% is modeled but not generated. The
-remaining 50% is described by no model. The weights of the generated events
-sum to 0.2.
+The vertex position is fixed (`VertexWeightingMode.Fixed()`), so the weight
+contains no position factors. The vertex distribution is the same object in
+both processes, so its density cancels. Each of the `N` attempts then gets
+the weight `0.2 / N`, and the weights sum to 0.2.
+
+The example uses the classes `_Injector` and `_Weighter`, which take process
+objects directly.
 
 ```python
 import math
@@ -182,7 +225,6 @@ collection = xs.InteractionCollection(P.N4, [
 detector = siren.detector.DetectorModel()
 process = inj.PrimaryInjectionProcess(P.N4, collection)
 process.SetGeneratedSignatures([generated])
-process.weighting_mode = inj.VertexWeightingMode.Fixed()
 process.distributions = [
     dist.PrimaryMass(1.0), dist.Monoenergetic(2.0),
     dist.PrimaryNeutrinoHelicityDistribution(),
@@ -190,7 +232,7 @@ process.distributions = [
     dist.SphereVolumePositionDistribution(siren.geometry.Sphere(1.0, 0.0)),
 ]
 physical = inj.PhysicalProcess(P.N4, collection)
-physical.weighting_mode = process.weighting_mode
+physical.weighting_mode = inj.VertexWeightingMode.Fixed()
 physical.distributions = process.distributions
 
 injector = inj._Injector(100, detector, process, utilities.SIREN_random(19))
@@ -203,35 +245,46 @@ assert math.isclose(sum(weighter.EventWeight(event) for event in events), 0.2,
 
 ## Survival from the creation point
 
-A long-lived parent can be created far upstream of the region in which
-vertices are generated. The code and its error messages call the ends of this
-region the injection bounds. `VertexWeightingMode.PropagatedFromCreation()`
-includes the probability that the parent survives from its creation point to
-the first bound. The section
-[The position of a vertex](weighting.md#the-position-of-a-vertex) describes the
-modes and the vertex distributions that keep the creation point.
+A long-lived parent can be created far upstream of the injection bounds. The
+weighting mode `VertexWeightingMode.PropagatedFromCreation()`, which is the
+default, includes the probability that the parent survives from its creation
+point to the first injection bound. Use `Propagated()` instead if the source
+describes particles that arrive at the detector. The section
+[The position of a vertex](weighting.md#the-position-of-a-vertex) describes
+the modes and the vertex distributions that keep the creation point.
 
-For a decay, the survival over a distance `d` is `exp(-d / L)`. The decay
-length `L` follows from the width of the parent, as described above. The
-survival is therefore the same for every signature of the parent.
+For a decay over a distance `d` from the creation point to the first injection
+bound, the survival is
 
-### Numerical limits
+```
+exp(-d / L)
+```
 
-SIREN raises an error if the interaction depth from the creation point is
-negative or not a number, if `exp(-d / L)` is below the smallest normal
-double-precision number, or if the inverse of a weight overflows. The product
-of all factors of a weight must stay above about 2e-308. A product of several
-small factors can still become exactly zero without an error. Such an event
-is reported with a physical probability of zero.
+with the decay length `L` from the parent width. The survival is therefore the
+same for every signature of the parent. If the parent can scatter, the
+material upstream also reduces the survival.
+
+### Limits of the survival factor
+
+SIREN raises a `WeightCalculationError` in these cases:
+
+- The interaction depth from the creation point is negative or not a number.
+- The survival is below the smallest normal double-precision number, about
+  2.2e-308.
+- The inverse of the weight overflows.
+
+The product of several small factors can still become exactly zero. The event
+then gets a weight of zero, and SIREN raises no error.
 
 ## Saving and loading
 
-Injectors and weighters keep these settings in binary archives and under
-`pickle`, and a restored injector continues the same random sequence.
+Injectors and weighters keep the settings of this page in binary archives and
+under `pickle`. A restored injector continues the same random sequence; the
+conditions are described in [Random-engine archives](random_archives.md).
 
 | Class | Archive version | Older versions |
 |---|---|---|
 | `InjectionProcess` | 1: stores the generated and skipped signatures | 0 loads with all signatures generated |
-| `VertexWeightingMode` | 1: stores the survival setting | 0 loads without survival, so a saved weighter keeps its weights; a new mode includes it |
+| `VertexWeightingMode` | 1: stores the survival setting | 0 loads without survival, so a saved weighter keeps its weights |
 | `PhysicalProcess` | 1: stores the weighting mode | 0 loads with `Propagated()` |
 | `IsotropicTwoBodyDecay` | 0 | |
