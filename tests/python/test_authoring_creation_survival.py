@@ -98,7 +98,7 @@ def test_secondary_replacement_is_transactional(tmp_path):
 
 
 @pytest.mark.parametrize("source_kind", ["custom", "late_csv", "early_csv"])
-def test_creation_survival_requires_a_known_origin_before_vertex(tmp_path, source_kind):
+def test_creation_survival_uses_the_recorded_origin_before_vertex(tmp_path, source_kind):
     class ClippedOrigin(dist.VertexPositionDistribution):
         def ProvidedVariables(self):
             return {dist.DistributionVariable.InitialPosition}
@@ -117,12 +117,11 @@ def test_creation_survival_requires_a_known_origin_before_vertex(tmp_path, sourc
     generator.primary.distributions = [
         dist.PrimaryMass(1.), dist.Monoenergetic(math.sqrt(10.)), direction, *positions
     ]
-    if source_kind == "early_csv":
-        row = generator.generate(events=1, on_failure="raise")[0].tree[0].record
-        assert row.primary_initial_position == [0., 0., 0.]
-    elif source_kind == "late_csv":
+    if source_kind == "late_csv":
         with pytest.raises(ValueError, match="requires variables.*InitialPosition"):
             generator.engine
     else:
-        with pytest.raises(siren.errors.ConfigurationError, match="creation point"):
-            generator.engine
+        # The bounded sampler keeps the origin of the CSV or of the custom sampler.
+        row = generator.generate(events=1, on_failure="raise")[0].tree[0].record
+        expected = [0., 0., 9.] if source_kind == "custom" else [0., 0., 0.]
+        assert row.primary_initial_position == expected
