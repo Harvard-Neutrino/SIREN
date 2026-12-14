@@ -4,6 +4,14 @@ import siren
 import collections
 import pickle
 
+if siren.utilities.darknews_version() is None:
+    try:
+        import DarkNews
+    except ImportError:
+        raise ImportError("SIREN's DarkNews processes need DarkNews, which is not installed") from None
+    raise ImportError("SIREN's DarkNews processes need DarkNews %s or newer; DarkNews %s is installed"
+                      % (siren.DARKNEWS_REQUIRED, DarkNews.__version__))
+
 base_path = os.path.dirname(os.path.abspath(__file__))
 logger_file = os.path.join(base_path, "logger.py")
 siren._util.load_module("logger", logger_file)
@@ -434,7 +442,8 @@ def load_processes(
         tolerance (float): Tolerance for calculations.
         interp_tolerance (float): Interpolation tolerance.
         always_interpolate (bool): Whether to always interpolate.
-        table_name: Optional[str] = None,
+        table_name (str): Directory of the saved tables, below the DarkNewsTables resource
+            directory (an absolute path is used as given). Required.
         signed_hnl (bool): Whether a Dirac HNL made by an antineutrino has the antiparticle type (N4Bar, ...).
             Use False only to reweight archived single-beam records written with unsigned types.
         **model_kwargs: dictionary of DarkNews model arguments
@@ -443,9 +452,15 @@ def load_processes(
         List[Any]: A list of loaded cross-section and decay objects.
 
     Raises:
-        ValueError: If neither nuclear_targets nor detector_model is provided.
+        ValueError: If table_name is not given, or neither nuclear_targets nor detector_model is
+            provided.
     """
 
+    if table_name is None:
+        raise ValueError(
+            '"table_name" must be given: it names the directory of the saved tables, '
+            "below the DarkNewsTables resource directory"
+        )
     if nuclear_targets is None and detector_model is None:
         raise ValueError(
             'Either "nuclear_targets" or "detector_model" must be provided'

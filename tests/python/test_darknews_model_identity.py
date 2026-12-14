@@ -6,8 +6,8 @@ four-momenta carry neither: two masses differ by less in m^2 than the momenta ro
 and Q2 near its lower limit is below the rounding of E1 E3.
 
 Saved objects: a pickled cross section or decay, and a saved decay integral, are
-reused only for a process with the same DarkNews parameters, and a restored decay
-passes the checks of a new one.
+reused only for a process with the same DarkNews parameters, and a pickle only if it
+was saved with the installed DarkNews. A pickle that this DarkNews cannot read is not used.
 """
 
 import math
@@ -19,7 +19,7 @@ import numpy as np
 import pytest
 
 siren = pytest.importorskip("siren")
-dn = pytest.importorskip("DarkNews")
+dn = pytest.importorskip("DarkNews", minversion=siren.DARKNEWS_REQUIRED)
 
 from siren import _util
 
@@ -196,19 +196,68 @@ def test_loader_does_not_reuse_the_pickled_cross_section_of_another_model(tmp_pa
     assert loaded.ups_case is requested.ups_cases[key]
 
 
-def test_unpickling_an_unsupported_decay_is_refused():
-    """A pickled decay that a new PyDarkNewsDecay refuses (a Dirac three-body decay with a pseudoscalar
-    h' lepton coupling) is refused by pickle.loads itself, with no loader involved."""
-    module = _load_processes().DarkNewsDecay
-    model = dn.model.GenericHNLModel(m4=0.10, m5=0.60, mzprime=1.25, mhprime=1.5, s_45=1.0, deS=1e-3,
-                                     HNLtype="dirac")
-    case = dn.processes.FermionDileptonDecay(
-        nu_parent=dn.pdg.neutrino5, nu_daughter=dn.pdg.neutrino4, final_lepton1=dn.pdg.muon,
-        final_lepton2=-dn.pdg.muon, h_parent=-1, TheoryModel=model)
-    decay = module.PyDarkNewsDecay(case)
-    assert pickle.loads(pickle.dumps(decay)).dec_case.Dp == 0
-    decay.dec_case.Dp = 1e-3  # the state of a decay built before the refusal existed
-    with pytest.raises(NotImplementedError, match="pseudoscalar"):
-        module.PyDarkNewsDecay(decay.dec_case)
-    with pytest.raises(NotImplementedError, match="pseudoscalar"):
-        pickle.loads(pickle.dumps(decay))
+def test_loader_does_not_read_a_pickle_of_another_darknews(tmp_path):
+    """A cross section pickled with DarkNews 1.0 holds its nucleon form factors as functions that
+    DarkNews 1.1 removed (nuclear_tools.nucleon_F1_NC). Such a pickle is not read; the object is
+    built for the requested model."""
+    from siren.DNModelContainer import ModelContainer
+    loader = _load_processes()
+    requested = ModelContainer(m5=0.13, **MODEL)
+    key = next(iter(requested.ups_cases))
+    case_dir = tmp_path / "case"
+    case_dir.mkdir()
+    # the pickle opcodes of a reference to that function
+    (case_dir / "xs_object.pkl").write_bytes(b"cDarkNews.nuclear_tools\nnucleon_F1_NC\n.")
+    with pytest.warns(UserWarning, match="cannot be read"):
+        loaded = loader.load_cross_section_from_pickle(requested, key, str(case_dir))
+    assert loaded.ups_case is requested.ups_cases[key]
+
+
+def _pickled_objects(loader):
+    """A cross section and a decay of MODEL with an N5 of 130 MeV, each with its DarkNews case."""
+    from siren.DNModelContainer import ModelContainer
+    model = ModelContainer(m5=0.13, **MODEL)
+    ups_case, dec_case = next(iter(model.ups_cases.values())), next(iter(model.dec_cases.values()))
+    return [(loader.PyDarkNewsCrossSection(ups_case), ups_case), (loader.PyDarkNewsDecay(dec_case), dec_case)]
+
+
+@pytest.mark.parametrize("saved_version", ["1.0.1", None], ids=["other version", "no version"])
+def test_loader_does_not_reuse_a_pickle_of_another_darknews_version(tmp_path, saved_version):
+    """A pickled cross section or decay records the DarkNews version it was saved with. A pickle of
+    another version, or one that records none (saved by an earlier SIREN), is not used."""
+    loader = _load_processes()
+    for obj, case in _pickled_objects(loader):
+        if saved_version is None:
+            del obj.darknews_version
+        else:
+            obj.darknews_version = saved_version
+        pickle_file = tmp_path / "object.pkl"
+        pickle_file.write_bytes(pickle.dumps(obj))
+        message = ("records no DarkNews version" if saved_version is None
+                   else f"saved with DarkNews {saved_version}; DarkNews {dn.__version__} is installed")
+        with pytest.warns(UserWarning, match=message):
+            assert loader.saved_model.load_pickled(str(pickle_file), case) is None
+
+
+def test_loader_reuses_a_pickle_of_the_installed_darknews(tmp_path):
+    loader = _load_processes()
+    for obj, case in _pickled_objects(loader):
+        pickle_file = tmp_path / "object.pkl"
+        pickle_file.write_bytes(pickle.dumps(obj))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            loaded = loader.saved_model.load_pickled(str(pickle_file), case)
+        assert loaded is not None and loaded.darknews_version == dn.__version__
+
+
+@pytest.mark.parametrize("kept", [0.0, 0.5], ids=["empty", "half"])
+def test_loader_rebuilds_a_truncated_pickle(tmp_path, kept):
+    """A pickle cut short (a run stopped while writing it) is not read. Pickle raises EOFError for an
+    empty file and UnpicklingError for one cut inside its data."""
+    loader = _load_processes()
+    for obj, case in _pickled_objects(loader):
+        pickle_file = tmp_path / "object.pkl"
+        saved = pickle.dumps(obj)
+        pickle_file.write_bytes(saved[: int(kept * len(saved))])
+        with pytest.warns(UserWarning, match="cannot be read"):
+            assert loader.saved_model.load_pickled(str(pickle_file), case) is None

@@ -9,9 +9,9 @@ sections and `DarkNewsDecay.py` the decays. Two loaders build them:
 cross-section tables can be stored in sub-directories here.
 
 Notation: l- and l+ are the charged leptons of the decay, Z' a vector mediator,
-h' a scalar mediator, CP charge conjugation and parity, |M|^2 the squared
-matrix element. DarkNews describes each decay channel and parent helicity by a
-separate decay case.
+h' a scalar mediator, CPT charge conjugation, parity and time reversal, |M|^2
+the squared matrix element. DarkNews describes each decay channel and parent
+helicity by a separate decay case.
 
 ## Particles and antiparticles
 
@@ -21,9 +21,9 @@ own type (`N4Bar`); in a cascade its heavy daughter is an antiparticle too
 either beam, have the particle type.
 
 DarkNews's decay cases describe an HNL made by a neutrino. An HNL made by an
-antineutrino decays as their CP image: an `N4Bar` of helicity h with l+ at
+antineutrino decays as their CPT image: an `N4Bar` of helicity h with l+ at
 momentum p and l- at q decays as an `N4` of helicity -h with l- at p and l+ at
-q. SIREN exchanges the leptons this way for every `N4Bar` (also a decay-only
+q, with the same couplings, also complex ones. SIREN exchanges the leptons this way for every `N4Bar` (also a decay-only
 one, without a projectile) and for a Majorana HNL made by an antineutrino, so a
 Majorana HNL of one helicity decays the same way whichever beam made it. The
 exchange matters for the three-body decay through off-shell mediators (through

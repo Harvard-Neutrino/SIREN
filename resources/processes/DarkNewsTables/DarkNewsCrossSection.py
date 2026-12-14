@@ -18,6 +18,7 @@ from siren import dataclasses
 from siren.dataclasses import Particle
 
 # DarkNews methods
+import DarkNews
 from DarkNews import amplitudes, const, nuclear_tools
 
 
@@ -107,6 +108,8 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
 
         self.is_configured = False
         self.ups_case = ups_case
+        # pickled with the object; saved_model.load_pickled compares it
+        self.darknews_version = DarkNews.__version__
         # Antiparticle type for a Dirac fermion from an antineutrino (_hnl_type)
         self.signed_hnl = True
         self.tolerance = tolerance
@@ -164,10 +167,9 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
     # taken from the product Q2min Q2max = m^4 M^2 / s, which avoids the
     # cancellation between its terms.
     #
-    # Used instead of DarkNews's phase_space.upscattering_Q2min and
-    # upscattering_Q2max: for m < 1e-3 sqrt(s) their Q2min is m^4 / (4 E^2),
-    # the m << E limit, which near threshold lies below the true limit and
-    # lets unphysical Q2 into DarkNews's total.
+    # DarkNews's phase_space.upscattering_Q2min and upscattering_Q2max agree away
+    # from threshold. Within about 1e-9 (relative) above it they lose accuracy,
+    # and below it they are not finite.
     def _q2_limits(self, energy):
         m, M = self.ups_case.m_ups, self.ups_case.MA
         s = M**2 + 2 * M * energy
@@ -179,9 +181,8 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
 
     # dsigma/dQ2 in cm^2/GeV^2 from the DarkNews amplitude, for a massless
     # projectile of this energy on the target at rest, at one Q2 or an array.
-    # Used instead of ups_case.diff_xsec_Q2, which in DarkNews <= 0.4.10 builds
-    # u with m_ups instead of m_ups^2 (helicity-flipping values then come out
-    # negative); with this u, dsigma/dQ2 integrates to total_xsec.
+    # ups_case.diff_xsec_Q2 gives the same values, but it is zero at and outside
+    # DarkNews's Q2 limits (see _q2_limits), so it cannot give the ends of the range.
     def _dxsec_dQ2(self, energy, Q2):
         ups = self.ups_case
         s = ups.MA**2 + 2 * energy * ups.MA
@@ -804,7 +805,7 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
                 )
 
     # The pickled state. The getattr defaults describe an unconfigured object
-    # from an older SIREN version: no table version, signed_hnl False.
+    # from an older SIREN version: no table or DarkNews version, signed_hnl False.
     def get_representation(self):
         return {
             "total_cross_section_table": self.total_cross_section_table,
@@ -812,6 +813,7 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
             "differential_cross_section_table": self.differential_cross_section_table,
             "differential_table_version": getattr(self, "differential_table_version", None),
             "ups_case": self.ups_case,
+            "darknews_version": getattr(self, "darknews_version", None),
             "signed_hnl": getattr(self, "signed_hnl", False),
             "tolerance": self.tolerance,
             "interp_tolerance": self.interp_tolerance,
