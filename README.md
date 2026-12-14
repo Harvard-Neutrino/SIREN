@@ -222,7 +222,7 @@ Contributions of new detector geometries are welcome.
 |-------|-------------|
 | `CSMSDISSplines` | Deep inelastic scattering (CC and NC) on nucleons, using photospline cross-section tables |
 | `MarleyCrossSection` | Low-energy neutrino interactions via [MARLEY](https://www.marleygen.org/) |
-| `DarkNewsTables` | BSM processes (dark photons, dipole portal, HNLs) via [DarkNews](https://github.com/mhostert/DarkNews-generator) — see [DarkNews processes](https://github.com/Harvard-Neutrino/SIREN/blob/main/docs/darknews.md) and [example2](https://github.com/Harvard-Neutrino/SIREN/tree/main/resources/examples/example2/) |
+| `DarkNewsTables` | BSM processes (dark photons, dipole portal, HNLs) via [DarkNews](https://github.com/mhostert/DarkNews-generator); see [DarkNews processes](https://github.com/Harvard-Neutrino/SIREN/blob/main/docs/darknews.md) and [example2](https://github.com/Harvard-Neutrino/SIREN/tree/main/resources/examples/example2/) |
 | `HNLDISSplines` | Heavy neutral lepton (HNL) production via neutrino neutral current deep inelastic scattering on nucleons, using photospline cross-section tables |
 | `DipoleHNLDISSplines` | Heavy neutral lepton (HNL) production via neutrino dipole-portal (i.e., via a transition magnetic moment) deep inelastic scattering on nucleons, using photospline cross-section tables |
 
