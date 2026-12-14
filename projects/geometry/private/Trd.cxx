@@ -255,7 +255,22 @@ std::vector<Geometry::Intersection> Trd::ComputeIntersections(siren::math::Vecto
     std::sort(hits, hits + n_hits, [](Intersection const & a, Intersection const & b) {
         return a.distance < b.distance;
     });
-    return {hits, hits + n_hits};
+    // A ray through an edge or a vertex meets two or three faces at one point.
+    // Keep one entering and one exiting hit per point.
+    int n_unique = 0;
+    for(int i = 0; i < n_hits; ++i) {
+        bool repeated = false;
+        for(int j = n_unique - 1; j >= 0 && hits[i].distance - hits[j].distance < GEOMETRY_PRECISION; --j) {
+            if(hits[j].entering == hits[i].entering) {
+                repeated = true;
+                break;
+            }
+        }
+        if(not repeated) {
+            hits[n_unique++] = hits[i];
+        }
+    }
+    return {hits, hits + n_unique};
 }
 
 // ------------------------------------------------------------------------- //
