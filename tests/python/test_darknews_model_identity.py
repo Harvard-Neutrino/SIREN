@@ -6,8 +6,8 @@ four-momenta carry neither: two masses differ by less in m^2 than the momenta ro
 and Q2 near its lower limit is below the rounding of E1 E3.
 
 Saved objects: a pickled cross section or decay, and a saved decay integral, are
-reused only for a process with the same DarkNews parameters, and a restored decay
-passes the checks of a new one.
+reused only for a process with the same DarkNews parameters. A pickle that this
+DarkNews cannot read is not used.
 """
 
 import math
@@ -192,5 +192,22 @@ def test_loader_does_not_reuse_the_pickled_cross_section_of_another_model(tmp_pa
         same = loader.load_cross_section_from_pickle(saved_model, saved_key, str(case_dir))
     assert same.ups_case.m_ups == 0.13
     with pytest.warns(UserWarning, match="another model"):
+        loaded = loader.load_cross_section_from_pickle(requested, key, str(case_dir))
+    assert loaded.ups_case is requested.ups_cases[key]
+
+
+def test_loader_does_not_read_a_pickle_of_another_darknews(tmp_path):
+    """A cross section pickled with DarkNews 1.0 holds its nucleon form factors as functions that
+    DarkNews 1.1 removed (nuclear_tools.nucleon_F1_NC). Such a pickle is not read; the object is
+    built for the requested model."""
+    from siren.DNModelContainer import ModelContainer
+    loader = _load_processes()
+    requested = ModelContainer(m5=0.13, **MODEL)
+    key = next(iter(requested.ups_cases))
+    case_dir = tmp_path / "case"
+    case_dir.mkdir()
+    # the pickle opcodes of a reference to that function
+    (case_dir / "xs_object.pkl").write_bytes(b"cDarkNews.nuclear_tools\nnucleon_F1_NC\n.")
+    with pytest.warns(UserWarning, match="cannot be read"):
         loaded = loader.load_cross_section_from_pickle(requested, key, str(case_dir))
     assert loaded.ups_case is requested.ups_cases[key]
