@@ -275,3 +275,5 @@ https://github.com/Harvard-Neutrino/SIREN
 ## License
 
 SIREN is licensed under the [GNU Lesser General Public License v3.0](https://www.gnu.org/licenses/lgpl-3.0.html).
+
+See the [beam decay and three-body guide](docs/three_body.md) for conventional beam decays, sampling and width normalization.
