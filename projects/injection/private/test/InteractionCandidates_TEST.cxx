@@ -1037,8 +1037,6 @@ TEST(CoreProbability, RecordOverloadUsesConfiguredProposal) {
     EXPECT_DOUBLE_EQ(injector.GenerationProbability(record), 2 * 0.25);
 }
 
-} // namespace
-
 TEST(GeneratedSignatures, RecordAndDatumGenerationDensitiesAgree) {
     auto detector = SelectionDetector();
     auto decay = std::make_shared<TaggedDecay>(1, 2.0, 5.0);
@@ -1068,6 +1066,8 @@ TEST(GeneratedSignatures, RecordAndDatumGenerationDensitiesAgree) {
             auto datum = std::make_shared<siren::dataclasses::InteractionTreeDatum>(record);
             for (bool explicit_process : {false, true}) {
                 auto requested = explicit_process ? process : nullptr;
+                // 5.0 is the density of the decay model, 3.0 that of the proposal, and 7.0
+                // the attempts. Generating the only signature must not change the density.
                 double expected = (biased ? 3.0 : 5.0) * (explicit_process ? 1.0 : 7.0);
                 EXPECT_DOUBLE_EQ(injector.GenerationProbability(record, requested), expected);
                 EXPECT_DOUBLE_EQ(injector.GenerationProbability(datum, requested), expected);
@@ -1075,3 +1075,5 @@ TEST(GeneratedSignatures, RecordAndDatumGenerationDensitiesAgree) {
         }
     }
 }
+
+} // namespace

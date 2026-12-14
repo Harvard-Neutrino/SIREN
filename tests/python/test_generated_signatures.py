@@ -12,15 +12,15 @@ from siren.math import Vector3D
 P = dc.Particle.ParticleType
 
 
-def two_body_decay(daughters, partial, parent_width):
+def two_body_decay(daughters, partial_width, parent_width):
     signature = dc.InteractionSignature()
     signature.primary_type = P.N4
     signature.target_type = P.Decay
     signature.secondary_types = daughters
-    return xs.IsotropicTwoBodyDecay(signature, partial, parent_width)
+    return xs.IsotropicTwoBodyDecay(signature, partial_width, parent_width)
 
 
-def setup(models, selected=None, n=32, energy=2.0, mixture=False):
+def make_injector_and_weighter(models, selected=None, n=32, energy=2.0, mixture=False):
     detector = siren.detector.DetectorModel()
     collection = xs.InteractionCollection(P.N4, models)
     process = inj.PrimaryInjectionProcess(P.N4, collection)
@@ -60,7 +60,7 @@ def test_generated_signature_keeps_parent_lifetime_and_branch(energy, width, mix
     a = two_body_decay([P.NuMu, P.Gamma], 0.2 * width, width)
     b = two_body_decay([P.NuE, P.Gamma], 0.3 * width, width)
     signature = a.GetPossibleSignatures()[0]
-    generator, weighter, collection = setup(
+    generator, weighter, collection = make_injector_and_weighter(
         [a, b], [signature], energy=energy, mixture=mixture
     )
     events = [generator.GenerateEvent() for _ in range(32)]
@@ -77,19 +77,28 @@ def test_generated_signature_keeps_parent_lifetime_and_branch(energy, width, mix
         assert weighter.EventWeightWithBreakdown(event).total == weighter.EventWeight(
             event
         )
+
+
+def test_signature_not_generated_has_zero_generation_probability():
+    a = two_body_decay([P.NuMu, P.Gamma], 0.2e-16, 1e-16)
+    b = two_body_decay([P.NuE, P.Gamma], 0.3e-16, 1e-16)
+    generator, weighter, _ = make_injector_and_weighter([a, b], a.GetPossibleSignatures(), n=8)
+    process_weighter = inj.PrimaryProcessWeighter(
+        weighter.GetPrimaryPhysicalProcess(),
+        generator.GetPrimaryProcess(),
+        generator.GetDetectorModel(),
+    )
+    for _ in range(8):
+        record = generator.GenerateEvent().tree[0].record
         record.signature = b.GetPossibleSignatures()[0]
-        process = generator.GetPrimaryProcess()
-        per_process = inj.PrimaryProcessWeighter(
-            weighter.GetPrimaryPhysicalProcess(), process, generator.GetDetectorModel()
-        )
         datum = dc.InteractionTreeDatum(record)
-        assert per_process.GenerationProbability(datum) == 0.0
+        assert process_weighter.GenerationProbability(datum) == 0.0
 
 
 def test_unrestricted_generation_conditions_on_all_modeled_signatures():
     a = two_body_decay([P.NuMu, P.Gamma], 0.2e-16, 1e-16)
     b = two_body_decay([P.NuE, P.Gamma], 0.3e-16, 1e-16)
-    generator, weighter, _ = setup([a, b], n=256)
+    generator, weighter, _ = make_injector_and_weighter([a, b], n=256)
     events = [generator.GenerateEvent() for _ in range(256)]
     seen = {tuple(event.tree[0].record.signature.secondary_types) for event in events}
     assert len(seen) == 2
@@ -100,7 +109,7 @@ def test_unrestricted_generation_conditions_on_all_modeled_signatures():
 def test_setter_keeps_previous_lists_after_error():
     model = two_body_decay([P.NuMu, P.Gamma], 1e-16, 1e-16)
     signature = model.GetPossibleSignatures()[0]
-    generator, _, _ = setup([model], [signature])
+    generator, _, _ = make_injector_and_weighter([model], [signature])
     process = generator.GetPrimaryProcess()
     foreign = two_body_decay([P.NuE, P.Gamma], 1e-16, 1e-16).GetPossibleSignatures()[0]
     errors = ["empty", "twice", "belongs to no interaction model"]
@@ -124,7 +133,7 @@ def test_skipped_signature_is_not_generated_and_weight_keeps_branch():
     b = two_body_decay([P.NuE, P.Gamma], 0.3e-16, 1e-16)
     c = two_body_decay([P.NuTau, P.Gamma], 0.1e-16, 1e-16)
     sig = [m.GetPossibleSignatures()[0] for m in (a, b, c)]
-    generator, weighter, _ = setup([a, b, c], n=256)
+    generator, weighter, _ = make_injector_and_weighter([a, b, c], n=256)
     process = generator.GetPrimaryProcess()
     process.SetSkippedSignatures([sig[1]])
     assert [process.GeneratesSignature(s) for s in sig] == [True, False, True]
@@ -192,10 +201,11 @@ def test_generated_signatures_apply_to_scattering(tmp_path):
 
     density = detector.GetParticleDensity(
         siren.detector.DetectorPosition(Vector3D()), argon)  # 1/cm^3
-    scatter_rate = density * sigma  # 1/cm
+    scatter_density = density * sigma  # 1/cm
     momentum = math.sqrt(energy**2 - mass**2)
-    decay_rate = width * mass / momentum / 1.973e-14  # 1/cm, hbar*c in GeV cm
-    expected = scatter_rate / (scatter_rate + decay_rate) / 16
+    hbarc_cm = utilities.Constants.hbarc / utilities.Constants.cm  # GeV cm
+    decay_density = width * mass / momentum / hbarc_cm  # 1/cm
+    expected = scatter_density / (scatter_density + decay_density) / 16
     for event in events:
         assert event.tree[0].record.signature.target_type == argon
         assert weighter.EventWeight(event) == pytest.approx(expected, rel=1e-9, abs=0)
@@ -204,17 +214,15 @@ def test_generated_signatures_apply_to_scattering(tmp_path):
 def test_physical_collection_is_not_changed_by_the_generated_signatures():
     a = two_body_decay([P.NuMu, P.Gamma], 0.2e-16, 1e-16)
     b = two_body_decay([P.NuE, P.Gamma], 0.3e-16, 1e-16)
-    generator, _, collection = setup([a, b], a.GetPossibleSignatures())
+    generator, _, collection = make_injector_and_weighter([a, b], a.GetPossibleSignatures())
     assert collection == xs.InteractionCollection(P.N4, [a, b])
 
 
-def test_generated_signatures_survive_archive_and_pickle(tmp_path):
-    from test_phase_space import record_state
-
+def test_generated_signatures_survive_archive_and_pickle(tmp_path, record_state):
     a = two_body_decay([P.NuMu, P.Gamma], 0.2e-16, 1e-16)
     b = two_body_decay([P.NuE, P.Gamma], 0.3e-16, 1e-16)
     signature = a.GetPossibleSignatures()[0]
-    generator, weighter, _ = setup([a, b], [signature], mixture=True)
+    generator, weighter, _ = make_injector_and_weighter([a, b], [signature], mixture=True)
     for _ in range(3):
         generator.GenerateEvent()
     path = str(tmp_path / "selected.injector")
@@ -301,22 +309,22 @@ def test_invalid_width_is_visible_even_for_a_signature_not_generated(bad, field,
     a = two_body_decay([P.NuMu, P.Gamma], 0.2e-16, 1e-16)
     b = WidthOverride(two_body_decay([P.NuE, P.Gamma], 0.3e-16, 1e-16), **{field: bad})
     selected_model = b if selected else a
-    generator, _, _ = setup([a, b], selected_model.GetPossibleSignatures())
+    generator, _, _ = make_injector_and_weighter([a, b], selected_model.GetPossibleSignatures())
     with pytest.raises(utilities.ConfigurationError, match="is negative or not finite"):
         generator.GenerateEvent()
 
 
-def test_python_parent_width_and_legacy_owned_width_share_one_lifetime():
+def test_one_declared_parent_width_sets_lifetime_for_all_models():
     a = WidthOverride(two_body_decay([P.NuMu, P.Gamma], 0.1e-16, 1e-16), parent=1e-16)
     b = WidthOverride(two_body_decay([P.NuE, P.Gamma], 0.9e-16, 1e-16))
-    generator, weighter, collection = setup([a, b], a.GetPossibleSignatures())
+    generator, weighter, collection = make_injector_and_weighter([a, b], a.GetPossibleSignatures())
     events = [generator.GenerateEvent() for _ in range(32)]
     assert collection.ParentDecayWidth(events[0].tree[0].record) == 1e-16
     for event in events:
         assert weighter.EventWeight(event) == pytest.approx(0.1 / 32, rel=2e-12, abs=0)
 
 
-def test_darknews_trampoline_preserves_explicit_parent_width():
+def test_darknews_subclass_keeps_its_declared_parent_width():
     class RareDecay(xs.DarkNewsDecay):
         def ParentDecayWidth(self, record):
             return 1e-16
@@ -332,13 +340,15 @@ def test_darknews_trampoline_preserves_explicit_parent_width():
     assert collection.TotalDecayWidthAllFinalStates(record) == 1e-16
 
 
-def test_legacy_moving_fixed_process_does_not_query_unrequested_lifetime():
-    class LegacyDecay(WidthOverride):
+def test_total_width_not_evaluated_without_parent_width():
+    # A moving parent, fixed vertex weighting and no declared parent width:
+    # nothing needs the total width of the parent.
+    class TotalWidthForbidden(WidthOverride):
         def TotalDecayWidthAllFinalStates(self, record):
-            raise AssertionError("No lifetime was requested")
+            raise AssertionError("The total width was evaluated")
 
-    model = LegacyDecay(two_body_decay([P.NuMu, P.Gamma], 1e-16, 1e-16))
-    generator, weighter, _ = setup([model])
+    model = TotalWidthForbidden(two_body_decay([P.NuMu, P.Gamma], 1e-16, 1e-16))
+    generator, weighter, _ = make_injector_and_weighter([model])
     events = [generator.GenerateEvent() for _ in range(32)]
     for event in events:
         assert weighter.EventWeight(event) == pytest.approx(1 / 32, rel=2e-12, abs=0)

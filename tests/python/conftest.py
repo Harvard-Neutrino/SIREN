@@ -67,3 +67,15 @@ def fluxes_dir(resources_dir: Path) -> Path:
 @pytest.fixture(scope="session")
 def processes_dir(resources_dir: Path) -> Path:
     return resources_dir / "processes"
+
+
+@pytest.fixture
+def record_state():
+    """Returns a function that lists the state of every record of an event,
+    for comparing two events exactly."""
+    def state(event):
+        return [(r.signature, list(r.primary_momentum), list(r.secondary_momenta),
+                 list(r.secondary_masses), list(r.secondary_helicities),
+                 list(r.interaction_vertex), r.interaction_time)
+                for r in (datum.record for datum in event.tree)]
+    return state

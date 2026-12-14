@@ -114,13 +114,6 @@ def decay_setup(n=256, mixture=True):
     return fixed_decay_setup(model, P.N4, 1.0, n, propose)
 
 
-def record_state(event):
-    return [(r.signature, list(r.primary_momentum), list(r.secondary_momenta),
-             list(r.secondary_masses), list(r.secondary_helicities),
-             list(r.interaction_vertex), r.interaction_time)
-            for r in (datum.record for datum in event.tree)]
-
-
 def rest_cosine(record):
     gamma_index = list(record.signature.secondary_types).index(P.Gamma)
     energy, _, _, pz = record.secondary_momenta[gamma_index]
@@ -355,7 +348,7 @@ def test_fixed_vertex_event_without_physical_candidate_has_zero_weight():
         assert weighter.EventWeight(event) == 0.0
 
 
-def test_decay_archive_and_pickle_continue_rng_and_weights(tmp_path):
+def test_decay_archive_and_pickle_continue_rng_and_weights(tmp_path, record_state):
     generator, weighter = decay_setup()
     for _ in range(7):
         generator.GenerateEvent()
@@ -397,7 +390,7 @@ def test_archive_example_runs_and_closes(tmp_path, monkeypatch):
     assert result['restored_weight'] == result['weights'][0]
 
 
-def test_failed_load_preserves_live_configuration(tmp_path):
+def test_failed_load_preserves_live_configuration(tmp_path, record_state):
     generator, _ = decay_setup()
     twin = pickle.loads(pickle.dumps(generator))
     broken = tmp_path / 'broken.injector'
@@ -439,7 +432,7 @@ def test_archive_rejects_live_stopping_callback(tmp_path):
         pickle.dumps(generator)
 
 
-def test_scattering_proposal_roundtrip_keeps_total_rate(tmp_path):
+def test_scattering_proposal_roundtrip_keeps_total_rate(tmp_path, record_state):
     from test_trivial_cross_section import (
         detector_model, _constant_cross_section, _make_injector, _physical_process)
     detector = detector_model.__wrapped__()

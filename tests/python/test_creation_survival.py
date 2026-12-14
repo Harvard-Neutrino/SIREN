@@ -8,13 +8,26 @@ import siren
 from siren import dataclasses as dc, distributions as dist, injection as inj
 from siren import interactions as xs, utilities
 from siren.math import Vector3D
-from test_generated_signatures import two_body_decay, P
 
-HBARC = 1.973e-16
+P = dc.Particle.ParticleType
+HBARC = utilities.Constants.hbarc  # GeV m
 
 
-def setup(tmp_path, depth, full, z0=0.0, branch=1.0, n=8, volume=False, selected=False):
-    width = depth / 10.0 * 3.0 * HBARC
+def two_body_decay(daughters, partial_width, parent_width):
+    signature = dc.InteractionSignature()
+    signature.primary_type = P.N4
+    signature.target_type = P.Decay
+    signature.secondary_types = daughters
+    return xs.IsotropicTwoBodyDecay(signature, partial_width, parent_width)
+
+
+# The parent is created at z = z0 (default 0) with p / m = 3. The vertices lie
+# in a sphere of radius 1 m centred at z = 11 m: 10 m from z = 0 to the entry
+# and 2 m inside. The decay length is 10 m / upstream_depth, so the depth is
+# upstream_depth before the sphere and 0.2 upstream_depth across it.
+def make_injector_and_weighter(tmp_path, upstream_depth, from_creation, z0=0.0, branch=1.0,
+                               n=8, volume=False, selected=False):
+    width = upstream_depth / 10.0 * 3.0 * HBARC
     model = two_body_decay([P.NuMu, P.Gamma], branch * width, width)
     models = [model]
     if selected:
@@ -36,7 +49,7 @@ def setup(tmp_path, depth, full, z0=0.0, branch=1.0, n=8, volume=False, selected
     ]
     mode = (
         inj.VertexWeightingMode.PropagatedFromCreation()
-        if full
+        if from_creation
         else inj.VertexWeightingMode.Propagated()
     )
     process.weighting_mode = mode
@@ -46,23 +59,23 @@ def setup(tmp_path, depth, full, z0=0.0, branch=1.0, n=8, volume=False, selected
     return generator, inj._Weighter([generator], detector, physical)
 
 
-@pytest.mark.parametrize("depth", [0.5, 5.0, 50.0, 300.0, 700.0])
+@pytest.mark.parametrize("upstream_depth", [0.5, 5.0, 50.0, 300.0, 700.0])
 @pytest.mark.parametrize("branch", [1.0, 1e-6])
-def test_upstream_survival_is_charged_exactly_once(tmp_path, depth, branch):
-    generator, weighter = setup(tmp_path, depth, True, branch=branch)
-    plain, conditional = setup(tmp_path, depth, False, branch=branch)
+def test_weight_contains_survival_from_creation(tmp_path, upstream_depth, branch):
+    generator, weighter = make_injector_and_weighter(tmp_path, upstream_depth, True, branch=branch)
+    plain, conditional = make_injector_and_weighter(tmp_path, upstream_depth, False, branch=branch)
     events = [generator.GenerateEvent() for _ in range(8)]
     other = [plain.GenerateEvent() for _ in range(8)]
     assert all(len(e.tree) == 1 for e in events + other)
-    inside = -math.expm1(-0.2 * depth)
-    survival = math.exp(-depth)
+    inside = -math.expm1(-0.2 * upstream_depth)
+    survival = math.exp(-upstream_depth)
     for a, b in zip(events, other):
         assert list(a.tree[0].record.interaction_vertex) == list(
             b.tree[0].record.interaction_vertex
         )
         expected = branch * inside / 8
         assert conditional.EventWeight(b) == pytest.approx(expected, rel=2e-12, abs=0)
-        if depth == 700.0 and branch == 1e-6:
+        if upstream_depth == 700.0 and branch == 1e-6:
             with pytest.raises(RuntimeError, match="inverse weight overflow"):
                 weighter.EventWeight(a)
             continue
@@ -77,8 +90,8 @@ def test_upstream_survival_is_charged_exactly_once(tmp_path, depth, branch):
 
 
 def test_creation_inside_volume_has_no_upstream_survival(tmp_path):
-    generator, weighter = setup(tmp_path, 20.0, True, z0=11.0)
-    plain, conditional = setup(tmp_path, 20.0, False, z0=11.0)
+    generator, weighter = make_injector_and_weighter(tmp_path, 20.0, True, z0=11.0)
+    plain, conditional = make_injector_and_weighter(tmp_path, 20.0, False, z0=11.0)
     events = [generator.GenerateEvent() for _ in range(8)]
     other = [plain.GenerateEvent() for _ in range(8)]
     assert [weighter.EventWeight(e) for e in events] == [
@@ -117,7 +130,7 @@ def test_each_process_uses_its_own_creation_point(secondary):
 
 
 def test_disabled_creation_survival_skips_underflowing_upstream_path(tmp_path):
-    generator, weighter = setup(tmp_path, 800.0, False, n=1)
+    generator, weighter = make_injector_and_weighter(tmp_path, 800.0, False, n=1)
     event = generator.GenerateEvent()
     assert len(event.tree) == 1
 
@@ -137,7 +150,7 @@ def test_disabled_creation_survival_skips_underflowing_upstream_path(tmp_path):
 
 
 def test_survival_underflow_remains_a_visible_weight_error(tmp_path):
-    generator, weighter = setup(tmp_path, 800.0, True, n=1)
+    generator, weighter = make_injector_and_weighter(tmp_path, 800.0, True, n=1)
     event = generator.GenerateEvent()
     assert len(event.tree) == 1
     with pytest.raises(RuntimeError, match="survival from the creation point"):
@@ -154,9 +167,7 @@ def test_mode_fields_are_read_only():
     assert mode == inj.VertexWeightingMode.Fixed()
 
 
-def test_archives_retain_opt_in_mode(tmp_path):
-    from test_phase_space import record_state
-
+def test_mode_survives_archive_and_pickle(tmp_path, record_state):
     model = two_body_decay([P.NuMu, P.Gamma], 0.1e-16, 1e-16)
     collection = xs.InteractionCollection(P.N4, [model])
     detector = siren.detector.DetectorModel()
@@ -196,14 +207,15 @@ def test_archives_retain_opt_in_mode(tmp_path):
     assert restored.GetPrimaryPhysicalProcess().weighting_mode.survival_from_creation
 
 
-@pytest.mark.parametrize("depth", [0.5, 50.0])
-@pytest.mark.parametrize("full", [False, True])
-def test_generated_signature_uses_full_lifetime(tmp_path, depth, full):
-    generator, weighter = setup(tmp_path, depth, full, branch=0.2, n=32, selected=True)
+@pytest.mark.parametrize("upstream_depth", [0.5, 50.0])
+@pytest.mark.parametrize("from_creation", [False, True])
+def test_generated_signature_uses_full_lifetime(tmp_path, upstream_depth, from_creation):
+    generator, weighter = make_injector_and_weighter(
+        tmp_path, upstream_depth, from_creation, branch=0.2, n=32, selected=True)
     events = [generator.GenerateEvent() for _ in range(32)]
-    expected = 0.2 * -math.expm1(-0.2 * depth) / 32
-    if full:
-        expected *= math.exp(-depth)
+    expected = 0.2 * -math.expm1(-0.2 * upstream_depth) / 32
+    if from_creation:
+        expected *= math.exp(-upstream_depth)
     for event in events:
         assert list(event.tree[0].record.signature.secondary_types) == [P.NuMu, P.Gamma]
         assert weighter.EventWeight(event) == pytest.approx(expected, rel=1e-11, abs=0)
@@ -213,9 +225,9 @@ def test_generated_signature_uses_full_lifetime(tmp_path, depth, full):
 @pytest.mark.parametrize("injection_full", [False, True])
 @pytest.mark.parametrize("physical_full", [False, True])
 def test_physical_process_controls_creation_survival(tmp_path, injection_full, physical_full):
-    generator, weighter = setup(tmp_path, 5.0, True)
-    mode = lambda full: (inj.VertexWeightingMode.PropagatedFromCreation() if full
-                         else inj.VertexWeightingMode.Propagated())
+    generator, weighter = make_injector_and_weighter(tmp_path, 5.0, True)
+    mode = lambda from_creation: (inj.VertexWeightingMode.PropagatedFromCreation() if from_creation
+                                  else inj.VertexWeightingMode.Propagated())
     generator.GetPrimaryProcess().weighting_mode = mode(injection_full)
     weighter.GetPrimaryPhysicalProcess().weighting_mode = mode(physical_full)
     events = [generator.GenerateEvent() for _ in range(8)]
@@ -225,8 +237,8 @@ def test_physical_process_controls_creation_survival(tmp_path, injection_full, p
 
 
 def test_volume_sampler_replaces_creation_with_bounds_entry(tmp_path):
-    generator, weighter = setup(tmp_path, 50.0, True, volume=True)
-    plain, conditional = setup(tmp_path, 50.0, False, volume=True)
+    generator, weighter = make_injector_and_weighter(tmp_path, 50.0, True, volume=True)
+    plain, conditional = make_injector_and_weighter(tmp_path, 50.0, False, volume=True)
     events = [generator.GenerateEvent() for _ in range(8)]
     other = [plain.GenerateEvent() for _ in range(8)]
     for event, reference in zip(events, other):
