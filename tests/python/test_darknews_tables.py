@@ -80,6 +80,12 @@ def test_fill_tables_at_start_fills_every_cross_section(monkeypatch):
         assert xs.filled == [3.0]
 
 
+def test_load_processes_needs_a_table_name():
+    processes = _load("processes", "siren_test_darknews_processes")
+    with pytest.raises(ValueError, match="table_name"):
+        processes.load_processes(primary_type=ParticleType.NuMu, nuclear_targets=["Ar40"], m4=0.1, mu_tr_mu4=1e-6)
+
+
 class _Particle:
     """Compares equal to its PDG code, like DarkNews particle objects."""
 
