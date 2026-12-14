@@ -965,7 +965,7 @@ TEST(ConcreteInteractionSelection, SecondaryExplanationUsesOnlyEnabledTransport)
         auto secondary_physical = std::make_shared<PhysicalProcess>(
             ParticleType::NuE, secondary_interactions);
         secondary->SetWeightingMode(propagated
-            ? VertexWeightingMode::Propagated() : VertexWeightingMode::Fixed());
+            ? VertexWeightingMode::PropagatedFromCreation() : VertexWeightingMode::Fixed());
         siren::injection::Weighter weighter(
             {injector}, detector, primary_physical, {secondary_physical});
 

@@ -75,6 +75,20 @@ void Weighter::Initialize() {
                 " [siren-docs: errors#configuration]");
         for(auto const & [type, process] : injector->GetSecondaryProcessMap()) {
             auto const mode = process->GetWeightingMode();
+            // A secondary is created at the previous vertex. Its weight must include
+            // the survival probability from that point, and Propagated() omits it.
+            if((mode.compute_interaction_probability || mode.compute_position_probability)
+               && !mode.survival_from_creation) {
+                std::ostringstream oss;
+                oss << "Weighter::Initialize: the secondary injection process for " << type
+                    << " omits the survival probability from its creation point, as"
+                    << " Propagated() does. A secondary is created at the previous vertex,"
+                    << " so its weight must include that survival probability. Use"
+                    << " VertexWeightingMode.PropagatedFromCreation() (the default) or"
+                    << " VertexWeightingMode.Fixed()"
+                    << " [siren-docs: errors#configuration]";
+                throw siren::utilities::ConfigurationError(oss.str());
+            }
             auto const [known, inserted] = secondary_modes.emplace(type, mode);
             if(!inserted && known->second != mode) {
                 std::ostringstream oss;

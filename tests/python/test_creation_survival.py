@@ -397,3 +397,15 @@ def test_secondary_created_upstream_of_fiducial_volume_by_default():
         distance = 18.0 - first_vertex_z  # to the entry of the fiducial sphere
         survival = weighter.EventWeightWithBreakdown(event).vertices[1].survival_from_creation
         assert survival == pytest.approx(math.exp(-distance / interaction_length), rel=1e-9, abs=0)
+
+    # Propagated() would omit that survival probability, so it is refused on
+    # a secondary. Fixed() is accepted. The primary accepts all three modes.
+    def new_weighter():
+        return inj._Weighter([injector], detector, primary, [inj.PhysicalProcess(NuMu, second)])
+
+    second_injection.weighting_mode = inj.VertexWeightingMode.Propagated()
+    with pytest.raises(utilities.ConfigurationError, match="secondary injection process"):
+        new_weighter()
+    second_injection.weighting_mode = inj.VertexWeightingMode.Fixed()
+    source.weighting_mode = inj.VertexWeightingMode.Propagated()
+    new_weighter()

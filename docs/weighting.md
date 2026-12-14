@@ -89,6 +89,12 @@ primary and for each secondary type. Otherwise the weighter raises a
 `ConfigurationError`. The mode does not change how the injector samples, and
 it does not change the generation density in the weight.
 
+`Propagated()` applies to a primary process only. A secondary particle is
+created at the previous vertex, so its weight must include the survival
+probability from that point. A secondary process therefore uses
+`PropagatedFromCreation()` (the default) or `Fixed()`. The weighter raises a
+`ConfigurationError` for `Propagated()` on a secondary.
+
 With `PropagatedFromCreation()`, do not multiply the weight by the values of
 `survival_probabilities` in later analysis code. The weight already contains
 that factor.

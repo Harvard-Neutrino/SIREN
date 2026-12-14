@@ -37,6 +37,9 @@ struct VertexWeightingMode {
     }
 
     // The source gives particles that arrive at the first injection bound.
+    // For a primary process only. A secondary is created at the previous
+    // vertex, so its weight needs the survival probability from there. The
+    // Weighter refuses this mode for a secondary process.
     static VertexWeightingMode Propagated() {
         return {true, true, false};
     }
