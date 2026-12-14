@@ -60,7 +60,8 @@ def test_density_widths_sample_and_pickle():
     assert physical.Density(None, record) == pytest.approx(1 / (4 * math.pi))
     assert restored.TotalDecayWidth(record) == 2e-9
     assert restored.TotalDecayWidthAllFinalStates(record) == 2e-9
-    assert restored.ParentDecayWidth(record) == 8e-9
+    assert restored.ParentDecayWidth(ParticleType.Pi0) == 8e-9
+    assert restored.ParentDecayWidth(ParticleType.PiPlus) == 0
     assert restored.DifferentialDecayWidth(record) == pytest.approx(
         2e-9 / (4 * math.pi)
     )
@@ -87,7 +88,7 @@ def test_defaults_and_explicit_masses_and_helicities():
 
     # Without a parent width the model declares none, and the widths add.
     model = siren.interactions.IsotropicTwoBodyDecay(signature, 2e-17)
-    assert model.ParentDecayWidth(record) == 0
+    assert model.ParentDecayWidth(ParticleType.PiPlus) == 0
     assert model.SecondaryMasses(signature.secondary_types) == [
         siren.dataclasses.GetParticleMass(ParticleType.MuPlus), 0.0]
     assert model.SecondaryHelicities(record) == [0.0, 0.0]
@@ -136,7 +137,7 @@ def test_branching_and_lifetime_are_separate(branch, propagated):
     )
 
 
-def test_shared_parent_width_once_and_conflicting_declarations():
+def test_shared_parent_width_once_and_too_large_modeled_widths():
     a = pi0_decay(0.7e-16, 1e-16)
     sig = a.GetPossibleSignatures()[0]
     sig.secondary_types = [ParticleType.EMinus, ParticleType.EPlus]
@@ -150,14 +151,19 @@ def test_shared_parent_width_once_and_conflicting_declarations():
     assert collection.TotalDecayLengthAllFinalStates(
         r
     ) == single.TotalDecayLengthAllFinalStates(r)
-    bad = siren.interactions.InteractionCollection(
-        ParticleType.Pi0, [a, pi0_decay(0.1e-16, 2e-16)]
-    )
-    with pytest.raises(siren.utilities.ConfigurationError, match="different parent widths"):
-        bad.CheckDecayWidths(r)
     bad = siren.interactions.InteractionCollection(ParticleType.Pi0, [a, a])
     with pytest.raises(siren.utilities.ConfigurationError, match="exceed the declared parent width"):
         bad.CheckDecayWidths(r)
+
+
+def test_different_parent_widths_rejected_when_collection_is_built():
+    # Widths exact in binary, so that the text shows them as written here.
+    models = [pi0_decay(0.125, 0.25), pi0_decay(0.125, 0.5)]
+    with pytest.raises(siren.utilities.ConfigurationError) as error:
+        siren.interactions.InteractionCollection(ParticleType.Pi0, models)
+    assert "different parent widths" in str(error.value)
+    assert "0.25 GeV" in str(error.value)
+    assert "0.5 GeV" in str(error.value)
 
 
 @pytest.mark.parametrize("propagated", [False, True])

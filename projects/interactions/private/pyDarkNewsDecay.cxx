@@ -43,14 +43,14 @@ bool pyDarkNewsDecay::equal(Decay const & other) const {
     SELF_OVERRIDE(self, DarkNewsDecay, bool, equal, "equal", other)
 }
 
-double pyDarkNewsDecay::ParentDecayWidth(dataclasses::InteractionRecord const & interaction) const {
+double pyDarkNewsDecay::ParentDecayWidth(siren::dataclasses::ParticleType parent) const {
         SELF_OVERRIDE(
             self,
             DarkNewsDecay,
             double,
             ParentDecayWidth,
             "ParentDecayWidth",
-            std::cref(interaction)
+            parent
         )
     }
 

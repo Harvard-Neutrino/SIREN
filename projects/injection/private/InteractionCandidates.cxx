@@ -107,7 +107,7 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
     // The widths are checked where their values enter directly: for a parent
     // at rest, and when the models declare a parent width. Without a declared
     // parent width the total widths of the models are not evaluated here.
-    if (at_rest || interactions->ParentDecayWidth(record) != 0)
+    if (at_rest || interactions->ParentDecayWidth() != 0)
         interactions->CheckDecayWidths(record);
     for (auto const & decay : interactions->GetDecays()) {
         for (auto const & signature :

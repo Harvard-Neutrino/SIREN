@@ -73,8 +73,8 @@ bool IsotropicTwoBodyDecay::equal(Decay const & other) const {
         == std::tie(p->signature_, p->partial_width_, p->parent_width_, p->masses_, p->helicities_);
 }
 
-double IsotropicTwoBodyDecay::ParentDecayWidth(siren::dataclasses::InteractionRecord const & record) const {
-    return record.signature.primary_type == signature_.primary_type ? parent_width_.value_or(0) : 0;
+double IsotropicTwoBodyDecay::ParentDecayWidth(siren::dataclasses::ParticleType parent) const {
+    return parent == signature_.primary_type ? parent_width_.value_or(0) : 0;
 }
 
 double IsotropicTwoBodyDecay::TotalDecayWidthAllFinalStates(siren::dataclasses::InteractionRecord const & record) const {

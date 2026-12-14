@@ -40,8 +40,15 @@ private:
     std::vector<std::shared_ptr<Decay>> decays;
     std::map<siren::dataclasses::ParticleType, std::vector<std::shared_ptr<CrossSection>>> cross_sections_by_target;
     std::set<siren::dataclasses::ParticleType> target_types;
+    // Declared inclusive width of the primary [GeV]; 0 if no model declares it.
+    // Read from the models when the collection is built.
+    double parent_decay_width = 0;
     static const std::vector<std::shared_ptr<CrossSection>> empty;
     void InitializeTargetTypes();
+    // Reads the parent width that the decay models declare for the primary.
+    // Throws a ConfigurationError if a declaration is negative or not finite,
+    // or if two declarations differ.
+    void InitializeParentDecayWidth();
 public:
     InteractionCollection();
     virtual ~InteractionCollection() {};
@@ -61,14 +68,13 @@ public:
     std::set<siren::dataclasses::ParticleType> const & TargetTypes() const {
         return target_types;
     };
-    // Inclusive width [GeV] that the decay models declare for the record's
-    // parent; zero if none declares one. CheckDecayWidths checks it.
-    double ParentDecayWidth(siren::dataclasses::InteractionRecord const & record) const;
+    // Inclusive width [GeV] that the decay models declare for the primary;
+    // zero if none declares one.
+    double ParentDecayWidth() const { return parent_decay_width; }
     // Checks the decay widths [GeV] of the models for the record's parent and
-    // throws a ConfigurationError that gives the value concerned: every
-    // declared parent width, every model's width summed over its final states
-    // and every signature's width is finite and nonnegative; the declared
-    // parent widths agree; and the modeled widths do not exceed the parent width.
+    // throws a ConfigurationError that gives the value concerned: every model's
+    // width summed over its final states and every signature's width is finite
+    // and nonnegative, and the modeled widths do not exceed the parent width.
     void CheckDecayWidths(siren::dataclasses::InteractionRecord const & record) const;
     double TotalDecayWidthAllFinalStates(siren::dataclasses::InteractionRecord const & record) const;
     double TotalDecayLengthAllFinalStates(siren::dataclasses::InteractionRecord const & record) const;
@@ -98,6 +104,7 @@ public:
             archive(cereal::make_nvp("CrossSections", cross_sections));
             archive(cereal::make_nvp("Decays", decays));
             InitializeTargetTypes();
+            InitializeParentDecayWidth();
         } else {
             throw std::runtime_error("InteractionCollection only supports version <= 0!");
         }

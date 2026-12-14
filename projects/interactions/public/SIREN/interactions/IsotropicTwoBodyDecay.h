@@ -48,7 +48,7 @@ public:
     // Widths [GeV]. Each returns zero for a parent or signature that is not
     // the one of this model.
     // parent_width, or zero if it was not given.
-    double ParentDecayWidth(siren::dataclasses::InteractionRecord const &) const override;
+    double ParentDecayWidth(siren::dataclasses::ParticleType parent) const override;
     // partial_width: the model has one signature, so this is its sum over final states.
     double TotalDecayWidthAllFinalStates(siren::dataclasses::InteractionRecord const &) const override;
     // partial_width for the parent type of the signature.

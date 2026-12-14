@@ -268,7 +268,7 @@ class WidthOverride(xs.Decay):
             else self.modeled
         )
 
-    def ParentDecayWidth(self, record):
+    def ParentDecayWidth(self, parent):
         return self.parent
 
     def GetPossibleSignatures(self):
@@ -319,14 +319,14 @@ def test_one_declared_parent_width_sets_lifetime_for_all_models():
     b = WidthOverride(two_body_decay([P.NuE, P.Gamma], 0.9e-16, 1e-16))
     generator, weighter, collection = make_injector_and_weighter([a, b], a.GetPossibleSignatures())
     events = [generator.GenerateEvent() for _ in range(32)]
-    assert collection.ParentDecayWidth(events[0].tree[0].record) == 1e-16
+    assert collection.ParentDecayWidth() == 1e-16
     for event in events:
         assert weighter.EventWeight(event) == pytest.approx(0.1 / 32, rel=2e-12, abs=0)
 
 
 def test_darknews_subclass_keeps_its_declared_parent_width():
     class RareDecay(xs.DarkNewsDecay):
-        def ParentDecayWidth(self, record):
+        def ParentDecayWidth(self, parent):
             return 1e-16
 
         def TotalDecayWidthAllFinalStates(self, record):
@@ -336,7 +336,7 @@ def test_darknews_subclass_keeps_its_declared_parent_width():
     collection = xs.InteractionCollection(P.N4, [model])
     record = dc.InteractionRecord()
     record.signature.primary_type = P.N4
-    assert collection.ParentDecayWidth(record) == 1e-16
+    assert collection.ParentDecayWidth() == 1e-16
     assert collection.TotalDecayWidthAllFinalStates(record) == 1e-16
 
 

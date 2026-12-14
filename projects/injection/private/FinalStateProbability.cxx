@@ -120,7 +120,7 @@ double FinalStateFactor(
     if (injection_process && !std::isfinite(total))
         throw siren::utilities::WeightCalculationError("The summed interaction density of the generated signatures is not finite");
     double modeled_fraction = 1.0;
-    double parent_width = injection_process ? 0.0 : interactions->ParentDecayWidth(record);
+    double parent_width = injection_process ? 0.0 : interactions->ParentDecayWidth();
     if (parent_width > 0.0) {
         if (!(total > 0.0) || !std::isfinite(total))
             throw siren::utilities::WeightCalculationError(
@@ -151,7 +151,7 @@ double SignatureProbability(
     }
     if (total == 0) return 0.0;
     double modeled_fraction = 1.0;
-    double parent_width = interactions->ParentDecayWidth(record);
+    double parent_width = interactions->ParentDecayWidth();
     if (parent_width > 0.0)
         modeled_fraction = ModeledFraction(interactions, record, parent_width, candidates, total);
     return modeled_fraction * matching / total;

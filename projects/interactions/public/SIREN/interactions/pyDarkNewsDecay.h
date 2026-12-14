@@ -42,7 +42,7 @@ public:
     pyDarkNewsDecay(DarkNewsDecay const & parent);
 
     bool equal(Decay const & other) const override;
-    double ParentDecayWidth(dataclasses::InteractionRecord const & interaction) const override;
+    double ParentDecayWidth(siren::dataclasses::ParticleType parent) const override;
     double TotalDecayWidthAllFinalStates(dataclasses::InteractionRecord const & interaction) const override;
     double TotalDecayWidth(dataclasses::InteractionRecord const & interaction) const override;
     double TotalDecayWidth(siren::dataclasses::ParticleType primary) const override;

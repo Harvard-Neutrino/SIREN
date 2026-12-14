@@ -24,8 +24,8 @@ A decay model gives two kinds of width, both in GeV.
 - The **partial width** of each of its signatures.
 - Optionally the **parent width**: the inclusive width of the parent,
   including decays that no model in the simulation describes. A model returns
-  it from `ParentDecayWidth(record)`. The default is zero, which means that
-  the model does not declare it.
+  it from `ParentDecayWidth(parent)`, where `parent` is the particle type.
+  The default is zero, which means that the model does not declare it.
 
 An `InteractionCollection` holds all models of one parent. It combines their
 widths by one of two rules.
@@ -52,6 +52,8 @@ and SIREN raises an error if either fails:
 
 - all models that declare a parent width declare the same value;
 - the sum of the partial widths does not exceed the parent width.
+
+The collection compares the declared parent widths once, when it is built.
 
 The physical weight of an event then contains the branching fraction of its
 signature with respect to the parent width:
