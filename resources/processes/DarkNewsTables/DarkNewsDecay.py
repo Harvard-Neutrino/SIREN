@@ -587,23 +587,7 @@ class PyDarkNewsDecay(DarkNewsDecay):
                 cost=-cost, vertex_ij=dec.Tih, mi=dec.m_parent, mj=dec.m_daughter,
                 HNLtype=dec.HNLtype, h=dec.h_parent)
         if dec.vector_on_shell:
-            if str(dec.HNLtype).lower() == "majorana":
-                # Isotropic: DarkNews's diff_gamma_Ni_to_Nj_V,
-                #     m_N sqrt(lambda) / (32 pi v^2)
-                #     * [6 r v^2 Re(g^2) + |g|^2 (r^4 + (v^2 - 2) r^2 - 2 v^4 + v^2 + 1)],
-                # g = Dih, r = m_k / m_N, v = m_Z' / m_N, lambda = plus * minus. The
-                # bracket is written as the axial (Re g) plus vector (Im g) rates: both
-                # nonnegative, the second vanishing at threshold (minus = 0) without a
-                # cancellation.
-                r = dec.m_daughter / dec.m_parent
-                v = dec.mzprime / dec.m_parent
-                plus = (1 + r - v) * (1 + r + v)
-                minus = (1 - r - v) * (1 - r + v)
-                g = dec.Dih
-                bracket = (g.real**2 * plus * ((1 - r)**2 + 2*v**2)
-                           + g.imag**2 * minus * ((1 + r)**2 + 2*v**2))
-                rate = dec.m_parent * np.sqrt(plus * minus) * bracket / (32 * np.pi * v**2)
-                return np.full_like(cost, rate, dtype=float)
+            # isotropic for a Majorana parent
             return decay_rates.diff_gamma_Ni_to_Nj_V(
                 cost=-cost, vertex_ij=dec.Dih, mi=dec.m_parent, mj=dec.m_daughter,
                 mV=dec.mzprime, HNLtype=dec.HNLtype, h=dec.h_parent)
