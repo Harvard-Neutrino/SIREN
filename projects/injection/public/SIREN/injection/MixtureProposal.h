@@ -65,6 +65,17 @@ public:
         siren::dataclasses::InteractionRecord const & record
     ) const;
 
+    // Accumulate w^2 g_i/g in the common measure. Nested mixtures share the
+    // outer density denominator.
+    void Accumulate(std::shared_ptr<siren::detector::DetectorModel const> detector,
+                    siren::dataclasses::InteractionRecord const & record,
+                    double weight, bool recurse = true);
+    void UpdateWeights(std::string const & rule = "alpha_sqrt_W",
+                       double damping = 0.5, double min_weight = 0.001,
+                       bool recurse = true);
+    void ResetAccumulators(bool recurse = true);
+    std::uint64_t TuningCount() const { return tuning_count_; }
+
     std::string Name() const override;
     PhaseSpaceTopology Topology() const override;
     PhaseSpaceMeasure Measure() const override;
@@ -77,12 +88,23 @@ private:
     std::vector<double> weights_;
     PhaseSpaceConvention convention_;
 
+    std::vector<double> tuning_log_sums_;
+    std::vector<double> tuning_weights_;
+    std::vector<std::shared_ptr<FinalStateProposal>> tuning_proposals_;
+    std::uint64_t tuning_count_ = 0;
+    void CheckTuningState() const;
+    friend void CopyTunedWeights(MixtureProposal & destination,
+                                 MixtureProposal const & source);
+
     void FindConvention();
     void ValidateArchivedWeights() const;
 
     template<class Archive>
     void save(Archive & archive, std::uint32_t const version) const {
         if (version == 0) {
+            if (tuning_count_ != 0) {
+                throw std::runtime_error("Finish or reset mixture tuning before serialization");
+            }
             archive(::cereal::make_nvp(
                 "FinalStateProposal",
                 ::cereal::virtual_base_class<FinalStateProposal>(this)));
@@ -121,6 +143,10 @@ private:
         convention_ = loaded.convention_;
     }
 };
+
+// Transfer finalized coefficients between a pilot mixture and its production clone.
+void CopyTunedWeights(MixtureProposal & destination,
+                      MixtureProposal const & source);
 
 // Draws points from each proposal of the mixture and evaluates the other
 // proposals' densities there. Returns one message per problem found (densities

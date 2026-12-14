@@ -50,6 +50,7 @@ package_add_test(UnitTest_MixtureProposal ${PROJECT_SOURCE_DIR}/projects/injecti
 package_add_test(UnitTest_DecayKinematics ${PROJECT_SOURCE_DIR}/projects/injection/private/test/DecayKinematics_TEST.cxx)
 package_add_test(UnitTest_Injector ${PROJECT_SOURCE_DIR}/projects/injection/private/test/Injector_TEST.cxx)
 package_add_test(UnitTest_CharmSerialization ${PROJECT_SOURCE_DIR}/projects/injection/private/test/CharmSerialization_TEST.cxx)
+package_add_test(UnitTest_PhaseSpaceTuning ${PROJECT_SOURCE_DIR}/projects/injection/private/test/PhaseSpaceTuning_TEST.cxx)
 package_add_test(UnitTest_PhaseSpaceJacobian ${PROJECT_SOURCE_DIR}/projects/injection/private/test/PhaseSpaceJacobian_TEST.cxx)
 package_add_test(UnitTest_PhysicalProposals ${PROJECT_SOURCE_DIR}/projects/injection/private/test/PhysicalProposals_TEST.cxx)
 package_add_test(UnitTest_PhaseSpaceSerialization ${PROJECT_SOURCE_DIR}/projects/injection/private/test/PhaseSpaceSerialization_TEST.cxx)

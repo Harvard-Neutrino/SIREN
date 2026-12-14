@@ -18,6 +18,15 @@
 namespace siren {
 namespace injection {
 
+double CheckedProbabilityProduct(double a, double b) {
+    if(!std::isfinite(a) || a < 0) return a;
+    if(!std::isfinite(b) || b < 0) return b;
+    double product = a * b;
+    if(a > 0 && b > 0 && product == 0)
+        throw siren::utilities::WeightCalculationError("Probability product underflow (not physical zero)");
+    return product;
+}
+
 namespace {
 
 PhaseSpaceConvention ModelConvention(
@@ -93,7 +102,8 @@ double FinalStateFactor(
         ? injection_process->GetFinalStateProposal(record.signature) : nullptr;
     double total = 0.0;       // interaction density of all candidates [1/cm; no unit at rest]
     double matching = 0.0;    // of the candidates with the record's signature
-    double weighted = 0.0;    // sum of interaction density * model density
+    // (interaction density, model density) of each candidate with the signature
+    std::vector<std::pair<double, double>> terms;
     std::vector<detail::InteractionCandidate> candidates =
         detail::EnumerateInteractionCandidates(detector_model, interactions, record, injection_process);
     for (auto const & candidate : candidates) {
@@ -117,7 +127,7 @@ double FinalStateFactor(
             throw siren::utilities::ConfigurationError(
                 "Interaction candidate is neither a CrossSection nor a Decay "
                 "[siren-docs: errors#configuration]");
-        weighted += candidate.interaction_density * density;
+        terms.push_back({candidate.interaction_density, density});
     }
     if (injection_process && !std::isfinite(total))
         throw siren::utilities::WeightCalculationError("The summed interaction density of the generated signatures is not finite");
@@ -130,9 +140,18 @@ double FinalStateFactor(
         modeled_fraction = ModeledFraction(interactions, record, parent_width, candidates, total);
     }
     if (total == 0) return 0.0;
-    if (!proposal) return modeled_fraction * weighted / total;
-    if (matching == 0) return 0.0;
-    return modeled_fraction * (matching * proposal->DensityIn(detector_model, record, convention)) / total;
+    // Each interaction density is divided by the total before it multiplies a
+    // final-state density, so that an underflow is reported, not hidden.
+    double probability = 0.0;
+    if (!proposal) {
+        for (auto const & [interaction_density, density] : terms)
+            probability += CheckedProbabilityProduct(interaction_density / total, density);
+    } else {
+        if (matching == 0) return 0.0;
+        probability = CheckedProbabilityProduct(matching / total,
+            proposal->DensityIn(detector_model, record, convention));
+    }
+    return CheckedProbabilityProduct(probability, modeled_fraction);
 }
 
 } // anonymous namespace

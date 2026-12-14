@@ -153,8 +153,9 @@ def test_survival_underflow_remains_a_visible_weight_error(tmp_path):
     assert len(event.tree) == 1
     with pytest.raises(RuntimeError, match="survival from the creation point"):
         weighter.EventWeight(event)
-    with pytest.raises(RuntimeError, match="survival from the creation point"):
-        weighter.EventWeightWithBreakdown(event)
+    breakdown = weighter.EventWeightWithBreakdown(event)
+    assert math.isnan(breakdown.total)
+    assert any("survival from the creation point" in flag for v in breakdown.vertices for flag in v.flags)
 
 
 def test_mode_fields_are_read_only():
