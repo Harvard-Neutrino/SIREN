@@ -163,31 +163,33 @@ siren::dataclasses::InteractionSignature SharedCrossSectionSignature() {
 
 class TaggedDecay : public siren::interactions::Decay {
 public:
-    TaggedDecay(int tag, double rate, double density)
-        : tag_(tag), rate_(rate), density_(density) {}
+    // Total decay width. The decay length is (1 cm)/width, so the same number
+    // is the interaction density in 1/cm.
+    TaggedDecay(int tag, double width, double density)
+        : tag_(tag), width_(width), density_(density) {}
 
     bool equal(siren::interactions::Decay const & other) const override {
         auto const * tagged = dynamic_cast<TaggedDecay const *>(&other);
-        return tagged && tagged->tag_ == tag_ && tagged->rate_ == rate_
+        return tagged && tagged->tag_ == tag_ && tagged->width_ == width_
             && tagged->density_ == density_;
     }
     double TotalDecayWidthAllFinalStates(InteractionRecord const &) const override {
-        return rate_;
+        return width_;
     }
     double TotalDecayWidth(siren::dataclasses::ParticleType) const override {
-        return rate_;
+        return width_;
     }
     double TotalDecayWidth(InteractionRecord const &) const override {
-        return rate_;
+        return width_;
     }
     double TotalDecayLengthAllFinalStates(InteractionRecord const &) const override {
-        return siren::utilities::Constants::cm / rate_;
+        return siren::utilities::Constants::cm / width_;
     }
     double TotalDecayLength(InteractionRecord const &) const override {
-        return siren::utilities::Constants::cm / rate_;
+        return siren::utilities::Constants::cm / width_;
     }
     double DifferentialDecayWidth(InteractionRecord const &) const override {
-        return density_ * rate_;
+        return density_ * width_;
     }
     void SampleFinalState(
         siren::dataclasses::CrossSectionDistributionRecord & record,
@@ -249,25 +251,26 @@ public:
 
 private:
     int tag_;
-    double rate_;
+    double width_;
     double density_;
 };
 
 class TaggedCrossSection final : public siren::interactions::CrossSection {
 public:
-    TaggedCrossSection(int tag, double rate, double density)
-        : tag_(tag), rate_(rate), density_(density) {}
+    // Total cross section in cm^2.
+    TaggedCrossSection(int tag, double cross_section, double density)
+        : tag_(tag), cross_section_(cross_section), density_(density) {}
 
     bool equal(siren::interactions::CrossSection const & other) const override {
         auto const * tagged = dynamic_cast<TaggedCrossSection const *>(&other);
-        return tagged && tagged->tag_ == tag_ && tagged->rate_ == rate_
+        return tagged && tagged->tag_ == tag_ && tagged->cross_section_ == cross_section_
             && tagged->density_ == density_;
     }
     double TotalCrossSection(InteractionRecord const &) const override {
-        return rate_;
+        return cross_section_;
     }
     double DifferentialCrossSection(InteractionRecord const &) const override {
-        return density_ * rate_;
+        return density_ * cross_section_;
     }
     double InteractionThreshold(InteractionRecord const &) const override {
         return 0.0;
@@ -346,7 +349,7 @@ public:
 
 private:
     int tag_;
-    double rate_;
+    double cross_section_;
     double density_;
 };
 
@@ -383,7 +386,7 @@ std::shared_ptr<siren::injection::PrimaryInjectionProcess> SelectionProcess(
     return process;
 }
 
-TEST(ConcreteInteractionSelection, SameSignatureDecaysKeepRateProbability) {
+TEST(ConcreteInteractionSelection, SameSignatureDecaysAreChosenInProportionToWidth) {
     auto detector = SelectionDetector();
     for (bool reverse_order : {false, true}) {
         auto slow = std::make_shared<TaggedDecay>(1, 1.0, 2.0);
@@ -484,7 +487,7 @@ TEST(ConcreteInteractionSelection, OnlyCrossSectionsNavigateMaterial) {
     }
 }
 
-TEST(ConcreteInteractionSelection, SameSignatureCrossSectionsKeepRateProbability) {
+TEST(ConcreteInteractionSelection, SameSignatureCrossSectionsAreChosenInProportionToCrossSection) {
     auto detector = SelectionDetector();
     for (bool reverse_order : {false, true}) {
         auto slow = std::make_shared<TaggedCrossSection>(1, 1.0, 2.0);
@@ -514,8 +517,8 @@ TEST(ConcreteInteractionSelection, SameSignatureCrossSectionsKeepRateProbability
     }
 }
 
-TEST(ConcreteInteractionSelection, FailureReasonSeparatesMissingMaterialFromZeroRate) {
-    auto failure_reason = [&](double rate, double mass_density) {
+TEST(ConcreteInteractionSelection, FailureReasonSeparatesMissingMaterialFromZeroCrossSection) {
+    auto failure_reason = [&](double cross_section, double mass_density) {
         auto detector = std::make_shared<siren::detector::DetectorModel>();
         detector->ClearSectors();
         siren::detector::DetectorSector world;
@@ -529,7 +532,7 @@ TEST(ConcreteInteractionSelection, FailureReasonSeparatesMissingMaterialFromZero
             std::make_shared<siren::interactions::InteractionCollection>(
                 siren::dataclasses::ParticleType::NuMu,
                 std::vector<std::shared_ptr<siren::interactions::CrossSection>>{
-                    std::make_shared<TaggedCrossSection>(1, rate, 2.0)});
+                    std::make_shared<TaggedCrossSection>(1, cross_section, 2.0)});
         auto random = std::make_shared<siren::utilities::SIREN_random>(1);
         siren::injection::Injector injector(
             1, detector, SelectionProcess(interactions), random);
