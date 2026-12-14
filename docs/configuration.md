@@ -54,8 +54,8 @@ creation point themselves. The first four start the path at the first bound,
 so their survival factor is 1. The point source sampler uses its source as the
 creation point (see [weighting](weighting.md)). These samplers cannot be
 combined with an external origin, because they would replace it.
-Custom position samplers are refused, because their creation point is not
-known.
+A custom position sampler states the creation point by the initial position
+it records. A sampler that records its first bound gets a survival factor of 1.
 
 ## Expansion and generation
 
