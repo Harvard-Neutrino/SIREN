@@ -368,6 +368,9 @@ class Weighter:
         itself. They are therefore not complementary probabilities and need not
         sum to 1.
 
+        With ``VertexWeightingMode.PropagatedFromCreation()`` the weight already
+        contains this factor.
+
         Args:
             interaction_tree: The interaction tree to evaluate.
             i_inj: Index into this weighter's injector list (default 0).

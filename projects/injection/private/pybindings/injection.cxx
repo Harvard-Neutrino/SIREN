@@ -332,7 +332,7 @@ PYBIND11_MODULE(injection,m) {
     .def_readonly("physical", &VertexWeightFactors::physical)
     .def_readonly("interaction_prob", &VertexWeightFactors::interaction_prob)
     .def_readonly("position_prob", &VertexWeightFactors::position_prob)
-    .def_readonly("survival", &VertexWeightFactors::survival)
+    .def_readonly("survival_from_creation", &VertexWeightFactors::survival_from_creation)
     .def_readonly("weighting_convention", &VertexWeightFactors::weighting_convention)
     .def_readonly("generation_terms", &VertexWeightFactors::generation_terms)
     .def_readonly("physical_terms", &VertexWeightFactors::physical_terms)

@@ -220,7 +220,7 @@ Three rules of use:
   weight. The mode of an injection process changes neither the generation nor
   the weight.
 - Do not multiply the weight by a survival factor a second time in later
-  analysis code.
+  analysis code, for example by the values of `survival_probabilities`.
 - The mode needs a region with an entry point, and both the interaction and
   the position factor of the vertex. SIREN rejects other combinations.
 

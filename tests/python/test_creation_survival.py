@@ -70,10 +70,10 @@ def test_upstream_survival_is_charged_exactly_once(tmp_path, depth, branch):
         assert weight == pytest.approx(expected * survival, rel=1e-11, abs=0)
         breakdown = weighter.EventWeightWithBreakdown(a)
         assert breakdown.total == weight
-        assert breakdown.vertices[0].survival == pytest.approx(
+        assert breakdown.vertices[0].survival_from_creation == pytest.approx(
             survival, rel=1e-11, abs=0
         )
-        assert conditional.EventWeightWithBreakdown(b).vertices[0].survival is None
+        assert conditional.EventWeightWithBreakdown(b).vertices[0].survival_from_creation is None
 
 
 def test_creation_inside_volume_has_no_upstream_survival(tmp_path):
@@ -127,12 +127,12 @@ def test_disabled_creation_survival_skips_underflowing_upstream_path(tmp_path):
     assert scalar == pytest.approx(-math.expm1(-160.0))
     breakdown = weighter.EventWeightWithBreakdown(event)
     assert breakdown.total == scalar
-    assert breakdown.vertices[0].survival is None
+    assert breakdown.vertices[0].survival_from_creation is None
 
     weighter.GetPrimaryPhysicalProcess().weighting_mode = (
         inj.VertexWeightingMode.PropagatedFromCreation()
     )
-    with pytest.raises(utilities.WeightCalculationError, match="CreationSurvival"):
+    with pytest.raises(utilities.WeightCalculationError, match="survival from the creation point"):
         weighter.EventWeight(event)
 
 
@@ -140,9 +140,9 @@ def test_survival_underflow_remains_a_visible_weight_error(tmp_path):
     generator, weighter = setup(tmp_path, 800.0, True, n=1)
     event = generator.GenerateEvent()
     assert len(event.tree) == 1
-    with pytest.raises(RuntimeError, match="CreationSurvival"):
+    with pytest.raises(RuntimeError, match="survival from the creation point"):
         weighter.EventWeight(event)
-    with pytest.raises(RuntimeError, match="CreationSurvival"):
+    with pytest.raises(RuntimeError, match="survival from the creation point"):
         weighter.EventWeightWithBreakdown(event)
 
 
@@ -235,5 +235,5 @@ def test_volume_sampler_replaces_creation_with_bounds_entry(tmp_path):
     for event, reference in zip(events, other):
         record = event.tree[0].record
         assert list(record.primary_initial_position) != [0.0, 0.0, 0.0]
-        assert weighter.EventWeightWithBreakdown(event).vertices[0].survival == pytest.approx(1.0)
+        assert weighter.EventWeightWithBreakdown(event).vertices[0].survival_from_creation == pytest.approx(1.0)
         assert weighter.EventWeight(event) == pytest.approx(conditional.EventWeight(reference), rel=1e-12, abs=0)

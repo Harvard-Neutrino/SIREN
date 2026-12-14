@@ -268,38 +268,13 @@ double ProcessWeighter<ProcessType>::NormalizedPositionProbabilityFromInputs(
     return prob_density;
 }
 
+// exp(-depth) from the creation point, record.primary_initial_position, to
+// the first injection bound. It does not look at the weighting mode.
 template<typename ProcessType>
-double ProcessWeighter<ProcessType>::CreationSurvival(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionRecord const & record) const {
-    if(!phys_process->GetWeightingMode().survival_from_creation) {
-        return 1.0;
-    }
-    // A record outside the distribution's support has the empty bounds
-    // ((0,0,0),(0,0,0)) and a zero generation density; leave it to the
-    // existing off-support handling.
-    if(std::get<0>(bounds) == std::get<1>(bounds)) {
-        return 1.0;
-    }
+double ProcessWeighter<ProcessType>::SurvivalFromCreation(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionRecord const & record) const {
     std::tuple<siren::math::Vector3D, siren::math::Vector3D> upstream(
         siren::math::Vector3D(record.primary_initial_position), std::get<0>(bounds));
-    double depth = InteractionDepth(upstream, record);
-    if(std::isnan(depth) || depth < 0.0) {
-        std::ostringstream message;
-        message.precision(17);
-        message << "CreationSurvival: interaction depth " << depth << " from the creation point "
-                << "to the injection bounds is negative or NaN; check the decay widths and "
-                << "cross sections";
-        throw siren::utilities::WeightCalculationError(message.str());
-    }
-    double survival = std::exp(-depth);
-    if(!(survival >= std::numeric_limits<double>::min())) {
-        std::ostringstream message;
-        message.precision(17);
-        message << "CreationSurvival: exp(-" << depth << ") from the creation point to the "
-                << "injection bounds is below the smallest normal double; the weight cannot "
-                << "be represented";
-        throw siren::utilities::WeightCalculationError(message.str());
-    }
-    return survival;
+    return SurvivalProbability(upstream, record);
 }
 
 template<typename ProcessType>
@@ -343,9 +318,23 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
         }
     }
     if (mode.survival_from_creation) {
-        double probability = CreationSurvival(bounds, record);
-        if (factors) factors->survival = probability;
-        physical_probability *= probability;
+        // Empty bounds ((0,0,0),(0,0,0)) mark a record outside the support of
+        // the position distribution. Its generation density is zero, so
+        // Weighter::PoolEventWeight does not evaluate the physical factors.
+        double survival = 1.0;
+        if (std::get<0>(bounds) != std::get<1>(bounds)) {
+            survival = SurvivalFromCreation(bounds, record);
+            if (!(survival >= std::numeric_limits<double>::min())) {
+                std::ostringstream message;
+                message.precision(17);
+                message << "The survival from the creation point to the injection bounds ("
+                        << survival << ") is below the smallest normal double; the weight "
+                        << "cannot be represented";
+                throw siren::utilities::WeightCalculationError(message.str());
+            }
+        }
+        if (factors) factors->survival_from_creation = survival;
+        physical_probability *= survival;
     }
     physical_probability *= PhysicalSignatureAndFinalStateProbability(
         detector_model, *phys_process, record, convention);
@@ -425,8 +414,8 @@ void ProcessWeighter<ProcessType>::ListWeightTerms(
     auto & physical = factors.physical_terms;
     physical.push_back({"interaction probability, 1 - exp(-tau)", factors.interaction_prob, "[1]"});
     physical.push_back({"vertex position along the path", factors.position_prob, "per dl [m^-1]"});
-    if(factors.survival)
-        physical.push_back({"survival from the creation point, exp(-tau)", factors.survival, "[1]"});
+    if(factors.survival_from_creation)
+        physical.push_back({"survival from the creation point, exp(-tau)", factors.survival_from_creation, "[1]"});
     physical.push_back({final_state_name, PhysicalSignatureAndFinalStateProbability(
         detector_model, *phys_process, record, convention), final_state_unit});
     for(auto const & distribution : unique_phys_distributions)

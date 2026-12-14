@@ -520,15 +520,13 @@ std::vector<double> Weighter::GetSurvivalProbabilities(siren::dataclasses::Inter
     for(auto const & datum : tree.tree) {
         std::tuple<siren::math::Vector3D, siren::math::Vector3D> bounds;
         if(datum->is_root()) {
-            std::get<0>(bounds) = datum->record.primary_initial_position;
-            std::get<1>(bounds) = std::get<0>(injectors[i_inj]->PrimaryInjectionBounds(datum->record));
-            survival_probs.push_back(primary_process_weighters[i_inj]->SurvivalProbability(bounds, datum->record));
+            bounds = injectors[i_inj]->PrimaryInjectionBounds(datum->record);
+            survival_probs.push_back(primary_process_weighters[i_inj]->SurvivalFromCreation(bounds, datum->record));
         }
         else {
             try {
-                std::get<0>(bounds) = datum->record.primary_initial_position;
-                std::get<1>(bounds) = std::get<0>(injectors[i_inj]->SecondaryInjectionBounds(datum->record));
-                survival_probs.push_back(secondary_process_weighter_maps[i_inj].at(datum->record.signature.primary_type)->SurvivalProbability(bounds, datum->record));
+                bounds = injectors[i_inj]->SecondaryInjectionBounds(datum->record);
+                survival_probs.push_back(secondary_process_weighter_maps[i_inj].at(datum->record.signature.primary_type)->SurvivalFromCreation(bounds, datum->record));
             } catch(const std::out_of_range& oor) {
                 std::ostringstream oss;
                 oss << "Weighter::GetSurvivalProbabilities: no secondary process weighter for secondary type "

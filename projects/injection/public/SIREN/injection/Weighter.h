@@ -92,9 +92,11 @@ private:
 public:
     double InteractionProbability(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionRecord const & record) const;
     double InteractionDepth(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionRecord const & record) const;
+    // Survival exp(-depth): SurvivalProbability between the two points given,
+    // SurvivalFromCreation from primary_initial_position to the first bound.
     double SurvivalProbability(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionRecord const & record) const;
     double NormalizedPositionProbability(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionRecord const & record) const;
-    double CreationSurvival(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionRecord const & record) const;
+    double SurvivalFromCreation(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionRecord const & record) const;
     double PhysicalProbability(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionRecord const & record) const;
     double GenerationProbability(siren::dataclasses::InteractionTreeDatum const & datum) const;
     double EventWeight(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionTreeDatum const & datum) const;
@@ -144,7 +146,7 @@ struct VertexWeightFactors {
     // not compute them.
     std::optional<double> interaction_prob;  // 1 - exp(-tau) between the bounds
     std::optional<double> position_prob;     // vertex density along the path, m^-1
-    std::optional<double> survival;          // exp(-tau) from the creation point to the bounds
+    std::optional<double> survival_from_creation;  // exp(-tau) from the creation point to the bounds
     // Factors of generation and physical, in the order they are multiplied.
     std::vector<WeightTerm> generation_terms;
     std::vector<WeightTerm> physical_terms;
