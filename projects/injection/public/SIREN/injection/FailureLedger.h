@@ -41,6 +41,11 @@ struct FailureLedger {
         }
     }
 
+    // True if a failure of this kind has been recorded.
+    bool Contains(int depth, int parent_or_primary_pdg, siren::utilities::FailureReason reason) const {
+        return entries.count(Key{depth, parent_or_primary_pdg, reason}) > 0;
+    }
+
     void Clear() {
         entries.clear();
     }

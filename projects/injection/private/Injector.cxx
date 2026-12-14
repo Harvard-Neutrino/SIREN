@@ -439,10 +439,12 @@ siren::dataclasses::InteractionTree Injector::GenerateEvent() {
                 failed_events += 1;
                 int secondary_depth = static_cast<int>(parent->depth(tree)) + 1;
                 int parent_or_primary_pdg = static_cast<int>(parent->record.signature.primary_type);
-                std::ostringstream oss;
-                oss << e.what() << " (secondary pdg " << current_secondary_pdg << ")";
-                failure_ledger_.Record(secondary_depth, parent_or_primary_pdg,
-                    e.reason(), oss.str());
+                // The ledger keeps only the first message of each kind, so build the
+                // message only for the first failure of a kind.
+                std::string message;
+                if(!failure_ledger_.Contains(secondary_depth, parent_or_primary_pdg, e.reason()))
+                    message = std::string(e.what()) + " (secondary pdg " + std::to_string(current_secondary_pdg) + ")";
+                failure_ledger_.Record(secondary_depth, parent_or_primary_pdg, e.reason(), message);
                 last_failure_message_ = e.what();
                 last_failed_tree_ = std::move(tree);
                 return siren::dataclasses::InteractionTree();
