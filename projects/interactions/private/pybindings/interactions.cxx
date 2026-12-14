@@ -43,6 +43,7 @@
 #include "./HNLDISFromSpline.h"
 #include "./HNLDecay.h"
 #include "./InteractionCollection.h"
+#include "./IsotropicTwoBodyDecay.h"
 #include "./CharmMesonDecay.h"
 #include "./CharmMesonDecay3Body.h"
 #include "./DMesonELoss.h"
@@ -63,6 +64,7 @@ PYBIND11_MODULE(interactions,m) {
     register_Interaction(m);
     register_CrossSection(m);
     register_Decay(m);
+    register_IsotropicTwoBodyDecay(m);
     register_DarkNewsCrossSection(m);
     register_DarkNewsDecay(m);
     register_DISFromSpline(m);

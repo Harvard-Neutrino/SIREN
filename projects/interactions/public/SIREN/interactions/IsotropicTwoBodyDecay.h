@@ -18,7 +18,7 @@
 #include "SIREN/dataclasses/InteractionSignature.h"
 #include "SIREN/dataclasses/PhaseSpaceConvention.h"
 
-namespace siren { namespace injection {
+namespace siren { namespace interactions {
 
 // A two-body decay of one signature whose widths are given as numbers. The
 // daughters are uniform in solid angle in the parent rest frame, so the
@@ -27,7 +27,7 @@ namespace siren { namespace injection {
 // This model is for a decay whose rate is known, for example from a measured
 // lifetime and branching fraction, and whose angular distribution is
 // isotropic, as for a spin-zero or unpolarized parent.
-class IsotropicTwoBodyDecay : public siren::interactions::Decay {
+class IsotropicTwoBodyDecay : public Decay {
 public:
     // partial_width [GeV]: width of this signature.
     // parent_width [GeV]: inclusive width of the parent, including decays that
@@ -43,7 +43,7 @@ public:
         std::optional<std::vector<double>> masses = std::nullopt,
         std::optional<std::vector<double>> helicities = std::nullopt);
 
-    bool equal(siren::interactions::Decay const &) const override;
+    bool equal(Decay const &) const override;
 
     // Widths [GeV]. Each returns zero for a parent or signature that is not
     // the one of this model.
@@ -57,7 +57,7 @@ public:
     double TotalDecayWidth(siren::dataclasses::InteractionRecord const &) const override;
     // partial_width / (4 pi) [GeV / sr].
     double DifferentialDecayWidth(siren::dataclasses::InteractionRecord const &) const override;
-    // 1 / (4 pi) [1 / sr].
+    // 1 / (4 pi) [1 / sr] for a record that is kinematically allowed, else zero.
     double FinalStateProbability(siren::dataclasses::InteractionRecord const &) const override;
 
     void SampleFinalState(siren::dataclasses::CrossSectionDistributionRecord &,
@@ -85,7 +85,7 @@ public:
            cereal::make_nvp("ParentWidth", parent_width_),
            cereal::make_nvp("Masses", masses_),
            cereal::make_nvp("Helicities", helicities_),
-           cereal::virtual_base_class<siren::interactions::Decay>(this));
+           cereal::virtual_base_class<Decay>(this));
     }
     template<class Archive> void load(Archive & ar, std::uint32_t version) {
         if (version != 0) throw std::runtime_error("IsotropicTwoBodyDecay only supports archive version 0");
@@ -94,13 +94,14 @@ public:
            cereal::make_nvp("ParentWidth", parent_width_),
            cereal::make_nvp("Masses", masses_),
            cereal::make_nvp("Helicities", helicities_),
-           cereal::virtual_base_class<siren::interactions::Decay>(this));
+           cereal::virtual_base_class<Decay>(this));
         Validate();
     }
 private:
     friend class cereal::access;
     IsotropicTwoBodyDecay() = default;
     void Validate() const;
+    bool Allowed(siren::dataclasses::InteractionRecord const & record) const;
 
     siren::dataclasses::InteractionSignature signature_;
     double partial_width_ = 0;         // [GeV]
@@ -111,8 +112,8 @@ private:
 
 }}
 
-CEREAL_CLASS_VERSION(siren::injection::IsotropicTwoBodyDecay, 0);
-CEREAL_REGISTER_TYPE(siren::injection::IsotropicTwoBodyDecay);
-CEREAL_REGISTER_POLYMORPHIC_RELATION(siren::interactions::Decay, siren::injection::IsotropicTwoBodyDecay);
+CEREAL_CLASS_VERSION(siren::interactions::IsotropicTwoBodyDecay, 0);
+CEREAL_REGISTER_TYPE(siren::interactions::IsotropicTwoBodyDecay);
+CEREAL_REGISTER_POLYMORPHIC_RELATION(siren::interactions::Decay, siren::interactions::IsotropicTwoBodyDecay);
 
 #endif // SIREN_IsotropicTwoBodyDecay_H

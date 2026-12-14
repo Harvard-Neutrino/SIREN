@@ -81,7 +81,7 @@ fraction. The two daughters are uniform in solid angle in the rest frame of
 the parent. This is the distribution of a spin-zero or unpolarized parent.
 
 ```python
-model = siren.injection.IsotropicTwoBodyDecay(
+model = siren.interactions.IsotropicTwoBodyDecay(
     signature, partial_width, parent_width=None, masses=None, helicities=None)
 ```
 
@@ -169,8 +169,8 @@ def signature_to(daughters):
 generated = signature_to([P.NuMu, P.Gamma])
 other = signature_to([P.NuE, P.Gamma])
 collection = xs.InteractionCollection(P.N4, [
-    inj.IsotropicTwoBodyDecay(generated, 0.2 * parent_width, parent_width),
-    inj.IsotropicTwoBodyDecay(other, 0.3 * parent_width, parent_width),
+    xs.IsotropicTwoBodyDecay(generated, 0.2 * parent_width, parent_width),
+    xs.IsotropicTwoBodyDecay(other, 0.3 * parent_width, parent_width),
 ])
 
 detector = siren.detector.DetectorModel()

@@ -7,6 +7,7 @@
 #include "SIREN/interactions/Decay.h"
 #include "SIREN/interactions/DummyCrossSection.h"
 #include "SIREN/interactions/InteractionCollection.h"
+#include "SIREN/interactions/IsotropicTwoBodyDecay.h"
 #include "SIREN/interactions/DISFromSpline.h"
 #include "SIREN/interactions/ElasticScattering.h"
 #include "SIREN/interactions/HNLDipoleFromTable.h"

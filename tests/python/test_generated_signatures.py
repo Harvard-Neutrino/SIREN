@@ -17,7 +17,7 @@ def two_body_decay(daughters, partial, parent_width):
     signature.primary_type = P.N4
     signature.target_type = P.Decay
     signature.secondary_types = daughters
-    return inj.IsotropicTwoBodyDecay(signature, partial, parent_width)
+    return xs.IsotropicTwoBodyDecay(signature, partial, parent_width)
 
 
 def setup(models, selected=None, n=32, energy=2.0, mixture=False):

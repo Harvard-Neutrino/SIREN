@@ -14,7 +14,6 @@
 namespace siren {
 namespace injection {
 
-static const double TWO_PI = 2.0 * M_PI;
 static const double FOUR_PI = 4.0 * M_PI;
 
 namespace {
@@ -53,21 +52,11 @@ void Isotropic2BodyProposal::Sample(
             "phase space");
     }
 
-    double p_rest = siren::math::TwoBodyRestMomentum(M_parent, m_A, m_B);
-
-    double cos_theta = 2.0 * random->Uniform(0, 1) - 1.0;
-    double sin_theta = std::sqrt(1.0 - cos_theta * cos_theta);
-    double phi = TWO_PI * random->Uniform(0, 1);
-
-    double px_rest = p_rest * sin_theta * std::cos(phi);
-    double py_rest = p_rest * sin_theta * std::sin(phi);
-    double pz_rest = p_rest * cos_theta;
-
-    auto parent = detail::OnShellParent(record);
-    auto first = siren::math::FourMomentum::FromMass(
-        m_A, {px_rest, py_rest, pz_rest}).BoostToLab(parent);
-    auto second = siren::math::FourMomentum::FromMass(
-        m_B, {-px_rest, -py_rest, -pz_rest}).BoostToLab(parent);
+    // The cosine is drawn before the azimuth; this order fixes the events of a seed.
+    double u_cos = random->Uniform(0, 1);
+    double u_phi = random->Uniform(0, 1);
+    auto [first, second] = siren::math::IsotropicTwoBodyDecayMomenta(
+        detail::OnShellParent(record), m_A, m_B, u_cos, u_phi);
     record.SetSecondaryFourMomentum(0, first);
     record.SetSecondaryFourMomentum(1, second);
 }

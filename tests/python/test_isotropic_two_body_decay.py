@@ -12,7 +12,7 @@ def decay(partial=2e-9, parent_width=8e-9):
     signature.primary_type = siren.dataclasses.Particle.ParticleType.Pi0
     signature.target_type = siren.dataclasses.Particle.ParticleType.Decay
     signature.secondary_types = [siren.dataclasses.Particle.ParticleType.Gamma] * 2
-    return siren.injection.IsotropicTwoBodyDecay(signature, partial, parent_width)
+    return siren.interactions.IsotropicTwoBodyDecay(signature, partial, parent_width)
 
 
 def test_density_widths_sample_and_pickle():
@@ -60,7 +60,7 @@ def test_defaults_and_explicit_masses_and_helicities():
     record.signature = signature
 
     # Without a parent width the model declares none, and the additive rule holds.
-    model = siren.injection.IsotropicTwoBodyDecay(signature, 2e-17)
+    model = siren.interactions.IsotropicTwoBodyDecay(signature, 2e-17)
     assert model.ParentDecayWidth(record) == 0
     assert model.SecondaryMasses(signature.secondary_types) == [
         siren.dataclasses.GetParticleMass(P.MuPlus), 0.0]
@@ -68,7 +68,7 @@ def test_defaults_and_explicit_masses_and_helicities():
     collection = siren.interactions.InteractionCollection(P.PiPlus, [model])
     assert collection.TotalDecayWidthAllFinalStates(record) == 2e-17
 
-    explicit = siren.injection.IsotropicTwoBodyDecay(
+    explicit = siren.interactions.IsotropicTwoBodyDecay(
         signature, 2e-17, masses=[0.1, 0.0], helicities=[-0.5, -0.5])
     assert explicit.SecondaryMasses(signature.secondary_types) == [0.1, 0.0]
     assert explicit.SecondaryHelicities(record) == [-0.5, -0.5]
@@ -80,10 +80,10 @@ def test_defaults_and_explicit_masses_and_helicities():
     for bad in ({"masses": [0.1]}, {"helicities": [0.0] * 3}, {"masses": [-1.0, 0.0]},
                 {"parent_width": 0.0}):
         with pytest.raises(siren.utilities.ConfigurationError):
-            siren.injection.IsotropicTwoBodyDecay(signature, 2e-17, **bad)
+            siren.interactions.IsotropicTwoBodyDecay(signature, 2e-17, **bad)
     signature.secondary_types = [P.MuPlus, P.NuMu, P.Gamma]
     with pytest.raises(siren.utilities.ConfigurationError, match="two daughters"):
-        siren.injection.IsotropicTwoBodyDecay(signature, 2e-17)
+        siren.interactions.IsotropicTwoBodyDecay(signature, 2e-17)
 
 
 def make_record(model, momentum=0.2):
@@ -146,7 +146,7 @@ def test_shared_parent_width_once_and_conflicting_declarations():
         siren.dataclasses.Particle.ParticleType.EMinus,
         siren.dataclasses.Particle.ParticleType.EPlus,
     ]
-    b = siren.injection.IsotropicTwoBodyDecay(sig, 0.3e-16, 1e-16)
+    b = siren.interactions.IsotropicTwoBodyDecay(sig, 0.3e-16, 1e-16)
     collection = siren.interactions.InteractionCollection(
         siren.dataclasses.Particle.ParticleType.Pi0, [a, b]
     )

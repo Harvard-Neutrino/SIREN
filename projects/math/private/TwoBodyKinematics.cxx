@@ -7,6 +7,24 @@
 namespace siren {
 namespace math {
 
+std::array<FourMomentum, 2> IsotropicTwoBodyDecayMomenta(
+    FourMomentum const & parent,
+    double mass_a,
+    double mass_b,
+    double u_cos,
+    double u_phi)
+{
+    double p_rest = TwoBodyRestMomentum(parent.Mass(), mass_a, mass_b);
+    double cos_theta = 2.0 * u_cos - 1.0;
+    double sin_theta = std::sqrt(1.0 - cos_theta * cos_theta);
+    double phi = 2.0 * M_PI * u_phi;
+    double px = p_rest * sin_theta * std::cos(phi);
+    double py = p_rest * sin_theta * std::sin(phi);
+    double pz = p_rest * cos_theta;
+    return {FourMomentum::FromMass(mass_a, {px, py, pz}).BoostToLab(parent),
+            FourMomentum::FromMass(mass_b, {-px, -py, -pz}).BoostToLab(parent)};
+}
+
 namespace {
 std::array<TwoBodyLabSolution, 2> SolveLabAngleWithComplement(
     double beta,
