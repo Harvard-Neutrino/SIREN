@@ -44,15 +44,45 @@ isotropic direction distributions then assign probability one.
 ## The position of a vertex
 
 The weighting mode states how the position of a vertex enters the physical
-side of the weight. It has two presets.
+side of the weight. It also states what the source of the particles describes.
+SIREN cannot read this from the events: two sources can give identical records
+and still differ in normalisation. Choose the mode that matches the source.
+It has three presets.
 
-| Mode | Use it when | Position factors on the physical side |
+| Mode | What the source describes | Position factors on the physical side |
 |---|---|---|
-| `Propagated()` | the particle travels through the detector and SIREN samples where it interacts or decays | the probability to interact or decay between the injection bounds, times the probability density of the position along that path |
-| `Fixed()` | the position is given and does not result from transport in SIREN | none |
+| `PropagatedFromCreation()` | particles as they are produced; `primary_initial_position` is the production point | survival from the production point to the first injection bound, `exp(-tau_upstream)`; probability to interact or decay between the bounds; density of the position along that path |
+| `Propagated()` | particles that arrive at the first injection bound, for example a flux at the detector or a table that already contains the losses on the way | probability to interact or decay between the bounds; density of the position along that path |
+| `Fixed()` | a given position that does not result from transport in SIREN | none |
 
 `Propagated()` is the default. A particle that scatters then needs target
 material in the detector model along its path.
+
+When the production point is the first injection bound, the two propagated
+modes give the same weight. The column depth, range, decay range, point source
+and volume position distributions record the first bound as the initial
+position. For them the two propagated modes agree.
+
+The bounded and physical vertex distributions, of primaries and of
+secondaries, keep the production point. The fixed target distribution keeps
+it too. With a fiducial volume downstream of the production point, the two
+propagated modes then differ by the factor `exp(-tau_upstream)`.
+
+A point source whose origin lies outside the detector model records the
+entry into the model as the initial position. The path outside the model then
+enters neither mode.
+
+For a decay length `L`, a distance `d` from the production point to the first
+bound, and a path length `l` inside the bounds, the probability to decay
+inside through a signature with branching fraction `B` is
+
+```
+B * exp(-d / L) * (1 - exp(-l / L))
+```
+
+`PropagatedFromCreation()` gives all three factors. `Propagated()` gives the
+last two. If the particle can scatter, the material upstream also reduces the
+survival.
 
 `Fixed()` suits a decay position read from an external table, or a study of
 the final state alone. The weight keeps the signature factor and the
@@ -70,9 +100,19 @@ Each process has its own mode, so the primary vertex and each type of
 secondary vertex are set separately. The mode does not change how the injector
 samples, and it does not change the generation side of the weight.
 
-The two position factors can also be switched separately, through the fields
-`compute_interaction_probability` and `compute_position_probability` of the
-mode. `Propagated()` sets both and `Fixed()` clears both.
+The position factors can also be switched separately, through the fields
+`compute_interaction_probability`, `compute_position_probability` and
+`survival_from_creation` of the mode. `PropagatedFromCreation()` sets all
+three. `Propagated()` sets the first two and clears the third. `Fixed()`
+clears all three. The survival needs the other two factors, and SIREN rejects
+a mode that asks for it without them.
+
+With survival from the production point, note the following:
+
+- A record without injection bounds gets a survival of one, without an error.
+- The weight breakdown reports the factor as `survival_from_creation`.
+- Do not multiply the weight by a survival factor a second time in later
+  analysis code, for example by the values of `survival_probabilities`.
 
 With `Fixed()`, note the following:
 

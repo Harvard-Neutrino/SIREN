@@ -35,21 +35,17 @@ struct VertexWeightingMode {
         return !(*this == o);
     }
 
-    // The source gives particles that arrive at the first injection bound.
-    // The default.
+    // The source gives particles that arrive at the first injection bound. The default.
     static VertexWeightingMode Propagated() {
         return {true, true, false};
     }
 
-    // The source gives particles as they are produced, at
-    // primary_initial_position; for a parent created upstream, with a
-    // position distribution that keeps the creation point.
+    // The source gives particles as they are produced, at primary_initial_position.
     static VertexWeightingMode PropagatedFromCreation() {
         return {true, true, true};
     }
 
-    // The vertex position is given, for example a meson decay point read from
-    // a file, and does not result from transport in SIREN.
+    // The source gives the vertex position, which does not result from transport in SIREN.
     static VertexWeightingMode Fixed() {
         return {false, false, false};
     }

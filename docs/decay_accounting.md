@@ -205,55 +205,15 @@ assert math.isclose(sum(weighter.EventWeight(event) for event in events), 0.2,
 
 A long-lived parent can be created far upstream of the region in which
 vertices are generated. The code and its error messages call the ends of this
-region the injection bounds. Two weighting modes treat the path before the
-region differently.
+region the injection bounds. `VertexWeightingMode.PropagatedFromCreation()`
+includes the probability that the parent survives from its creation point to
+the first bound. The section
+[The position of a vertex](weighting.md#the-position-of-a-vertex) describes the
+modes and the vertex distributions that keep the creation point.
 
-- `VertexWeightingMode.Propagated()` gives the probability that the parent
-  interacts at the vertex, given that it has reached the entry of the region.
-- `VertexWeightingMode.PropagatedFromCreation()` also includes the
-  probability that the parent survives from its creation point to that entry.
-
-For a decay length `L`, a distance `d` from the creation point to the entry,
-and a path length `l` inside the region, the probability to decay inside the
-region through a signature with branching fraction `B` is
-
-```
-B * exp(-d / L) * (1 - exp(-l / L))
-```
-
-The factor `exp(-d / L)` is the one that `PropagatedFromCreation()` adds. If
-the parent can scatter, the material upstream also reduces the survival. A
-parent created inside the region has a survival of one. The weight breakdown
-of the weighter reports the factor as `survival_from_creation`.
-
-Three rules of use:
-
-- Set the mode on the **physical process**. Only that mode changes the
-  weight. The mode of an injection process changes neither the generation nor
-  the weight.
-- Do not multiply the weight by a survival factor a second time in later
-  analysis code, for example by the values of `survival_probabilities`.
-- The mode needs both the interaction and the position factor of the vertex.
-  SIREN rejects a mode that asks for the survival without both. A record
-  without injection bounds gets a survival of one, without an error.
-
-### The creation point must be recorded
-
-The survival is computed from `record.primary_initial_position`. The vertex
-distributions treat this position differently.
-
-| Vertex distribution | Initial position after sampling |
-|---|---|
-| `PrimaryBoundedVertexDistribution`, `PrimaryPhysicalVertexDistribution` | the creation point that was supplied, also from an external source |
-| the bounded and physical distributions of secondaries | the vertex of the parent |
-| `FixedTargetPositionDistribution` | the point in the target that it draws |
-| `PointSourcePositionDistribution` | its origin, unless the origin was moved to the edge of the detector world |
-| sphere and cylinder volume, column depth, range and decay range distributions | the entry of the injection region |
-
-With a distribution of the last row, the survival is one, because the
-creation point is replaced. Such a distribution cannot account for the path
-from an earlier creation point. SIREN does not reject this combination, so
-the user must choose a distribution that keeps the creation point.
+For a decay, the survival over a distance `d` is `exp(-d / L)`. The decay
+length `L` follows from the width of the parent, as described above. The
+survival is therefore the same for every signature of the parent.
 
 ### Numerical limits
 
