@@ -257,7 +257,14 @@ EventWeightBreakdown Weighter::PoolEventWeight(
     // First injector that could produce the tree but has made no attempt.
     std::string idle_injector;
     for(unsigned int idx = 0; idx < injectors.size() && !tree.tree.empty(); ++idx) {
-        std::string const injector_name = "injector " + std::to_string(idx);
+        // Texts for a problem report. They are built only when one is made.
+        auto injector_name = [idx]() { return "injector " + std::to_string(idx); };
+        auto where = [&](VertexWeightFactors const & factors) {
+            std::ostringstream text;
+            text << injector_name() << " at depth " << factors.depth
+                 << " (pdg " << factors.vertex_pdg << ")";
+            return text.str();
+        };
         double const attempts = injectors[idx]->InjectionAttempts();
         double generation = 1.0;  // product of the generation densities
         double physical = 1.0;
@@ -271,14 +278,11 @@ EventWeightBreakdown Weighter::PoolEventWeight(
             factors.generation = ComputeGenerationProbability(idx, datum);
             if(!datum->is_root())
                 factors.depth = static_cast<int>(datum->depth(tree));
-            std::ostringstream where;
-            where << injector_name << " at depth " << factors.depth
-                  << " (pdg " << factors.vertex_pdg << ")";
             if(!std::isfinite(factors.generation) || factors.generation < 0.0) {
                 std::string flag = std::isfinite(factors.generation)
                     ? "generation density negative" : "generation density non-finite";
                 factors.flags.push_back(flag);
-                reject(flag + " for " + where.str() + ": " + std::to_string(factors.generation));
+                reject(flag + " for " + where(factors) + ": " + std::to_string(factors.generation));
                 invalid_generation_density = true;
             } else if(factors.generation == 0.0) {
                 factors.flags.push_back("generation density zero");
@@ -290,13 +294,13 @@ EventWeightBreakdown Weighter::PoolEventWeight(
         if(!std::isfinite(generation)
            || (generation == 0.0 && !zero_generation_density)) {
             breakdown.vertices.back().flags.push_back("unusable event probabilities");
-            reject("unusable generation probability for " + injector_name
+            reject("unusable generation probability for " + injector_name()
                    + ": " + std::to_string(generation));
             invalid_generation_density = true;
         }
         if(attempts == 0 && generation > 0.0 && !invalid_generation_density) {
             if(idle_injector.empty())
-                idle_injector = injector_name;
+                idle_injector = injector_name();
             breakdown.vertices.back().flags.push_back("injector has made no attempts");
         }
         if(generation == 0.0 || invalid_generation_density || attempts == 0) {
@@ -321,26 +325,26 @@ EventWeightBreakdown Weighter::PoolEventWeight(
             factors = ComputeVertexFactors(idx, datum, with_diagnostics);
             factors.generation = density;
             factors.depth = depth;
-            std::ostringstream where;
-            where << injector_name << " at depth " << factors.depth
-                  << " (pdg " << factors.vertex_pdg << ")";
             double const vertex_physical = *factors.physical;
             if(!std::isfinite(vertex_physical) || vertex_physical < 0.0) {
                 std::string flag = std::isfinite(vertex_physical)
                     ? "physical density negative" : "physical density non-finite";
                 factors.flags.push_back(flag);
-                reject(flag + " for " + where.str() + ": " + std::to_string(vertex_physical));
+                reject(flag + " for " + where(factors) + ": " + std::to_string(vertex_physical));
             } else if(vertex_physical == 0.0) {
                 factors.flags.push_back("outside physical support (weight 0)");
             }
             physical *= vertex_physical;
         }
-        std::ostringstream values;
-        values << ": generation_probability=" << generation
-               << ", physical_probability=" << physical;
+        auto values = [&]() {
+            std::ostringstream text;
+            text << ": generation_probability=" << generation
+                 << ", physical_probability=" << physical;
+            return text.str();
+        };
         if(!std::isfinite(physical)) {
             breakdown.vertices.back().flags.push_back("unusable event probabilities");
-            reject("unusable probabilities for " + injector_name + values.str());
+            reject("unusable probabilities for " + injector_name() + values());
             continue;
         }
         if(physical == 0.0) {
@@ -350,7 +354,7 @@ EventWeightBreakdown Weighter::PoolEventWeight(
         inv_weight += attempts * generation / physical;
         if(!std::isfinite(inv_weight)) {
             breakdown.vertices.back().flags.push_back("inverse weight overflow");
-            reject("inverse weight overflow at " + injector_name + values.str());
+            reject("inverse weight overflow at " + injector_name() + values());
         }
     }
     if(!tree.tree.empty() && !any_generating) {
