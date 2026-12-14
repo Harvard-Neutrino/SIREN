@@ -39,15 +39,16 @@ PhaseSpaceConvention ModelConvention(
     return CommonConvention(declared);
 }
 
-// Returns the fraction of the parent's total interaction density that the
-// models describe. `total` is the summed interaction density of the candidates
-// [1/cm; no unit at rest] and `parent_width` the declared parent width [GeV].
-// With Gamma_b the width of modeled signature b [GeV], m the parent mass and p
-// its momentum:
+// Returns the fraction of the parent's interaction density that the models
+// describe, for a parent with a declared width.
+//   total:        summed interaction density of the candidates [1/cm; no unit
+//                 for a parent at rest].
+//   parent_width: declared inclusive width of the parent [GeV].
+// With Gamma_b the width of the modeled signature b, m the mass of the parent
+// and p its momentum, the fraction is
 //     decays only:      sum_b Gamma_b / Gamma_parent
-//     with scattering:  total / (total + (Gamma_parent - sum_b Gamma_b) m / (p hbar c))
-// Without scattering the two agree, because total is then sum_b Gamma_b m / (p hbar c).
-// The widths were checked when the candidates were enumerated.
+//     with scattering:  total / (total + (Gamma_parent - sum_b Gamma_b) m / (p hbar c)).
+// The two agree without scattering, where total = sum_b Gamma_b m / (p hbar c).
 double ModeledFraction(
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record, double parent_width,
@@ -63,7 +64,7 @@ double ModeledFraction(
     }
     double missing_width = std::max(0.0, parent_width-modeled_width);  // [GeV]
     if (missing_width == 0) return 1.0;
-    // The first formula needs no subtraction and holds also for a parent at rest.
+    // The first form also holds for a parent at rest.
     if (!interactions->HasCrossSections()) return modeled_width / parent_width;
     double missing_density = 1.0 / (siren::interactions::DecayLength(missing_width, record)
                                     / siren::utilities::Constants::cm);  // [1/cm]
@@ -74,12 +75,12 @@ double ModeledFraction(
 }
 
 // Returns P(signature) * p(final state | signature) in `convention`.
-// A null injection_process means the physical side: all signatures are
-// candidates, p is the mean of the models' densities weighted by their
-// interaction densities, and a declared parent width multiplies the factor by
-// the modeled fraction. Otherwise only the signatures that the process
-// generates are candidates, and p is the density of its proposal for the
-// signature if it has one.
+// With a null injection_process this is the physical factor: all signatures
+// are candidates, p is the average of the model densities weighted by their
+// interaction densities, and a declared parent width multiplies the result by
+// the modeled fraction. With an injection process this is the generation
+// factor: only the signatures it generates are candidates, and p is the
+// density of its proposal for the signature, if it has one.
 double FinalStateFactor(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,

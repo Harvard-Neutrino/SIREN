@@ -47,7 +47,7 @@ PYBIND11_MODULE(injection,m) {
 
   m.def("SignatureAndFinalStateProbability", &SignatureAndFinalStateProbability,
         arg("detector_model"), arg("interactions"), arg("record"),
-        "Physical probability. The generated and skipped signature lists of an injection process are not applied.");
+        "Physical probability of the signature and final state of the record. All signatures of the models are candidates.");
   m.def("CrossSectionProbability",
         [](std::shared_ptr<siren::detector::DetectorModel const> detector_model,
            std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
@@ -61,12 +61,12 @@ PYBIND11_MODULE(injection,m) {
         arg("detector_model"), arg("interactions"), arg("record"));
   m.def("SignatureProbability", &SignatureProbability,
         arg("detector_model"), arg("interactions"), arg("record"),
-        "Physical signature probability. The generated and skipped signature lists of an injection process are not applied.");
+        "Physical probability of the signature of the record. All signatures of the models are candidates.");
 
   using VWM = siren::injection::VertexWeightingMode;
 
-  // The fields are read-only: process.weighting_mode returns a copy, so an
-  // assignment to a field would not reach the process. Use the presets.
+  // The fields are read-only in Python. process.weighting_mode returns a copy,
+  // so an assignment to a field would not reach the process.
   class_<VWM>(m, "VertexWeightingMode")
     .def(init<>())
     .def_readonly("compute_interaction_probability", &VWM::compute_interaction_probability)
@@ -205,8 +205,8 @@ PYBIND11_MODULE(injection,m) {
 
   class_<InjectionProcess, std::shared_ptr<InjectionProcess>, PhysicalProcess>(m, "InjectionProcess")
     .def("SetFinalStateProposal", &InjectionProcess::SetFinalStateProposal)
-    // Only one list is in force (see Process.h). A setter that discards the
-    // other list warns in Python.
+    // Each setter clears the other list, and warns in Python if that list
+    // was not empty.
     .def("SetGeneratedSignatures",
          [](InjectionProcess & self, std::optional<std::vector<siren::dataclasses::InteractionSignature>> signatures) {
             bool const discards = !self.GetSkippedSignatures().empty();
@@ -216,7 +216,7 @@ PYBIND11_MODULE(injection,m) {
                 throw error_already_set();
          },
          arg("signatures"),
-         "Generate only these signatures; None generates all. Empties the skipped list.")
+         "Generates only these signatures, or all signatures for None. Clears the skipped list.")
     .def("GetGeneratedSignatures", &InjectionProcess::GetGeneratedSignatures)
     .def("SetSkippedSignatures",
          [](InjectionProcess & self, std::vector<siren::dataclasses::InteractionSignature> signatures) {
@@ -227,7 +227,7 @@ PYBIND11_MODULE(injection,m) {
                 throw error_already_set();
          },
          arg("signatures"),
-         "Generate all but these signatures. Unsets the generated list.")
+         "Generates all signatures except these. Clears the generated list.")
     .def("GetSkippedSignatures", &InjectionProcess::GetSkippedSignatures)
     .def("GeneratesSignature", &InjectionProcess::GeneratesSignature)
     .def("GetFinalStateProposal", &InjectionProcess::GetFinalStateProposal)

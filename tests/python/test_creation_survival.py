@@ -134,8 +134,8 @@ def test_disabled_creation_survival_skips_underflowing_upstream_path(tmp_path):
     event = generator.GenerateEvent()
     assert len(event.tree) == 1
 
-    # The upstream depth would underflow if evaluated. The same record and
-    # injection bounds must remain valid with conditional propagation.
+    # The survival over the upstream path, exp(-800), underflows. Propagated()
+    # does not evaluate it, so the same record still has a valid weight.
     scalar = weighter.EventWeight(event)
     assert scalar == pytest.approx(-math.expm1(-160.0))
     breakdown = weighter.EventWeightWithBreakdown(event)
@@ -249,9 +249,12 @@ def test_volume_sampler_replaces_creation_with_bounds_entry(tmp_path):
 
 
 def make_point_source_weighters(tmp_path, source_z, decay_length):
-    """Injector of a parent with p / m = 3 along +z from a point source at z = source_z,
-    with a detector model of one sphere of radius 1 m at the origin. Returns the
-    injector and the weighters with PropagatedFromCreation() and Propagated()."""
+    """Returns an injector and two weighters for a parent from a point source.
+
+    The parent has p / m = 3 and moves along +z from z = source_z. The detector
+    model is one sphere of radius 1 m at the origin. The weighters use
+    PropagatedFromCreation() and Propagated().
+    """
     materials = tmp_path / "materials.dat"
     densities = tmp_path / "densities.dat"
     materials.write_text("ARGON 1\n1000180400 1\n")

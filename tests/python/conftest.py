@@ -71,8 +71,10 @@ def processes_dir(resources_dir: Path) -> Path:
 
 @pytest.fixture
 def record_state():
-    """Returns a function that lists the state of every record of an event,
-    for comparing two events exactly."""
+    """Returns a function that lists the state of every record of an event.
+
+    Two events are identical if their lists are equal.
+    """
     def state(event):
         return [(r.signature, list(r.primary_momentum), list(r.secondary_momenta),
                  list(r.secondary_masses), list(r.secondary_helicities),

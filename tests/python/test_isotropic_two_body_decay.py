@@ -175,7 +175,7 @@ def test_shared_parent_width_once_and_too_large_modeled_widths():
 
 
 def test_different_parent_widths_rejected_when_collection_is_built():
-    # Widths exact in binary, so that the text shows them as written here.
+    # The widths are exact in binary, so the error message prints them as written here.
     models = [pi0_decay(0.125, 0.25), pi0_decay(0.125, 0.5)]
     with pytest.raises(siren.utilities.ConfigurationError) as error:
         siren.interactions.InteractionCollection(ParticleType.Pi0, models)

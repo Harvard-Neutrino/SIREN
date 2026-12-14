@@ -103,21 +103,20 @@ public:
     };
 };
 
-// A physical process with the settings that change only how the injector
-// generates a vertex: the proposals from which it draws final states, and the
-// choice of signatures it generates. The physical weight ignores both. Base of
-// the primary and the secondary injection process.
+// A physical process together with the settings that affect only generation:
+// the proposals that draw final states, and the choice of signatures that are
+// generated. The physical weight does not depend on these settings.
 class InjectionProcess : public PhysicalProcess {
 protected:
     std::map<siren::dataclasses::InteractionSignature,
              std::shared_ptr<FinalStateProposal>> final_state_proposals_;
-    // At most one of the two lists is in force; see SetGeneratedSignatures.
-    // If set, only these signatures are generated. Not set: all signatures.
+    // If set, only these signatures are generated.
     std::optional<std::vector<siren::dataclasses::InteractionSignature>> generated_signatures_;
-    // These signatures are not generated.
+    // Signatures that are not generated. Empty if generated_signatures_ is set.
     std::vector<siren::dataclasses::InteractionSignature> skipped_signatures_;
-    // Throws a ConfigurationError if `signatures`, as the list named by `kind`
-    // ("generated" or "skipped"), cannot be used with the models of this process.
+    // Throws a ConfigurationError if `signatures` cannot be used with the
+    // models of this process. `kind` is "generated" or "skipped" and names the
+    // list in the error message.
     void CheckSignatureList(std::vector<siren::dataclasses::InteractionSignature> const & signatures,
                             std::string const & kind) const;
 public:
@@ -138,18 +137,22 @@ public:
              std::shared_ptr<FinalStateProposal>> const &
     GetFinalStateProposals() const { return final_state_proposals_; }
 
-    // The signatures, decays and scattering alike, that the injector generates
-    // at a vertex of this particle. Only one list is in force at a time.
-    // SetGeneratedSignatures(list): only these are generated, and the skipped
-    // list becomes empty; nullopt generates all. SetSkippedSignatures(list): all
-    // but these are generated, and the generated list becomes unset. A setter
-    // throws a ConfigurationError, and keeps the previous state, if its list is
-    // empty (generated list only), names a signature twice, names a signature
-    // that no model of this process has, or leaves nothing to generate.
-    // The injector chooses among the generated signatures in proportion to
-    // their interaction densities. The lifetime, the interaction length and the
-    // physical weight still use all signatures of the models, so an event keeps
-    // the physical probability of its signature, for example its branching fraction.
+    // Choice of the signatures (decay and scattering) that the injector
+    // generates at a vertex of this particle. The injector draws among them in
+    // proportion to their interaction densities. The lifetime, the interaction
+    // length and the physical weight use all signatures of the models, so an
+    // event keeps the physical probability of its signature.
+    //
+    // The choice is one of two lists, and setting one clears the other.
+    // SetGeneratedSignatures: only the listed signatures are generated;
+    // nullopt generates all.
+    // SetSkippedSignatures: all signatures except the listed ones are generated.
+    //
+    // A setter throws a ConfigurationError and leaves the choice unchanged if
+    // the list names a signature twice, names a signature that no model of
+    // this process has, or leaves nothing to generate. An empty generated list
+    // is also refused. If the process has no interaction models, only the empty
+    // generated list is detected here.
     void SetGeneratedSignatures(std::optional<std::vector<siren::dataclasses::InteractionSignature>> signatures);
     std::optional<std::vector<siren::dataclasses::InteractionSignature>> const &
     GetGeneratedSignatures() const { return generated_signatures_; }
@@ -157,10 +160,9 @@ public:
     std::vector<siren::dataclasses::InteractionSignature> const &
     GetSkippedSignatures() const { return skipped_signatures_; }
     bool GeneratesSignature(siren::dataclasses::InteractionSignature const & signature) const;
-    // Checks the list in force against the interaction models of this process.
-    // EnumerateInteractionCandidates calls it for each vertex, in generation
-    // and in the generation probability, because the models can change after
-    // the list is set.
+    // Throws a ConfigurationError if the choice does not fit the interaction
+    // models of this process. The models can be replaced after the choice is
+    // made, so the injector and the Weighter call this at every vertex.
     void ValidateGeneratedSignatures() const;
 
     template<class Archive>

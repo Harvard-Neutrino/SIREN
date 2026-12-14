@@ -31,12 +31,15 @@ class IsotropicTwoBodyDecay : public Decay {
 public:
     // partial_width [GeV]: width of this signature.
     // parent_width [GeV]: inclusive width of the parent, including decays that
-    //     no model in the collection describes. It sets the lifetime, and the
-    //     physical weight carries partial_width / parent_width. If absent, the
-    //     lifetime is the sum of the widths of the models in the collection.
+    //     no model in the collection describes. It sets the lifetime. Without
+    //     scattering, the physical weight carries partial_width / parent_width.
+    //     If absent, the lifetime is the sum of the widths of the models in the
+    //     collection.
     // masses [GeV]: daughter masses, in the order of the signature. If absent,
     //     the masses of the particle table are used.
     // helicities: daughter helicities, in the same order. If absent, zero.
+    // Throws a ConfigurationError if a value is not valid, for example a
+    // partial_width that is not positive or a parent_width below it.
     IsotropicTwoBodyDecay(siren::dataclasses::InteractionSignature signature,
         double partial_width,
         std::optional<double> parent_width = std::nullopt,
@@ -45,25 +48,24 @@ public:
 
     bool equal(Decay const &) const override;
 
-    // Widths [GeV]. Each returns zero for a parent or signature that is not
-    // the one of this model.
-    // parent_width, or zero if it was not given.
+    // The widths are in GeV and are zero for a parent or a signature other than
+    // that of this model. ParentDecayWidth returns parent_width, or zero if it
+    // was not given. The model has one signature, so the total widths all
+    // return partial_width.
     double ParentDecayWidth(siren::dataclasses::ParticleType parent) const override;
-    // partial_width: the model has one signature, so this is its sum over final states.
     double TotalDecayWidthAllFinalStates(siren::dataclasses::InteractionRecord const &) const override;
-    // partial_width for the parent type of the signature.
     double TotalDecayWidth(siren::dataclasses::ParticleType) const override;
-    // partial_width for the record's signature.
     double TotalDecayWidth(siren::dataclasses::InteractionRecord const &) const override;
-    // partial_width / (4 pi) [GeV / sr].
+    // Returns partial_width / (4 pi) [GeV / sr] for a kinematically allowed
+    // record, and zero otherwise.
     double DifferentialDecayWidth(siren::dataclasses::InteractionRecord const &) const override;
-    // 1 / (4 pi) [1 / sr] for a record that is kinematically allowed, else zero.
+    // Returns 1 / (4 pi) [1 / sr] for a kinematically allowed record, and zero otherwise.
     double FinalStateProbability(siren::dataclasses::InteractionRecord const &) const override;
 
     void SampleFinalState(siren::dataclasses::CrossSectionDistributionRecord &,
         std::shared_ptr<siren::utilities::SIREN_random>) const override;
-    // The stored masses [GeV] and helicities. Both throw if the daughter types
-    // are not those of the signature.
+    // Return the stored masses [GeV] and helicities. Both throw
+    // std::invalid_argument if the daughter types are not those of the signature.
     std::vector<double> SecondaryMasses(std::vector<siren::dataclasses::ParticleType> const &) const override;
     std::vector<double> SecondaryHelicities(siren::dataclasses::InteractionRecord const &) const override;
 
@@ -76,8 +78,7 @@ public:
     siren::dataclasses::PhaseSpaceMeasure MeasureForSignature(
         siren::dataclasses::InteractionSignature const &) const override;
 
-    // Separate save and load, because Decay has them: a serialize function
-    // here would give cereal two candidates.
+    // Decay has save and load, so a serialize function here would be ambiguous for cereal.
     template<class Archive> void save(Archive & ar, std::uint32_t version) const {
         if (version != 0) throw std::runtime_error("IsotropicTwoBodyDecay only supports archive version 0");
         ar(cereal::make_nvp("Signature", signature_),

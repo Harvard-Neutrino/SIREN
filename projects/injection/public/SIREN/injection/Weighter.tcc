@@ -48,9 +48,10 @@ inline double one_minus_exp_of_negative(double x) {
     }
 }
 
-// exp(-depth), computed directly: 1 - interaction_probability_from_depth has a
-// relative error of about 1e-16 / survival and rounds a survival below ~5e-17
-// to zero. A negative or NaN depth comes from a wrong width or cross section.
+// Returns exp(-depth). Throws for a negative or NaN depth, which indicates a
+// wrong width or cross section. The exponential is evaluated directly, because
+// 1 - interaction_probability_from_depth has a relative error of about
+// 1e-16 / survival.
 inline double survival_from_depth(double total_interaction_depth) {
     if(std::isnan(total_interaction_depth) || total_interaction_depth < 0.0) {
         std::ostringstream message;
@@ -273,10 +274,8 @@ double ProcessWeighter<ProcessType>::NormalizedPositionProbabilityFromInputs(
     return prob_density;
 }
 
-// exp(-depth) from the creation point, record.primary_initial_position, to
-// the first injection bound. It does not look at the weighting mode. The
-// inputs hold the intersections of the line of flight, which passes through
-// the creation point, the bounds and the vertex.
+// `inputs` holds the intersections of the line of flight with the detector.
+// The creation point, the bounds and the vertex all lie on this line.
 template<typename ProcessType>
 double ProcessWeighter<ProcessType>::SurvivalFromCreation(
         std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds,
@@ -317,8 +316,7 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
 
     double physical_probability = 1.0;
     auto mode = phys_process->GetWeightingMode();
-    // Survival from creation requires the other two factors (VertexWeightingMode::Validate),
-    // so one set of transport inputs serves all three.
+    // The three transport factors share one set of inputs.
     std::optional<TransportInputs> inputs;
     if (mode.compute_interaction_probability || mode.compute_position_probability) {
         inputs = BuildTransportInputs(record);
@@ -336,9 +334,9 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
         }
     }
     if (mode.survival_from_creation) {
-        // Empty bounds ((0,0,0),(0,0,0)) mark a record outside the support of
-        // the position distribution. Its generation density is zero, so
-        // Weighter::PoolEventWeight does not evaluate the physical factors.
+        // Equal bounds mark a record outside the support of the position
+        // distribution. Its generation density is zero, so the Weighter does
+        // not evaluate its physical factors.
         double survival = 1.0;
         if (std::get<0>(bounds) != std::get<1>(bounds)) {
             if (!inputs) inputs = BuildTransportInputs(record);

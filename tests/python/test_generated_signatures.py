@@ -145,7 +145,7 @@ def test_skipped_signature_is_not_generated_and_weight_keeps_branch():
         assert weighter.EventWeight(event) == pytest.approx(0.3 / 256, rel=2e-12, abs=0)
     assert sum(weighter.EventWeight(e) for e in events) == pytest.approx(0.3, rel=1e-10)
 
-    # Only one list is in force: the generated list empties the skipped list.
+    # Setting the generated list clears the skipped list.
     with pytest.warns(UserWarning, match="discards the skipped signatures"):
         process.SetGeneratedSignatures([sig[0]])
     assert process.GetSkippedSignatures() == []
@@ -156,7 +156,7 @@ def test_skipped_signature_is_not_generated_and_weight_keeps_branch():
         assert event.tree[0].record.signature == sig[0]
         assert weighter.EventWeight(event) == pytest.approx(0.2 / 8, rel=2e-12, abs=0)
 
-    # The skipped list unsets the generated list.
+    # Setting the skipped list clears the generated list.
     with pytest.warns(UserWarning, match="discards the generated signatures"):
         process.SetSkippedSignatures([sig[2]])
     assert process.GetGeneratedSignatures() is None

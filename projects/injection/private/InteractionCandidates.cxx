@@ -104,9 +104,9 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
         && record.primary_momentum[1] == 0.0
         && record.primary_momentum[2] == 0.0
         && record.primary_momentum[3] == 0.0;
-    // The widths are checked where their values enter directly: for a parent
-    // at rest, and when the models declare a parent width. Without a declared
-    // parent width the total widths of the models are not evaluated here.
+    // The widths are checked only where they are used: for a parent at rest,
+    // and when the models declare a parent width. Otherwise only the decay
+    // lengths of the models are used.
     if (at_rest || interactions->ParentDecayWidth() != 0)
         interactions->CheckDecayWidths(record);
     for (auto const & decay : interactions->GetDecays()) {

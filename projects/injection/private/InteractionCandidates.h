@@ -38,8 +38,9 @@ struct InteractionCandidate {
 // Returns all candidates with nonzero interaction density for the record's
 // primary at its vertex, cross sections first and then decays. The order fixes
 // the events drawn for a given seed.
-// If injection_process is not null, the signatures that it does not generate
-// are left out; the physical side passes null and gets all.
+// If injection_process is not null, its choice of signatures is validated,
+// and only the signatures that it generates are candidates. The physical
+// weight passes null and gets all signatures.
 // If no_target_material is not null, it is set to true when no candidate is a
 // decay and every target has zero number density at the vertex.
 // The summed density must equal the one the Weighter uses for the interaction

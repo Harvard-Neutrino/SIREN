@@ -68,9 +68,9 @@ inline double TwoBodyRestEnergy(double M, double mA, double mB) {
 // Laboratory four-momenta [GeV] of the daughters A and B of a decay P -> A + B
 // that is isotropic in the parent rest frame. `parent` is the on-shell parent
 // momentum with a known mass, which must be at least mass_a + mass_b. Two
-// uniform numbers in [0, 1) set the direction of A in the rest frame, about the
-// laboratory axes: cos(theta) = 2 u_cos - 1 and phi = 2 pi u_phi. B is back to
-// back with A in the rest frame.
+// uniform numbers in [0, 1) set the direction of A in the rest frame, with the
+// angles measured from the laboratory axes: cos(theta) = 2 u_cos - 1 and
+// phi = 2 pi u_phi. B is back to back with A in the rest frame.
 std::array<FourMomentum, 2> IsotropicTwoBodyDecayMomenta(
     FourMomentum const & parent,
     double mass_a,

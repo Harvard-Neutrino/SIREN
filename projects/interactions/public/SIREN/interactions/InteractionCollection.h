@@ -40,8 +40,8 @@ private:
     std::vector<std::shared_ptr<Decay>> decays;
     std::map<siren::dataclasses::ParticleType, std::vector<std::shared_ptr<CrossSection>>> cross_sections_by_target;
     std::set<siren::dataclasses::ParticleType> target_types;
-    // Declared inclusive width of the primary [GeV]; 0 if no model declares it.
-    // Read from the models when the collection is built.
+    // Inclusive width of the primary [GeV] that the decay models declare.
+    // Zero if no model declares one.
     double parent_decay_width = 0;
     static const std::vector<std::shared_ptr<CrossSection>> empty;
     void InitializeTargetTypes();
@@ -68,13 +68,12 @@ public:
     std::set<siren::dataclasses::ParticleType> const & TargetTypes() const {
         return target_types;
     };
-    // Inclusive width [GeV] that the decay models declare for the primary;
-    // zero if none declares one.
+    // Returns the inclusive width of the primary [GeV] that the decay models
+    // declare, or zero if no model declares one.
     double ParentDecayWidth() const { return parent_decay_width; }
-    // Checks the decay widths [GeV] of the models for the record's parent and
-    // throws a ConfigurationError that gives the value concerned: every model's
-    // width summed over its final states and every signature's width is finite
-    // and nonnegative, and the modeled widths do not exceed the parent width.
+    // Throws a ConfigurationError if a decay width [GeV] of a model, for the
+    // parent of the record, is negative or not finite, or if the modeled
+    // widths together exceed the declared parent width.
     void CheckDecayWidths(siren::dataclasses::InteractionRecord const & record) const;
     double TotalDecayWidthAllFinalStates(siren::dataclasses::InteractionRecord const & record) const;
     double TotalDecayLengthAllFinalStates(siren::dataclasses::InteractionRecord const & record) const;

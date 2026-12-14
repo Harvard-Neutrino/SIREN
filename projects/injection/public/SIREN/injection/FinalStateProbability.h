@@ -25,7 +25,8 @@ using PhaseSpaceConvention = siren::dataclasses::PhaseSpaceConvention;
 // record's signature over that of all candidates at the vertex, and p is a
 // density in a PhaseSpaceConvention. In generation only the generated
 // signatures are candidates. In the physical weight with a declared parent
-// width, the denominator also includes the width that no model describes.
+// width, the denominator also includes the interaction density of the decays
+// that no model describes.
 
 // Returns the convention common to the interaction models that produce the
 // record's signature, or a default (Unspecified) convention if none does.

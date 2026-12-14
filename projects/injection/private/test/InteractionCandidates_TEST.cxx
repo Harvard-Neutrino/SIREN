@@ -1058,7 +1058,8 @@ TEST(GeneratedSignatures, RecordAndDatumGenerationDensitiesAgree) {
             }
             siren::injection::Injector injector(7, detector, process,
                 std::make_shared<siren::utilities::SIREN_random>(71));
-            // The primary density carries the attempts made.
+            // Without an explicit process, the generation density is multiplied
+            // by the number of attempts.
             for (int i = 0; i < 7; ++i) injector.GenerateEvent();
             ASSERT_EQ(injector.InjectionAttempts(), 7u);
             auto record = SelectionRecord();

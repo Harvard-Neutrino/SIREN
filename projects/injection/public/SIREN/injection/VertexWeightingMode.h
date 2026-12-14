@@ -12,8 +12,9 @@
 namespace siren {
 namespace injection {
 
-// Which transport factors of the physical vertex density the Weighter
-// computes. The mode states what the source of the primary describes.
+// Selects the transport factors of the physical vertex density that the
+// Weighter computes. The choice follows from what the source of the particle
+// describes; see the three presets.
 //  - interaction probability: 1 - exp(-tau) between the injection bounds;
 //  - position probability: density of the vertex position along that path [1/m];
 //  - survival from creation: exp(-tau) from primary_initial_position to the
@@ -40,17 +41,20 @@ struct VertexWeightingMode {
         return {true, true, false};
     }
 
-    // The source gives particles as they are produced, at primary_initial_position. The default.
+    // The source gives particles where they are produced, at
+    // primary_initial_position. This is the default.
     static VertexWeightingMode PropagatedFromCreation() {
         return {true, true, true};
     }
 
-    // The source gives the vertex position, which does not result from transport in SIREN.
+    // The source gives the vertex position itself, for example a decay point
+    // read from a file.
     static VertexWeightingMode Fixed() {
         return {false, false, false};
     }
 
-    // Throws if this combination of fields cannot be weighted.
+    // Throws a ConfigurationError if survival_from_creation is set without
+    // both other factors.
     void Validate() const {
         if(survival_from_creation
            && !(compute_interaction_probability && compute_position_probability)) {
@@ -62,8 +66,8 @@ struct VertexWeightingMode {
         }
     }
 
-    // Version 1 adds survival_from_creation. Version 0 loads with it false, so
-    // that a saved weighter keeps the weights it had; new modes default to true.
+    // Version 1 stores survival_from_creation. Version 0 loads with it false,
+    // which keeps the weights of a saved weighter.
     template<class Archive>
     void save(Archive & archive, std::uint32_t const version) const {
         if(version == 1) {
