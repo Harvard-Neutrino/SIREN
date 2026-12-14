@@ -103,9 +103,6 @@ public:
     virtual siren::dataclasses::InteractionRecord NewRecord() const; // set primary type from primary process;
     void SetRandom(std::shared_ptr<siren::utilities::SIREN_random> random);
     std::shared_ptr<siren::utilities::SIREN_random> GetRandom() const;
-    virtual void SampleCrossSection(siren::dataclasses::InteractionRecord & record) const;
-    virtual void SampleCrossSection(siren::dataclasses::InteractionRecord & record,
-                                    std::shared_ptr<siren::interactions::InteractionCollection> interactions) const;
 
     // Draws one candidate (interaction model and signature) in proportion to
     // its interaction density, sets record.signature and record.target_mass,
@@ -114,10 +111,6 @@ public:
     virtual std::shared_ptr<siren::interactions::Interaction> SelectCandidate(
         siren::dataclasses::InteractionRecord & record,
         InjectionProcess const & process) const;
-    // The same for a bare interaction collection: all its signatures are candidates.
-    std::shared_ptr<siren::interactions::Interaction> SelectCandidate(
-        siren::dataclasses::InteractionRecord & record,
-        std::shared_ptr<siren::interactions::InteractionCollection> interactions) const;
 
     // Samples the final state from the interaction model, for signatures
     // without a FinalStateProposal.

@@ -404,7 +404,7 @@ TEST(ConcreteInteractionSelection, SameSignatureDecaysKeepRateProbability) {
         int slow_count = 0;
         for (int i = 0; i < 400; ++i) {
             InteractionRecord record = SelectionRecord();
-            auto selected = injector.SelectCandidate(record, interactions);
+            auto selected = injector.SelectCandidate(record, *injector.GetPrimaryProcess());
             ASSERT_TRUE(selected);
             slow_count += selected.get() == slow.get();
         }
@@ -428,7 +428,7 @@ TEST(ConcreteInteractionSelection, PureDecaysNeedNoMaterialWorld) {
     for (double distance : {0.0, 1e6, 1e12, 1e18}) {
         auto record = SelectionRecord();
         record.interaction_vertex = {distance, distance, distance};
-        auto selected = injector.SelectCandidate(record, interactions);
+        auto selected = injector.SelectCandidate(record, *injector.GetPrimaryProcess());
         EXPECT_EQ(selected.get(), decay.get());
         EXPECT_EQ(record.signature, SharedDecaySignature());
     }
@@ -473,7 +473,7 @@ TEST(ConcreteInteractionSelection, OnlyCrossSectionsNavigateMaterial) {
             1, detector, SelectionProcess(interactions), random);
         auto record = SelectionRecord();
         geometry->intersection_calls = 0;
-        auto selected = injector.SelectCandidate(record, interactions);
+        auto selected = injector.SelectCandidate(record, *injector.GetPrimaryProcess());
         ASSERT_TRUE(selected);
         if (include_scattering) {
             EXPECT_GT(geometry->intersection_calls, 0);
@@ -505,7 +505,7 @@ TEST(ConcreteInteractionSelection, SameSignatureCrossSectionsKeepRateProbability
         int slow_count = 0;
         for (int i = 0; i < 400; ++i) {
             InteractionRecord record = SelectionRecord();
-            auto selected = injector.SelectCandidate(record, interactions);
+            auto selected = injector.SelectCandidate(record, *injector.GetPrimaryProcess());
             ASSERT_TRUE(selected);
             slow_count += selected.get() == slow.get();
         }
@@ -535,7 +535,7 @@ TEST(ConcreteInteractionSelection, FailureReasonSeparatesMissingMaterialFromZero
             1, detector, SelectionProcess(interactions), random);
         InteractionRecord record = SelectionRecord();
         try {
-            injector.SelectCandidate(record, interactions);
+            injector.SelectCandidate(record, *injector.GetPrimaryProcess());
         } catch (siren::utilities::InjectionFailure const & e) {
             return e.reason();
         }
@@ -825,7 +825,7 @@ TEST(CoreAtRest, WidthRatiosRemainFiniteForTinyWidths) {
     record.primary_momentum = {2.0, 0.0, 0.0, 0.0};
     int slow_count = 0;
     for (int i = 0; i < 400; ++i)
-        slow_count += injector.SelectCandidate(record, interactions).get() == slow.get();
+        slow_count += injector.SelectCandidate(record, *injector.GetPrimaryProcess()).get() == slow.get();
     EXPECT_GT(slow_count, 60);
     EXPECT_LT(slow_count, 140);
     EXPECT_DOUBLE_EQ(siren::injection::SignatureAndFinalStateProbability(detector, interactions, record), 5.0);
@@ -1012,7 +1012,7 @@ TEST(CoreAtRest, MaterialSelectionFailsBeforeGeometryNavigation) {
         std::make_shared<siren::utilities::SIREN_random>(1));
     auto record = SelectionRecord();
     record.primary_momentum = {2.0, 0.0, 0.0, 0.0};
-    EXPECT_THROW(injector.SelectCandidate(record, interactions), siren::utilities::ConfigurationError);
+    EXPECT_THROW(injector.SelectCandidate(record, *injector.GetPrimaryProcess()), siren::utilities::ConfigurationError);
 }
 
 TEST(CoreProbability, RecordOverloadUsesConfiguredProposal) {

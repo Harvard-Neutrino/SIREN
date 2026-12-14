@@ -173,25 +173,6 @@ std::shared_ptr<siren::utilities::SIREN_random> Injector::GetRandom() const {
     return random;
 }
 
-void Injector::SampleCrossSection(siren::dataclasses::InteractionRecord & record) const {
-    SampleFinalStateFromModel(record, SelectCandidate(record, *primary_process));
-}
-
-void Injector::SampleCrossSection(siren::dataclasses::InteractionRecord & record, std::shared_ptr<siren::interactions::InteractionCollection> interactions) const {
-    std::shared_ptr<siren::interactions::Interaction> selected =
-        SelectCandidate(record, interactions);
-    SampleFinalStateFromModel(record, selected);
-}
-
-std::shared_ptr<siren::interactions::Interaction> Injector::SelectCandidate(
-    siren::dataclasses::InteractionRecord & record,
-    std::shared_ptr<siren::interactions::InteractionCollection> interactions) const
-{
-    // A process without generated or skipped signatures generates every signature.
-    return SelectCandidate(record, InjectionProcess(
-        interactions ? interactions->GetPrimaryType() : record.signature.primary_type, interactions));
-}
-
 std::shared_ptr<siren::interactions::Interaction> Injector::SelectCandidate(
     siren::dataclasses::InteractionRecord & record,
     InjectionProcess const & process) const
