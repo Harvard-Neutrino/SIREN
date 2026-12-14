@@ -577,7 +577,7 @@ TEST(PhaseSpaceSerialization, TamperedMeasureIsRejected) {
     EXPECT_THROW(measure.load(archive, 0), std::runtime_error);
 }
 
-TEST(SignatureSelectionSerialization, ReadsOldAndCurrentInjectionProcessBodies) {
+TEST(GeneratedSignaturesSerialization, ReadsOldAndCurrentInjectionProcessBodies) {
     using siren::dataclasses::ParticleType;
     using siren::interactions::Decay;
     using siren::interactions::InteractionCollection;
@@ -590,8 +590,7 @@ TEST(SignatureSelectionSerialization, ReadsOldAndCurrentInjectionProcessBodies) 
     InjectionProcess original(ParticleType::D0, interactions);
     original.SetGeneratedSignatures(
         std::vector<siren::dataclasses::InteractionSignature>{signatures[0], signatures[1]});
-    original.SetSkippedSignatures({signatures[2]});
-    // Version 0 has no selection; version 1 stores both lists.
+    // Version 0 has no generated or skipped signatures; version 1 stores both lists.
     for(std::uint32_t version : {0u, 1u}) {
         std::stringstream stream;
         int sentinel = 714;
@@ -620,4 +619,30 @@ TEST(SignatureSelectionSerialization, ReadsOldAndCurrentInjectionProcessBodies) 
             EXPECT_FALSE(loaded.GeneratesSignature(signatures[2]));
         }
     }
+}
+
+TEST(GeneratedSignaturesSerialization, ArchiveWithBothListsIsRejected) {
+    using siren::dataclasses::ParticleType;
+    using siren::interactions::Decay;
+    using siren::interactions::InteractionCollection;
+    using siren::injection::InjectionProcess;
+    auto decay = std::make_shared<siren::interactions::CharmMesonDecay>(ParticleType::D0);
+    auto signatures = decay->GetPossibleSignaturesFromParent(ParticleType::D0);
+    ASSERT_GE(signatures.size(), 2u);
+    auto interactions = std::make_shared<InteractionCollection>(
+        ParticleType::D0, std::vector<std::shared_ptr<Decay>>{decay});
+    InjectionProcess process(ParticleType::D0, interactions);
+    std::optional<std::vector<siren::dataclasses::InteractionSignature>> generated =
+        std::vector<siren::dataclasses::InteractionSignature>{signatures[0]};
+    std::vector<siren::dataclasses::InteractionSignature> skipped{signatures[1]};
+    // Write the version 1 layout by hand with both lists set.
+    std::stringstream stream;
+    {
+        cereal::BinaryOutputArchive archive(stream);
+        archive(process.GetFinalStateProposals(), generated, skipped);
+        archive(cereal::virtual_base_class<siren::injection::PhysicalProcess>(&process));
+    }
+    InjectionProcess loaded;
+    cereal::BinaryInputArchive archive(stream);
+    EXPECT_THROW(loaded.serialize(archive, 1), siren::utilities::ConfigurationError);
 }

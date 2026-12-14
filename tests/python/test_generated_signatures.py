@@ -1,4 +1,4 @@
-"""The signature selection changes generation only; the weight keeps the physical rates."""
+"""The generated signatures change generation only; the weight keeps the physical probabilities."""
 
 import math
 import pickle
@@ -97,7 +97,7 @@ def test_unrestricted_generation_conditions_on_all_modeled_signatures():
         assert weighter.EventWeight(event) == pytest.approx(0.5 / 256, rel=2e-12, abs=0)
 
 
-def test_selection_updates_validate_before_replacing_live_state():
+def test_setter_keeps_previous_lists_after_error():
     model = two_body_decay([P.NuMu, P.Gamma], 1e-16, 1e-16)
     signature = model.GetPossibleSignatures()[0]
     generator, _, _ = setup([model], [signature])
@@ -112,6 +112,7 @@ def test_selection_updates_validate_before_replacing_live_state():
         with pytest.raises(RuntimeError, match="signature"):
             process.SetSkippedSignatures(invalid)
         assert process.GetSkippedSignatures() == []
+        assert process.GetGeneratedSignatures() == [signature]
     process.SetGeneratedSignatures(None)
     assert process.GetGeneratedSignatures() is None
     assert process.GeneratesSignature(signature)
@@ -134,13 +135,10 @@ def test_skipped_signature_is_not_generated_and_weight_keeps_branch():
         assert weighter.EventWeight(event) == pytest.approx(0.3 / 256, rel=2e-12, abs=0)
     assert sum(weighter.EventWeight(e) for e in events) == pytest.approx(0.3, rel=1e-10)
 
-    # A signature in both lists is rejected, and the lists are kept.
-    with pytest.raises(RuntimeError, match="both"):
-        process.SetGeneratedSignatures([sig[0], sig[1]])
-    assert process.GetGeneratedSignatures() is None
-    # The two lists together: generate the first, skip the third.
-    process.SetSkippedSignatures([sig[2]])
-    process.SetGeneratedSignatures([sig[0]])
+    # Only one list is in force: the generated list empties the skipped list.
+    with pytest.warns(UserWarning, match="discards the skipped signatures"):
+        process.SetGeneratedSignatures([sig[0]])
+    assert process.GetSkippedSignatures() == []
     assert [process.GeneratesSignature(s) for s in sig] == [True, False, False]
     generator.ResetInjectedEvents()
     events = [generator.GenerateEvent() for _ in range(8)]
@@ -148,8 +146,14 @@ def test_skipped_signature_is_not_generated_and_weight_keeps_branch():
         assert event.tree[0].record.signature == sig[0]
         assert weighter.EventWeight(event) == pytest.approx(0.2 / 8, rel=2e-12, abs=0)
 
+    # The skipped list unsets the generated list.
+    with pytest.warns(UserWarning, match="discards the generated signatures"):
+        process.SetSkippedSignatures([sig[2]])
+    assert process.GetGeneratedSignatures() is None
+    assert [process.GeneratesSignature(s) for s in sig] == [True, True, False]
 
-def test_selection_applies_to_scattering(tmp_path):
+
+def test_generated_signatures_apply_to_scattering(tmp_path):
     # A parent that can scatter on argon or decay. Skipping the decay makes
     # every event a scatter; the weight keeps the physical share of scattering.
     materials = tmp_path / "materials.dat"
@@ -196,14 +200,14 @@ def test_selection_applies_to_scattering(tmp_path):
         assert weighter.EventWeight(event) == pytest.approx(expected, rel=1e-9, abs=0)
 
 
-def test_physical_collection_is_not_changed_by_the_selection():
+def test_physical_collection_is_not_changed_by_the_generated_signatures():
     a = two_body_decay([P.NuMu, P.Gamma], 0.2e-16, 1e-16)
     b = two_body_decay([P.NuE, P.Gamma], 0.3e-16, 1e-16)
     generator, _, collection = setup([a, b], a.GetPossibleSignatures())
     assert collection == xs.InteractionCollection(P.N4, [a, b])
 
 
-def test_selection_survives_archive_and_pickle(tmp_path):
+def test_generated_signatures_survive_archive_and_pickle(tmp_path):
     from test_phase_space import record_state
 
     a = two_body_decay([P.NuMu, P.Gamma], 0.2e-16, 1e-16)

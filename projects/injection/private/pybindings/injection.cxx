@@ -48,7 +48,7 @@ PYBIND11_MODULE(injection,m) {
 
   m.def("SignatureAndFinalStateProbability", &SignatureAndFinalStateProbability,
         arg("detector_model"), arg("interactions"), arg("record"),
-        "Physical probability; generation-only decay selection is not applied.");
+        "Physical probability. The generated and skipped signature lists of an injection process are not applied.");
   m.def("CrossSectionProbability",
         [](std::shared_ptr<siren::detector::DetectorModel const> detector_model,
            std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
@@ -62,7 +62,7 @@ PYBIND11_MODULE(injection,m) {
         arg("detector_model"), arg("interactions"), arg("record"));
   m.def("SignatureProbability", &SignatureProbability,
         arg("detector_model"), arg("interactions"), arg("record"),
-        "Physical signature probability; generation-only decay selection is not applied.");
+        "Physical signature probability. The generated and skipped signature lists of an injection process are not applied.");
 
   using VWM = siren::injection::VertexWeightingMode;
 
@@ -219,13 +219,29 @@ PYBIND11_MODULE(injection,m) {
 
   class_<InjectionProcess, std::shared_ptr<InjectionProcess>, PhysicalProcess>(m, "InjectionProcess")
     .def("SetFinalStateProposal", &InjectionProcess::SetFinalStateProposal)
-    .def("SetGeneratedSignatures", &InjectionProcess::SetGeneratedSignatures, arg("signatures"),
-         "Generate only these signatures (decays and scattering alike); None generates all. "
-         "The lifetime, the interaction length and the physical weight still use all signatures.")
+    // Only one list is in force (see Process.h). A setter that discards the
+    // other list warns in Python.
+    .def("SetGeneratedSignatures",
+         [](InjectionProcess & self, std::optional<std::vector<siren::dataclasses::InteractionSignature>> signatures) {
+            bool const discards = !self.GetSkippedSignatures().empty();
+            self.SetGeneratedSignatures(std::move(signatures));
+            if (discards && PyErr_WarnEx(PyExc_UserWarning,
+                    "SetGeneratedSignatures discards the skipped signatures", 1) < 0)
+                throw error_already_set();
+         },
+         arg("signatures"),
+         "Generate only these signatures; None generates all. Empties the skipped list.")
     .def("GetGeneratedSignatures", &InjectionProcess::GetGeneratedSignatures)
-    .def("SetSkippedSignatures", &InjectionProcess::SetSkippedSignatures, arg("signatures"),
-         "Do not generate these signatures; an empty list skips none. "
-         "The lifetime, the interaction length and the physical weight still use all signatures.")
+    .def("SetSkippedSignatures",
+         [](InjectionProcess & self, std::vector<siren::dataclasses::InteractionSignature> signatures) {
+            bool const discards = self.GetGeneratedSignatures().has_value();
+            self.SetSkippedSignatures(std::move(signatures));
+            if (discards && PyErr_WarnEx(PyExc_UserWarning,
+                    "SetSkippedSignatures discards the generated signatures", 1) < 0)
+                throw error_already_set();
+         },
+         arg("signatures"),
+         "Generate all but these signatures. Unsets the generated list.")
     .def("GetSkippedSignatures", &InjectionProcess::GetSkippedSignatures)
     .def("GeneratesSignature", &InjectionProcess::GeneratesSignature)
     .def("GetFinalStateProposal", &InjectionProcess::GetFinalStateProposal)

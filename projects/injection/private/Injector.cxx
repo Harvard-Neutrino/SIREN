@@ -187,7 +187,7 @@ std::shared_ptr<siren::interactions::Interaction> Injector::SelectCandidate(
     siren::dataclasses::InteractionRecord & record,
     std::shared_ptr<siren::interactions::InteractionCollection> interactions) const
 {
-    // A process without a signature selection generates every signature.
+    // A process without generated or skipped signatures generates every signature.
     return SelectCandidate(record, InjectionProcess(
         interactions ? interactions->GetPrimaryType() : record.signature.primary_type, interactions));
 }

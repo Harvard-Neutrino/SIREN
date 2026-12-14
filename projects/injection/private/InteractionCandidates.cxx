@@ -38,7 +38,7 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
             "[siren-docs: errors#configuration]");
     }
 
-    if (injection_process) injection_process->ValidateSignatureSelection();
+    if (injection_process) injection_process->ValidateGeneratedSignatures();
 
     siren::math::Vector3D interaction_vertex(
         record.interaction_vertex[0],

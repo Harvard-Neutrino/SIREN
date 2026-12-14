@@ -103,12 +103,18 @@ change this:
 
 ```python
 process.SetGeneratedSignatures([signature, ...])   # generate only these; None: all
-process.SetSkippedSignatures([signature, ...])     # do not generate these; []: skip none
+process.SetSkippedSignatures([signature, ...])     # generate all but these
 ```
 
-Both apply to decays and to scattering. They change generation only:
+Only one of the two lists is in force at a time. A call to
+`SetGeneratedSignatures` empties the list of skipped signatures. A call to
+`SetSkippedSignatures` unsets the list of generated signatures, so that all
+others are generated. In Python, a call that discards a list that was set
+gives a `UserWarning`.
 
-- The injector chooses among the remaining signatures, in proportion to their
+Both lists apply to decays and to scattering. They change generation only:
+
+- The injector chooses among the generated signatures, in proportion to their
   interaction densities.
 - The decay length, the interaction length and the physical weight still use
   all signatures of all models.
@@ -121,15 +127,14 @@ The lists are set on the injection process, not on the interaction
 collection, because the collection describes the physics and can be shared
 with the physical process.
 
-SIREN checks the lists when they are set and again at each generated vertex.
-It raises a configuration error, and a setter keeps the previous lists, in
-these cases:
+SIREN checks the list when it is set and again at each generated vertex.
+It raises a configuration error in these cases, and a setter then keeps the
+previous lists:
 
 - the list of generated signatures is empty (use `None` to generate all);
-- a list names a signature twice;
-- a list names a signature that no model of the process has;
-- a signature is in both lists;
-- the two lists leave no signature to generate.
+- the list names a signature twice;
+- the list names a signature that no model of the process has;
+- the skipped signatures leave nothing to generate.
 
 `GetGeneratedSignatures()`, `GetSkippedSignatures()` and
 `GeneratesSignature(signature)` read the choice.

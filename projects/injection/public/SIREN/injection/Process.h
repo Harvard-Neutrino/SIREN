@@ -5,6 +5,7 @@
 #include <map>                                           // for map
 #include <optional>
 #include <memory>                                        // for shared_ptr
+#include <string>
 #include <vector>                                        // for vector
 #include <cstdint>                                       // for uint32_t
 #include <stdexcept>                                     // for runtime_error
@@ -22,6 +23,7 @@
 #include <cereal/types/optional.hpp>
 
 #include "SIREN/dataclasses/Particle.h"         // for Particle
+#include "SIREN/utilities/Errors.h"
 #include "SIREN/dataclasses/InteractionSignature.h"
 #include "SIREN/injection/VertexWeightingMode.h"
 #include "SIREN/distributions/Distributions.h"  // for InjectionDis...
@@ -107,10 +109,15 @@ class InjectionProcess : public PhysicalProcess {
 protected:
     std::map<siren::dataclasses::InteractionSignature,
              std::shared_ptr<FinalStateProposal>> final_state_proposals_;
+    // At most one of the two lists is in force; see SetGeneratedSignatures.
     // If set, only these signatures are generated. Not set: all signatures.
     std::optional<std::vector<siren::dataclasses::InteractionSignature>> generated_signatures_;
-    // These signatures are not generated. No signature may be in both lists.
+    // These signatures are not generated.
     std::vector<siren::dataclasses::InteractionSignature> skipped_signatures_;
+    // Throws a ConfigurationError if `signatures`, as the list named by `kind`
+    // ("generated" or "skipped"), cannot be used with the models of this process.
+    void CheckSignatureList(std::vector<siren::dataclasses::InteractionSignature> const & signatures,
+                            std::string const & kind) const;
 public:
     InjectionProcess() = default;
     InjectionProcess(siren::dataclasses::ParticleType _primary_type, std::shared_ptr<interactions::InteractionCollection> _interactions);
@@ -129,18 +136,18 @@ public:
              std::shared_ptr<FinalStateProposal>> const &
     GetFinalStateProposals() const { return final_state_proposals_; }
 
-    // Choice of the signatures, decays and scattering alike, that the injector
-    // generates at a vertex of this particle. The injector chooses among the
-    // remaining signatures in proportion to their interaction densities. The
-    // lifetime, the interaction length and the physical weight still use all
-    // signatures of the interaction models, so an event keeps the physical
-    // probability of its signature, for example its branching fraction.
-    //
-    // SetGeneratedSignatures: only these are generated; nullopt restores all.
-    // SetSkippedSignatures: these are not generated; an empty list skips none.
-    // Each setter throws a ConfigurationError, and changes nothing, if a list
-    // has a duplicate, names a signature that no model of this process has,
-    // if a signature is in both lists, or if no signature would remain.
+    // The signatures, decays and scattering alike, that the injector generates
+    // at a vertex of this particle. Only one list is in force at a time.
+    // SetGeneratedSignatures(list): only these are generated, and the skipped
+    // list becomes empty; nullopt generates all. SetSkippedSignatures(list): all
+    // but these are generated, and the generated list becomes unset. A setter
+    // throws a ConfigurationError, and keeps the previous state, if its list is
+    // empty (generated list only), names a signature twice, names a signature
+    // that no model of this process has, or leaves nothing to generate.
+    // The injector chooses among the generated signatures in proportion to
+    // their interaction densities. The lifetime, the interaction length and the
+    // physical weight still use all signatures of the models, so an event keeps
+    // the physical probability of its signature, for example its branching fraction.
     void SetGeneratedSignatures(std::optional<std::vector<siren::dataclasses::InteractionSignature>> signatures);
     std::optional<std::vector<siren::dataclasses::InteractionSignature>> const &
     GetGeneratedSignatures() const { return generated_signatures_; }
@@ -148,19 +155,24 @@ public:
     std::vector<siren::dataclasses::InteractionSignature> const &
     GetSkippedSignatures() const { return skipped_signatures_; }
     bool GeneratesSignature(siren::dataclasses::InteractionSignature const & signature) const;
-    // Checks both lists against the interaction models of this process. The
-    // injector calls it for each vertex, because the models can change after
-    // the lists are set.
-    void ValidateSignatureSelection() const;
+    // Checks the list in force against the interaction models of this process.
+    // EnumerateInteractionCandidates calls it for each vertex, in generation
+    // and in the generation probability, because the models can change after
+    // the list is set.
+    void ValidateGeneratedSignatures() const;
 
     template<class Archive>
     void serialize(Archive & archive, std::uint32_t const version) {
         if(version <= 1) {
             archive(::cereal::make_nvp("FinalStateProposals", final_state_proposals_));
-            // Version 0 has no signature selection: all signatures are generated.
+            // Version 0 has no generated or skipped signatures: all are generated.
             if(version == 1) {
                 archive(::cereal::make_nvp("GeneratedSignatures", generated_signatures_));
                 archive(::cereal::make_nvp("SkippedSignatures", skipped_signatures_));
+                if(Archive::is_loading::value && generated_signatures_ && !skipped_signatures_.empty())
+                    throw siren::utilities::ConfigurationError(
+                        "The archive of an InjectionProcess sets both the generated and the skipped "
+                        "signatures [siren-docs: errors#configuration]");
             }
             archive(cereal::virtual_base_class<PhysicalProcess>(this));
         } else {
