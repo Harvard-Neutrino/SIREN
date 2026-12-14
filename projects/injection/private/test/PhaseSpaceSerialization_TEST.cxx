@@ -455,28 +455,6 @@ TEST(PhaseSpaceSerialization, PhysicalProcessVersion0FixtureLoadsDefaults) {
     EXPECT_EQ(loaded->GetInteractions()->GetCrossSections().size(), 1u);
 }
 
-TEST(PhaseSpaceSerialization, PhysicalProcessVersion1BodySkipsItsWeightingMode) {
-    // Version 1 stored a weighting mode, which is now read and dropped. The
-    // sentinel shows that the reader stays aligned with the stream.
-    PhysicalProcess original(ParticleType::NuMu, nullptr);
-    std::stringstream stream;
-    int sentinel = 714;
-    {
-        cereal::BinaryOutputArchive archive(stream);
-        original.serialize(archive, 1);
-        archive(sentinel);
-    }
-    PhysicalProcess loaded;
-    {
-        cereal::BinaryInputArchive archive(stream);
-        loaded.serialize(archive, 1);
-        sentinel = 0;
-        archive(sentinel);
-    }
-    EXPECT_EQ(sentinel, 714);
-    EXPECT_EQ(loaded.GetPrimaryType(), ParticleType::NuMu);
-}
-
 TEST(PhaseSpaceSerialization, InjectionProcessVersion0FixtureLoadsDefaults) {
     // Version 0 of an injection process has no proposals, and its base in the
     // archive is the version-0 physical process.
@@ -666,7 +644,7 @@ TEST(PhaseSpaceSerialization, TamperedMeasureIsRejected) {
     EXPECT_THROW(measure.load(archive, 0), std::runtime_error);
 }
 
-TEST(GeneratedSignaturesSerialization, ReadsOldAndCurrentInjectionProcessBodies) {
+TEST(GeneratedSignaturesSerialization, InjectionProcessBodyKeepsItsSignatureLists) {
     using siren::dataclasses::ParticleType;
     using siren::interactions::Decay;
     using siren::interactions::InteractionCollection;
@@ -679,35 +657,27 @@ TEST(GeneratedSignaturesSerialization, ReadsOldAndCurrentInjectionProcessBodies)
     InjectionProcess original(ParticleType::D0, interactions);
     original.SetGeneratedSignatures(
         std::vector<siren::dataclasses::InteractionSignature>{signatures[0], signatures[1]});
-    // Version 0 has no generated or skipped signatures; version 1 stores both lists.
-    for(std::uint32_t version : {0u, 1u}) {
-        std::stringstream stream;
-        int sentinel = 714;
-        {
-            cereal::BinaryOutputArchive archive(stream);
-            original.serialize(archive, version);
-            archive(sentinel);
-        }
-        InjectionProcess loaded;
-        {
-            cereal::BinaryInputArchive archive(stream);
-            loaded.serialize(archive, version);
-            sentinel = 0;
-            archive(sentinel);
-        }
-        EXPECT_EQ(sentinel, 714);
-        EXPECT_EQ(loaded.GetPrimaryType(), ParticleType::D0);
-        if(version == 0) {
-            EXPECT_FALSE(loaded.GetGeneratedSignatures().has_value());
-            EXPECT_TRUE(loaded.GetSkippedSignatures().empty());
-            EXPECT_TRUE(loaded.GeneratesSignature(signatures[2]));
-        } else {
-            EXPECT_EQ(loaded.GetGeneratedSignatures(), original.GetGeneratedSignatures());
-            EXPECT_EQ(loaded.GetSkippedSignatures(), original.GetSkippedSignatures());
-            EXPECT_TRUE(loaded.GeneratesSignature(signatures[0]));
-            EXPECT_FALSE(loaded.GeneratesSignature(signatures[2]));
-        }
+    // The sentinel shows that the reader stays aligned with the stream.
+    std::stringstream stream;
+    int sentinel = 714;
+    {
+        cereal::BinaryOutputArchive archive(stream);
+        original.serialize(archive, 0);
+        archive(sentinel);
     }
+    InjectionProcess loaded;
+    {
+        cereal::BinaryInputArchive archive(stream);
+        loaded.serialize(archive, 0);
+        sentinel = 0;
+        archive(sentinel);
+    }
+    EXPECT_EQ(sentinel, 714);
+    EXPECT_EQ(loaded.GetPrimaryType(), ParticleType::D0);
+    EXPECT_EQ(loaded.GetGeneratedSignatures(), original.GetGeneratedSignatures());
+    EXPECT_EQ(loaded.GetSkippedSignatures(), original.GetSkippedSignatures());
+    EXPECT_TRUE(loaded.GeneratesSignature(signatures[0]));
+    EXPECT_FALSE(loaded.GeneratesSignature(signatures[2]));
 }
 
 TEST(GeneratedSignaturesSerialization, ArchiveWithBothListsIsRejected) {
@@ -724,7 +694,8 @@ TEST(GeneratedSignaturesSerialization, ArchiveWithBothListsIsRejected) {
     std::optional<std::vector<siren::dataclasses::InteractionSignature>> generated =
         std::vector<siren::dataclasses::InteractionSignature>{signatures[0]};
     std::vector<siren::dataclasses::InteractionSignature> skipped{signatures[1]};
-    // Write the version 1 layout by hand with both lists set.
+    // Write the layout by hand with both lists set. The check stops the
+    // reading before the weighting mode.
     std::stringstream stream;
     {
         cereal::BinaryOutputArchive archive(stream);
@@ -733,5 +704,5 @@ TEST(GeneratedSignaturesSerialization, ArchiveWithBothListsIsRejected) {
     }
     InjectionProcess loaded;
     cereal::BinaryInputArchive archive(stream);
-    EXPECT_THROW(loaded.serialize(archive, 1), siren::utilities::ConfigurationError);
+    EXPECT_THROW(loaded.serialize(archive, 0), siren::utilities::ConfigurationError);
 }

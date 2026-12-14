@@ -69,29 +69,25 @@ struct VertexWeightingMode {
         }
     }
 
-    // Version 1 stores survival_from_creation. Version 0 loads with it false,
-    // which keeps the weights of a saved weighter.
+    // Version 0 holds the three switches.
     template<class Archive>
     void save(Archive & archive, std::uint32_t const version) const {
-        if(version == 1) {
+        if(version == 0) {
             archive(::cereal::make_nvp("ComputeInteractionProbability", compute_interaction_probability));
             archive(::cereal::make_nvp("ComputePositionProbability", compute_position_probability));
             archive(::cereal::make_nvp("SurvivalFromCreation", survival_from_creation));
         } else {
-            throw std::runtime_error("VertexWeightingMode is saved as version 1!");
+            throw std::runtime_error("VertexWeightingMode is saved as version 0!");
         }
     }
     template<class Archive>
     void load(Archive & archive, std::uint32_t const version) {
-        if(version > 1) {
-            throw std::runtime_error("VertexWeightingMode only supports version <= 1!");
+        if(version > 0) {
+            throw std::runtime_error("VertexWeightingMode only supports version <= 0!");
         }
         archive(::cereal::make_nvp("ComputeInteractionProbability", compute_interaction_probability));
         archive(::cereal::make_nvp("ComputePositionProbability", compute_position_probability));
-        survival_from_creation = false;
-        if(version == 1) {
-            archive(::cereal::make_nvp("SurvivalFromCreation", survival_from_creation));
-        }
+        archive(::cereal::make_nvp("SurvivalFromCreation", survival_from_creation));
         Validate();
     }
 };
@@ -99,6 +95,6 @@ struct VertexWeightingMode {
 } // namespace injection
 } // namespace siren
 
-CEREAL_CLASS_VERSION(siren::injection::VertexWeightingMode, 1);
+CEREAL_CLASS_VERSION(siren::injection::VertexWeightingMode, 0);
 
 #endif // SIREN_VertexWeightingMode_H

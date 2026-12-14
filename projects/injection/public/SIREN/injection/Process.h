@@ -81,17 +81,13 @@ public:
 
     template<class Archive>
     void serialize(Archive & archive, std::uint32_t const version) {
-        if(version <= 2) {
+        // Versions 0 and 1 hold the same fields: the physical distributions
+        // and the Process base.
+        if(version <= 1) {
             archive(::cereal::make_nvp("PhysicalDistributions", physical_distributions));
             archive(cereal::virtual_base_class<Process>(this));
-            // Version 1 stored a weighting mode here. The mode is stored on the
-            // injection process, so this value is read and discarded.
-            if(version == 1) {
-                VertexWeightingMode unused;
-                archive(::cereal::make_nvp("WeightingMode", unused));
-            }
         } else {
-            throw std::runtime_error("PhysicalProcess only supports version <= 2!");
+            throw std::runtime_error("PhysicalProcess only supports version <= 1!");
         }
     };
 };
@@ -164,23 +160,20 @@ public:
 
     template<class Archive>
     void serialize(Archive & archive, std::uint32_t const version) {
-        if(version <= 2) {
+        // Version 0 holds the proposals, the generated and skipped signature
+        // lists, the weighting mode and the PhysicalProcess base.
+        if(version == 0) {
             archive(::cereal::make_nvp("FinalStateProposals", final_state_proposals_));
-            // Version 0 has neither list: all signatures are generated.
-            if(version >= 1) {
-                archive(::cereal::make_nvp("GeneratedSignatures", generated_signatures_));
-                archive(::cereal::make_nvp("SkippedSignatures", skipped_signatures_));
-                if(Archive::is_loading::value && generated_signatures_ && !skipped_signatures_.empty())
-                    throw siren::utilities::ConfigurationError(
-                        "The archive of an InjectionProcess sets both the generated and the skipped "
-                        "signatures [siren-docs: errors#configuration]");
-            }
-            // Archives before version 2 store no mode. The derived classes set it.
-            if(version >= 2)
-                archive(::cereal::make_nvp("WeightingMode", weighting_mode_));
+            archive(::cereal::make_nvp("GeneratedSignatures", generated_signatures_));
+            archive(::cereal::make_nvp("SkippedSignatures", skipped_signatures_));
+            if(Archive::is_loading::value && generated_signatures_ && !skipped_signatures_.empty())
+                throw siren::utilities::ConfigurationError(
+                    "The archive of an InjectionProcess sets both the generated and the skipped "
+                    "signatures [siren-docs: errors#configuration]");
+            archive(::cereal::make_nvp("WeightingMode", weighting_mode_));
             archive(cereal::virtual_base_class<PhysicalProcess>(this));
         } else {
-            throw std::runtime_error("InjectionProcess only supports version <= 2!");
+            throw std::runtime_error("InjectionProcess only supports version <= 0!");
         }
     };
 };
@@ -203,20 +196,21 @@ public:
     std::vector<std::shared_ptr<distributions::PrimaryInjectionDistribution>> const & GetPrimaryInjectionDistributions() const;
     template<class Archive>
     void serialize(Archive & archive, std::uint32_t const version) {
-        // Version 0 has no proposals and derives from PhysicalProcess.
+        // Version 0 holds the distributions and the PhysicalProcess base, without
+        // proposals or a weighting mode. It loads with Propagated(), which gives
+        // the weights that these configurations had when they were saved.
+        // Version 1 holds the distributions and the InjectionProcess base.
         if(version == 0) {
             archive(::cereal::make_nvp("PrimaryInjectionDistributions", primary_injection_distributions));
             archive(cereal::virtual_base_class<PhysicalProcess>(this));
-        } else if(version <= 2) {
+            if(Archive::is_loading::value)
+                weighting_mode_ = VertexWeightingMode::Propagated();
+        } else if(version == 1) {
             archive(::cereal::make_nvp("PrimaryInjectionDistributions", primary_injection_distributions));
             archive(cereal::virtual_base_class<InjectionProcess>(this));
         } else {
-            throw std::runtime_error("PrimaryInjectionProcess only supports version <= 2!");
+            throw std::runtime_error("PrimaryInjectionProcess only supports version <= 1!");
         }
-        // Archives before version 2 store no mode. Propagated() gives the weights
-        // that these configurations had when they were saved.
-        if(version < 2 && Archive::is_loading::value)
-            weighting_mode_ = VertexWeightingMode::Propagated();
     };
 };
 
@@ -241,20 +235,21 @@ public:
     std::vector<std::shared_ptr<distributions::SecondaryInjectionDistribution>> const & GetSecondaryInjectionDistributions() const;
     template<class Archive>
     void serialize(Archive & archive, std::uint32_t const version) {
-        // Version 0 has no proposals and derives from PhysicalProcess.
+        // Version 0 holds the distributions and the PhysicalProcess base, without
+        // proposals or a weighting mode. A secondary particle is created at the
+        // previous interaction vertex, so it loads with PropagatedFromCreation().
+        // Version 1 holds the distributions and the InjectionProcess base.
         if(version == 0) {
             archive(::cereal::make_nvp("SecondaryInjectionDistributions", secondary_injection_distributions));
             archive(cereal::virtual_base_class<PhysicalProcess>(this));
-        } else if(version <= 2) {
+            if(Archive::is_loading::value)
+                weighting_mode_ = VertexWeightingMode::PropagatedFromCreation();
+        } else if(version == 1) {
             archive(::cereal::make_nvp("SecondaryInjectionDistributions", secondary_injection_distributions));
             archive(cereal::virtual_base_class<InjectionProcess>(this));
         } else {
-            throw std::runtime_error("SecondaryInjectionProcess only supports version <= 2!");
+            throw std::runtime_error("SecondaryInjectionProcess only supports version <= 1!");
         }
-        // Archives before version 2 store no mode. A secondary is created at the
-        // previous vertex, so it uses PropagatedFromCreation().
-        if(version < 2 && Archive::is_loading::value)
-            weighting_mode_ = VertexWeightingMode::PropagatedFromCreation();
     };
 };
 
@@ -263,19 +258,19 @@ public:
 
 CEREAL_CLASS_VERSION(siren::injection::Process, 0);
 
-CEREAL_CLASS_VERSION(siren::injection::PhysicalProcess, 2);
+CEREAL_CLASS_VERSION(siren::injection::PhysicalProcess, 1);
 CEREAL_REGISTER_TYPE(siren::injection::PhysicalProcess);
 CEREAL_REGISTER_POLYMORPHIC_RELATION(siren::injection::Process, siren::injection::PhysicalProcess);
 
-CEREAL_CLASS_VERSION(siren::injection::InjectionProcess, 2);
+CEREAL_CLASS_VERSION(siren::injection::InjectionProcess, 0);
 CEREAL_REGISTER_TYPE(siren::injection::InjectionProcess);
 CEREAL_REGISTER_POLYMORPHIC_RELATION(siren::injection::PhysicalProcess, siren::injection::InjectionProcess);
 
-CEREAL_CLASS_VERSION(siren::injection::SecondaryInjectionProcess, 2);
+CEREAL_CLASS_VERSION(siren::injection::SecondaryInjectionProcess, 1);
 CEREAL_REGISTER_TYPE(siren::injection::SecondaryInjectionProcess);
 CEREAL_REGISTER_POLYMORPHIC_RELATION(siren::injection::InjectionProcess, siren::injection::SecondaryInjectionProcess);
 
-CEREAL_CLASS_VERSION(siren::injection::PrimaryInjectionProcess, 2);
+CEREAL_CLASS_VERSION(siren::injection::PrimaryInjectionProcess, 1);
 CEREAL_REGISTER_TYPE(siren::injection::PrimaryInjectionProcess);
 CEREAL_REGISTER_POLYMORPHIC_RELATION(siren::injection::InjectionProcess, siren::injection::PrimaryInjectionProcess);
 

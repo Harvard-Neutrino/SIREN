@@ -51,18 +51,9 @@ TEST(VertexWeightingMode, PropagatedFromCreationDiffersOnlyInSurvival) {
     EXPECT_EQ(mode, VertexWeightingMode::Propagated());
 }
 
-TEST(VertexWeightingMode, Version0ArchiveLoadsWithoutSurvival) {
+TEST(VertexWeightingMode, ArchiveLoadsItsSurvivalSwitch) {
     VertexWeightingMode loaded = FromJSON(R"JSON({"Mode": {
         "cereal_class_version": 0,
-        "ComputeInteractionProbability": true,
-        "ComputePositionProbability": true}})JSON");
-    EXPECT_EQ(loaded, VertexWeightingMode::Propagated());
-    EXPECT_FALSE(loaded.survival_from_creation);
-}
-
-TEST(VertexWeightingMode, Version1ArchiveLoadsItsSurvivalSwitch) {
-    VertexWeightingMode loaded = FromJSON(R"JSON({"Mode": {
-        "cereal_class_version": 1,
         "ComputeInteractionProbability": true,
         "ComputePositionProbability": true,
         "SurvivalFromCreation": true}})JSON");
@@ -71,7 +62,7 @@ TEST(VertexWeightingMode, Version1ArchiveLoadsItsSurvivalSwitch) {
 
 TEST(VertexWeightingMode, InconsistentArchiveIsRejected) {
     EXPECT_THROW(FromJSON(R"JSON({"Mode": {
-        "cereal_class_version": 1,
+        "cereal_class_version": 0,
         "ComputeInteractionProbability": false,
         "ComputePositionProbability": false,
         "SurvivalFromCreation": true}})JSON"), std::runtime_error);
@@ -79,7 +70,7 @@ TEST(VertexWeightingMode, InconsistentArchiveIsRejected) {
 
 TEST(VertexWeightingMode, NewerArchiveIsRejected) {
     EXPECT_THROW(FromJSON(R"JSON({"Mode": {
-        "cereal_class_version": 2,
+        "cereal_class_version": 1,
         "ComputeInteractionProbability": true,
         "ComputePositionProbability": true,
         "SurvivalFromCreation": false}})JSON"), std::runtime_error);
