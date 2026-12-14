@@ -288,7 +288,7 @@ double ConvertTwoBodyDecayDensity(
     double p_rest = siren::math::TwoBodyRestMomentum(M, m_A, m_B);
     double E_rest = siren::math::TwoBodyRestEnergy(M, m_A, m_B);
 
-    if (!siren::interactions::detail::OnShellParentValid(record))
+    if (!siren::interactions::OnShellParentValid(record))
         ThrowUnconvertible("invalid on-shell two-body decay parent", from, to, PhaseSpaceTopology::Decay2Body);
     double px = record.primary_momentum[1];
     double py = record.primary_momentum[2];

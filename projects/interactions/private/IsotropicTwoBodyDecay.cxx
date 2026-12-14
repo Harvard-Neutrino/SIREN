@@ -98,7 +98,7 @@ double IsotropicTwoBodyDecay::DifferentialDecayWidth(siren::dataclasses::Interac
 // daughters whose masses fit within the parent mass.
 bool IsotropicTwoBodyDecay::Allowed(siren::dataclasses::InteractionRecord const & record) const {
     if (record.signature != signature_ || record.secondary_masses.size() != 2) return false;
-    if (!detail::OnShellParentValid(record)) return false;
+    if (!OnShellParentValid(record)) return false;
     double mass_a = record.secondary_masses[0], mass_b = record.secondary_masses[1];
     return mass_a >= 0 && mass_b >= 0 && record.primary_mass >= mass_a + mass_b;
 }
@@ -114,14 +114,14 @@ void IsotropicTwoBodyDecay::SampleFinalState(siren::dataclasses::CrossSectionDis
         throw std::invalid_argument("IsotropicTwoBodyDecay cannot sample a different signature");
     siren::dataclasses::InteractionRecord record = output.record;
     record.secondary_masses = masses_;
-    detail::RequireOnShellParent(record);
+    RequireOnShellParent(record);
     if (!Allowed(record))
         throw siren::utilities::InjectionFailure(
             siren::utilities::FailureReason::KinematicallyForbidden,
             "IsotropicTwoBodyDecay has no kinematically allowed two-body phase space");
     double u_cos = random->Uniform(0, 1);
     double u_phi = random->Uniform(0, 1);
-    auto parent = detail::OnShellParent(record);
+    auto parent = OnShellParent(record);
     auto daughters = siren::math::IsotropicTwoBodyDecayMomenta(
         parent, masses_[0], masses_[1], u_cos, u_phi);
     for (std::size_t i = 0; i < 2; ++i) {

@@ -39,7 +39,7 @@ void Isotropic2BodyProposal::Sample(
     siren::dataclasses::InteractionRecord & record) const
 {
     record.RequireSecondaries(2, "Isotropic2BodyProposal");
-    siren::interactions::detail::RequireOnShellParent(record);
+    siren::interactions::RequireOnShellParent(record);
 
     double M_parent = record.primary_mass;
     double m_A = record.secondary_masses[0];
@@ -55,7 +55,7 @@ void Isotropic2BodyProposal::Sample(
     double u_cos = random->Uniform(0, 1);
     double u_phi = random->Uniform(0, 1);
     auto [first, second] = siren::math::IsotropicTwoBodyDecayMomenta(
-        siren::interactions::detail::OnShellParent(record), m_A, m_B, u_cos, u_phi);
+        siren::interactions::OnShellParent(record), m_A, m_B, u_cos, u_phi);
     record.SetSecondaryFourMomentum(0, first);
     record.SetSecondaryFourMomentum(1, second);
 }
@@ -65,7 +65,7 @@ double Isotropic2BodyProposal::Density(
     siren::dataclasses::InteractionRecord const & record) const
 {
     if (!record.HasSecondaries(2)
-        || !siren::interactions::detail::OnShellParentValid(record)) {
+        || !siren::interactions::OnShellParentValid(record)) {
         return 0.0;
     }
     double M_parent = record.primary_mass;
