@@ -541,3 +541,27 @@ def test_backward_massless_density_below_boost_fallback(mode):
     for _ in range(100):
         channel.Sample(rng, None, rec)
         assert channel.Density(None, rec) > 0.
+
+
+@pytest.mark.parametrize("mass,energy,theta_bound,separation,seed", [
+    (0.44, 2.3318202348627817, 0.030088306631259495, 0.083039535703358883, 8923),
+    (0.52, 2.5727446457253387, 0.030083606170212478, 0.041284967083666607, 18804),
+])
+def test_grazing_eta_decay(mass, energy, theta_bound, separation, seed):
+    """Exercise both orderings of the two nearly tangent cones."""
+    target_axis = np.array([math.sin(separation), 0, math.cos(separation)])
+    width = 2 * math.sin(theta_bound) / math.sqrt(3)
+    box = _box_at(*target_axis, width)
+    channel = siren.injection.DetectorDirected2BodyChannel(box, 0)
+    record = _make_record(mass, energy)
+    record.signature.primary_type = PT.Eta
+    record.signature.secondary_types = [PT.N4, PT.Gamma]
+    record.primary_mass = eta = 0.547862
+    record.primary_momentum = [energy, 0, 0, math.sqrt(energy**2 - eta**2)]
+    record.secondary_masses = [mass, 0]
+    rng = siren.utilities.SIREN_random(seed)
+    for _ in range(64):
+        channel.Sample(rng, None, record)
+        momentum = np.array(record.secondary_momenta[0][1:])
+        assert target_axis @ momentum >= math.cos(theta_bound) * np.linalg.norm(momentum)
+        assert channel.Density(None, record) > 0
