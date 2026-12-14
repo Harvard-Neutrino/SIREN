@@ -57,8 +57,8 @@ del Weighter
 
 dataclasses.Particle.ParticleType = dataclasses.ParticleType
 
-# SIREN's DarkNews processes follow the decay-rate conventions of DarkNews 1.0.1.
-DARKNEWS_REQUIRED = (1, 0, 1)
+# SIREN's DarkNews processes follow the decay-rate conventions of DarkNews 1.1.0.
+DARKNEWS_REQUIRED = (1, 1, 0)
 
 
 def darknews_version():

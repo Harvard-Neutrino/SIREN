@@ -22,7 +22,7 @@ import numpy as np
 import pytest
 
 siren = pytest.importorskip("siren")
-dn = pytest.importorskip("DarkNews", minversion="1.0.1")
+dn = pytest.importorskip("DarkNews", minversion="1.1.0")
 
 from siren import _util
 

@@ -87,7 +87,7 @@ be reweighted for different physical models without regenerating events.
 
 ## Installation
 
-For optional BSM support via DarkNews (DarkNews 1.0.1 or newer, which needs
+For optional BSM support via DarkNews (DarkNews 1.1.0 or newer, which needs
 Python 3.11 or newer):
 
 ```bash
