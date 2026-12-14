@@ -194,21 +194,3 @@ def test_loader_does_not_reuse_the_pickled_cross_section_of_another_model(tmp_pa
     with pytest.warns(UserWarning, match="another model"):
         loaded = loader.load_cross_section_from_pickle(requested, key, str(case_dir))
     assert loaded.ups_case is requested.ups_cases[key]
-
-
-def test_unpickling_an_unsupported_decay_is_refused():
-    """A pickled decay that a new PyDarkNewsDecay refuses (a Dirac three-body decay with a pseudoscalar
-    h' lepton coupling) is refused by pickle.loads itself, with no loader involved."""
-    module = _load_processes().DarkNewsDecay
-    model = dn.model.GenericHNLModel(m4=0.10, m5=0.60, mzprime=1.25, mhprime=1.5, s_45=1.0, deS=1e-3,
-                                     HNLtype="dirac")
-    case = dn.processes.FermionDileptonDecay(
-        nu_parent=dn.pdg.neutrino5, nu_daughter=dn.pdg.neutrino4, final_lepton1=dn.pdg.muon,
-        final_lepton2=-dn.pdg.muon, h_parent=-1, TheoryModel=model)
-    decay = module.PyDarkNewsDecay(case)
-    assert pickle.loads(pickle.dumps(decay)).dec_case.Dp == 0
-    decay.dec_case.Dp = 1e-3  # the state of a decay built before the refusal existed
-    with pytest.raises(NotImplementedError, match="pseudoscalar"):
-        module.PyDarkNewsDecay(decay.dec_case)
-    with pytest.raises(NotImplementedError, match="pseudoscalar"):
-        pickle.loads(pickle.dumps(decay))

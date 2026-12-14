@@ -220,21 +220,11 @@ def assign_helicity_cases(decays, projectile_type=None, *, signed_hnl=True):
         decay.projectile_helicity = projectile_helicity
 
 
-# Raises for a decay case whose DarkNews rate is wrong: DarkNews's Dirac N -> nu l- l+
-# rate counts the pseudoscalar h' lepton coupling with a negative |M|^2. Called on
-# construction and by the loaders on every decay restored from a pickle.
-def refuse_unsupported_decay(dec_case):
-    if (isinstance(dec_case, FermionDileptonDecay) and dec_case.vector_off_shell and dec_case.scalar_off_shell
-            and dec_case.HNLtype.lower() == "dirac" and dec_case.Sih != 0 and dec_case.Dp != 0):
-        raise NotImplementedError("DarkNews's Dirac three-body rate is wrong with a pseudoscalar h' lepton coupling")
-
-
 # One DarkNews decay case, dec_case, as a SIREN decay: its signature, its
 # widths, the density of its final states, and a sampler of them.
 class PyDarkNewsDecay(DarkNewsDecay):
     def __init__(self, dec_case):
         DarkNewsDecay.__init__(self)  # C++ constructor
-        refuse_unsupported_decay(dec_case)
         self.dec_case = dec_case
 
         # Set by assign_helicity_cases
@@ -254,11 +244,6 @@ class PyDarkNewsDecay(DarkNewsDecay):
         self.PS_weights_CDF = None
         # set with the width (HelicityStateWidth) and pickled, but not read
         self.total_width = None
-
-    # A restored decay (pickle.load, a SIREN archive) passes the check of a new one.
-    def __setstate__(self, state):
-        DarkNewsDecay.__setstate__(self, state)
-        refuse_unsupported_decay(self.dec_case)
 
     # Load the decay integrator saved in table_dir, if it was saved for this
     # decay's model; create table_dir if missing.
