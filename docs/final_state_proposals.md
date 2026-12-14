@@ -295,4 +295,6 @@ Do not load pickles or SIREN archives from a source you do not trust.
 - [Generation and weighting errors](errors.md): the errors named on this page.
 - [Decay accounting](decay_accounting.md): the parent width, the choice of
   generated signatures, and the survival from the creation point.
+- [Directed proposals](directed_sampling.md): directed decay and scattering
+  proposals, fixed mappings and tiling.
 - [Four-momentum values](four_momentum.md).
