@@ -70,6 +70,24 @@ def test_density_widths_sample_and_pickle():
     assert restored.FinalStateProbability(record) == 0
 
 
+@pytest.mark.parametrize("energy_offset,accepted", [(1e-3, False), (1e-6, True)])
+def test_parent_off_its_mass_shell(energy_offset, accepted):
+    # The parent energy may differ from sqrt(m^2 + p^2) by a relative 2e-5,
+    # so that energies read from a file with rounding still count as on shell.
+    model = pi0_decay()
+    record = make_record(model)
+    record.primary_momentum = [
+        record.primary_momentum[0] * (1 + energy_offset), 0, 0, PI0_MOMENTUM]
+    proposal = siren.injection.PhysicalDecayProposal(model, record.signature)
+    if accepted:
+        assert model.FinalStateProbability(record) == pytest.approx(1 / (4 * math.pi))
+        proposal.Sample(siren.utilities.SIREN_random(5), None, record)
+    else:
+        assert model.FinalStateProbability(record) == 0
+        with pytest.raises(siren.utilities.InjectionFailure, match="mass shell"):
+            proposal.Sample(siren.utilities.SIREN_random(5), None, record)
+
+
 @pytest.mark.parametrize(
     "partial_width,parent_width", [(0.0, 1.0), (-1.0, 2.0), (2.0, 1.0), (1.0, math.inf)]
 )

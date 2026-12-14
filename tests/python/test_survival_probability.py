@@ -142,5 +142,5 @@ def test_stable_particle_survives():
 
 @pytest.mark.parametrize("width", [-width_for_depth(1.0), float("nan")])
 def test_invalid_depth_raises(width):
-    with pytest.raises(RuntimeError, match="interaction depth"):
+    with pytest.raises(utilities.WeightCalculationError, match="interaction depth"):
         survival(width)

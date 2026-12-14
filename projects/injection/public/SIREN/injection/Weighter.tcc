@@ -225,7 +225,7 @@ double ProcessWeighter<ProcessType>::SurvivalProbability(std::tuple<siren::math:
         message.precision(17);
         message << "SurvivalProbability: interaction depth " << total_interaction_depth
                 << " is negative or NaN; check the decay widths and cross sections";
-        throw std::runtime_error(message.str());
+        throw siren::utilities::WeightCalculationError(message.str());
     }
     return std::exp(-total_interaction_depth);
 }

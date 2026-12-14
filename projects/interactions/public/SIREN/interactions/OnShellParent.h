@@ -1,6 +1,6 @@
 #pragma once
-#ifndef SIREN_Injection_OnShellParent_H
-#define SIREN_Injection_OnShellParent_H
+#ifndef SIREN_Interactions_OnShellParent_H
+#define SIREN_Interactions_OnShellParent_H
 
 #include <cmath>
 #include <sstream>
@@ -10,7 +10,7 @@
 #include "SIREN/utilities/Errors.h"
 
 namespace siren {
-namespace injection {
+namespace interactions {
 namespace detail {
 
 // Relative tolerance on the parent energy, so that primaries read from a file
@@ -48,7 +48,7 @@ inline void RequireOnShellParent(siren::dataclasses::InteractionRecord const & r
 }
 
 } // namespace detail
-} // namespace injection
+} // namespace interactions
 } // namespace siren
 
-#endif // SIREN_Injection_OnShellParent_H
+#endif // SIREN_Interactions_OnShellParent_H

@@ -1,4 +1,5 @@
 #include "SIREN/interactions/IsotropicTwoBodyDecay.h"
+#include "SIREN/interactions/OnShellParent.h"
 
 #include <cmath>
 #include <sstream>
@@ -93,14 +94,13 @@ double IsotropicTwoBodyDecay::DifferentialDecayWidth(siren::dataclasses::Interac
     return TotalDecayWidth(record) * FinalStateProbability(record);
 }
 
-// True if the record has this signature, a parent with positive mass and two
-// daughters whose masses fit within it.
+// True if the record has this signature, a parent on its mass shell and two
+// daughters whose masses fit within the parent mass.
 bool IsotropicTwoBodyDecay::Allowed(siren::dataclasses::InteractionRecord const & record) const {
     if (record.signature != signature_ || record.secondary_masses.size() != 2) return false;
-    double parent_mass = record.primary_mass;
+    if (!detail::OnShellParentValid(record)) return false;
     double mass_a = record.secondary_masses[0], mass_b = record.secondary_masses[1];
-    return std::isfinite(parent_mass) && parent_mass > 0
-        && mass_a >= 0 && mass_b >= 0 && parent_mass >= mass_a + mass_b;
+    return mass_a >= 0 && mass_b >= 0 && record.primary_mass >= mass_a + mass_b;
 }
 
 double IsotropicTwoBodyDecay::FinalStateProbability(siren::dataclasses::InteractionRecord const & record) const {
@@ -114,6 +114,7 @@ void IsotropicTwoBodyDecay::SampleFinalState(siren::dataclasses::CrossSectionDis
         throw std::invalid_argument("IsotropicTwoBodyDecay cannot sample a different signature");
     siren::dataclasses::InteractionRecord record = output.record;
     record.secondary_masses = masses_;
+    detail::RequireOnShellParent(record);
     if (!Allowed(record))
         throw siren::utilities::InjectionFailure(
             siren::utilities::FailureReason::KinematicallyForbidden,
@@ -121,8 +122,7 @@ void IsotropicTwoBodyDecay::SampleFinalState(siren::dataclasses::CrossSectionDis
     // The cosine is drawn before the azimuth; this order fixes the events of a seed.
     double u_cos = random->Uniform(0, 1);
     double u_phi = random->Uniform(0, 1);
-    auto parent = siren::math::FourMomentum::FromMass(
-        record.primary_mass, record.PrimaryFourMomentum().Momentum());
+    auto parent = detail::OnShellParent(record);
     auto daughters = siren::math::IsotropicTwoBodyDecayMomenta(
         parent, masses_[0], masses_[1], u_cos, u_phi);
     for (std::size_t i = 0; i < 2; ++i) {
