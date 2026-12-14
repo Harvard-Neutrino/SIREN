@@ -1,11 +1,14 @@
 #include "SIREN/injection/IsotropicTwoBodyDecay.h"
 
 #include <cmath>
+#include <sstream>
+#include <string>
 #include <tuple>
 
 #include "SIREN/dataclasses/InteractionRecord.h"
 #include "SIREN/dataclasses/ParticleMasses.h"
 #include "SIREN/injection/Isotropic2BodyProposal.h"
+#include "SIREN/utilities/Errors.h"
 
 namespace siren { namespace injection {
 
@@ -18,8 +21,12 @@ IsotropicTwoBodyDecay::IsotropicTwoBodyDecay(siren::dataclasses::InteractionSign
 {
     if (parent_width) {
         // Zero is the stored value for "not declared", so it is not a valid declaration.
-        if (!(*parent_width > 0))
-            throw std::invalid_argument("IsotropicTwoBodyDecay parent width must be positive");
+        if (!(*parent_width > 0)) {
+            std::ostringstream text;
+            text << "IsotropicTwoBodyDecay parent width must be positive, not " << *parent_width
+                 << " GeV [siren-docs: errors#configuration]";
+            throw siren::utilities::ConfigurationError(text.str());
+        }
         parent_width_ = *parent_width;
     }
     if (masses) {
@@ -35,21 +42,38 @@ IsotropicTwoBodyDecay::IsotropicTwoBodyDecay(siren::dataclasses::InteractionSign
 
 void IsotropicTwoBodyDecay::Validate() const {
     using PT = siren::dataclasses::ParticleType;
+    std::ostringstream text;
+    text.precision(17);
+    text << "IsotropicTwoBodyDecay of " << signature_ << ": ";
+    auto fail = [&text](std::string const & problem) {
+        text << problem << " [siren-docs: errors#configuration]";
+        throw siren::utilities::ConfigurationError(text.str());
+    };
     if (signature_.primary_type == PT::unknown || signature_.target_type != PT::Decay
         || signature_.secondary_types.size() != 2)
-        throw std::invalid_argument("IsotropicTwoBodyDecay needs a decay signature with two daughters");
-    if (!std::isfinite(partial_width_) || partial_width_ <= 0)
-        throw std::invalid_argument("IsotropicTwoBodyDecay partial width must be finite and positive");
-    if (parent_width_ != 0 && (!std::isfinite(parent_width_) || parent_width_ < partial_width_))
-        throw std::invalid_argument("IsotropicTwoBodyDecay parent width must be finite and at least the partial width");
-    if (masses_.size() != 2 || helicities_.size() != 2)
-        throw std::invalid_argument("IsotropicTwoBodyDecay needs one mass and one helicity per daughter");
+        fail("needs a decay signature with two daughters");
+    if (!std::isfinite(partial_width_) || partial_width_ <= 0) {
+        text << "partial width " << partial_width_ << " GeV ";
+        fail("must be finite and positive");
+    }
+    if (parent_width_ != 0 && (!std::isfinite(parent_width_) || parent_width_ < partial_width_)) {
+        text << "parent width " << parent_width_ << " GeV ";
+        fail("must be finite and at least the partial width");
+    }
+    if (masses_.size() != 2 || helicities_.size() != 2) {
+        text << masses_.size() << " masses and " << helicities_.size() << " helicities given; ";
+        fail("needs one mass and one helicity per daughter");
+    }
     for (double mass : masses_)
-        if (!std::isfinite(mass) || mass < 0)
-            throw std::invalid_argument("IsotropicTwoBodyDecay masses must be finite and nonnegative");
+        if (!std::isfinite(mass) || mass < 0) {
+            text << "mass " << mass << " GeV ";
+            fail("must be finite and nonnegative");
+        }
     for (double helicity : helicities_)
-        if (!std::isfinite(helicity))
-            throw std::invalid_argument("IsotropicTwoBodyDecay helicities must be finite");
+        if (!std::isfinite(helicity)) {
+            text << "helicity " << helicity << " ";
+            fail("must be finite");
+        }
 }
 
 bool IsotropicTwoBodyDecay::equal(siren::interactions::Decay const & other) const {

@@ -103,13 +103,14 @@ def test_setter_keeps_previous_lists_after_error():
     generator, _, _ = setup([model], [signature])
     process = generator.GetPrimaryProcess()
     foreign = two_body_decay([P.NuE, P.Gamma], 1e-16, 1e-16).GetPossibleSignatures()[0]
-    for invalid in ([], [signature, signature], [foreign]):
-        with pytest.raises(RuntimeError, match="signature"):
+    errors = ["empty", "twice", "belongs to no interaction model"]
+    for invalid, error in zip(([], [signature, signature], [foreign]), errors):
+        with pytest.raises(utilities.ConfigurationError, match=error):
             process.SetGeneratedSignatures(invalid)
         assert process.GetGeneratedSignatures() == [signature]
-    for invalid in ([signature, signature], [foreign], [signature]):
-        # The last list would leave no signature to generate.
-        with pytest.raises(RuntimeError, match="signature"):
+    errors = ["twice", "belongs to no interaction model", "leave nothing to generate"]
+    for invalid, error in zip(([signature, signature], [foreign], [signature]), errors):
+        with pytest.raises(utilities.ConfigurationError, match=error):
             process.SetSkippedSignatures(invalid)
         assert process.GetSkippedSignatures() == []
         assert process.GetGeneratedSignatures() == [signature]
@@ -301,7 +302,7 @@ def test_invalid_width_is_visible_even_for_a_signature_not_generated(bad, field,
     b = WidthOverride(two_body_decay([P.NuE, P.Gamma], 0.3e-16, 1e-16), **{field: bad})
     selected_model = b if selected else a
     generator, _, _ = setup([a, b], selected_model.GetPossibleSignatures())
-    with pytest.raises(RuntimeError, match="finite|nonnegative|width"):
+    with pytest.raises(utilities.ConfigurationError, match="is negative or not finite"):
         generator.GenerateEvent()
 
 

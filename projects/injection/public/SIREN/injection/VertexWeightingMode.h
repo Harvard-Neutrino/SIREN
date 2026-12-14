@@ -4,7 +4,10 @@
 
 #include <cstdint>                            // for uint32_t
 #include <stdexcept>                          // for runtime_error
+#include <string>
 #include <cereal/cereal.hpp>                  // for make_nvp, CEREAL_CLASS_VERSION
+
+#include "SIREN/utilities/Errors.h"
 
 namespace siren {
 namespace injection {
@@ -52,9 +55,11 @@ struct VertexWeightingMode {
     void Validate() const {
         if(survival_from_creation
            && !(compute_interaction_probability && compute_position_probability)) {
-            throw std::runtime_error("VertexWeightingMode: survival_from_creation requires "
-                "compute_interaction_probability and compute_position_probability "
-                "(use PropagatedFromCreation())");
+            throw siren::utilities::ConfigurationError(std::string("VertexWeightingMode: survival_from_creation requires "
+                "compute_interaction_probability and compute_position_probability, but they are ")
+                + (compute_interaction_probability ? "true" : "false") + " and "
+                + (compute_position_probability ? "true" : "false")
+                + " (use PropagatedFromCreation()) [siren-docs: errors#configuration]");
         }
     }
 

@@ -46,7 +46,7 @@ def test_density_widths_sample_and_pickle():
     "partial,parent_width", [(0.0, 1.0), (-1.0, 2.0), (2.0, 1.0), (1.0, math.inf)]
 )
 def test_invalid_widths_rejected(partial, parent_width):
-    with pytest.raises(ValueError):
+    with pytest.raises(siren.utilities.ConfigurationError, match="width"):
         decay(partial, parent_width)
 
 
@@ -79,10 +79,10 @@ def test_defaults_and_explicit_masses_and_helicities():
 
     for bad in ({"masses": [0.1]}, {"helicities": [0.0] * 3}, {"masses": [-1.0, 0.0]},
                 {"parent_width": 0.0}):
-        with pytest.raises(ValueError):
+        with pytest.raises(siren.utilities.ConfigurationError):
             siren.injection.IsotropicTwoBodyDecay(signature, 2e-17, **bad)
     signature.secondary_types = [P.MuPlus, P.NuMu, P.Gamma]
-    with pytest.raises(ValueError):
+    with pytest.raises(siren.utilities.ConfigurationError, match="two daughters"):
         siren.injection.IsotropicTwoBodyDecay(signature, 2e-17)
 
 
