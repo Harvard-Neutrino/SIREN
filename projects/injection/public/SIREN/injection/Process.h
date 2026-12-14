@@ -90,8 +90,8 @@ public:
         if(version <= 1) {
             archive(::cereal::make_nvp("PhysicalDistributions", physical_distributions));
             archive(cereal::virtual_base_class<Process>(this));
-            // Version 0 has no weighting mode; it loads as Propagated, so that a
-            // saved weighter keeps the weights it had.
+            // Version 0 has no weighting mode. It loads as Propagated, so
+            // that a saved weighter keeps the weights it had.
             if(version >= 1) {
                 archive(::cereal::make_nvp("WeightingMode", weighting_mode_));
             } else if(Archive::is_loading::value) {
@@ -137,39 +137,36 @@ public:
              std::shared_ptr<FinalStateProposal>> const &
     GetFinalStateProposals() const { return final_state_proposals_; }
 
-    // Choice of the signatures (decay and scattering) that the injector
-    // generates at a vertex of this particle. The injector draws among them in
-    // proportion to their interaction densities. The lifetime, the interaction
-    // length and the physical weight use all signatures of the models, so an
+    // The two setters choose which signatures (decay and scattering) the
+    // injector generates at a vertex of this particle. The lifetime, the
+    // interaction length and the physical weight use all signatures, so an
     // event keeps the physical probability of its signature.
-    //
-    // The choice is one of two lists, and setting one clears the other.
-    // SetGeneratedSignatures: only the listed signatures are generated;
-    // nullopt generates all.
-    // SetSkippedSignatures: all signatures except the listed ones are generated.
-    //
-    // A setter throws a ConfigurationError and leaves the choice unchanged if
-    // the list names a signature twice, names a signature that no model of
-    // this process has, or leaves nothing to generate. An empty generated list
-    // is also refused. If the process has no interaction models, only the empty
-    // generated list is detected here.
+
+    // Generates only `signatures` and empties the skipped list. nullopt
+    // generates all signatures. Throws a ConfigurationError, and changes
+    // nothing, if the list is empty, or if the process has models and the list
+    // names a signature twice or names a signature that no model has.
     void SetGeneratedSignatures(std::optional<std::vector<siren::dataclasses::InteractionSignature>> signatures);
     std::optional<std::vector<siren::dataclasses::InteractionSignature>> const &
     GetGeneratedSignatures() const { return generated_signatures_; }
+    // Generates all signatures but `signatures` and unsets the generated list.
+    // Throws a ConfigurationError, and changes nothing, if the process has
+    // models and the list names a signature twice, names a signature that no
+    // model has, or leaves nothing to generate.
     void SetSkippedSignatures(std::vector<siren::dataclasses::InteractionSignature> signatures);
     std::vector<siren::dataclasses::InteractionSignature> const &
     GetSkippedSignatures() const { return skipped_signatures_; }
     bool GeneratesSignature(siren::dataclasses::InteractionSignature const & signature) const;
-    // Throws a ConfigurationError if the choice does not fit the interaction
-    // models of this process. The models can be replaced after the choice is
-    // made, so the injector and the Weighter call this at every vertex.
+    // Throws a ConfigurationError if the list in use, generated or skipped,
+    // fails the checks of its setter with the current interaction models.
+    // The models can be replaced after the list is set.
     void ValidateGeneratedSignatures() const;
 
     template<class Archive>
     void serialize(Archive & archive, std::uint32_t const version) {
         if(version <= 1) {
             archive(::cereal::make_nvp("FinalStateProposals", final_state_proposals_));
-            // Version 0 has no generated or skipped signatures: all are generated.
+            // Version 0 has neither list: all signatures are generated.
             if(version == 1) {
                 archive(::cereal::make_nvp("GeneratedSignatures", generated_signatures_));
                 archive(::cereal::make_nvp("SkippedSignatures", skipped_signatures_));

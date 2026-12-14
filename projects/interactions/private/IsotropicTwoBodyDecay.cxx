@@ -119,7 +119,6 @@ void IsotropicTwoBodyDecay::SampleFinalState(siren::dataclasses::CrossSectionDis
         throw siren::utilities::InjectionFailure(
             siren::utilities::FailureReason::KinematicallyForbidden,
             "IsotropicTwoBodyDecay has no kinematically allowed two-body phase space");
-    // The cosine is drawn before the azimuth; this order fixes the events of a seed.
     double u_cos = random->Uniform(0, 1);
     double u_phi = random->Uniform(0, 1);
     auto parent = detail::OnShellParent(record);

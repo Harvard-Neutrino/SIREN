@@ -52,7 +52,6 @@ void Isotropic2BodyProposal::Sample(
             "phase space");
     }
 
-    // The cosine is drawn before the azimuth; this order fixes the events of a seed.
     double u_cos = random->Uniform(0, 1);
     double u_phi = random->Uniform(0, 1);
     auto [first, second] = siren::math::IsotropicTwoBodyDecayMomenta(

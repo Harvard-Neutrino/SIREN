@@ -257,7 +257,7 @@ EventWeightBreakdown Weighter::PoolEventWeight(
     // First injector that could produce the tree but has made no attempt.
     std::string idle_injector;
     for(unsigned int idx = 0; idx < injectors.size() && !tree.tree.empty(); ++idx) {
-        // Texts for a problem report. They are built only when one is made.
+        // Texts for a rejection reason. They are built only when a check fails.
         auto injector_name = [idx]() { return "injector " + std::to_string(idx); };
         auto where = [&](VertexWeightFactors const & factors) {
             std::ostringstream text;

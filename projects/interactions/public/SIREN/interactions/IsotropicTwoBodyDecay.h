@@ -59,13 +59,15 @@ public:
     // Returns partial_width / (4 pi) [GeV / sr] for a kinematically allowed
     // record, and zero otherwise.
     double DifferentialDecayWidth(siren::dataclasses::InteractionRecord const &) const override;
-    // Returns 1 / (4 pi) [1 / sr] for a kinematically allowed record, and zero otherwise.
+    // Returns 1 / (4 pi) [1 / sr] for a kinematically allowed record, and
+    // zero otherwise.
     double FinalStateProbability(siren::dataclasses::InteractionRecord const &) const override;
 
     void SampleFinalState(siren::dataclasses::CrossSectionDistributionRecord &,
         std::shared_ptr<siren::utilities::SIREN_random>) const override;
     // Return the stored masses [GeV] and helicities. Both throw
-    // std::invalid_argument if the daughter types are not those of the signature.
+    // std::invalid_argument if the daughter types are not those of the
+    // signature.
     std::vector<double> SecondaryMasses(std::vector<siren::dataclasses::ParticleType> const &) const override;
     std::vector<double> SecondaryHelicities(siren::dataclasses::InteractionRecord const &) const override;
 
@@ -78,7 +80,8 @@ public:
     siren::dataclasses::PhaseSpaceMeasure MeasureForSignature(
         siren::dataclasses::InteractionSignature const &) const override;
 
-    // Decay has save and load, so a serialize function here would be ambiguous for cereal.
+    // Decay has save and load, so a serialize function here would be
+    // ambiguous for cereal.
     template<class Archive> void save(Archive & ar, std::uint32_t version) const {
         if (version != 0) throw std::runtime_error("IsotropicTwoBodyDecay only supports archive version 0");
         ar(cereal::make_nvp("Signature", signature_),

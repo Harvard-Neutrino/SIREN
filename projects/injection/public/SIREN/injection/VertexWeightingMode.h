@@ -16,7 +16,7 @@ namespace injection {
 // Weighter computes. The choice follows from what the source of the particle
 // describes; see the three presets.
 //  - interaction probability: 1 - exp(-tau) between the injection bounds;
-//  - position probability: density of the vertex position along that path [1/m];
+//  - position probability: density of the vertex position on that path [1/m];
 //  - survival from creation: exp(-tau) from primary_initial_position to the
 //    first injection bound.
 // A factor that is not computed contributes 1 to the weight.

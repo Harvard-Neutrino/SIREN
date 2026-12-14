@@ -47,7 +47,8 @@ PhaseSpaceConvention ModelConvention(
 // With Gamma_b the width of the modeled signature b, m the mass of the parent
 // and p its momentum, the fraction is
 //     decays only:      sum_b Gamma_b / Gamma_parent
-//     with scattering:  total / (total + (Gamma_parent - sum_b Gamma_b) m / (p hbar c)).
+//     with scattering:
+//         total / (total + (Gamma_parent - sum_b Gamma_b) m / (p hbar c)).
 // The two agree without scattering, where total = sum_b Gamma_b m / (p hbar c).
 double ModeledFraction(
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,

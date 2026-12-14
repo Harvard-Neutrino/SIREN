@@ -20,11 +20,11 @@ void register_IsotropicTwoBodyDecay(pybind11::module_ & m) {
         "signature. parent_width [GeV] is the inclusive width of the parent; if "
         "None, the lifetime is the sum of the widths of the models in the "
         "collection. masses [GeV] default to the particle table, helicities to zero.")
-      .def(init<siren::dataclasses::InteractionSignature, double, std::optional<double>,
-                std::optional<std::vector<double>>, std::optional<std::vector<double>>>(),
-           arg("signature"), arg("partial_width"), arg("parent_width") = pybind11::none(),
-           arg("masses") = pybind11::none(), arg("helicities") = pybind11::none())
-      .def(pybind11::pickle(
-          &(siren::serialization::pickle_save<IsotropicTwoBodyDecay>),
-          &(siren::serialization::pickle_load<IsotropicTwoBodyDecay>)));
+        .def(init<siren::dataclasses::InteractionSignature, double, std::optional<double>,
+                  std::optional<std::vector<double>>, std::optional<std::vector<double>>>(),
+             arg("signature"), arg("partial_width"), arg("parent_width") = pybind11::none(),
+             arg("masses") = pybind11::none(), arg("helicities") = pybind11::none())
+        .def(pybind11::pickle(
+            &(siren::serialization::pickle_save<IsotropicTwoBodyDecay>),
+            &(siren::serialization::pickle_load<IsotropicTwoBodyDecay>)));
 }

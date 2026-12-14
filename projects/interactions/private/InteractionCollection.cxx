@@ -27,8 +27,9 @@ namespace {
 // one must not exceed the other. It allows for rounding in a sum of widths.
 constexpr double width_tolerance = 1e-12;
 
-// Throws a ConfigurationError whose text is the parts in order, doubles with
-// 17 digits. The text is built here, so a check that passes builds none.
+// Throws a ConfigurationError. Its text is the parts in order, followed by
+// the documentation tag. Doubles are written with 17 significant digits.
+// The text is built only when a check fails.
 template<typename... Parts>
 [[noreturn]] void ThrowConfigurationError(Parts const &... parts) {
     std::ostringstream text;
@@ -165,28 +166,28 @@ void InteractionCollection::CheckDecayWidths(dataclasses::InteractionRecord cons
 }
 
 double InteractionCollection::TotalDecayWidthAllFinalStates(dataclasses::InteractionRecord const & record) const {
-  double width = parent_decay_width;
-  if(width > 0) return width;
-  if(!HasDecays()) return width;
-  for(auto dec : decays) {
-    width += dec->TotalDecayWidthAllFinalStates(record);
-  }
-  return width;
+    double width = parent_decay_width;
+    if(width > 0) return width;
+    if(!HasDecays()) return width;
+    for(auto dec : decays) {
+        width += dec->TotalDecayWidthAllFinalStates(record);
+    }
+    return width;
 }
 
 double InteractionCollection::TotalDecayLengthAllFinalStates(dataclasses::InteractionRecord const & record) const {
-  if (parent_decay_width > 0) {
-    if (!(record.primary_mass > 0))
-        ThrowConfigurationError("A decaying parent needs a positive mass, not ", record.primary_mass, " GeV");
-    return DecayLength(parent_decay_width, record);
-  }
-  double inv_length = 0;
-  if(!HasDecays()) return std::numeric_limits<double>::infinity();
-  for(auto dec : decays) {
-    inv_length += 1./dec->TotalDecayLengthAllFinalStates(record);
-  }
-  if(inv_length == 0) return std::numeric_limits<double>::infinity();
-  return 1./inv_length;
+    if (parent_decay_width > 0) {
+        if (!(record.primary_mass > 0))
+            ThrowConfigurationError("A decaying parent needs a positive mass, not ", record.primary_mass, " GeV");
+        return DecayLength(parent_decay_width, record);
+    }
+    double inv_length = 0;
+    if(!HasDecays()) return std::numeric_limits<double>::infinity();
+    for(auto dec : decays) {
+        inv_length += 1./dec->TotalDecayLengthAllFinalStates(record);
+    }
+    if(inv_length == 0) return std::numeric_limits<double>::infinity();
+    return 1./inv_length;
 }
 
 bool InteractionCollection::MatchesPrimary(dataclasses::InteractionRecord const & record) const {

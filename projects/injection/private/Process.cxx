@@ -180,8 +180,8 @@ void InjectionProcess::CheckSignatureList(
     if (!interactions) return;
 
     // Compare the list with the signatures that the models of this process
-    // have for its primary. in_a_model[i] is set if a model has signatures[i];
-    // a_model_has_others is set if a model has a signature that is not listed.
+    // have for its primary. in_a_model[i] is true if a model has signatures[i].
+    // a_model_has_others is true if a model has a signature that is not listed.
     std::vector<bool> in_a_model(signatures.size(), false);
     bool a_model_has_others = false;
     auto compare = [&](std::vector<siren::dataclasses::InteractionSignature> const & model_signatures) {
@@ -214,6 +214,8 @@ void InjectionProcess::CheckSignatureList(
             text << "The list of " << kind << " signatures names " << signatures[i] << " twice" << docs;
         throw ConfigurationError(text.str());
     }
+    // Only a skipped list can leave nothing to generate. A generated list that
+    // passed the checks above names at least one signature of a model.
     if (kind == "skipped" && !a_model_has_others)
         throw ConfigurationError(std::string("The skipped signatures leave nothing to generate") + docs);
 }
