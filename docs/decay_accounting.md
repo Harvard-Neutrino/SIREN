@@ -12,7 +12,7 @@ created far upstream is weighted for its survival. In this page a *signature*
 is one decay mode or one scattering process: a parent, a target (or "decay"),
 and a list of daughters. The widths and the particle masses always come from
 the interaction models. SIREN does not supply a missing decay mode or its
-rate.
+width.
 
 The page builds on [Event weights](weighting.md) and
 [Final-state proposals](final_state_proposals.md).
@@ -25,12 +25,12 @@ A decay model gives two kinds of width, both in GeV.
 - Optionally the **parent width**: the inclusive width of the parent,
   including decays that no model in the simulation describes. A model returns
   it from `ParentDecayWidth(record)`. The default is zero, which means that
-  the model does not state it.
+  the model does not declare it.
 
 An `InteractionCollection` holds all models of one parent. It combines their
 widths by one of two rules.
 
-**No model states a parent width.** The width of the parent is the sum of the
+**No model declares a parent width.** The width of the parent is the sum of the
 partial widths of all models:
 
 ```
@@ -40,7 +40,7 @@ Gamma_parent = sum of Gamma_b over all modeled signatures b
 This is the rule of earlier versions of SIREN. It is correct only if the
 models together describe every decay of the parent.
 
-**At least one model states a parent width.** That value is the width of the
+**At least one model declares a parent width.** That value is the width of the
 parent. It sets the decay length:
 
 ```
@@ -50,7 +50,7 @@ L = (p / m) * hbar c / Gamma_parent
 with `p` and `m` the momentum and mass of the parent. Two conditions apply,
 and SIREN raises an error if either fails:
 
-- all models that state a parent width state the same value;
+- all models that declare a parent width declare the same value;
 - the sum of the partial widths does not exceed the parent width.
 
 The physical weight of an event then contains the branching fraction of its
@@ -73,7 +73,7 @@ For a parent at rest, and for a parent with a declared parent width, SIREN
 checks every width at each vertex. A width that is negative or not finite then
 raises an error. This holds also for a signature that is not generated.
 
-## A decay model from two numbers
+## A two-body decay with given widths
 
 `IsotropicTwoBodyDecay` is a decay model for one two-body signature whose
 widths are known numbers, for example from a measured lifetime and branching
@@ -89,7 +89,7 @@ model = siren.interactions.IsotropicTwoBodyDecay(
 |---|---|---|
 | `signature` | the parent and its two daughters | required |
 | `partial_width` | width of this signature, in GeV | required |
-| `parent_width` | inclusive width of the parent, in GeV | the model states no parent width |
+| `parent_width` | inclusive width of the parent, in GeV | the model declares no parent width |
 | `masses` | masses of the two daughters, in GeV | the masses of the particle table |
 | `helicities` | helicities of the two daughters | zero |
 
@@ -143,6 +143,10 @@ The functions `SignatureProbability` and `SignatureAndFinalStateProbability`
 give physical probabilities. They do not use the two lists.
 
 ## Example
+
+In this unit the settings are made on the process objects. Only the classes
+`_Injector` and `_Weighter` accept these objects. The keywords of
+`siren.Injector` follow in the next unit.
 
 A parent has a width of 1e-16 GeV. One decay with 20% of the width is
 generated. A second decay with 30% is modeled but not generated. The
@@ -198,8 +202,9 @@ assert math.isclose(sum(weighter.EventWeight(event) for event in events), 0.2,
 ## Survival from the creation point
 
 A long-lived parent can be created far upstream of the region in which
-vertices are generated. Two weighting modes treat the path before that region
-differently.
+vertices are generated. The code and its error messages call the ends of this
+region the injection bounds. Two weighting modes treat the path before the
+region differently.
 
 - `VertexWeightingMode.Propagated()` gives the probability that the parent
   interacts at the vertex, given that it has reached the entry of the region.
@@ -217,7 +222,7 @@ B * exp(-d / L) * (1 - exp(-l / L))
 The factor `exp(-d / L)` is the one that `PropagatedFromCreation()` adds. If
 the parent can scatter, the material upstream also reduces the survival. A
 parent created inside the region has a survival of one. The weight breakdown
-of the weighter reports the factor as `survival`.
+of the weighter reports the factor as `survival_from_creation`.
 
 Three rules of use:
 
@@ -226,8 +231,9 @@ Three rules of use:
   the weight.
 - Do not multiply the weight by a survival factor a second time in later
   analysis code, for example by the values of `survival_probabilities`.
-- The mode needs a region with an entry point, and both the interaction and
-  the position factor of the vertex. SIREN rejects other combinations.
+- The mode needs both the interaction and the position factor of the vertex.
+  SIREN rejects a mode that asks for the survival without both. A record
+  without injection bounds gets a survival of one, without an error.
 
 ### The creation point must be recorded
 
@@ -251,11 +257,10 @@ the user must choose a distribution that keeps the creation point.
 
 SIREN raises an error if the interaction depth from the creation point is
 negative or not a number, if `exp(-d / L)` is below the smallest normal
-double-precision number, or if the inverse of a weight overflows. A survival
-of `exp(-700)` can be represented with an ordinary branching fraction, but
-not together with a very rare one. A product of several small factors can
-still become exactly zero without an error. Such an event is reported with a
-physical probability of zero.
+double-precision number, or if the inverse of a weight overflows. The product
+of all factors of a weight must stay above about 2e-308. A product of several
+small factors can still become exactly zero without an error. Such an event
+is reported with a physical probability of zero.
 
 ## Saving and loading
 

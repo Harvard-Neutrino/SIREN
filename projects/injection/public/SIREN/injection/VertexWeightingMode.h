@@ -13,16 +13,17 @@ namespace siren {
 namespace injection {
 
 // Which transport factors of the physical vertex density the Weighter
-// computes: the probability to interact between the injection bounds,
-// 1 - exp(-tau), and the density of the vertex position along the path [1/m].
+// computes. The mode states what the source of the primary describes.
+//  - interaction probability: 1 - exp(-tau) between the injection bounds;
+//  - position probability: density of the vertex position along that path [1/m];
+//  - survival from creation: exp(-tau) from primary_initial_position to the
+//    first injection bound.
+// A factor that is not computed contributes 1 to the weight.
 // P(signature) p(final state | signature) is computed in every mode.
 struct VertexWeightingMode {
 
-    // A factor that is not computed contributes 1 to the weight.
     bool compute_interaction_probability = true;
     bool compute_position_probability = true;
-
-    // Physical survival from primary_initial_position to the bounds entry.
     bool survival_from_creation = false;
 
     bool operator==(VertexWeightingMode const & o) const {
@@ -34,19 +35,21 @@ struct VertexWeightingMode {
         return !(*this == o);
     }
 
-    // The particle travels through the detector: both factors are computed.
+    // The source gives particles that arrive at the first injection bound.
     // The default.
     static VertexWeightingMode Propagated() {
         return {true, true, false};
     }
 
-    // Include survival before entering the injection bounds.
+    // The source gives particles as they are produced, at
+    // primary_initial_position; for a parent created upstream, with a
+    // position distribution that keeps the creation point.
     static VertexWeightingMode PropagatedFromCreation() {
         return {true, true, true};
     }
 
-    // The vertex position is given, e.g. a meson decay point read from a file:
-    // no interaction or position probability.
+    // The vertex position is given, for example a meson decay point read from
+    // a file, and does not result from transport in SIREN.
     static VertexWeightingMode Fixed() {
         return {false, false, false};
     }

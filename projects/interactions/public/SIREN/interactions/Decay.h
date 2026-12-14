@@ -36,10 +36,9 @@ public:
     virtual ~Decay() {};
     bool operator==(Decay const & other) const;
     virtual bool equal(Decay const & other) const = 0;
-    // Optional inclusive width of the parent. Zero: not declared, and the
-    // lifetime is the sum of the models' widths. Positive declarations in one
-    // collection must agree. The modeled widths remain additive through
-    // TotalDecayWidthAllFinalStates.
+    // Inclusive width of the parent [GeV], including decays that no model
+    // describes. Zero: not declared; the lifetime is then the sum of the
+    // models' widths. All models of one collection that declare it must agree.
     virtual double ParentDecayWidth(dataclasses::InteractionRecord const &) const { return 0; }
     virtual double TotalDecayWidthAllFinalStates(dataclasses::InteractionRecord const &) const = 0;
     virtual double TotalDecayWidth(siren::dataclasses::ParticleType primary) const = 0;
