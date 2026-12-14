@@ -58,7 +58,7 @@ del Weighter
 dataclasses.Particle.ParticleType = dataclasses.ParticleType
 
 # SIREN's DarkNews processes follow the decay-rate conventions of DarkNews 1.1.0.
-DARKNEWS_REQUIRED = (1, 1, 0)
+DARKNEWS_REQUIRED = "1.1.0"
 
 
 def darknews_version():
@@ -67,17 +67,26 @@ def darknews_version():
     SIREN's DarkNews processes are then not available."""
     try:
         import DarkNews
-        version = _util.normalize_version(DarkNews.__version__)
-        release = _util.decompose_version(DarkNews.__version__)["release"]
-        if tuple(int(x) for x in release.strip(". ").split(".")) < DARKNEWS_REQUIRED:
-            print("WARNING: SIREN's DarkNews processes need DarkNews %s or newer; DarkNews %s is installed"
-                  % (".".join(map(str, DARKNEWS_REQUIRED)), version))
-            return None
+    except ImportError:
+        print("WARNING: DarkNews is not installed; SIREN's DarkNews processes are not available")
+        return None
+    try:
+        too_old = _util.tokenize_version(DarkNews.__version__) < _util.tokenize_version(DARKNEWS_REQUIRED)
+    except (KeyError, ValueError, TypeError):
+        print("WARNING: cannot read the DarkNews version %r; SIREN's DarkNews processes are not available"
+              % DarkNews.__version__)
+        return None
+    if too_old:
+        print("WARNING: SIREN's DarkNews processes need DarkNews %s or newer; DarkNews %s is installed"
+              % (DARKNEWS_REQUIRED, DarkNews.__version__))
+        return None
+    try:
         from DarkNews import phase_space  # noqa: F401
         from DarkNews.nuclear_tools import NuclearTarget  # noqa: F401
         from DarkNews.integrands import get_decay_momenta_from_vegas_samples  # noqa: F401
-        return version
-    except Exception:
-        print("WARNING: DarkNews is not available (not installed, or installed version lacks required APIs)")
+    except ImportError as exc:
+        print("WARNING: DarkNews %s lacks an interface SIREN uses (%s); SIREN's DarkNews processes are "
+              "not available" % (DarkNews.__version__, exc))
         return None
+    return _util.normalize_version(DarkNews.__version__)
 utilities.darknews_version = darknews_version

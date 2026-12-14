@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-pytest.importorskip("siren")
-pytest.importorskip("DarkNews", minversion="1.1.0")
+siren = pytest.importorskip("siren")
+pytest.importorskip("DarkNews", minversion=siren.DARKNEWS_REQUIRED)
 
 from siren import _util
 

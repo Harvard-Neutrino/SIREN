@@ -12,7 +12,7 @@ import tempfile
 import pytest
 
 siren = pytest.importorskip("siren")
-pytest.importorskip("DarkNews", minversion="1.1.0")
+pytest.importorskip("DarkNews", minversion=siren.DARKNEWS_REQUIRED)
 
 
 def _load_darknews_resources(model_kwargs, primary_type, experiment="CCM"):
