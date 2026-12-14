@@ -617,7 +617,7 @@ class PyDarkNewsDecay(DarkNewsDecay):
     # fixed by t and u. sin(phi34) has the sign of n.(p_l+ x p_nu), n the direction
     # of flight; a boost along n keeps this product, so the lab momenta give it.
     # The sign matters for a polarized parent when the couplings have a relative
-    # phase or the h' couples to leptons as a pseudoscalar.
+    # phase (a T-odd term).
     # DarkNews's differential_width computes the same variables; here rounding at
     # the edge of phase space is handled (onto_range).
     # Zero outside phase space; leptons in DarkNews's roles (_leptons_exchanged).
