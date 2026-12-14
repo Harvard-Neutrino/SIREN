@@ -15,7 +15,7 @@ python -m pip install "siren[DarkNews]"
 
 This installs DarkNews 1.1.0 or newer, which needs Python 3.11 or newer. On older Python, pip stops with "No matching distribution found".
 
-SIREN does not use an older DarkNews. Loading the processes then raises `ImportError: SIREN's DarkNews processes need DarkNews 1.1.0 or newer`.
+SIREN does not use an older DarkNews. Loading the processes then raises `ImportError: SIREN's DarkNews processes need DarkNews 1.1.0 or newer`, followed by the installed version. Without DarkNews it raises `ImportError: SIREN's DarkNews processes need DarkNews, which is not installed`.
 
 ## Loading a model
 

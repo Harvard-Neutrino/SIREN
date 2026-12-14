@@ -5,8 +5,12 @@ import collections
 import pickle
 
 if siren.utilities.darknews_version() is None:
-    raise ImportError("SIREN's DarkNews processes need DarkNews %s or newer"
-                      % ".".join(map(str, siren.DARKNEWS_REQUIRED)))
+    try:
+        import DarkNews
+    except ImportError:
+        raise ImportError("SIREN's DarkNews processes need DarkNews, which is not installed") from None
+    raise ImportError("SIREN's DarkNews processes need DarkNews %s or newer; DarkNews %s is installed"
+                      % (siren.DARKNEWS_REQUIRED, DarkNews.__version__))
 
 base_path = os.path.dirname(os.path.abspath(__file__))
 logger_file = os.path.join(base_path, "logger.py")
