@@ -62,6 +62,44 @@ void Weighter::Initialize() {
     int i = 0;
     primary_process_weighters.reserve(injectors.size());
     secondary_process_weighter_maps.reserve(injectors.size());
+
+    // One Weighter uses one mode for all pooled injectors. They must state
+    // the same mode for the primary and for each secondary type.
+    std::map<siren::dataclasses::ParticleType, VertexWeightingMode> secondary_modes;
+    for(auto const & injector : injectors) {
+        if(injector->GetPrimaryProcess()->GetWeightingMode()
+           != injectors.front()->GetPrimaryProcess()->GetWeightingMode())
+            throw siren::utilities::ConfigurationError(
+                "Weighter::Initialize: injectors pooled in one Weighter state different weighting"
+                " modes for the primary; they must state the same mode"
+                " [siren-docs: errors#configuration]");
+        for(auto const & [type, process] : injector->GetSecondaryProcessMap()) {
+            auto const mode = process->GetWeightingMode();
+            // A secondary is created at the previous vertex. Its weight must include
+            // the survival probability from that point, and Propagated() omits it.
+            if((mode.compute_interaction_probability || mode.compute_position_probability)
+               && !mode.survival_from_creation) {
+                std::ostringstream oss;
+                oss << "Weighter::Initialize: the secondary injection process for " << type
+                    << " omits the survival probability from its creation point, as"
+                    << " Propagated() does. A secondary is created at the previous vertex,"
+                    << " so its weight must include that survival probability. Use"
+                    << " VertexWeightingMode.PropagatedFromCreation() (the default) or"
+                    << " VertexWeightingMode.Fixed()"
+                    << " [siren-docs: errors#configuration]";
+                throw siren::utilities::ConfigurationError(oss.str());
+            }
+            auto const [known, inserted] = secondary_modes.emplace(type, mode);
+            if(!inserted && known->second != mode) {
+                std::ostringstream oss;
+                oss << "Weighter::Initialize: injectors pooled in one Weighter state different"
+                    << " weighting modes for " << type << "; they must state the same mode"
+                    << " [siren-docs: errors#configuration]";
+                throw siren::utilities::ConfigurationError(oss.str());
+            }
+        }
+    }
+
     for(auto const & injector : injectors) {
         if(!primary_physical_process->MatchesHead(injector->GetPrimaryProcess())) {
             std::ostringstream oss;
@@ -73,7 +111,7 @@ void Weighter::Initialize() {
                 << " [siren-docs: errors#configuration]";
             throw siren::utilities::ConfigurationError(oss.str());
         }
-        auto const & mode = primary_physical_process->GetWeightingMode();
+        auto const mode = injector->GetPrimaryProcess()->GetWeightingMode();
         if(mode.compute_interaction_probability || mode.compute_position_probability) {
             auto vertex = injector->FindPrimaryVertexDistribution(injector->GetPrimaryProcess());
             if(std::dynamic_pointer_cast<distributions::PrimaryExternalDistribution>(vertex))
@@ -257,7 +295,14 @@ EventWeightBreakdown Weighter::PoolEventWeight(
     // First injector that could produce the tree but has made no attempt.
     std::string idle_injector;
     for(unsigned int idx = 0; idx < injectors.size() && !tree.tree.empty(); ++idx) {
-        std::string const injector_name = "injector " + std::to_string(idx);
+        // Texts for a rejection reason. They are built only when a check fails.
+        auto injector_name = [idx]() { return "injector " + std::to_string(idx); };
+        auto where = [&](VertexWeightFactors const & factors) {
+            std::ostringstream text;
+            text << injector_name() << " at depth " << factors.depth
+                 << " (pdg " << factors.vertex_pdg << ")";
+            return text.str();
+        };
         double const attempts = injectors[idx]->InjectionAttempts();
         double generation = 1.0;  // product of the generation densities
         double physical = 1.0;
@@ -271,14 +316,11 @@ EventWeightBreakdown Weighter::PoolEventWeight(
             factors.generation = ComputeGenerationProbability(idx, datum);
             if(!datum->is_root())
                 factors.depth = static_cast<int>(datum->depth(tree));
-            std::ostringstream where;
-            where << injector_name << " at depth " << factors.depth
-                  << " (pdg " << factors.vertex_pdg << ")";
             if(!std::isfinite(factors.generation) || factors.generation < 0.0) {
                 std::string flag = std::isfinite(factors.generation)
                     ? "generation density negative" : "generation density non-finite";
                 factors.flags.push_back(flag);
-                reject(flag + " for " + where.str() + ": " + std::to_string(factors.generation));
+                reject(flag + " for " + where(factors) + ": " + std::to_string(factors.generation));
                 invalid_generation_density = true;
             } else if(factors.generation == 0.0) {
                 factors.flags.push_back("generation density zero");
@@ -290,13 +332,13 @@ EventWeightBreakdown Weighter::PoolEventWeight(
         if(!std::isfinite(generation)
            || (generation == 0.0 && !zero_generation_density)) {
             breakdown.vertices.back().flags.push_back("unusable event probabilities");
-            reject("unusable generation probability for " + injector_name
+            reject("unusable generation probability for " + injector_name()
                    + ": " + std::to_string(generation));
             invalid_generation_density = true;
         }
         if(attempts == 0 && generation > 0.0 && !invalid_generation_density) {
             if(idle_injector.empty())
-                idle_injector = injector_name;
+                idle_injector = injector_name();
             breakdown.vertices.back().flags.push_back("injector has made no attempts");
         }
         if(generation == 0.0 || invalid_generation_density || attempts == 0) {
@@ -321,26 +363,26 @@ EventWeightBreakdown Weighter::PoolEventWeight(
             factors = ComputeVertexFactors(idx, datum, with_diagnostics);
             factors.generation = density;
             factors.depth = depth;
-            std::ostringstream where;
-            where << injector_name << " at depth " << factors.depth
-                  << " (pdg " << factors.vertex_pdg << ")";
             double const vertex_physical = *factors.physical;
             if(!std::isfinite(vertex_physical) || vertex_physical < 0.0) {
                 std::string flag = std::isfinite(vertex_physical)
                     ? "physical density negative" : "physical density non-finite";
                 factors.flags.push_back(flag);
-                reject(flag + " for " + where.str() + ": " + std::to_string(vertex_physical));
+                reject(flag + " for " + where(factors) + ": " + std::to_string(vertex_physical));
             } else if(vertex_physical == 0.0) {
                 factors.flags.push_back("outside physical support (weight 0)");
             }
             physical *= vertex_physical;
         }
-        std::ostringstream values;
-        values << ": generation_probability=" << generation
-               << ", physical_probability=" << physical;
+        auto values = [&]() {
+            std::ostringstream text;
+            text << ": generation_probability=" << generation
+                 << ", physical_probability=" << physical;
+            return text.str();
+        };
         if(!std::isfinite(physical)) {
             breakdown.vertices.back().flags.push_back("unusable event probabilities");
-            reject("unusable probabilities for " + injector_name + values.str());
+            reject("unusable probabilities for " + injector_name() + values());
             continue;
         }
         if(physical == 0.0) {
@@ -350,7 +392,7 @@ EventWeightBreakdown Weighter::PoolEventWeight(
         inv_weight += attempts * generation / physical;
         if(!std::isfinite(inv_weight)) {
             breakdown.vertices.back().flags.push_back("inverse weight overflow");
-            reject("inverse weight overflow at " + injector_name + values.str());
+            reject("inverse weight overflow at " + injector_name() + values());
         }
     }
     if(!tree.tree.empty() && !any_generating) {
@@ -520,15 +562,13 @@ std::vector<double> Weighter::GetSurvivalProbabilities(siren::dataclasses::Inter
     for(auto const & datum : tree.tree) {
         std::tuple<siren::math::Vector3D, siren::math::Vector3D> bounds;
         if(datum->is_root()) {
-            std::get<0>(bounds) = datum->record.primary_initial_position;
-            std::get<1>(bounds) = std::get<0>(injectors[i_inj]->PrimaryInjectionBounds(datum->record));
-            survival_probs.push_back(primary_process_weighters[i_inj]->SurvivalProbability(bounds, datum->record));
+            bounds = injectors[i_inj]->PrimaryInjectionBounds(datum->record);
+            survival_probs.push_back(primary_process_weighters[i_inj]->SurvivalFromCreation(bounds, datum->record));
         }
         else {
             try {
-                std::get<0>(bounds) = datum->record.primary_initial_position;
-                std::get<1>(bounds) = std::get<0>(injectors[i_inj]->SecondaryInjectionBounds(datum->record));
-                survival_probs.push_back(secondary_process_weighter_maps[i_inj].at(datum->record.signature.primary_type)->SurvivalProbability(bounds, datum->record));
+                bounds = injectors[i_inj]->SecondaryInjectionBounds(datum->record);
+                survival_probs.push_back(secondary_process_weighter_maps[i_inj].at(datum->record.signature.primary_type)->SurvivalFromCreation(bounds, datum->record));
             } catch(const std::out_of_range& oor) {
                 std::ostringstream oss;
                 oss << "Weighter::GetSurvivalProbabilities: no secondary process weighter for secondary type "

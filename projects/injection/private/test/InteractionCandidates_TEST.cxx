@@ -133,7 +133,7 @@ public:
 
     std::shared_ptr<siren::interactions::Interaction> SelectCandidate(
         InteractionRecord &,
-        std::shared_ptr<siren::interactions::InteractionCollection>)
+        siren::injection::InjectionProcess const &)
         const override
     {
         throw siren::utilities::InjectionFailure(
@@ -163,31 +163,33 @@ siren::dataclasses::InteractionSignature SharedCrossSectionSignature() {
 
 class TaggedDecay : public siren::interactions::Decay {
 public:
-    TaggedDecay(int tag, double rate, double density)
-        : tag_(tag), rate_(rate), density_(density) {}
+    // Total decay width. The decay length is (1 cm)/width, so the same number
+    // is the interaction density in 1/cm.
+    TaggedDecay(int tag, double width, double density)
+        : tag_(tag), width_(width), density_(density) {}
 
     bool equal(siren::interactions::Decay const & other) const override {
         auto const * tagged = dynamic_cast<TaggedDecay const *>(&other);
-        return tagged && tagged->tag_ == tag_ && tagged->rate_ == rate_
+        return tagged && tagged->tag_ == tag_ && tagged->width_ == width_
             && tagged->density_ == density_;
     }
     double TotalDecayWidthAllFinalStates(InteractionRecord const &) const override {
-        return rate_;
+        return width_;
     }
     double TotalDecayWidth(siren::dataclasses::ParticleType) const override {
-        return rate_;
+        return width_;
     }
     double TotalDecayWidth(InteractionRecord const &) const override {
-        return rate_;
+        return width_;
     }
     double TotalDecayLengthAllFinalStates(InteractionRecord const &) const override {
-        return siren::utilities::Constants::cm / rate_;
+        return siren::utilities::Constants::cm / width_;
     }
     double TotalDecayLength(InteractionRecord const &) const override {
-        return siren::utilities::Constants::cm / rate_;
+        return siren::utilities::Constants::cm / width_;
     }
     double DifferentialDecayWidth(InteractionRecord const &) const override {
-        return density_ * rate_;
+        return density_ * width_;
     }
     void SampleFinalState(
         siren::dataclasses::CrossSectionDistributionRecord & record,
@@ -249,25 +251,26 @@ public:
 
 private:
     int tag_;
-    double rate_;
+    double width_;
     double density_;
 };
 
 class TaggedCrossSection final : public siren::interactions::CrossSection {
 public:
-    TaggedCrossSection(int tag, double rate, double density)
-        : tag_(tag), rate_(rate), density_(density) {}
+    // Total cross section in cm^2.
+    TaggedCrossSection(int tag, double cross_section, double density)
+        : tag_(tag), cross_section_(cross_section), density_(density) {}
 
     bool equal(siren::interactions::CrossSection const & other) const override {
         auto const * tagged = dynamic_cast<TaggedCrossSection const *>(&other);
-        return tagged && tagged->tag_ == tag_ && tagged->rate_ == rate_
+        return tagged && tagged->tag_ == tag_ && tagged->cross_section_ == cross_section_
             && tagged->density_ == density_;
     }
     double TotalCrossSection(InteractionRecord const &) const override {
-        return rate_;
+        return cross_section_;
     }
     double DifferentialCrossSection(InteractionRecord const &) const override {
-        return density_ * rate_;
+        return density_ * cross_section_;
     }
     double InteractionThreshold(InteractionRecord const &) const override {
         return 0.0;
@@ -346,7 +349,7 @@ public:
 
 private:
     int tag_;
-    double rate_;
+    double cross_section_;
     double density_;
 };
 
@@ -383,7 +386,7 @@ std::shared_ptr<siren::injection::PrimaryInjectionProcess> SelectionProcess(
     return process;
 }
 
-TEST(ConcreteInteractionSelection, SameSignatureDecaysKeepRateProbability) {
+TEST(ConcreteInteractionSelection, SameSignatureDecaysAreChosenInProportionToWidth) {
     auto detector = SelectionDetector();
     for (bool reverse_order : {false, true}) {
         auto slow = std::make_shared<TaggedDecay>(1, 1.0, 2.0);
@@ -404,7 +407,7 @@ TEST(ConcreteInteractionSelection, SameSignatureDecaysKeepRateProbability) {
         int slow_count = 0;
         for (int i = 0; i < 400; ++i) {
             InteractionRecord record = SelectionRecord();
-            auto selected = injector.SelectCandidate(record, interactions);
+            auto selected = injector.SelectCandidate(record, *injector.GetPrimaryProcess());
             ASSERT_TRUE(selected);
             slow_count += selected.get() == slow.get();
         }
@@ -428,7 +431,7 @@ TEST(ConcreteInteractionSelection, PureDecaysNeedNoMaterialWorld) {
     for (double distance : {0.0, 1e6, 1e12, 1e18}) {
         auto record = SelectionRecord();
         record.interaction_vertex = {distance, distance, distance};
-        auto selected = injector.SelectCandidate(record, interactions);
+        auto selected = injector.SelectCandidate(record, *injector.GetPrimaryProcess());
         EXPECT_EQ(selected.get(), decay.get());
         EXPECT_EQ(record.signature, SharedDecaySignature());
     }
@@ -473,7 +476,7 @@ TEST(ConcreteInteractionSelection, OnlyCrossSectionsNavigateMaterial) {
             1, detector, SelectionProcess(interactions), random);
         auto record = SelectionRecord();
         geometry->intersection_calls = 0;
-        auto selected = injector.SelectCandidate(record, interactions);
+        auto selected = injector.SelectCandidate(record, *injector.GetPrimaryProcess());
         ASSERT_TRUE(selected);
         if (include_scattering) {
             EXPECT_GT(geometry->intersection_calls, 0);
@@ -484,7 +487,7 @@ TEST(ConcreteInteractionSelection, OnlyCrossSectionsNavigateMaterial) {
     }
 }
 
-TEST(ConcreteInteractionSelection, SameSignatureCrossSectionsKeepRateProbability) {
+TEST(ConcreteInteractionSelection, SameSignatureCrossSectionsAreChosenInProportionToCrossSection) {
     auto detector = SelectionDetector();
     for (bool reverse_order : {false, true}) {
         auto slow = std::make_shared<TaggedCrossSection>(1, 1.0, 2.0);
@@ -505,7 +508,7 @@ TEST(ConcreteInteractionSelection, SameSignatureCrossSectionsKeepRateProbability
         int slow_count = 0;
         for (int i = 0; i < 400; ++i) {
             InteractionRecord record = SelectionRecord();
-            auto selected = injector.SelectCandidate(record, interactions);
+            auto selected = injector.SelectCandidate(record, *injector.GetPrimaryProcess());
             ASSERT_TRUE(selected);
             slow_count += selected.get() == slow.get();
         }
@@ -514,8 +517,8 @@ TEST(ConcreteInteractionSelection, SameSignatureCrossSectionsKeepRateProbability
     }
 }
 
-TEST(ConcreteInteractionSelection, FailureReasonSeparatesMissingMaterialFromZeroRate) {
-    auto failure_reason = [&](double rate, double mass_density) {
+TEST(ConcreteInteractionSelection, FailureReasonSeparatesMissingMaterialFromZeroCrossSection) {
+    auto failure_reason = [&](double cross_section, double mass_density) {
         auto detector = std::make_shared<siren::detector::DetectorModel>();
         detector->ClearSectors();
         siren::detector::DetectorSector world;
@@ -529,13 +532,13 @@ TEST(ConcreteInteractionSelection, FailureReasonSeparatesMissingMaterialFromZero
             std::make_shared<siren::interactions::InteractionCollection>(
                 siren::dataclasses::ParticleType::NuMu,
                 std::vector<std::shared_ptr<siren::interactions::CrossSection>>{
-                    std::make_shared<TaggedCrossSection>(1, rate, 2.0)});
+                    std::make_shared<TaggedCrossSection>(1, cross_section, 2.0)});
         auto random = std::make_shared<siren::utilities::SIREN_random>(1);
         siren::injection::Injector injector(
             1, detector, SelectionProcess(interactions), random);
         InteractionRecord record = SelectionRecord();
         try {
-            injector.SelectCandidate(record, interactions);
+            injector.SelectCandidate(record, *injector.GetPrimaryProcess());
         } catch (siren::utilities::InjectionFailure const & e) {
             return e.reason();
         }
@@ -700,7 +703,7 @@ TEST(ConcreteInteractionSelection, PhysicalFactorIsDensityWeightedMeanInBothMode
         record.signature = SharedDecaySignature();
 
         for (bool fixed : {false, true}) {
-            siren::injection::PhysicalProcess process(
+            siren::injection::PrimaryInjectionProcess process(
                 siren::dataclasses::ParticleType::NuMu, interactions);
             process.SetWeightingMode(
                 fixed ? siren::injection::VertexWeightingMode::Fixed()
@@ -768,7 +771,7 @@ TEST(ConcreteInteractionSelection, FinalStateFactorsAreZeroWithoutAnyCandidate) 
                 detector, process, record, proposal->Convention()),
             0.0) << (fixed ? "fixed" : "propagated");
 
-        siren::injection::PhysicalProcess physical(
+        siren::injection::PrimaryInjectionProcess physical(
             siren::dataclasses::ParticleType::NuMu, interactions);
         physical.SetWeightingMode(
             fixed ? siren::injection::VertexWeightingMode::Fixed()
@@ -825,7 +828,7 @@ TEST(CoreAtRest, WidthRatiosRemainFiniteForTinyWidths) {
     record.primary_momentum = {2.0, 0.0, 0.0, 0.0};
     int slow_count = 0;
     for (int i = 0; i < 400; ++i)
-        slow_count += injector.SelectCandidate(record, interactions).get() == slow.get();
+        slow_count += injector.SelectCandidate(record, *injector.GetPrimaryProcess()).get() == slow.get();
     EXPECT_GT(slow_count, 60);
     EXPECT_LT(slow_count, 140);
     EXPECT_DOUBLE_EQ(siren::injection::SignatureAndFinalStateProbability(detector, interactions, record), 5.0);
@@ -851,11 +854,11 @@ TEST(CoreAtRest, FixedWeightExplanationSkipsTransportQueries) {
         ParticleType::NuMu,
         std::vector<std::shared_ptr<siren::interactions::Decay>>{decay});
     auto process = SelectionProcess(interactions);
+    process->SetWeightingMode(VertexWeightingMode::Fixed());
     auto injector = std::make_shared<OneAttemptInjector>(
         1, detector, process, std::make_shared<siren::utilities::SIREN_random>(71));
     auto physical = std::make_shared<siren::injection::PhysicalProcess>(
         ParticleType::NuMu, interactions);
-    physical->SetWeightingMode(VertexWeightingMode::Fixed());
     siren::injection::Weighter weighter({injector}, detector, physical);
 
     auto record = SelectionRecord();
@@ -930,9 +933,9 @@ TEST(ConcreteInteractionSelection, SecondaryExplanationUsesOnlyEnabledTransport)
     auto primary_interactions = std::make_shared<InteractionCollection>(
         ParticleType::NuMu, std::vector<std::shared_ptr<Decay>>{primary_decay});
     auto primary = SelectionProcess(primary_interactions);
+    primary->SetWeightingMode(VertexWeightingMode::Fixed());
     auto primary_physical = std::make_shared<PhysicalProcess>(
         ParticleType::NuMu, primary_interactions);
-    primary_physical->SetWeightingMode(VertexWeightingMode::Fixed());
 
     auto secondary_decay = std::make_shared<SecondaryDecay>(2, 1.0, 3.0);
     auto secondary_interactions = std::make_shared<InteractionCollection>(
@@ -961,8 +964,8 @@ TEST(ConcreteInteractionSelection, SecondaryExplanationUsesOnlyEnabledTransport)
         SCOPED_TRACE(propagated);
         auto secondary_physical = std::make_shared<PhysicalProcess>(
             ParticleType::NuE, secondary_interactions);
-        secondary_physical->SetWeightingMode(propagated
-            ? VertexWeightingMode::Propagated() : VertexWeightingMode::Fixed());
+        secondary->SetWeightingMode(propagated
+            ? VertexWeightingMode::PropagatedFromCreation() : VertexWeightingMode::Fixed());
         siren::injection::Weighter weighter(
             {injector}, detector, primary_physical, {secondary_physical});
 
@@ -1012,7 +1015,7 @@ TEST(CoreAtRest, MaterialSelectionFailsBeforeGeometryNavigation) {
         std::make_shared<siren::utilities::SIREN_random>(1));
     auto record = SelectionRecord();
     record.primary_momentum = {2.0, 0.0, 0.0, 0.0};
-    EXPECT_THROW(injector.SelectCandidate(record, interactions), siren::utilities::ConfigurationError);
+    EXPECT_THROW(injector.SelectCandidate(record, *injector.GetPrimaryProcess()), siren::utilities::ConfigurationError);
 }
 
 TEST(CoreProbability, RecordOverloadUsesConfiguredProposal) {
@@ -1035,6 +1038,46 @@ TEST(CoreProbability, RecordOverloadUsesConfiguredProposal) {
     injector.GenerateEvent();
     ASSERT_EQ(injector.InjectionAttempts(), 2u);
     EXPECT_DOUBLE_EQ(injector.GenerationProbability(record), 2 * 0.25);
+}
+
+TEST(GeneratedSignatures, RecordAndDatumGenerationDensitiesAgree) {
+    auto detector = SelectionDetector();
+    auto decay = std::make_shared<TaggedDecay>(1, 2.0, 5.0);
+    for (bool selected : {false, true}) {
+        for (bool biased : {false, true}) {
+            auto interactions = std::make_shared<siren::interactions::InteractionCollection>(
+                siren::dataclasses::ParticleType::NuMu,
+                std::vector<std::shared_ptr<siren::interactions::Decay>>{decay});
+            auto process = SelectionProcess(interactions);
+            if (selected) {
+                process->SetGeneratedSignatures(
+                    std::vector<siren::dataclasses::InteractionSignature>{SharedDecaySignature()});
+            }
+            if (biased) {
+                auto ps = std::make_shared<MixtureProposal>(
+                    std::vector<std::shared_ptr<FinalStateProposal>>{
+                        std::make_shared<ConstantProposal>(3.0)});
+                process->SetFinalStateProposal(SharedDecaySignature(), ps);
+            }
+            siren::injection::Injector injector(7, detector, process,
+                std::make_shared<siren::utilities::SIREN_random>(71));
+            // Without an explicit process, the generation density is multiplied
+            // by the number of attempts.
+            for (int i = 0; i < 7; ++i) injector.GenerateEvent();
+            ASSERT_EQ(injector.InjectionAttempts(), 7u);
+            auto record = SelectionRecord();
+            record.signature = SharedDecaySignature();
+            auto datum = std::make_shared<siren::dataclasses::InteractionTreeDatum>(record);
+            for (bool explicit_process : {false, true}) {
+                auto requested = explicit_process ? process : nullptr;
+                // 5.0 is the density of the decay model, 3.0 that of the proposal, and 7.0
+                // the attempts. Generating the only signature must not change the density.
+                double expected = (biased ? 3.0 : 5.0) * (explicit_process ? 1.0 : 7.0);
+                EXPECT_DOUBLE_EQ(injector.GenerationProbability(record, requested), expected);
+                EXPECT_DOUBLE_EQ(injector.GenerationProbability(datum, requested), expected);
+            }
+        }
+    }
 }
 
 } // namespace

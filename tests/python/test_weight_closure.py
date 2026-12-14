@@ -219,21 +219,31 @@ def test_double_scatter_with_failed_attempts(double_scatter):
 
     # A ray at angle theta to the axis crosses the fiducial sphere along a
     # chord of length 2 sqrt(r^2 - d^2 sin^2 theta), or misses it. The second
-    # scatter keeps the neutrino direction. Its probability is that of an
-    # interaction on the chord; the weight does not include attenuation
-    # between the first vertex and the sphere.
+    # scatter keeps the neutrino direction.
+    # With the default weighting mode, the weight of the secondary includes
+    # the attenuation exp(-k2 (s_in - x)) from its creation point x to the
+    # sphere entry at s_in. Here k2 is the interaction density of the
+    # secondary in 1/m. The first vertex has the density k1 exp(-k1 x) on
+    # [0, L], with k1 = 1 / L. This density is not normalized on [0, L]: it
+    # includes the probability 1 - exp(-1) that the primary interacts.
+    # Integrated over x, the attenuation gives
+    # exp(-k2 s_in) k1 (1 - exp(-(k1 - k2) L)) / (k1 - k2), for k1 != k2.
+    k1 = 1.0 / FIRST_PATH                     # 1 / m
+    k2 = NUCLEON_DENSITY * second_sigma * 100.0  # 1 / m
+    first_vertex_factor = k1 * (1.0 - math.exp(-(k1 - k2) * FIRST_PATH)) / (k1 - k2)
     steps = 20000
     cos_min = math.sqrt(1.0 - (FIDUCIAL_RADIUS / FIDUCIAL_DISTANCE) ** 2)
-    second_probability = 0.0  # averaged over all directions
+    expected = 0.0  # averaged over all directions
     for i in range(steps):
         cos_theta = cos_min + (i + 0.5) * (1.0 - cos_min) / steps
-        chord = 2.0 * math.sqrt(
+        half_chord = math.sqrt(
             FIDUCIAL_RADIUS**2 - FIDUCIAL_DISTANCE**2 * (1.0 - cos_theta**2))  # m
-        depth = NUCLEON_DENSITY * second_sigma * chord * 100.0
-        second_probability += (1.0 - math.exp(-depth)) * (1.0 - cos_min) / steps / 2.0
-    first_probability = 1.0 - math.exp(-1.0)
+        entry = FIDUCIAL_DISTANCE * cos_theta - half_chord  # m
+        expected += (math.exp(-k2 * entry) * (1.0 - math.exp(-k2 * 2.0 * half_chord))
+                     * (1.0 - cos_min) / steps / 2.0)
+    expected *= first_vertex_factor
 
-    assert_sum_matches(weights, attempts, first_probability * second_probability)
+    assert_sum_matches(weights, attempts, expected)
 
 
 def test_empty_tree_has_no_weight(double_scatter):

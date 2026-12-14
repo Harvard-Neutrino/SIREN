@@ -46,7 +46,8 @@ PYBIND11_MODULE(injection,m) {
   using namespace siren::injection;
 
   m.def("SignatureAndFinalStateProbability", &SignatureAndFinalStateProbability,
-        arg("detector_model"), arg("interactions"), arg("record"));
+        arg("detector_model"), arg("interactions"), arg("record"),
+        "Physical probability of the signature and final state of the record. All signatures of the models are candidates.");
   m.def("CrossSectionProbability",
         [](std::shared_ptr<siren::detector::DetectorModel const> detector_model,
            std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
@@ -59,16 +60,21 @@ PYBIND11_MODULE(injection,m) {
         },
         arg("detector_model"), arg("interactions"), arg("record"));
   m.def("SignatureProbability", &SignatureProbability,
-        arg("detector_model"), arg("interactions"), arg("record"));
+        arg("detector_model"), arg("interactions"), arg("record"),
+        "Physical probability of the signature of the record. All signatures of the models are candidates.");
 
   using VWM = siren::injection::VertexWeightingMode;
 
+  // The fields are read-only in Python. process.weighting_mode returns a copy,
+  // so an assignment to a field would not reach the process.
   class_<VWM>(m, "VertexWeightingMode")
     .def(init<>())
-    .def_readwrite("compute_interaction_probability", &VWM::compute_interaction_probability)
-    .def_readwrite("compute_position_probability", &VWM::compute_position_probability)
+    .def_readonly("compute_interaction_probability", &VWM::compute_interaction_probability)
+    .def_readonly("compute_position_probability", &VWM::compute_position_probability)
+    .def_readonly("survival_from_creation", &VWM::survival_from_creation)
     .def("__eq__", &VWM::operator==)
     .def("__ne__", &VWM::operator!=)
+    .def_static("PropagatedFromCreation", &VWM::PropagatedFromCreation)
     .def_static("Propagated", &VWM::Propagated)
     .def_static("Fixed", &VWM::Fixed)
     ;
@@ -194,14 +200,39 @@ PYBIND11_MODULE(injection,m) {
     .def_property("primary_type", &Process::GetPrimaryType, &Process::SetPrimaryType)
     .def_property("interactions", &Process::GetInteractions, cpp_function(&Process::SetInteractions, keep_alive<1, 2>()))
     .def_property("distributions", &PhysicalProcess::GetPhysicalDistributions, cpp_function(&PhysicalProcess::SetPhysicalDistributions, keep_alive<1, 2>()))
-    .def_property("weighting_mode", &PhysicalProcess::GetWeightingMode, &PhysicalProcess::SetWeightingMode)
     ;
 
   class_<InjectionProcess, std::shared_ptr<InjectionProcess>, PhysicalProcess>(m, "InjectionProcess")
     .def("SetFinalStateProposal", &InjectionProcess::SetFinalStateProposal)
+    // Each setter clears the other list, and warns in Python if that list
+    // was not empty.
+    .def("SetGeneratedSignatures",
+         [](InjectionProcess & self, std::optional<std::vector<siren::dataclasses::InteractionSignature>> signatures) {
+            bool const discards = !self.GetSkippedSignatures().empty();
+            self.SetGeneratedSignatures(std::move(signatures));
+            if (discards && PyErr_WarnEx(PyExc_UserWarning,
+                    "SetGeneratedSignatures discards the skipped signatures", 1) < 0)
+                throw error_already_set();
+         },
+         arg("signatures"),
+         "Generates only these signatures, or all signatures for None. Clears the skipped list.")
+    .def("GetGeneratedSignatures", &InjectionProcess::GetGeneratedSignatures)
+    .def("SetSkippedSignatures",
+         [](InjectionProcess & self, std::vector<siren::dataclasses::InteractionSignature> signatures) {
+            bool const discards = self.GetGeneratedSignatures().has_value();
+            self.SetSkippedSignatures(std::move(signatures));
+            if (discards && PyErr_WarnEx(PyExc_UserWarning,
+                    "SetSkippedSignatures discards the generated signatures", 1) < 0)
+                throw error_already_set();
+         },
+         arg("signatures"),
+         "Generates all signatures except these. Clears the generated list.")
+    .def("GetSkippedSignatures", &InjectionProcess::GetSkippedSignatures)
+    .def("GeneratesSignature", &InjectionProcess::GeneratesSignature)
     .def("GetFinalStateProposal", &InjectionProcess::GetFinalStateProposal)
     .def("GetFinalStateProposals", &InjectionProcess::GetFinalStateProposals)
     .def("HasFinalStateProposal", &InjectionProcess::HasFinalStateProposal)
+    .def_property("weighting_mode", &InjectionProcess::GetWeightingMode, &InjectionProcess::SetWeightingMode)
     ;
 
   class_<PrimaryInjectionProcess, std::shared_ptr<PrimaryInjectionProcess>, InjectionProcess>(m, "PrimaryInjectionProcess")
@@ -303,6 +334,7 @@ PYBIND11_MODULE(injection,m) {
     .def_readonly("physical", &VertexWeightFactors::physical)
     .def_readonly("interaction_prob", &VertexWeightFactors::interaction_prob)
     .def_readonly("position_prob", &VertexWeightFactors::position_prob)
+    .def_readonly("survival_from_creation", &VertexWeightFactors::survival_from_creation)
     .def_readonly("weighting_convention", &VertexWeightFactors::weighting_convention)
     .def_readonly("generation_terms", &VertexWeightFactors::generation_terms)
     .def_readonly("physical_terms", &VertexWeightFactors::physical_terms)

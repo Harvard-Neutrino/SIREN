@@ -1,6 +1,6 @@
 #include "SIREN/injection/PhaseSpaceDensity.h"
 
-#include "OnShellParent.h"
+#include "SIREN/interactions/OnShellParent.h"
 #include "PhaseSpaceJacobian.h"
 
 #include "SIREN/dataclasses/InteractionRecord.h"
@@ -288,7 +288,7 @@ double ConvertTwoBodyDecayDensity(
     double p_rest = siren::math::TwoBodyRestMomentum(M, m_A, m_B);
     double E_rest = siren::math::TwoBodyRestEnergy(M, m_A, m_B);
 
-    if (!detail::OnShellParentValid(record))
+    if (!siren::interactions::OnShellParentValid(record))
         ThrowUnconvertible("invalid on-shell two-body decay parent", from, to, PhaseSpaceTopology::Decay2Body);
     double px = record.primary_momentum[1];
     double py = record.primary_momentum[2];

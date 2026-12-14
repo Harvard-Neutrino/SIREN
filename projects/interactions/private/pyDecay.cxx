@@ -55,6 +55,10 @@ double pyDecay::TotalDecayLength(dataclasses::InteractionRecord const & interact
     )
 }
 
+double pyDecay::ParentDecayWidth(siren::dataclasses::ParticleType parent) const {
+    SELF_OVERRIDE(self, Decay, double, ParentDecayWidth, "ParentDecayWidth", parent)
+}
+
 double pyDecay::TotalDecayWidthAllFinalStates(dataclasses::InteractionRecord const & interaction) const {
     SELF_OVERRIDE_PURE(
         self,

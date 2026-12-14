@@ -68,10 +68,10 @@ def test_external_csv_vertex_supplies_point_bounds_after_archive(tmp_path):
     process = generator.GetPrimaryProcess()
     physical.primary_type = process.primary_type
     physical.interactions = process.interactions
-    physical.weighting_mode = injection.VertexWeightingMode.Propagated()
+    process.weighting_mode = injection.VertexWeightingMode.Propagated()
     with pytest.raises(utilities.ConfigurationError, match="Fixed weighting"):
         injection._Weighter([generator], generator.GetDetectorModel(), physical)
-    physical.weighting_mode = injection.VertexWeightingMode.Fixed()
+    process.weighting_mode = injection.VertexWeightingMode.Fixed()
     injection._Weighter([generator], generator.GetDetectorModel(), physical)
 
     archive = str(tmp_path / "external.injector")

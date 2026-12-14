@@ -2,7 +2,13 @@
 
 #include "SIREN/utilities/Errors.h"
 
+#include <algorithm>
+#include <sstream>
+#include <string>
 #include <tuple>
+
+#include "SIREN/interactions/CrossSection.h"
+#include "SIREN/interactions/Decay.h"
 
 namespace siren {
 namespace injection {
@@ -60,21 +66,19 @@ bool Process::MatchesHead(std::shared_ptr<Process> const & other) const {
 
 PhysicalProcess::PhysicalProcess(siren::dataclasses::ParticleType _primary_type, std::shared_ptr<interactions::InteractionCollection> _interactions) : Process(_primary_type, _interactions) {};
 
-PhysicalProcess::PhysicalProcess(PhysicalProcess const & other) : Process(other), physical_distributions(other.physical_distributions), weighting_mode_(other.weighting_mode_) {};
+PhysicalProcess::PhysicalProcess(PhysicalProcess const & other) : Process(other), physical_distributions(other.physical_distributions) {};
 
-PhysicalProcess::PhysicalProcess(PhysicalProcess && other) : Process(other), physical_distributions(std::move(other.physical_distributions)), weighting_mode_(other.weighting_mode_) {};
+PhysicalProcess::PhysicalProcess(PhysicalProcess && other) : Process(other), physical_distributions(std::move(other.physical_distributions)) {};
 
 PhysicalProcess & PhysicalProcess::operator=(PhysicalProcess const & other) {
     Process::operator=(other);
     physical_distributions = other.physical_distributions;
-    weighting_mode_ = other.weighting_mode_;
     return *this;
 };
 
 PhysicalProcess & PhysicalProcess::operator=(PhysicalProcess && other) {
     Process::operator=(other);
     physical_distributions = std::move(other.physical_distributions);
-    weighting_mode_ = other.weighting_mode_;
     return *this;
 };
 
@@ -125,6 +129,93 @@ bool InjectionProcess::HasFinalStateProposal(
     siren::dataclasses::InteractionSignature const & sig) const
 {
     return GetFinalStateProposal(sig) != nullptr;
+}
+
+void InjectionProcess::SetGeneratedSignatures(
+    std::optional<std::vector<siren::dataclasses::InteractionSignature>> signatures)
+{
+    if (signatures) CheckSignatureList(*signatures, "generated");
+    generated_signatures_ = std::move(signatures);
+    skipped_signatures_.clear();
+}
+
+void InjectionProcess::SetSkippedSignatures(
+    std::vector<siren::dataclasses::InteractionSignature> signatures)
+{
+    CheckSignatureList(signatures, "skipped");
+    skipped_signatures_ = std::move(signatures);
+    generated_signatures_.reset();
+}
+
+bool InjectionProcess::GeneratesSignature(
+    siren::dataclasses::InteractionSignature const & signature) const
+{
+    auto listed = [&](std::vector<siren::dataclasses::InteractionSignature> const & list) {
+        return std::find(list.begin(), list.end(), signature) != list.end();
+    };
+    if (generated_signatures_) return listed(*generated_signatures_);
+    return !listed(skipped_signatures_);
+}
+
+void InjectionProcess::ValidateGeneratedSignatures() const {
+    if (generated_signatures_) CheckSignatureList(*generated_signatures_, "generated");
+    else CheckSignatureList(skipped_signatures_, "skipped");
+}
+
+void InjectionProcess::CheckSignatureList(
+    std::vector<siren::dataclasses::InteractionSignature> const & signatures,
+    std::string const & kind) const
+{
+    using siren::utilities::ConfigurationError;
+    char const * const docs = " [siren-docs: errors#configuration]";
+    if (signatures.empty()) {
+        if (kind == "generated")
+            throw ConfigurationError(std::string("The list of generated signatures is empty; use None to generate all signatures") + docs);
+        return;
+    }
+    auto interactions = GetInteractions();
+    // Without interaction models there is nothing to check the list against.
+    if (!interactions) return;
+
+    // Compare the list with the signatures that the models of this process
+    // have for its primary. in_a_model[i] is true if a model has signatures[i].
+    // a_model_has_others is true if a model has a signature that is not listed.
+    std::vector<bool> in_a_model(signatures.size(), false);
+    bool a_model_has_others = false;
+    auto compare = [&](std::vector<siren::dataclasses::InteractionSignature> const & model_signatures) {
+        for (auto const & signature : model_signatures) {
+            bool listed = false;
+            for (size_t i = 0; i < signatures.size(); ++i) {
+                if (signatures[i] == signature) {
+                    in_a_model[i] = true;
+                    listed = true;
+                }
+            }
+            if (!listed) a_model_has_others = true;
+        }
+    };
+    for (auto const & decay : interactions->GetDecays())
+        compare(decay->GetPossibleSignaturesFromParent(GetPrimaryType()));
+    for (auto const & [target, cross_sections] : interactions->GetCrossSectionsByTarget())
+        for (auto const & cross_section : cross_sections)
+            compare(cross_section->GetPossibleSignaturesFromParents(GetPrimaryType(), target));
+
+    for (size_t i = 0; i < signatures.size(); ++i) {
+        auto const first = signatures.begin();
+        bool const named_before = std::find(first, first + i, signatures[i]) != first + i;
+        if (in_a_model[i] && !named_before) continue;
+        std::ostringstream text;
+        if (!in_a_model[i])
+            text << "The " << kind << " signature " << signatures[i]
+                 << " belongs to no interaction model of this process" << docs;
+        else
+            text << "The list of " << kind << " signatures names " << signatures[i] << " twice" << docs;
+        throw ConfigurationError(text.str());
+    }
+    // Only a skipped list can leave nothing to generate. A generated list that
+    // passed the checks above names at least one signature of a model.
+    if (kind == "skipped" && !a_model_has_others)
+        throw ConfigurationError(std::string("The skipped signatures leave nothing to generate") + docs);
 }
 
 PrimaryInjectionProcess::PrimaryInjectionProcess(siren::dataclasses::ParticleType _primary_type, std::shared_ptr<interactions::InteractionCollection> _interactions) : InjectionProcess(_primary_type, _interactions) {};

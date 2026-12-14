@@ -27,6 +27,7 @@
 #include "SIREN/utilities/Random.h"
 
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -85,6 +86,7 @@ using siren::injection::PhysicalCrossSectionProposal;
 using siren::injection::PhysicalDecayProposal;
 using siren::injection::PhysicalProcess;
 using siren::injection::PrimaryInjectionProcess;
+using siren::injection::SecondaryInjectionProcess;
 using siren::interactions::CharmMesonDecay;
 using siren::interactions::DummyCrossSection;
 using siren::interactions::InteractionCollection;
@@ -451,9 +453,6 @@ TEST(PhaseSpaceSerialization, PhysicalProcessVersion0FixtureLoadsDefaults) {
     EXPECT_EQ(loaded->GetPhysicalDistributions().size(), 2u);
     ASSERT_NE(loaded->GetInteractions(), nullptr);
     EXPECT_EQ(loaded->GetInteractions()->GetCrossSections().size(), 1u);
-    EXPECT_EQ(
-        loaded->GetWeightingMode(),
-        siren::injection::VertexWeightingMode::Propagated());
 }
 
 TEST(PhaseSpaceSerialization, InjectionProcessVersion0FixtureLoadsDefaults) {
@@ -518,6 +517,75 @@ TEST(PhaseSpaceSerialization, InjectionProcessVersion0FixtureLoadsDefaults) {
         siren::injection::VertexWeightingMode::Propagated());
 }
 
+TEST(PhaseSpaceSerialization, SecondaryInjectionProcessVersion0FixtureLoadsPropagatedFromCreation) {
+    // A secondary is created at the previous vertex, so an archive without a
+    // mode loads with the only propagated mode a secondary may have.
+    constexpr char fixture[] = R"JSON({
+        "SecondaryInjectionProcess": {
+            "polymorphic_id": 1073741824,
+            "ptr_wrapper": {
+                "id": 2147483649,
+                "data": {
+                    "cereal_class_version": 0,
+                    "SecondaryInjectionDistributions": [],
+                    "value0": {
+                        "cereal_class_version": 0,
+                        "PhysicalDistributions": [],
+                        "value0": {
+                            "cereal_class_version": 0,
+                            "PrimaryType": 14,
+                            "Interactions": {
+                                "polymorphic_id": 1073741824,
+                                "ptr_wrapper": {
+                                    "id": 2147483650,
+                                    "data": {
+                                        "cereal_class_version": 0,
+                                        "PrimaryType": 14,
+                                        "TargetTypes": [2000002112],
+                                        "CrossSections": [{
+                                            "polymorphic_id": 2147483649,
+                                            "polymorphic_name": "siren::interactions::DummyCrossSection",
+                                            "ptr_wrapper": {
+                                                "id": 2147483651,
+                                                "data": {
+                                                    "cereal_class_version": 0,
+                                                    "value0": {"cereal_class_version": 0}
+                                                }
+                                            }
+                                        }],
+                                        "Decays": []
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    })JSON";
+
+    std::stringstream stream(fixture);
+    std::shared_ptr<SecondaryInjectionProcess> loaded;
+    cereal::JSONInputArchive archive(stream);
+    archive(::cereal::make_nvp("SecondaryInjectionProcess", loaded));
+
+    ASSERT_NE(loaded, nullptr);
+    EXPECT_EQ(loaded->GetPrimaryType(), ParticleType::NuMu);
+    EXPECT_EQ(
+        loaded->GetWeightingMode(),
+        siren::injection::VertexWeightingMode::PropagatedFromCreation());
+}
+
+TEST(PhaseSpaceSerialization, InjectionProcessStoresItsWeightingMode) {
+    auto process = std::make_shared<PrimaryInjectionProcess>(ParticleType::NuMu, nullptr);
+    process->SetWeightingMode(siren::injection::VertexWeightingMode::Fixed());
+    auto loaded = RoundTripEqual<
+        cereal::BinaryOutputArchive,
+        cereal::BinaryInputArchive>(process);
+    ASSERT_NE(loaded, nullptr);
+    EXPECT_EQ(loaded->GetWeightingMode(), siren::injection::VertexWeightingMode::Fixed());
+}
+
 TEST(PhaseSpaceSerialization, WeightingModeRoundTripsItsTwoSwitches) {
     siren::injection::VertexWeightingMode mode =
         siren::injection::VertexWeightingMode::Fixed();
@@ -574,4 +642,67 @@ TEST(PhaseSpaceSerialization, TamperedMeasureIsRejected) {
     std::stringstream stream(fixture);
     cereal::JSONInputArchive archive(stream);
     EXPECT_THROW(measure.load(archive, 0), std::runtime_error);
+}
+
+TEST(GeneratedSignaturesSerialization, InjectionProcessBodyKeepsItsSignatureLists) {
+    using siren::dataclasses::ParticleType;
+    using siren::interactions::Decay;
+    using siren::interactions::InteractionCollection;
+    using siren::injection::InjectionProcess;
+    auto decay = std::make_shared<siren::interactions::CharmMesonDecay>(ParticleType::D0);
+    auto signatures = decay->GetPossibleSignaturesFromParent(ParticleType::D0);
+    ASSERT_GE(signatures.size(), 3u);
+    auto interactions = std::make_shared<InteractionCollection>(
+        ParticleType::D0, std::vector<std::shared_ptr<Decay>>{decay});
+    InjectionProcess original(ParticleType::D0, interactions);
+    original.SetGeneratedSignatures(
+        std::vector<siren::dataclasses::InteractionSignature>{signatures[0], signatures[1]});
+    // The sentinel shows that the reader stays aligned with the stream.
+    std::stringstream stream;
+    int sentinel = 714;
+    {
+        cereal::BinaryOutputArchive archive(stream);
+        original.serialize(archive, 0);
+        archive(sentinel);
+    }
+    InjectionProcess loaded;
+    {
+        cereal::BinaryInputArchive archive(stream);
+        loaded.serialize(archive, 0);
+        sentinel = 0;
+        archive(sentinel);
+    }
+    EXPECT_EQ(sentinel, 714);
+    EXPECT_EQ(loaded.GetPrimaryType(), ParticleType::D0);
+    EXPECT_EQ(loaded.GetGeneratedSignatures(), original.GetGeneratedSignatures());
+    EXPECT_EQ(loaded.GetSkippedSignatures(), original.GetSkippedSignatures());
+    EXPECT_TRUE(loaded.GeneratesSignature(signatures[0]));
+    EXPECT_FALSE(loaded.GeneratesSignature(signatures[2]));
+}
+
+TEST(GeneratedSignaturesSerialization, ArchiveWithBothListsIsRejected) {
+    using siren::dataclasses::ParticleType;
+    using siren::interactions::Decay;
+    using siren::interactions::InteractionCollection;
+    using siren::injection::InjectionProcess;
+    auto decay = std::make_shared<siren::interactions::CharmMesonDecay>(ParticleType::D0);
+    auto signatures = decay->GetPossibleSignaturesFromParent(ParticleType::D0);
+    ASSERT_GE(signatures.size(), 2u);
+    auto interactions = std::make_shared<InteractionCollection>(
+        ParticleType::D0, std::vector<std::shared_ptr<Decay>>{decay});
+    InjectionProcess process(ParticleType::D0, interactions);
+    std::optional<std::vector<siren::dataclasses::InteractionSignature>> generated =
+        std::vector<siren::dataclasses::InteractionSignature>{signatures[0]};
+    std::vector<siren::dataclasses::InteractionSignature> skipped{signatures[1]};
+    // Write the layout by hand with both lists set. The check stops the
+    // reading before the weighting mode.
+    std::stringstream stream;
+    {
+        cereal::BinaryOutputArchive archive(stream);
+        archive(process.GetFinalStateProposals(), generated, skipped);
+        archive(cereal::virtual_base_class<siren::injection::PhysicalProcess>(&process));
+    }
+    InjectionProcess loaded;
+    cereal::BinaryInputArchive archive(stream);
+    EXPECT_THROW(loaded.serialize(archive, 0), siren::utilities::ConfigurationError);
 }

@@ -8,6 +8,7 @@
 #include "SIREN/detector/Coordinates.h"
 #include "SIREN/detector/DetectorModel.h"
 #include "SIREN/geometry/Geometry.h"
+#include "SIREN/injection/Process.h"
 #include "SIREN/interactions/CrossSection.h"
 #include "SIREN/interactions/Decay.h"
 #include "SIREN/interactions/InteractionCollection.h"
@@ -23,6 +24,7 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record,
+    InjectionProcess const * injection_process,
     bool * no_target_material)
 {
     if (!interactions) {
@@ -35,6 +37,8 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
             "Interaction selection requires a DetectorModel "
             "[siren-docs: errors#configuration]");
     }
+
+    if (injection_process) injection_process->ValidateGeneratedSignatures();
 
     siren::math::Vector3D interaction_vertex(
         record.interaction_vertex[0],
@@ -84,6 +88,7 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
                 candidate_record.signature = signature;
                 candidate_record.target_mass = target_mass;
                 has_material_or_decay = has_material_or_decay || target_density > 0.0;
+                if(injection_process && !injection_process->GeneratesSignature(signature)) continue;
                 candidates.push_back(InteractionCandidate{
                     signature,
                     target_mass,
@@ -99,21 +104,25 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
         && record.primary_momentum[1] == 0.0
         && record.primary_momentum[2] == 0.0
         && record.primary_momentum[3] == 0.0;
-    if (interactions->HasDecays()) {
-        for (auto const & decay : interactions->GetDecays()) {
-            for (auto const & signature :
-                 decay->GetPossibleSignaturesFromParent(
-                     record.signature.primary_type)) {
-                candidate_record.signature = signature;
-                has_material_or_decay = true;
-                candidates.push_back(InteractionCandidate{
-                    signature,
-                    0.0,  // a decay has no target
-                    at_rest ? decay->TotalDecayWidth(candidate_record)
-                        : 1.0 / (decay->TotalDecayLength(candidate_record)
-                           / siren::utilities::Constants::cm),
-                    decay});
-            }
+    // The widths are checked only where they are used: for a parent at rest,
+    // and when the models declare a parent width. Otherwise only the decay
+    // lengths of the models are used.
+    if (at_rest || interactions->ParentDecayWidth() != 0)
+        interactions->CheckDecayWidths(record);
+    for (auto const & decay : interactions->GetDecays()) {
+        for (auto const & signature :
+             decay->GetPossibleSignaturesFromParent(
+                 record.signature.primary_type)) {
+            if(injection_process && !injection_process->GeneratesSignature(signature)) continue;
+            candidate_record.signature = signature;
+            has_material_or_decay = true;
+            candidates.push_back(InteractionCandidate{
+                signature,
+                0.0,  // a decay has no target
+                at_rest ? decay->TotalDecayWidth(candidate_record)
+                    : 1.0 / (decay->TotalDecayLength(candidate_record)
+                       / siren::utilities::Constants::cm),
+                decay});
         }
     }
 

@@ -43,36 +43,61 @@ isotropic direction distributions then assign probability one.
 
 ## The position of a vertex
 
-The weighting mode states how the position of a vertex enters the physical
-side of the weight. It has two presets.
+The weighting mode states what the source of the particles describes. SIREN
+cannot read this from the events, so choose the mode that matches the source.
 
-| Mode | Use it when | Position factors on the physical side |
+| Mode | The source gives | Position factors on the physical side |
 |---|---|---|
-| `Propagated()` | the particle travels through the detector and SIREN samples where it interacts or decays | the probability to interact or decay between the injection bounds, times the probability density of the position along that path |
-| `Fixed()` | the position is given and does not result from transport in SIREN | none |
+| `PropagatedFromCreation()` | particles at the point where they are created | survival up to the first injection bound; probability to interact or decay between the bounds; density of the position along that path |
+| `Propagated()` | particles that arrive at the first injection bound, for example a flux at the detector | probability to interact or decay between the bounds; density of the position along that path |
+| `Fixed()` | the position itself, for example a decay point read from a table | none |
 
-`Propagated()` is the default. A particle that scatters then needs target
-material in the detector model along its path.
+`PropagatedFromCreation()` is the default. The weight keeps the signature
+factor and the final-state factor in every mode.
 
-`Fixed()` suits a decay position read from an external table, or a study of
-the final state alone. The weight keeps the signature factor and the
-final-state factor in both modes.
+Take a decay length `L`, a distance `d` from the creation point to the first
+bound, and a path length `l` between the bounds. The probability to decay
+between the bounds is
 
-Set the mode on the physical process:
+```
+PropagatedFromCreation():  exp(-d / L) * (1 - exp(-l / L))
+Propagated():              1 - exp(-l / L)
+```
+
+If the particle can scatter, the interaction depth along each path takes the
+place of `d / L` and `l / L`. The detector model then needs target material
+between the bounds.
+
+The two modes differ only if the creation point lies before the first
+bound. This is the case for a fiducial volume downstream of the creation
+point, for a fixed target, and for a point source outside the detector model.
+The column depth, range, decay range and volume position distributions start
+the path at the first bound, so `d = 0` for them.
+
+Set the mode on the injection process:
 
 ```python
 from siren import injection as inj
 
-physical_process.weighting_mode = inj.VertexWeightingMode.Fixed()
+injection_process.weighting_mode = inj.VertexWeightingMode.Propagated()
 ```
 
-Each process has its own mode, so the primary vertex and each type of
-secondary vertex are set separately. The mode does not change how the injector
-samples, and it does not change the generation side of the weight.
+The weighter reads the mode there. A physical process has no mode. Set the
+mode separately for the primary process and for each secondary process.
+Injectors that are pooled in one weighter must state the same mode for the
+primary and for each secondary type. Otherwise the weighter raises a
+`ConfigurationError`. The mode does not change how the injector samples, and
+it does not change the generation density in the weight.
 
-The two position factors can also be switched separately, through the fields
-`compute_interaction_probability` and `compute_position_probability` of the
-mode. `Propagated()` sets both and `Fixed()` clears both.
+`Propagated()` applies to a primary process only. A secondary particle is
+created at the previous vertex, so its weight must include the survival
+probability from that point. A secondary process therefore uses
+`PropagatedFromCreation()` (the default) or `Fixed()`. The weighter raises a
+`ConfigurationError` for `Propagated()` on a secondary.
+
+With `PropagatedFromCreation()`, do not multiply the weight by the values of
+`survival_probabilities` in later analysis code. The weight already contains
+that factor.
 
 With `Fixed()`, note the following:
 

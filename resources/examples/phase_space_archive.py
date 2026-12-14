@@ -46,13 +46,15 @@ for signature in model.GetPossibleSignaturesFromParent(N4):
         [inj.PhysicalDecayProposal(model, signature), inj.Isotropic2BodyProposal()],
         [PHYSICAL_FRACTION, 1.0 - PHYSICAL_FRACTION]))
 
-# 4. The physical process uses the same primary distributions, so only the
-#    final-state density differs between injection and physics. Fixed()
-#    means the decay is given, so the weight has no decay probability.
+# 4. Fixed() means the decay vertex is given, so the weight contains
+#    neither the decay probability nor the position density. The mode is set
+#    on the injection process. The physical process uses the same primary
+#    distributions, so only the final-state density differs between
+#    injection and physics.
+injection.weighting_mode = inj.VertexWeightingMode.Fixed()
 physical = inj.PhysicalProcess()
 physical.primary_type = N4
 physical.interactions = interactions
-physical.weighting_mode = inj.VertexWeightingMode.Fixed()
 physical.distributions = injection.distributions
 
 # 5. Generate and weight. The weights sum to 1, the decay probability of a

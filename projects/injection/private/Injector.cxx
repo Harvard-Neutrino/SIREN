@@ -173,20 +173,11 @@ std::shared_ptr<siren::utilities::SIREN_random> Injector::GetRandom() const {
     return random;
 }
 
-void Injector::SampleCrossSection(siren::dataclasses::InteractionRecord & record) const {
-    SampleCrossSection(record, primary_process->GetInteractions());
-}
-
-void Injector::SampleCrossSection(siren::dataclasses::InteractionRecord & record, std::shared_ptr<siren::interactions::InteractionCollection> interactions) const {
-    std::shared_ptr<siren::interactions::Interaction> selected =
-        SelectCandidate(record, interactions);
-    SampleFinalStateFromModel(record, selected);
-}
-
 std::shared_ptr<siren::interactions::Interaction> Injector::SelectCandidate(
     siren::dataclasses::InteractionRecord & record,
-    std::shared_ptr<siren::interactions::InteractionCollection> interactions) const
+    InjectionProcess const & process) const
 {
+    std::shared_ptr<siren::interactions::InteractionCollection> interactions = process.GetInteractions();
     if(!interactions) {
         throw siren::utilities::ConfigurationError(
             "Injector: the process has no InteractionCollection, so no "
@@ -206,7 +197,7 @@ std::shared_ptr<siren::interactions::Interaction> Injector::SelectCandidate(
     bool no_target_material = false;
     std::vector<detail::InteractionCandidate> candidates =
         detail::EnumerateInteractionCandidates(
-            detector_model, interactions, record, &no_target_material);
+            detector_model, interactions, record, &process, &no_target_material);
     std::vector<double> cumulative_interaction_density;
     cumulative_interaction_density.reserve(candidates.size());
     for (detail::InteractionCandidate const & candidate : candidates) {
@@ -347,7 +338,7 @@ void Injector::SampleProcessFinalState(
     InjectionProcess const & process) const
 {
     std::shared_ptr<siren::interactions::Interaction> selected_interaction =
-        SelectCandidate(record, process.GetInteractions());
+        SelectCandidate(record, process);
     auto proposal = process.GetFinalStateProposal(record.signature);
     if (proposal) {
         PrepareRecordForProposal(record, selected_interaction);
@@ -448,10 +439,12 @@ siren::dataclasses::InteractionTree Injector::GenerateEvent() {
                 failed_events += 1;
                 int secondary_depth = static_cast<int>(parent->depth(tree)) + 1;
                 int parent_or_primary_pdg = static_cast<int>(parent->record.signature.primary_type);
-                std::ostringstream oss;
-                oss << e.what() << " (secondary pdg " << current_secondary_pdg << ")";
-                failure_ledger_.Record(secondary_depth, parent_or_primary_pdg,
-                    e.reason(), oss.str());
+                // The ledger keeps only the first message of each kind, so build the
+                // message only for the first failure of a kind.
+                std::string message;
+                if(!failure_ledger_.Contains(secondary_depth, parent_or_primary_pdg, e.reason()))
+                    message = std::string(e.what()) + " (secondary pdg " + std::to_string(current_secondary_pdg) + ")";
+                failure_ledger_.Record(secondary_depth, parent_or_primary_pdg, e.reason(), message);
                 last_failure_message_ = e.what();
                 last_failed_tree_ = std::move(tree);
                 return siren::dataclasses::InteractionTree();

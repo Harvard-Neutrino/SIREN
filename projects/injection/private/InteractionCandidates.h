@@ -15,6 +15,9 @@ class InteractionCollection;
 
 namespace siren {
 namespace injection {
+
+class InjectionProcess;
+
 namespace detail {
 
 // One interaction the primary can undergo at a vertex: a model and one of its
@@ -34,9 +37,12 @@ struct InteractionCandidate {
 
 // Returns all candidates with nonzero interaction density for the record's
 // primary at its vertex, cross sections first and then decays. The order fixes
-// the events drawn for a given seed. If no_target_material is not null, it is set to
-// true when no candidate is a decay and every target has zero number density
-// at the vertex.
+// the events drawn for a given seed.
+// If injection_process is not null, its choice of signatures is validated,
+// and only the signatures that it generates are candidates. The physical
+// weight passes null and gets all signatures.
+// If no_target_material is not null, it is set to true when no candidate is a
+// decay and every target has zero number density at the vertex.
 // The summed density must equal the one the Weighter uses for the interaction
 // depth (ProcessWeighter::BuildTransportInputs), so that injection and
 // weighting agree.
@@ -44,6 +50,7 @@ std::vector<InteractionCandidate> EnumerateInteractionCandidates(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record,
+    InjectionProcess const * injection_process = nullptr,
     bool * no_target_material = nullptr);
 
 } // namespace detail

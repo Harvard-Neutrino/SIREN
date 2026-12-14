@@ -1,6 +1,6 @@
 #pragma once
-#ifndef SIREN_Injection_OnShellParent_H
-#define SIREN_Injection_OnShellParent_H
+#ifndef SIREN_Interactions_OnShellParent_H
+#define SIREN_Interactions_OnShellParent_H
 
 #include <cmath>
 #include <sstream>
@@ -10,13 +10,14 @@
 #include "SIREN/utilities/Errors.h"
 
 namespace siren {
-namespace injection {
-namespace detail {
+namespace interactions {
 
 // Relative tolerance on the parent energy, so that primaries read from a file
 // with rounded energies still count as on shell.
 constexpr double kOnShellEnergyTolerance = 2e-5;
 
+// True if the primary has a positive finite mass and an energy on its
+// mass shell within the relative tolerance kOnShellEnergyTolerance.
 inline bool OnShellParentValid(siren::dataclasses::InteractionRecord const & record) {
     if (!(record.primary_mass > 0.0) || !std::isfinite(record.primary_mass))
         return false;
@@ -37,6 +38,8 @@ inline siren::math::FourMomentum OnShellParent(siren::dataclasses::InteractionRe
         record.primary_mass, record.PrimaryFourMomentum().Momentum());
 }
 
+// Throws InjectionFailure with reason KinematicallyForbidden unless
+// OnShellParentValid holds.
 inline void RequireOnShellParent(siren::dataclasses::InteractionRecord const & record) {
     if (!OnShellParentValid(record)) {
         std::ostringstream message;
@@ -47,8 +50,7 @@ inline void RequireOnShellParent(siren::dataclasses::InteractionRecord const & r
     }
 }
 
-} // namespace detail
-} // namespace injection
+} // namespace interactions
 } // namespace siren
 
-#endif // SIREN_Injection_OnShellParent_H
+#endif // SIREN_Interactions_OnShellParent_H

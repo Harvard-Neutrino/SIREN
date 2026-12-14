@@ -53,6 +53,7 @@ package_add_test(UnitTest_CharmSerialization ${PROJECT_SOURCE_DIR}/projects/inje
 package_add_test(UnitTest_PhaseSpaceJacobian ${PROJECT_SOURCE_DIR}/projects/injection/private/test/PhaseSpaceJacobian_TEST.cxx)
 package_add_test(UnitTest_PhysicalProposals ${PROJECT_SOURCE_DIR}/projects/injection/private/test/PhysicalProposals_TEST.cxx)
 package_add_test(UnitTest_PhaseSpaceSerialization ${PROJECT_SOURCE_DIR}/projects/injection/private/test/PhaseSpaceSerialization_TEST.cxx)
+package_add_test(UnitTest_VertexWeightingMode ${PROJECT_SOURCE_DIR}/projects/injection/private/test/VertexWeightingMode_TEST.cxx)
 if(NOT CIBUILDWHEEL AND NOT DEFINED SKBUILD)
 package_add_test(UnitTest_CCM_HNL ${PROJECT_SOURCE_DIR}/projects/injection/private/test/CCM_HNL_TEST.cxx)
 target_link_libraries(UnitTest_CCM_HNL pybind11::embed)

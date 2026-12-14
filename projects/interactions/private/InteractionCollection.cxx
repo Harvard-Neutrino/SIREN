@@ -1,5 +1,10 @@
 #include "SIREN/interactions/InteractionCollection.h"
 
+#include <cmath>
+#include <sstream>
+#include <algorithm>
+#include "SIREN/utilities/Errors.h"
+
 #include <map>                                                // for map
 #include <set>                                                // for operator==
 #include <tuple>                                              // for tie
@@ -16,6 +21,24 @@
 
 namespace siren {
 namespace interactions {
+
+namespace {
+// Relative tolerance [no unit] for decay widths that must agree, or of which
+// one must not exceed the other. It allows for rounding in a sum of widths.
+constexpr double width_tolerance = 1e-12;
+
+// Throws a ConfigurationError. Its text is the parts in order, followed by
+// the documentation tag. Doubles are written with 17 significant digits.
+// The text is built only when a check fails.
+template<typename... Parts>
+[[noreturn]] void ThrowConfigurationError(Parts const &... parts) {
+    std::ostringstream text;
+    text.precision(17);
+    (text << ... << parts);
+    text << " [siren-docs: errors#configuration]";
+    throw siren::utilities::ConfigurationError(text.str());
+}
+}
 
 void InteractionCollection::InitializeTargetTypes() {
     target_types.clear();
@@ -51,14 +74,17 @@ InteractionCollection::InteractionCollection() {}
 
 InteractionCollection::InteractionCollection(siren::dataclasses::ParticleType primary_type, std::vector<std::shared_ptr<CrossSection>> cross_sections) : primary_type(primary_type), cross_sections(cross_sections) {
     InitializeTargetTypes();
+    InitializeParentDecayWidth();
 }
 
 InteractionCollection::InteractionCollection(siren::dataclasses::ParticleType primary_type, std::vector<std::shared_ptr<Decay>> decays) : primary_type(primary_type), decays(decays) {
     InitializeTargetTypes();
+    InitializeParentDecayWidth();
 }
 
 InteractionCollection::InteractionCollection(siren::dataclasses::ParticleType primary_type, std::vector<std::shared_ptr<CrossSection>> cross_sections, std::vector<std::shared_ptr<Decay>> decays) : primary_type(primary_type), cross_sections(cross_sections), decays(decays) {
     InitializeTargetTypes();
+    InitializeParentDecayWidth();
 }
 
 InteractionCollection::InteractionCollection(siren::dataclasses::ParticleType primary_type, std::vector<std::shared_ptr<Interaction>> interactions) : primary_type(primary_type) {
@@ -76,6 +102,7 @@ InteractionCollection::InteractionCollection(siren::dataclasses::ParticleType pr
         }
     }
     InitializeTargetTypes();
+    InitializeParentDecayWidth();
 }
 
 bool InteractionCollection::operator==(InteractionCollection const & other) const {
@@ -94,23 +121,73 @@ std::vector<std::shared_ptr<CrossSection>> const & InteractionCollection::GetCro
     }
 }
 
+void InteractionCollection::InitializeParentDecayWidth() {
+    parent_decay_width = 0;
+    for (auto const & decay : decays) {
+        double declared = decay->ParentDecayWidth(primary_type);
+        if (!std::isfinite(declared) || declared < 0)
+            ThrowConfigurationError("The declared parent width (", declared, " GeV) is negative or not finite");
+        if (declared == 0) continue;
+        if (parent_decay_width > 0
+            && std::abs(parent_decay_width - declared) > width_tolerance * std::max(parent_decay_width, declared))
+            ThrowConfigurationError("Two models declare different parent widths (", parent_decay_width,
+                                    " GeV and ", declared, " GeV)");
+        parent_decay_width = declared;
+    }
+}
+
+void InteractionCollection::CheckDecayWidths(dataclasses::InteractionRecord const & record) const {
+    // The width of each model summed over its final states, and the width of
+    // each of its signatures [GeV].
+    double modeled_width = 0;
+    double signature_widths = 0;
+    auto signature_record = record;
+    for (auto const & decay : decays) {
+        double width = decay->TotalDecayWidthAllFinalStates(record);
+        if (!std::isfinite(width) || width < 0)
+            ThrowConfigurationError("A model's decay width summed over its final states (", width,
+                                    " GeV) is negative or not finite");
+        modeled_width += width;
+        for (auto const & signature : decay->GetPossibleSignaturesFromParent(record.signature.primary_type)) {
+            signature_record.signature = signature;
+            double width = decay->TotalDecayWidth(signature_record);
+            if (!std::isfinite(width) || width < 0)
+                ThrowConfigurationError("The decay width of signature ", signature, " (", width,
+                                        " GeV) is negative or not finite");
+            signature_widths += width;
+        }
+    }
+    double largest_sum = std::max(modeled_width, signature_widths);
+    if (!std::isfinite(largest_sum))
+        ThrowConfigurationError("The sum of the modeled decay widths (", largest_sum, " GeV) is not finite");
+    if (parent_decay_width > 0 && largest_sum > parent_decay_width * (1 + width_tolerance))
+        ThrowConfigurationError("The modeled decay widths (", largest_sum,
+                                " GeV) exceed the declared parent width (", parent_decay_width, " GeV)");
+}
+
 double InteractionCollection::TotalDecayWidthAllFinalStates(dataclasses::InteractionRecord const & record) const {
-  double width = 0;
-  if(!HasDecays()) return width;
-  for(auto dec : decays) {
-    width += dec->TotalDecayWidthAllFinalStates(record);
-  }
-  return width;
+    double width = parent_decay_width;
+    if(width > 0) return width;
+    if(!HasDecays()) return width;
+    for(auto dec : decays) {
+        width += dec->TotalDecayWidthAllFinalStates(record);
+    }
+    return width;
 }
 
 double InteractionCollection::TotalDecayLengthAllFinalStates(dataclasses::InteractionRecord const & record) const {
-  double inv_length = 0;
-  if(!HasDecays()) return std::numeric_limits<double>::infinity();
-  for(auto dec : decays) {
-    inv_length += 1./dec->TotalDecayLengthAllFinalStates(record);
-  }
-  if(inv_length == 0) return std::numeric_limits<double>::infinity();
-  return 1./inv_length;
+    if (parent_decay_width > 0) {
+        if (!(record.primary_mass > 0))
+            ThrowConfigurationError("A decaying parent needs a positive mass, not ", record.primary_mass, " GeV");
+        return DecayLength(parent_decay_width, record);
+    }
+    double inv_length = 0;
+    if(!HasDecays()) return std::numeric_limits<double>::infinity();
+    for(auto dec : decays) {
+        inv_length += 1./dec->TotalDecayLengthAllFinalStates(record);
+    }
+    if(inv_length == 0) return std::numeric_limits<double>::infinity();
+    return 1./inv_length;
 }
 
 bool InteractionCollection::MatchesPrimary(dataclasses::InteractionRecord const & record) const {
@@ -123,6 +200,7 @@ siren::dataclasses::ParticleType InteractionCollection::GetPrimaryType() const {
 
 void InteractionCollection::SetPrimaryType(siren::dataclasses::ParticleType primary_type) {
     this->primary_type = primary_type;
+    InitializeParentDecayWidth();
 }
 
 std::map<siren::dataclasses::ParticleType, double> InteractionCollection::TotalCrossSectionByTarget(siren::dataclasses::InteractionRecord const & record) const {

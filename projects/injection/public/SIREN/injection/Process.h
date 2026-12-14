@@ -3,7 +3,9 @@
 #define SIREN_Process_H
 
 #include <map>                                           // for map
+#include <optional>
 #include <memory>                                        // for shared_ptr
+#include <string>
 #include <vector>                                        // for vector
 #include <cstdint>                                       // for uint32_t
 #include <stdexcept>                                     // for runtime_error
@@ -18,8 +20,10 @@
 #include <cereal/types/polymorphic.hpp>
 #include <cereal/types/base_class.hpp>
 #include <cereal/types/utility.hpp>
+#include <cereal/types/optional.hpp>
 
 #include "SIREN/dataclasses/Particle.h"         // for Particle
+#include "SIREN/utilities/Errors.h"
 #include "SIREN/dataclasses/InteractionSignature.h"
 #include "SIREN/injection/VertexWeightingMode.h"
 #include "SIREN/distributions/Distributions.h"  // for InjectionDis...
@@ -63,7 +67,6 @@ public:
 class PhysicalProcess : public Process {
 protected:
     std::vector<std::shared_ptr<distributions::WeightableDistribution>> physical_distributions;
-    siren::injection::VertexWeightingMode weighting_mode_;
 public:
     PhysicalProcess() = default;
     PhysicalProcess(siren::dataclasses::ParticleType _primary_type, std::shared_ptr<interactions::InteractionCollection> _interactions);
@@ -76,32 +79,39 @@ public:
     std::vector<std::shared_ptr<distributions::WeightableDistribution>> const & GetPhysicalDistributions() const;
     virtual void SetPhysicalDistributions(std::vector<std::shared_ptr<distributions::WeightableDistribution>> const & distributions);
 
-    // Used by the Weighter for physical processes only; the mode of an
-    // injection process is ignored.
-    void SetWeightingMode(siren::injection::VertexWeightingMode mode) { weighting_mode_ = mode; }
-    siren::injection::VertexWeightingMode GetWeightingMode() const { return weighting_mode_; }
-
     template<class Archive>
     void serialize(Archive & archive, std::uint32_t const version) {
+        // Versions 0 and 1 hold the same fields: the physical distributions
+        // and the Process base.
         if(version <= 1) {
             archive(::cereal::make_nvp("PhysicalDistributions", physical_distributions));
             archive(cereal::virtual_base_class<Process>(this));
-            // Version 0 has no weighting mode; it loads as Propagated.
-            if(version >= 1) {
-                archive(::cereal::make_nvp("WeightingMode", weighting_mode_));
-            }
         } else {
             throw std::runtime_error("PhysicalProcess only supports version <= 1!");
         }
     };
 };
 
-// A physical process with the proposals from which the injector draws final
-// states. Base of the primary and the secondary injection process.
+// A physical process together with the settings that affect only generation:
+// the proposals that draw final states, and the choice of signatures that are
+// generated. The physical weight does not depend on these settings.
 class InjectionProcess : public PhysicalProcess {
 protected:
     std::map<siren::dataclasses::InteractionSignature,
              std::shared_ptr<FinalStateProposal>> final_state_proposals_;
+    // If set, only these signatures are generated.
+    std::optional<std::vector<siren::dataclasses::InteractionSignature>> generated_signatures_;
+    // Signatures that are not generated. Empty if generated_signatures_ is set.
+    std::vector<siren::dataclasses::InteractionSignature> skipped_signatures_;
+    // How the vertex position enters the weight: see VertexWeightingMode.
+    // The Weighter reads this mode. Injectors pooled in one Weighter must
+    // state the same mode.
+    siren::injection::VertexWeightingMode weighting_mode_;
+    // Throws a ConfigurationError if `signatures` cannot be used with the
+    // models of this process. `kind` is "generated" or "skipped" and names the
+    // list in the error message.
+    void CheckSignatureList(std::vector<siren::dataclasses::InteractionSignature> const & signatures,
+                            std::string const & kind) const;
 public:
     InjectionProcess() = default;
     InjectionProcess(siren::dataclasses::ParticleType _primary_type, std::shared_ptr<interactions::InteractionCollection> _interactions);
@@ -120,10 +130,47 @@ public:
              std::shared_ptr<FinalStateProposal>> const &
     GetFinalStateProposals() const { return final_state_proposals_; }
 
+    // The two setters choose which signatures (decay and scattering) the
+    // injector generates at a vertex of this particle. The lifetime, the
+    // interaction length and the physical weight use all signatures, so an
+    // event keeps the physical probability of its signature.
+
+    // Generates only `signatures` and empties the skipped list. nullopt
+    // generates all signatures. Throws a ConfigurationError, and changes
+    // nothing, if the list is empty, or if the process has models and the list
+    // names a signature twice or names a signature that no model has.
+    void SetGeneratedSignatures(std::optional<std::vector<siren::dataclasses::InteractionSignature>> signatures);
+    std::optional<std::vector<siren::dataclasses::InteractionSignature>> const &
+    GetGeneratedSignatures() const { return generated_signatures_; }
+    // Generates all signatures but `signatures` and unsets the generated list.
+    // Throws a ConfigurationError, and changes nothing, if the process has
+    // models and the list names a signature twice, names a signature that no
+    // model has, or leaves nothing to generate.
+    void SetSkippedSignatures(std::vector<siren::dataclasses::InteractionSignature> signatures);
+    std::vector<siren::dataclasses::InteractionSignature> const &
+    GetSkippedSignatures() const { return skipped_signatures_; }
+    bool GeneratesSignature(siren::dataclasses::InteractionSignature const & signature) const;
+    // Throws a ConfigurationError if the list in use, generated or skipped,
+    // fails the checks of its setter with the current interaction models.
+    // The models can be replaced after the list is set.
+    void ValidateGeneratedSignatures() const;
+
+    void SetWeightingMode(siren::injection::VertexWeightingMode mode) { mode.Validate(); weighting_mode_ = mode; }
+    siren::injection::VertexWeightingMode GetWeightingMode() const { return weighting_mode_; }
+
     template<class Archive>
     void serialize(Archive & archive, std::uint32_t const version) {
+        // Version 0 holds the proposals, the generated and skipped signature
+        // lists, the weighting mode and the PhysicalProcess base.
         if(version == 0) {
             archive(::cereal::make_nvp("FinalStateProposals", final_state_proposals_));
+            archive(::cereal::make_nvp("GeneratedSignatures", generated_signatures_));
+            archive(::cereal::make_nvp("SkippedSignatures", skipped_signatures_));
+            if(Archive::is_loading::value && generated_signatures_ && !skipped_signatures_.empty())
+                throw siren::utilities::ConfigurationError(
+                    "The archive of an InjectionProcess sets both the generated and the skipped "
+                    "signatures [siren-docs: errors#configuration]");
+            archive(::cereal::make_nvp("WeightingMode", weighting_mode_));
             archive(cereal::virtual_base_class<PhysicalProcess>(this));
         } else {
             throw std::runtime_error("InjectionProcess only supports version <= 0!");
@@ -149,10 +196,15 @@ public:
     std::vector<std::shared_ptr<distributions::PrimaryInjectionDistribution>> const & GetPrimaryInjectionDistributions() const;
     template<class Archive>
     void serialize(Archive & archive, std::uint32_t const version) {
-        // Version 0 has no proposals and derives from PhysicalProcess.
+        // Version 0 holds the distributions and the PhysicalProcess base, without
+        // proposals or a weighting mode. It loads with Propagated(), which gives
+        // the weights that these configurations had when they were saved.
+        // Version 1 holds the distributions and the InjectionProcess base.
         if(version == 0) {
             archive(::cereal::make_nvp("PrimaryInjectionDistributions", primary_injection_distributions));
             archive(cereal::virtual_base_class<PhysicalProcess>(this));
+            if(Archive::is_loading::value)
+                weighting_mode_ = VertexWeightingMode::Propagated();
         } else if(version == 1) {
             archive(::cereal::make_nvp("PrimaryInjectionDistributions", primary_injection_distributions));
             archive(cereal::virtual_base_class<InjectionProcess>(this));
@@ -183,10 +235,15 @@ public:
     std::vector<std::shared_ptr<distributions::SecondaryInjectionDistribution>> const & GetSecondaryInjectionDistributions() const;
     template<class Archive>
     void serialize(Archive & archive, std::uint32_t const version) {
-        // Version 0 has no proposals and derives from PhysicalProcess.
+        // Version 0 holds the distributions and the PhysicalProcess base, without
+        // proposals or a weighting mode. A secondary particle is created at the
+        // previous interaction vertex, so it loads with PropagatedFromCreation().
+        // Version 1 holds the distributions and the InjectionProcess base.
         if(version == 0) {
             archive(::cereal::make_nvp("SecondaryInjectionDistributions", secondary_injection_distributions));
             archive(cereal::virtual_base_class<PhysicalProcess>(this));
+            if(Archive::is_loading::value)
+                weighting_mode_ = VertexWeightingMode::PropagatedFromCreation();
         } else if(version == 1) {
             archive(::cereal::make_nvp("SecondaryInjectionDistributions", secondary_injection_distributions));
             archive(cereal::virtual_base_class<InjectionProcess>(this));

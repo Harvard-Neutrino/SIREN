@@ -9,9 +9,10 @@ that names a section below. Examples are in
 
 `ConfigurationError` or `AddProcessFailure` means a process cannot be used as
 configured: for example, it has no vertex distribution, its primary and
-secondary processes do not match, its mixture weights are invalid, or it asks
-for a material interaction at zero momentum. Correct the configuration before
-generating more events.
+secondary processes do not match, its mixture weights are invalid, it asks
+for a material interaction at zero momentum, its decay widths are not
+consistent, or its list of generated or skipped signatures cannot be used
+with its models. Correct the configuration before generating more events.
 
 <a id="measure-compat"></a>
 ## Measure compatibility errors

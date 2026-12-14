@@ -96,13 +96,13 @@ def fixed_decay_setup(model, parent, mass, n, propose=None, energy=None, directi
             proposal = propose(signature)
             if proposal is not None:
                 process.SetFinalStateProposal(signature, proposal)
+    process.weighting_mode = inj.VertexWeightingMode.Fixed()
     generator = inj._Injector(n, detector, process, utilities.SIREN_random(6217))
     physical = inj.PhysicalProcess()
     physical.primary_type = parent
     physical.interactions = (
         collection if physical_model is None
         else xs.InteractionCollection(parent, [physical_model]))
-    physical.weighting_mode = inj.VertexWeightingMode.Fixed()
     physical.distributions = process.distributions
     weighter = inj._Weighter([generator], detector, physical)
     return generator, weighter
@@ -112,13 +112,6 @@ def decay_setup(n=256, mixture=True):
     model = xs.HNLDipoleDecay(1.0, 1e-6, xs.HNLDipoleDecay.ChiralNature.Dirac)
     propose = two_body_mixture(model) if mixture else None
     return fixed_decay_setup(model, P.N4, 1.0, n, propose)
-
-
-def record_state(event):
-    return [(r.signature, list(r.primary_momentum), list(r.secondary_momenta),
-             list(r.secondary_masses), list(r.secondary_helicities),
-             list(r.interaction_vertex), r.interaction_time)
-            for r in (datum.record for datum in event.tree)]
 
 
 def rest_cosine(record):
@@ -327,12 +320,12 @@ def test_pooled_weights_of_disjoint_volumes_sum_to_the_total_volume():
         process.primary_type = P.N4
         process.interactions = collection
         process.distributions = shared + [dist.SphereVolumePositionDistribution(sphere)]
+        process.weighting_mode = inj.VertexWeightingMode.Fixed()
         generators.append(inj._Injector(n, detector, process, utilities.SIREN_random(seed)))
         volume += 4.0 / 3.0 * math.pi * radius**3
     physical = inj.PhysicalProcess()
     physical.primary_type = P.N4
     physical.interactions = collection
-    physical.weighting_mode = inj.VertexWeightingMode.Fixed()
     physical.distributions = shared
     weighter = inj._Weighter(generators, detector, physical)
     events = [generator.GenerateEvent() for generator in generators for _ in range(n)]
@@ -355,7 +348,7 @@ def test_fixed_vertex_event_without_physical_candidate_has_zero_weight():
         assert weighter.EventWeight(event) == 0.0
 
 
-def test_decay_archive_and_pickle_continue_rng_and_weights(tmp_path):
+def test_decay_archive_and_pickle_continue_rng_and_weights(tmp_path, record_state):
     generator, weighter = decay_setup()
     for _ in range(7):
         generator.GenerateEvent()
@@ -397,7 +390,7 @@ def test_archive_example_runs_and_closes(tmp_path, monkeypatch):
     assert result['restored_weight'] == result['weights'][0]
 
 
-def test_failed_load_preserves_live_configuration(tmp_path):
+def test_failed_load_preserves_live_configuration(tmp_path, record_state):
     generator, _ = decay_setup()
     twin = pickle.loads(pickle.dumps(generator))
     broken = tmp_path / 'broken.injector'
@@ -439,7 +432,7 @@ def test_archive_rejects_live_stopping_callback(tmp_path):
         pickle.dumps(generator)
 
 
-def test_scattering_proposal_roundtrip_keeps_total_rate(tmp_path):
+def test_scattering_proposal_roundtrip_keeps_total_rate(tmp_path, record_state):
     from test_trivial_cross_section import (
         detector_model, _constant_cross_section, _make_injector, _physical_process)
     detector = detector_model.__wrapped__()

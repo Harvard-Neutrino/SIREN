@@ -188,10 +188,10 @@ WeighterGuardFixture BuildWeighterGuardFixture(unsigned int events_to_inject,
         std::make_shared<siren::injection::PrimaryInjectionProcess>(primary_type, int_col);
     primary_inj->AddPrimaryInjectionDistribution(
         std::make_shared<GuardPositionDistribution>(generation_density));
+    primary_inj->SetWeightingMode(siren::injection::VertexWeightingMode::Fixed());
 
     std::shared_ptr<siren::injection::PhysicalProcess> primary_phys =
         std::make_shared<siren::injection::PhysicalProcess>(primary_type, int_col);
-    primary_phys->SetWeightingMode(siren::injection::VertexWeightingMode::Fixed());
     primary_phys->AddPhysicalDistribution(
         std::make_shared<siren::distributions::NormalizationConstant>(physical_normalization));
 
@@ -333,6 +333,7 @@ TEST(WeighterGuards, WholeEventSupportIsCheckedBeforePhysicalFactors) {
         ASSERT_EQ(breakdown.vertices.size(), 2u);
         for(auto const & vertex : breakdown.vertices) {
             EXPECT_FALSE(vertex.physical.has_value());
+            EXPECT_FALSE(vertex.survival_from_creation.has_value());
             EXPECT_EQ(std::find(vertex.flags.begin(), vertex.flags.end(),
                                 "physical density non-finite"), vertex.flags.end());
         }
