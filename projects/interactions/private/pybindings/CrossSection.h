@@ -30,6 +30,7 @@ void register_CrossSection(pybind11::module_ & m) {
         .def("InteractionThreshold", &CrossSection::InteractionThreshold)
         .def("SampleFinalState", (void (CrossSection::*)(siren::dataclasses::CrossSectionDistributionRecord &, std::shared_ptr<siren::utilities::SIREN_random>) const)(&CrossSection::SampleFinalState))
         .def("SampleInteractionTime", &CrossSection::SampleInteractionTime)
+        .def("KinematicTargetMass", &CrossSection::KinematicTargetMass)
         .def("SecondaryMasses", &CrossSection::SecondaryMasses)
         .def("SecondaryMassesForRecord", &CrossSection::SecondaryMassesForRecord)
         .def("SecondaryHelicities", &CrossSection::SecondaryHelicities)
