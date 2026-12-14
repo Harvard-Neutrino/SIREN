@@ -24,7 +24,7 @@ struct VertexWeightingMode {
 
     bool compute_interaction_probability = true;
     bool compute_position_probability = true;
-    bool survival_from_creation = false;
+    bool survival_from_creation = true;
 
     bool operator==(VertexWeightingMode const & o) const {
         return compute_interaction_probability == o.compute_interaction_probability
@@ -35,12 +35,12 @@ struct VertexWeightingMode {
         return !(*this == o);
     }
 
-    // The source gives particles that arrive at the first injection bound. The default.
+    // The source gives particles that arrive at the first injection bound.
     static VertexWeightingMode Propagated() {
         return {true, true, false};
     }
 
-    // The source gives particles as they are produced, at primary_initial_position.
+    // The source gives particles as they are produced, at primary_initial_position. The default.
     static VertexWeightingMode PropagatedFromCreation() {
         return {true, true, true};
     }
@@ -62,7 +62,8 @@ struct VertexWeightingMode {
         }
     }
 
-    // Version 1 adds survival_from_creation; version 0 loads with it false.
+    // Version 1 adds survival_from_creation. Version 0 loads with it false, so
+    // that a saved weighter keeps the weights it had; new modes default to true.
     template<class Archive>
     void save(Archive & archive, std::uint32_t const version) const {
         if(version == 1) {

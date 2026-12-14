@@ -55,8 +55,8 @@ It has three presets.
 | `Propagated()` | particles that arrive at the first injection bound, for example a flux at the detector or a table that already contains the losses on the way | probability to interact or decay between the bounds; density of the position along that path |
 | `Fixed()` | a given position that does not result from transport in SIREN | none |
 
-`Propagated()` is the default. A particle that scatters then needs target
-material in the detector model along its path.
+`PropagatedFromCreation()` is the default. A particle that scatters then needs
+target material in the detector model along its path.
 
 When the production point is the first injection bound, the two propagated
 modes give the same weight. The column depth, range, decay range and volume

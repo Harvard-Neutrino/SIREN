@@ -710,6 +710,7 @@ class SIREN_Controller:
             if save_int_probs:
                 datasets["int_probs"].append(self.weighter.GetInteractionProbabilities(event)if hasattr(self,"weighter") else [])
             if save_survival_probs:
+                # With the default weighting mode the event weight already contains this factor.
                 datasets["survival_probs"].append(self.weighter.GetSurvivalProbabilities(event)if hasattr(self,"weighter") else [])
             datasets["event_weight_time"].append(time.time()-t0)
             datasets["event_gen_time"].append(gen_times[ie])

@@ -304,3 +304,64 @@ def test_point_source_inside_the_model_has_no_survival_factor(tmp_path):
         event = generator.GenerateEvent()
         assert list(event.tree[0].record.primary_initial_position) == [0.0, 0.0, -0.5]
         assert from_creation.EventWeight(event) == propagated.EventWeight(event)
+
+
+def test_secondary_created_upstream_of_fiducial_volume_by_default():
+    # A 1 GeV muon neutrino starts at the origin along +z in a uniform argon
+    # sphere of radius 100 m and scatters within 5 m. The outgoing neutrino
+    # keeps its direction and scatters again in a fiducial sphere of radius 2 m
+    # centred at z = 20 m. Between the first vertex and the fiducial sphere,
+    # at distance d, the outgoing neutrino survives with exp(-d / L).
+    NuMu, Nucleon = P.NuMu, P.Nucleon
+    interaction_length = 10.0  # m, interaction length L of the second scatter
+    detector = siren.detector.DetectorModel()
+    materials = detector.Materials
+    materials.AddMaterial("ARGON", {1000180400: 1.0})
+    detector.Materials = materials
+    sector = siren.detector.DetectorSector()
+    sector.name = "argon"
+    sector.level = 0
+    sector.material_id = materials.GetMaterialId("ARGON")
+    sector.geo = siren.geometry.Sphere(siren.geometry.Placement(Vector3D()), 100.0, 0.0)
+    sector.density = siren.detector.ConstantDensityDistribution(1.4)  # g/cm^3
+    detector.AddSector(sector)
+    nucleons = detector.GetParticleDensity(
+        siren.detector.DetectorPosition(Vector3D()), Nucleon)  # 1/cm^3
+    first_sigma = 1.0 / (nucleons * 5.0 * 100.0)  # cm^2, depth 1 over 5 m
+    second_sigma = 1.0 / (nucleons * interaction_length * 100.0)  # cm^2
+
+    first = xs.InteractionCollection(NuMu, [xs.TrivialCrossSection(first_sigma, [NuMu], [Nucleon])])
+    second = xs.InteractionCollection(NuMu, [xs.TrivialCrossSection(second_sigma, [NuMu], [Nucleon])])
+    source = inj.PrimaryInjectionProcess(NuMu, first)
+    source.distributions = [
+        dist.PrimaryMass(0),
+        dist.Monoenergetic(1.0),
+        dist.PrimaryNeutrinoHelicityDistribution(),
+        dist.FixedDirection(Vector3D(0, 0, 1)),
+        dist.PointSourcePositionDistribution(Vector3D(), 5.0),
+    ]
+    fiducial = siren.geometry.Sphere(siren.geometry.Placement(Vector3D(0, 0, 20)), 2.0, 0.0)
+    second_injection = inj.SecondaryInjectionProcess(NuMu, second)
+    second_injection.distributions = [dist.SecondaryBoundedVertexDistribution(fiducial)]
+    injector = inj._Injector(8, detector, source, [second_injection], utilities.SIREN_random(9))
+    injector.SetStoppingCondition(lambda tree, datum, i: datum.depth(tree) >= 1)
+
+    def weighter(second_mode):
+        primary = inj.PhysicalProcess(NuMu, first)
+        primary.distributions = source.distributions[:-1]
+        secondary = inj.PhysicalProcess(NuMu, second)
+        if second_mode is not None:
+            secondary.weighting_mode = second_mode
+        return inj._Weighter([injector], detector, primary, [secondary])
+
+    default = weighter(None)
+    propagated = weighter(inj.VertexWeightingMode.Propagated())
+    assert default.GetSecondaryPhysicalProcesses()[0].weighting_mode == \
+        inj.VertexWeightingMode.PropagatedFromCreation()
+    for _ in range(8):
+        event = injector.GenerateEvent()
+        assert len(event.tree) == 2
+        first_vertex_z = event.tree[0].record.interaction_vertex[2]
+        distance = 18.0 - first_vertex_z  # to the entry of the fiducial sphere
+        ratio = default.EventWeight(event) / propagated.EventWeight(event)
+        assert ratio == pytest.approx(math.exp(-distance / interaction_length), rel=1e-9, abs=0)

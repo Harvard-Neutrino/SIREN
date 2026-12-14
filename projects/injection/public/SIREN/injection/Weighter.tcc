@@ -7,6 +7,7 @@
 #include <array>                                                  // for array
 #include <cassert>                                                // for assert
 #include <limits>
+#include <optional>
 #include <cmath>                                                  // for exp
 #include <initializer_list>                                       // for ini...
 #include <iostream>                                               // for ope...
@@ -45,6 +46,20 @@ inline double one_minus_exp_of_negative(double x) {
     } else {
         return 1.0 - std::exp(-x);
     }
+}
+
+// exp(-depth), computed directly: 1 - interaction_probability_from_depth has a
+// relative error of about 1e-16 / survival and rounds a survival below ~5e-17
+// to zero. A negative or NaN depth comes from a wrong width or cross section.
+inline double survival_from_depth(double total_interaction_depth) {
+    if(std::isnan(total_interaction_depth) || total_interaction_depth < 0.0) {
+        std::ostringstream message;
+        message.precision(17);
+        message << "SurvivalProbability: interaction depth " << total_interaction_depth
+                << " is negative or NaN; check the decay widths and cross sections";
+        throw siren::utilities::WeightCalculationError(message.str());
+    }
+    return std::exp(-total_interaction_depth);
 }
 
 // 1 - exp(-depth), with the linear limit for a small interaction depth.
@@ -217,17 +232,7 @@ double ProcessWeighter<ProcessType>::InteractionProbability(std::tuple<siren::ma
 
 template<typename ProcessType>
 double ProcessWeighter<ProcessType>::SurvivalProbability(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionRecord const & record) const {
-    // exp(-depth) directly: 1 - InteractionProbability has a relative error of
-    // about 1e-16 / survival and rounds a survival below ~5e-17 to zero.
-    double total_interaction_depth = InteractionDepth(bounds, record);
-    if(std::isnan(total_interaction_depth) || total_interaction_depth < 0.0) {
-        std::ostringstream message;
-        message.precision(17);
-        message << "SurvivalProbability: interaction depth " << total_interaction_depth
-                << " is negative or NaN; check the decay widths and cross sections";
-        throw siren::utilities::WeightCalculationError(message.str());
-    }
-    return std::exp(-total_interaction_depth);
+    return survival_from_depth(InteractionDepth(bounds, record));
 }
 
 template<typename ProcessType>
@@ -269,12 +274,22 @@ double ProcessWeighter<ProcessType>::NormalizedPositionProbabilityFromInputs(
 }
 
 // exp(-depth) from the creation point, record.primary_initial_position, to
-// the first injection bound. It does not look at the weighting mode.
+// the first injection bound. It does not look at the weighting mode. The
+// inputs hold the intersections of the line of flight, which passes through
+// the creation point, the bounds and the vertex.
 template<typename ProcessType>
-double ProcessWeighter<ProcessType>::SurvivalFromCreation(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionRecord const & record) const {
+double ProcessWeighter<ProcessType>::SurvivalFromCreation(
+        std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds,
+        siren::dataclasses::InteractionRecord const & record,
+        TransportInputs const & inputs) const {
     std::tuple<siren::math::Vector3D, siren::math::Vector3D> upstream(
         siren::math::Vector3D(record.primary_initial_position), std::get<0>(bounds));
-    return SurvivalProbability(upstream, record);
+    return survival_from_depth(InteractionDepthFromInputs(upstream, inputs));
+}
+
+template<typename ProcessType>
+double ProcessWeighter<ProcessType>::SurvivalFromCreation(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionRecord const & record) const {
+    return SurvivalFromCreation(bounds, record, BuildTransportInputs(record));
 }
 
 template<typename ProcessType>
@@ -302,9 +317,12 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
 
     double physical_probability = 1.0;
     auto mode = phys_process->GetWeightingMode();
+    // Survival from creation requires the other two factors (VertexWeightingMode::Validate),
+    // so one set of transport inputs serves all three.
+    std::optional<TransportInputs> inputs;
     if (mode.compute_interaction_probability || mode.compute_position_probability) {
-        TransportInputs inputs = BuildTransportInputs(record);
-        double total_interaction_depth = InteractionDepthFromInputs(bounds, inputs);
+        inputs = BuildTransportInputs(record);
+        double total_interaction_depth = InteractionDepthFromInputs(bounds, *inputs);
         if (mode.compute_interaction_probability) {
             double probability = interaction_probability_from_depth(total_interaction_depth);
             if (factors) factors->interaction_prob = probability;
@@ -312,7 +330,7 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
         }
         if (mode.compute_position_probability) {
             double probability = NormalizedPositionProbabilityFromInputs(
-                bounds, inputs, total_interaction_depth);
+                bounds, *inputs, total_interaction_depth);
             if (factors) factors->position_prob = probability;
             physical_probability *= probability;
         }
@@ -323,7 +341,8 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
         // Weighter::PoolEventWeight does not evaluate the physical factors.
         double survival = 1.0;
         if (std::get<0>(bounds) != std::get<1>(bounds)) {
-            survival = SurvivalFromCreation(bounds, record);
+            if (!inputs) inputs = BuildTransportInputs(record);
+            survival = SurvivalFromCreation(bounds, record, *inputs);
             if (!(survival >= std::numeric_limits<double>::min())) {
                 std::ostringstream message;
                 message.precision(17);

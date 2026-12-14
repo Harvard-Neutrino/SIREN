@@ -196,6 +196,10 @@ def double_scatter(detector):
     second_physical.primary_type = NuMu
     second_physical.interactions = second_interactions
     second_physical.distributions = []
+    # The expectation below leaves out the attenuation between the first
+    # vertex and the fiducial sphere, so the second scatter is weighted from
+    # the entry of the sphere.
+    second_physical.weighting_mode = inj.VertexWeightingMode.Propagated()
 
     injector = inj._Injector(
         attempts, detector, source, [second_injection], utilities.SIREN_random(4))
@@ -220,8 +224,8 @@ def test_double_scatter_with_failed_attempts(double_scatter):
     # A ray at angle theta to the axis crosses the fiducial sphere along a
     # chord of length 2 sqrt(r^2 - d^2 sin^2 theta), or misses it. The second
     # scatter keeps the neutrino direction. Its probability is that of an
-    # interaction on the chord; the weight does not include attenuation
-    # between the first vertex and the sphere.
+    # interaction on the chord; with Propagated() the weight does not include
+    # attenuation between the first vertex and the sphere.
     steps = 20000
     cos_min = math.sqrt(1.0 - (FIDUCIAL_RADIUS / FIDUCIAL_DISTANCE) ** 2)
     second_probability = 0.0  # averaged over all directions

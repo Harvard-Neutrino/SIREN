@@ -232,5 +232,6 @@ Injectors and weighters keep these settings in binary archives and under
 | Class | Archive version | Older versions |
 |---|---|---|
 | `InjectionProcess` | 1: stores the generated and skipped signatures | 0 loads with all signatures generated |
-| `VertexWeightingMode` | 1: stores the survival setting | 0 loads without survival |
+| `VertexWeightingMode` | 1: stores the survival setting | 0 loads without survival, so a saved weighter keeps its weights; a new mode includes it |
+| `PhysicalProcess` | 1: stores the weighting mode | 0 loads with `Propagated()` |
 | `IsotropicTwoBodyDecay` | 0 | |

@@ -90,9 +90,12 @@ public:
         if(version <= 1) {
             archive(::cereal::make_nvp("PhysicalDistributions", physical_distributions));
             archive(cereal::virtual_base_class<Process>(this));
-            // Version 0 has no weighting mode; it loads as Propagated.
+            // Version 0 has no weighting mode; it loads as Propagated, so that a
+            // saved weighter keeps the weights it had.
             if(version >= 1) {
                 archive(::cereal::make_nvp("WeightingMode", weighting_mode_));
+            } else if(Archive::is_loading::value) {
+                weighting_mode_ = VertexWeightingMode::Propagated();
             }
         } else {
             throw std::runtime_error("PhysicalProcess only supports version <= 1!");

@@ -73,6 +73,11 @@ private:
         std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds,
         TransportInputs const & inputs,
         double total_interaction_depth) const;
+    // SurvivalFromCreation with transport inputs already built for the record.
+    double SurvivalFromCreation(
+        std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds,
+        siren::dataclasses::InteractionRecord const & record,
+        TransportInputs const & inputs) const;
     siren::dataclasses::PhaseSpaceConvention WeightingConvention(
         siren::dataclasses::InteractionRecord const & record) const;
     double PhysicalProbability(
