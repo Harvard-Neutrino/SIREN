@@ -62,6 +62,30 @@ void Weighter::Initialize() {
     int i = 0;
     primary_process_weighters.reserve(injectors.size());
     secondary_process_weighter_maps.reserve(injectors.size());
+
+    // One Weighter uses one mode for all pooled injectors. They must state
+    // the same mode for the primary and for each secondary type.
+    std::map<siren::dataclasses::ParticleType, VertexWeightingMode> secondary_modes;
+    for(auto const & injector : injectors) {
+        if(injector->GetPrimaryProcess()->GetWeightingMode()
+           != injectors.front()->GetPrimaryProcess()->GetWeightingMode())
+            throw siren::utilities::ConfigurationError(
+                "Weighter::Initialize: injectors pooled in one Weighter state different weighting"
+                " modes for the primary; they must state the same mode"
+                " [siren-docs: errors#configuration]");
+        for(auto const & [type, process] : injector->GetSecondaryProcessMap()) {
+            auto const mode = process->GetWeightingMode();
+            auto const [known, inserted] = secondary_modes.emplace(type, mode);
+            if(!inserted && known->second != mode) {
+                std::ostringstream oss;
+                oss << "Weighter::Initialize: injectors pooled in one Weighter state different"
+                    << " weighting modes for " << type << "; they must state the same mode"
+                    << " [siren-docs: errors#configuration]";
+                throw siren::utilities::ConfigurationError(oss.str());
+            }
+        }
+    }
+
     for(auto const & injector : injectors) {
         if(!primary_physical_process->MatchesHead(injector->GetPrimaryProcess())) {
             std::ostringstream oss;
@@ -73,7 +97,7 @@ void Weighter::Initialize() {
                 << " [siren-docs: errors#configuration]";
             throw siren::utilities::ConfigurationError(oss.str());
         }
-        auto const & mode = primary_physical_process->GetWeightingMode();
+        auto const mode = injector->GetPrimaryProcess()->GetWeightingMode();
         if(mode.compute_interaction_probability || mode.compute_position_probability) {
             auto vertex = injector->FindPrimaryVertexDistribution(injector->GetPrimaryProcess());
             if(std::dynamic_pointer_cast<distributions::PrimaryExternalDistribution>(vertex))

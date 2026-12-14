@@ -33,7 +33,7 @@ def make_record(model, momentum=PI0_MOMENTUM):
 
 
 def make_process_weighter(collection, propagated, detector=None):
-    """Weighter of one primary pi0 process, with the same vertex mode on both sides."""
+    """Weighter of one primary pi0 process; the vertex mode is set on the injection process."""
     physical = siren.injection.PhysicalProcess(ParticleType.Pi0, collection)
     injection = siren.injection.PrimaryInjectionProcess(ParticleType.Pi0, collection)
     mode = (
@@ -41,7 +41,6 @@ def make_process_weighter(collection, propagated, detector=None):
         if propagated
         else siren.injection.VertexWeightingMode.Fixed()
     )
-    physical.weighting_mode = mode
     injection.weighting_mode = mode
     return siren.injection.PrimaryProcessWeighter(
         physical, injection, detector or siren.detector.DetectorModel()

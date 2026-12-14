@@ -200,7 +200,6 @@ PYBIND11_MODULE(injection,m) {
     .def_property("primary_type", &Process::GetPrimaryType, &Process::SetPrimaryType)
     .def_property("interactions", &Process::GetInteractions, cpp_function(&Process::SetInteractions, keep_alive<1, 2>()))
     .def_property("distributions", &PhysicalProcess::GetPhysicalDistributions, cpp_function(&PhysicalProcess::SetPhysicalDistributions, keep_alive<1, 2>()))
-    .def_property("weighting_mode", &PhysicalProcess::GetWeightingMode, &PhysicalProcess::SetWeightingMode)
     ;
 
   class_<InjectionProcess, std::shared_ptr<InjectionProcess>, PhysicalProcess>(m, "InjectionProcess")
@@ -233,6 +232,7 @@ PYBIND11_MODULE(injection,m) {
     .def("GetFinalStateProposal", &InjectionProcess::GetFinalStateProposal)
     .def("GetFinalStateProposals", &InjectionProcess::GetFinalStateProposals)
     .def("HasFinalStateProposal", &InjectionProcess::HasFinalStateProposal)
+    .def_property("weighting_mode", &InjectionProcess::GetWeightingMode, &InjectionProcess::SetWeightingMode)
     ;
 
   class_<PrimaryInjectionProcess, std::shared_ptr<PrimaryInjectionProcess>, InjectionProcess>(m, "PrimaryInjectionProcess")

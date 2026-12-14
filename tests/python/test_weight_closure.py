@@ -199,7 +199,7 @@ def double_scatter(detector):
     # The expectation below leaves out the attenuation between the first
     # vertex and the fiducial sphere, so the second scatter is weighted from
     # the entry of the sphere.
-    second_physical.weighting_mode = inj.VertexWeightingMode.Propagated()
+    second_injection.weighting_mode = inj.VertexWeightingMode.Propagated()
 
     injector = inj._Injector(
         attempts, detector, source, [second_injection], utilities.SIREN_random(4))

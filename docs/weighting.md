@@ -74,17 +74,20 @@ point, for a fixed target, and for a point source outside the detector model.
 The column depth, range, decay range and volume position distributions start
 the path at the first bound, so `d = 0` for them.
 
-Set the mode on the physical process:
+Set the mode on the injection process:
 
 ```python
 from siren import injection as inj
 
-physical_process.weighting_mode = inj.VertexWeightingMode.Propagated()
+injection_process.weighting_mode = inj.VertexWeightingMode.Propagated()
 ```
 
-Each process has its own mode, so the primary vertex and each type of
-secondary vertex are set separately. The mode does not change how the injector
-samples, and it does not change the generation side of the weight.
+The weighter reads the mode there. A physical process has no mode. Set the
+mode separately for the primary process and for each secondary process.
+Injectors that are pooled in one weighter must state the same mode for the
+primary and for each secondary type. Otherwise the weighter raises a
+`ConfigurationError`. The mode does not change how the injector samples, and
+it does not change the generation density in the weight.
 
 With `PropagatedFromCreation()`, do not multiply the weight by the values of
 `survival_probabilities` in later analysis code. The weight already contains

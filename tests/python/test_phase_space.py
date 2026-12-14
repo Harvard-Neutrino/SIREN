@@ -96,13 +96,13 @@ def fixed_decay_setup(model, parent, mass, n, propose=None, energy=None, directi
             proposal = propose(signature)
             if proposal is not None:
                 process.SetFinalStateProposal(signature, proposal)
+    process.weighting_mode = inj.VertexWeightingMode.Fixed()
     generator = inj._Injector(n, detector, process, utilities.SIREN_random(6217))
     physical = inj.PhysicalProcess()
     physical.primary_type = parent
     physical.interactions = (
         collection if physical_model is None
         else xs.InteractionCollection(parent, [physical_model]))
-    physical.weighting_mode = inj.VertexWeightingMode.Fixed()
     physical.distributions = process.distributions
     weighter = inj._Weighter([generator], detector, physical)
     return generator, weighter
@@ -320,12 +320,12 @@ def test_pooled_weights_of_disjoint_volumes_sum_to_the_total_volume():
         process.primary_type = P.N4
         process.interactions = collection
         process.distributions = shared + [dist.SphereVolumePositionDistribution(sphere)]
+        process.weighting_mode = inj.VertexWeightingMode.Fixed()
         generators.append(inj._Injector(n, detector, process, utilities.SIREN_random(seed)))
         volume += 4.0 / 3.0 * math.pi * radius**3
     physical = inj.PhysicalProcess()
     physical.primary_type = P.N4
     physical.interactions = collection
-    physical.weighting_mode = inj.VertexWeightingMode.Fixed()
     physical.distributions = shared
     weighter = inj._Weighter(generators, detector, physical)
     events = [generator.GenerateEvent() for generator in generators for _ in range(n)]

@@ -54,7 +54,6 @@ def make_injector_and_weighter(tmp_path, upstream_depth, from_creation, z0=0.0, 
     )
     process.weighting_mode = mode
     physical = inj.PhysicalProcess(P.N4, collection)
-    physical.weighting_mode = mode
     generator = inj._Injector(n, detector, process, utilities.SIREN_random(31))
     return generator, inj._Weighter([generator], detector, physical)
 
@@ -104,7 +103,6 @@ def test_each_process_uses_its_own_creation_point(secondary):
     model = two_body_decay([P.NuMu, P.Gamma], 3 * HBARC, 3 * HBARC)
     collection = xs.InteractionCollection(P.N4, [model])
     physical = inj.PhysicalProcess(P.N4, collection)
-    physical.weighting_mode = inj.VertexWeightingMode.PropagatedFromCreation()
     process_type = (
         inj.SecondaryInjectionProcess if secondary else inj.PrimaryInjectionProcess
     )
@@ -112,7 +110,7 @@ def test_each_process_uses_its_own_creation_point(secondary):
         inj.SecondaryProcessWeighter if secondary else inj.PrimaryProcessWeighter
     )
     process = process_type(P.N4, collection)
-    process.weighting_mode = physical.weighting_mode
+    process.weighting_mode = inj.VertexWeightingMode.PropagatedFromCreation()
     weighter = weighter_type(physical, process, siren.detector.DetectorModel())
     record = dc.InteractionRecord()
     record.signature = model.GetPossibleSignatures()[0]
@@ -142,7 +140,7 @@ def test_disabled_creation_survival_skips_underflowing_upstream_path(tmp_path):
     assert breakdown.total == scalar
     assert breakdown.vertices[0].survival_from_creation is None
 
-    weighter.GetPrimaryPhysicalProcess().weighting_mode = (
+    generator.GetPrimaryProcess().weighting_mode = (
         inj.VertexWeightingMode.PropagatedFromCreation()
     )
     with pytest.raises(utilities.WeightCalculationError, match="survival from the creation point"):
@@ -167,6 +165,44 @@ def test_mode_fields_are_read_only():
     assert mode == inj.VertexWeightingMode.Fixed()
 
 
+def test_mode_is_set_on_the_injection_process():
+    physical = inj.PhysicalProcess()
+    with pytest.raises(AttributeError):
+        physical.weighting_mode = inj.VertexWeightingMode.Fixed()
+    assert not hasattr(physical, "weighting_mode")
+
+
+def test_pooled_injectors_must_state_the_same_mode():
+    model = two_body_decay([P.NuMu, P.Gamma], 0.1e-16, 1e-16)
+    collection = xs.InteractionCollection(P.N4, [model])
+    detector = siren.detector.DetectorModel()
+
+    def injector(primary_mode, secondary_mode):
+        process = inj.PrimaryInjectionProcess(P.N4, collection)
+        process.weighting_mode = primary_mode
+        process.distributions = [
+            dist.PrimaryMass(1.0),
+            dist.Monoenergetic(2.0),
+            dist.FixedDirection(Vector3D(0, 0, 1)),
+            dist.PointSourcePositionDistribution(Vector3D(), 10.0),
+        ]
+        secondary = inj.SecondaryInjectionProcess(P.N4, collection)
+        secondary.weighting_mode = secondary_mode
+        secondary.distributions = [dist.SecondaryPhysicalVertexDistribution()]
+        return inj._Injector(8, detector, process, [secondary], utilities.SIREN_random(3))
+
+    def weighter(*injectors):
+        return inj._Weighter(list(injectors), detector, inj.PhysicalProcess(P.N4, collection),
+                             [inj.PhysicalProcess(P.N4, collection)])
+
+    default, fixed = inj.VertexWeightingMode.PropagatedFromCreation(), inj.VertexWeightingMode.Fixed()
+    weighter(injector(default, fixed), injector(default, fixed))
+    with pytest.raises(utilities.ConfigurationError, match="different weighting modes for the primary"):
+        weighter(injector(default, fixed), injector(fixed, fixed))
+    with pytest.raises(utilities.ConfigurationError, match="different weighting modes for"):
+        weighter(injector(default, fixed), injector(default, default))
+
+
 def test_mode_survives_archive_and_pickle(tmp_path, record_state):
     model = two_body_decay([P.NuMu, P.Gamma], 0.1e-16, 1e-16)
     collection = xs.InteractionCollection(P.N4, [model])
@@ -181,7 +217,6 @@ def test_mode_survives_archive_and_pickle(tmp_path, record_state):
     ]
     generator = inj._Injector(8, detector, process, utilities.SIREN_random(3))
     physical = inj.PhysicalProcess(P.N4, collection)
-    physical.weighting_mode = process.weighting_mode
     weighter = inj._Weighter([generator], detector, physical)
     generator.GenerateEvent()
     path = str(tmp_path / "survival.injector")
@@ -204,7 +239,7 @@ def test_mode_survives_archive_and_pickle(tmp_path, record_state):
             abs=0,
         )
     assert loaded.GetPrimaryProcess().weighting_mode.survival_from_creation
-    assert restored.GetPrimaryPhysicalProcess().weighting_mode.survival_from_creation
+    assert restored.GetInjectors()[0].GetPrimaryProcess().weighting_mode.survival_from_creation
 
 
 @pytest.mark.parametrize("upstream_depth", [0.5, 50.0])
@@ -222,16 +257,15 @@ def test_generated_signature_uses_full_lifetime(tmp_path, upstream_depth, from_c
         assert weighter.EventWeightWithBreakdown(event).total == weighter.EventWeight(event)
 
 
-@pytest.mark.parametrize("injection_full", [False, True])
-@pytest.mark.parametrize("physical_full", [False, True])
-def test_physical_process_controls_creation_survival(tmp_path, injection_full, physical_full):
+@pytest.mark.parametrize("from_creation", [False, True])
+def test_injection_process_controls_creation_survival(tmp_path, from_creation):
+    # The weighter reads the mode from the injection process.
     generator, weighter = make_injector_and_weighter(tmp_path, 5.0, True)
-    mode = lambda from_creation: (inj.VertexWeightingMode.PropagatedFromCreation() if from_creation
-                                  else inj.VertexWeightingMode.Propagated())
-    generator.GetPrimaryProcess().weighting_mode = mode(injection_full)
-    weighter.GetPrimaryPhysicalProcess().weighting_mode = mode(physical_full)
+    generator.GetPrimaryProcess().weighting_mode = (
+        inj.VertexWeightingMode.PropagatedFromCreation() if from_creation
+        else inj.VertexWeightingMode.Propagated())
     events = [generator.GenerateEvent() for _ in range(8)]
-    expected = -math.expm1(-1.0) / 8 * (math.exp(-5.0) if physical_full else 1.0)
+    expected = -math.expm1(-1.0) / 8 * (math.exp(-5.0) if from_creation else 1.0)
     for event in events:
         assert weighter.EventWeight(event) == pytest.approx(expected, rel=1e-11, abs=0)
 
@@ -248,12 +282,11 @@ def test_volume_sampler_replaces_creation_with_bounds_entry(tmp_path):
         assert weighter.EventWeight(event) == pytest.approx(conditional.EventWeight(reference), rel=1e-12, abs=0)
 
 
-def make_point_source_weighters(tmp_path, source_z, decay_length):
-    """Returns an injector and two weighters for a parent from a point source.
+def make_point_source_weighter(tmp_path, source_z, decay_length):
+    """Returns an injector and its weighter for a parent from a point source.
 
     The parent has p / m = 3 and moves along +z from z = source_z. The detector
-    model is one sphere of radius 1 m at the origin. The weighters use
-    PropagatedFromCreation() and Propagated().
+    model is one sphere of radius 1 m at the origin.
     """
     materials = tmp_path / "materials.dat"
     densities = tmp_path / "densities.dat"
@@ -276,37 +309,41 @@ def make_point_source_weighters(tmp_path, source_z, decay_length):
         dist.PointSourcePositionDistribution(Vector3D(0, 0, source_z), 100.0),
     ]
     generator = inj._Injector(8, detector, process, utilities.SIREN_random(17))
-    weighters = []
-    for mode in (inj.VertexWeightingMode.PropagatedFromCreation(),
-                 inj.VertexWeightingMode.Propagated()):
-        physical = inj.PhysicalProcess(P.N4, collection)
-        physical.weighting_mode = mode
-        weighters.append(inj._Weighter([generator], detector, physical))
-    return generator, weighters[0], weighters[1]
+    return generator, inj._Weighter([generator], detector, inj.PhysicalProcess(P.N4, collection))
+
+
+def weight_in_mode(generator, weighter, event, mode):
+    """Return the event weight, with the weighting mode of the injection process set to `mode`."""
+    generator.GetPrimaryProcess().weighting_mode = mode
+    return weighter.EventWeight(event)
 
 
 def test_point_source_outside_the_model_records_its_origin(tmp_path):
     # The source is 5 m before the sphere; the decay length is 4 m. The path
     # outside the sphere has no cross section, only the decay.
     distance_outside, decay_length = 5.0, 4.0
-    generator, from_creation, propagated = make_point_source_weighters(
+    generator, weighter = make_point_source_weighter(
         tmp_path, -1.0 - distance_outside, decay_length)
     survival = math.exp(-distance_outside / decay_length)
     for _ in range(8):
         event = generator.GenerateEvent()
         assert list(event.tree[0].record.primary_initial_position) == [0.0, 0.0, -6.0]
-        ratio = from_creation.EventWeight(event) / propagated.EventWeight(event)
-        assert ratio == pytest.approx(survival, rel=1e-12, abs=0)
-        assert list(from_creation.GetSurvivalProbabilities(event)) == pytest.approx(
+        propagated = weight_in_mode(generator, weighter, event, inj.VertexWeightingMode.Propagated())
+        from_creation = weight_in_mode(
+            generator, weighter, event, inj.VertexWeightingMode.PropagatedFromCreation())
+        assert from_creation / propagated == pytest.approx(survival, rel=1e-12, abs=0)
+        assert list(weighter.GetSurvivalProbabilities(event)) == pytest.approx(
             [survival], rel=1e-12, abs=0)
 
 
 def test_point_source_inside_the_model_has_no_survival_factor(tmp_path):
-    generator, from_creation, propagated = make_point_source_weighters(tmp_path, -0.5, 4.0)
+    generator, weighter = make_point_source_weighter(tmp_path, -0.5, 4.0)
     for _ in range(8):
         event = generator.GenerateEvent()
         assert list(event.tree[0].record.primary_initial_position) == [0.0, 0.0, -0.5]
-        assert from_creation.EventWeight(event) == propagated.EventWeight(event)
+        assert weight_in_mode(
+            generator, weighter, event, inj.VertexWeightingMode.PropagatedFromCreation()
+        ) == weight_in_mode(generator, weighter, event, inj.VertexWeightingMode.Propagated())
 
 
 def test_secondary_created_upstream_of_fiducial_volume_by_default():
@@ -349,22 +386,14 @@ def test_secondary_created_upstream_of_fiducial_volume_by_default():
     injector = inj._Injector(8, detector, source, [second_injection], utilities.SIREN_random(9))
     injector.SetStoppingCondition(lambda tree, datum, i: datum.depth(tree) >= 1)
 
-    def weighter(second_mode):
-        primary = inj.PhysicalProcess(NuMu, first)
-        primary.distributions = source.distributions[:-1]
-        secondary = inj.PhysicalProcess(NuMu, second)
-        if second_mode is not None:
-            secondary.weighting_mode = second_mode
-        return inj._Weighter([injector], detector, primary, [secondary])
-
-    default = weighter(None)
-    propagated = weighter(inj.VertexWeightingMode.Propagated())
-    assert default.GetSecondaryPhysicalProcesses()[0].weighting_mode == \
-        inj.VertexWeightingMode.PropagatedFromCreation()
+    primary = inj.PhysicalProcess(NuMu, first)
+    primary.distributions = source.distributions[:-1]
+    weighter = inj._Weighter([injector], detector, primary, [inj.PhysicalProcess(NuMu, second)])
+    assert second_injection.weighting_mode == inj.VertexWeightingMode.PropagatedFromCreation()
     for _ in range(8):
         event = injector.GenerateEvent()
         assert len(event.tree) == 2
         first_vertex_z = event.tree[0].record.interaction_vertex[2]
         distance = 18.0 - first_vertex_z  # to the entry of the fiducial sphere
-        ratio = default.EventWeight(event) / propagated.EventWeight(event)
-        assert ratio == pytest.approx(math.exp(-distance / interaction_length), rel=1e-9, abs=0)
+        survival = weighter.EventWeightWithBreakdown(event).vertices[1].survival_from_creation
+        assert survival == pytest.approx(math.exp(-distance / interaction_length), rel=1e-9, abs=0)

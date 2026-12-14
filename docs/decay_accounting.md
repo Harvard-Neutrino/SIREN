@@ -140,7 +140,7 @@ process.SetGeneratedSignatures([generated])
 ```
 
 Every event then has the signature `generated`. The decay length follows from
-the full width of 1e-16 GeV. With `Fixed()` weighting on the physical process,
+the full width of 1e-16 GeV. With `Fixed()` weighting on the injection process,
 and the same vertex distribution in both processes, the weights of `N`
 attempts sum to 0.2.
 
@@ -159,4 +159,6 @@ normal double-precision number, about 2.2e-308.
 
 Injectors and weighters keep these settings in binary archives and under
 `pickle`. A file saved by an earlier version loads with all signatures
-generated and with `Propagated()`, so its weights do not change.
+generated. Its primary process loads with `Propagated()`, so its weights do not
+change. A secondary process loads with `PropagatedFromCreation()`, because a
+secondary is created at the previous vertex.

@@ -315,7 +315,7 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
     RequireInitialInteractions();
 
     double physical_probability = 1.0;
-    auto mode = phys_process->GetWeightingMode();
+    auto mode = inj_process->GetWeightingMode();
     // The three transport factors share one set of inputs.
     std::optional<TransportInputs> inputs;
     if (mode.compute_interaction_probability || mode.compute_position_probability) {

@@ -48,7 +48,6 @@ def make_injector_and_weighter(models, selected=None, n=32, energy=2.0, mixture=
             )
     generator = inj._Injector(n, detector, process, utilities.SIREN_random(752))
     physical = inj.PhysicalProcess(P.N4, collection)
-    physical.weighting_mode = inj.VertexWeightingMode.Fixed()
     physical.distributions = process.distributions
     return generator, inj._Weighter([generator], detector, physical), collection
 
@@ -193,7 +192,6 @@ def test_generated_signatures_apply_to_scattering(tmp_path):
     ]
     process.SetSkippedSignatures(decay.GetPossibleSignatures())
     physical = inj.PhysicalProcess(P.N4, collection)
-    physical.weighting_mode = process.weighting_mode
     physical.distributions = process.distributions
     generator = inj._Injector(16, detector, process, utilities.SIREN_random(5))
     weighter = inj._Weighter([generator], detector, physical)

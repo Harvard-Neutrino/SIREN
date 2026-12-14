@@ -14,7 +14,7 @@ namespace injection {
 
 // Selects the transport factors of the physical vertex density that the
 // Weighter computes. The choice follows from what the source of the particle
-// describes; see the three presets.
+// describes; see the three presets. The mode is set on the injection process.
 //  - interaction probability: 1 - exp(-tau) between the injection bounds;
 //  - position probability: density of the vertex position on that path [1/m];
 //  - survival from creation: exp(-tau) from primary_initial_position to the

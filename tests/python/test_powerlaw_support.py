@@ -204,8 +204,8 @@ def test_cancellation_retains_interaction_dependent_density_ratio(detector, shar
     physical_model = xs.TrivialCrossSection(2e-25, [NuMu], [dc.Particle.ParticleType.Nucleon])
     generator = _injector(detector, proposal_model, 13, 1.0, 2.0)
     process = generator.GetPrimaryProcess()
+    process.weighting_mode = inj.VertexWeightingMode.Fixed()
     physical = _physical(proposal_model if replace_context else physical_model, 1.0, 2.0)
-    physical.weighting_mode = inj.VertexWeightingMode.Fixed()
     physical.distributions = process.distributions[:-1] + [
         process.distributions[-1] if shared_position else
         dist.PointSourcePositionDistribution(smath.Vector3D(0, 0, 0), 25.0)]

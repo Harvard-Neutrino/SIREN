@@ -703,7 +703,7 @@ TEST(ConcreteInteractionSelection, PhysicalFactorIsDensityWeightedMeanInBothMode
         record.signature = SharedDecaySignature();
 
         for (bool fixed : {false, true}) {
-            siren::injection::PhysicalProcess process(
+            siren::injection::PrimaryInjectionProcess process(
                 siren::dataclasses::ParticleType::NuMu, interactions);
             process.SetWeightingMode(
                 fixed ? siren::injection::VertexWeightingMode::Fixed()
@@ -771,7 +771,7 @@ TEST(ConcreteInteractionSelection, FinalStateFactorsAreZeroWithoutAnyCandidate) 
                 detector, process, record, proposal->Convention()),
             0.0) << (fixed ? "fixed" : "propagated");
 
-        siren::injection::PhysicalProcess physical(
+        siren::injection::PrimaryInjectionProcess physical(
             siren::dataclasses::ParticleType::NuMu, interactions);
         physical.SetWeightingMode(
             fixed ? siren::injection::VertexWeightingMode::Fixed()
@@ -854,11 +854,11 @@ TEST(CoreAtRest, FixedWeightExplanationSkipsTransportQueries) {
         ParticleType::NuMu,
         std::vector<std::shared_ptr<siren::interactions::Decay>>{decay});
     auto process = SelectionProcess(interactions);
+    process->SetWeightingMode(VertexWeightingMode::Fixed());
     auto injector = std::make_shared<OneAttemptInjector>(
         1, detector, process, std::make_shared<siren::utilities::SIREN_random>(71));
     auto physical = std::make_shared<siren::injection::PhysicalProcess>(
         ParticleType::NuMu, interactions);
-    physical->SetWeightingMode(VertexWeightingMode::Fixed());
     siren::injection::Weighter weighter({injector}, detector, physical);
 
     auto record = SelectionRecord();
@@ -933,9 +933,9 @@ TEST(ConcreteInteractionSelection, SecondaryExplanationUsesOnlyEnabledTransport)
     auto primary_interactions = std::make_shared<InteractionCollection>(
         ParticleType::NuMu, std::vector<std::shared_ptr<Decay>>{primary_decay});
     auto primary = SelectionProcess(primary_interactions);
+    primary->SetWeightingMode(VertexWeightingMode::Fixed());
     auto primary_physical = std::make_shared<PhysicalProcess>(
         ParticleType::NuMu, primary_interactions);
-    primary_physical->SetWeightingMode(VertexWeightingMode::Fixed());
 
     auto secondary_decay = std::make_shared<SecondaryDecay>(2, 1.0, 3.0);
     auto secondary_interactions = std::make_shared<InteractionCollection>(
@@ -964,7 +964,7 @@ TEST(ConcreteInteractionSelection, SecondaryExplanationUsesOnlyEnabledTransport)
         SCOPED_TRACE(propagated);
         auto secondary_physical = std::make_shared<PhysicalProcess>(
             ParticleType::NuE, secondary_interactions);
-        secondary_physical->SetWeightingMode(propagated
+        secondary->SetWeightingMode(propagated
             ? VertexWeightingMode::Propagated() : VertexWeightingMode::Fixed());
         siren::injection::Weighter weighter(
             {injector}, detector, primary_physical, {secondary_physical});

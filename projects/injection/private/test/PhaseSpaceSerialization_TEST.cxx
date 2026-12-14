@@ -86,6 +86,7 @@ using siren::injection::PhysicalCrossSectionProposal;
 using siren::injection::PhysicalDecayProposal;
 using siren::injection::PhysicalProcess;
 using siren::injection::PrimaryInjectionProcess;
+using siren::injection::SecondaryInjectionProcess;
 using siren::interactions::CharmMesonDecay;
 using siren::interactions::DummyCrossSection;
 using siren::interactions::InteractionCollection;
@@ -452,9 +453,28 @@ TEST(PhaseSpaceSerialization, PhysicalProcessVersion0FixtureLoadsDefaults) {
     EXPECT_EQ(loaded->GetPhysicalDistributions().size(), 2u);
     ASSERT_NE(loaded->GetInteractions(), nullptr);
     EXPECT_EQ(loaded->GetInteractions()->GetCrossSections().size(), 1u);
-    EXPECT_EQ(
-        loaded->GetWeightingMode(),
-        siren::injection::VertexWeightingMode::Propagated());
+}
+
+TEST(PhaseSpaceSerialization, PhysicalProcessVersion1BodySkipsItsWeightingMode) {
+    // Version 1 stored a weighting mode, which is now read and dropped. The
+    // sentinel shows that the reader stays aligned with the stream.
+    PhysicalProcess original(ParticleType::NuMu, nullptr);
+    std::stringstream stream;
+    int sentinel = 714;
+    {
+        cereal::BinaryOutputArchive archive(stream);
+        original.serialize(archive, 1);
+        archive(sentinel);
+    }
+    PhysicalProcess loaded;
+    {
+        cereal::BinaryInputArchive archive(stream);
+        loaded.serialize(archive, 1);
+        sentinel = 0;
+        archive(sentinel);
+    }
+    EXPECT_EQ(sentinel, 714);
+    EXPECT_EQ(loaded.GetPrimaryType(), ParticleType::NuMu);
 }
 
 TEST(PhaseSpaceSerialization, InjectionProcessVersion0FixtureLoadsDefaults) {
@@ -517,6 +537,75 @@ TEST(PhaseSpaceSerialization, InjectionProcessVersion0FixtureLoadsDefaults) {
     EXPECT_EQ(
         loaded->GetWeightingMode(),
         siren::injection::VertexWeightingMode::Propagated());
+}
+
+TEST(PhaseSpaceSerialization, SecondaryInjectionProcessVersion0FixtureLoadsPropagatedFromCreation) {
+    // A secondary is created at the previous vertex, so an archive without a
+    // mode loads with the only propagated mode a secondary may have.
+    constexpr char fixture[] = R"JSON({
+        "SecondaryInjectionProcess": {
+            "polymorphic_id": 1073741824,
+            "ptr_wrapper": {
+                "id": 2147483649,
+                "data": {
+                    "cereal_class_version": 0,
+                    "SecondaryInjectionDistributions": [],
+                    "value0": {
+                        "cereal_class_version": 0,
+                        "PhysicalDistributions": [],
+                        "value0": {
+                            "cereal_class_version": 0,
+                            "PrimaryType": 14,
+                            "Interactions": {
+                                "polymorphic_id": 1073741824,
+                                "ptr_wrapper": {
+                                    "id": 2147483650,
+                                    "data": {
+                                        "cereal_class_version": 0,
+                                        "PrimaryType": 14,
+                                        "TargetTypes": [2000002112],
+                                        "CrossSections": [{
+                                            "polymorphic_id": 2147483649,
+                                            "polymorphic_name": "siren::interactions::DummyCrossSection",
+                                            "ptr_wrapper": {
+                                                "id": 2147483651,
+                                                "data": {
+                                                    "cereal_class_version": 0,
+                                                    "value0": {"cereal_class_version": 0}
+                                                }
+                                            }
+                                        }],
+                                        "Decays": []
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    })JSON";
+
+    std::stringstream stream(fixture);
+    std::shared_ptr<SecondaryInjectionProcess> loaded;
+    cereal::JSONInputArchive archive(stream);
+    archive(::cereal::make_nvp("SecondaryInjectionProcess", loaded));
+
+    ASSERT_NE(loaded, nullptr);
+    EXPECT_EQ(loaded->GetPrimaryType(), ParticleType::NuMu);
+    EXPECT_EQ(
+        loaded->GetWeightingMode(),
+        siren::injection::VertexWeightingMode::PropagatedFromCreation());
+}
+
+TEST(PhaseSpaceSerialization, InjectionProcessStoresItsWeightingMode) {
+    auto process = std::make_shared<PrimaryInjectionProcess>(ParticleType::NuMu, nullptr);
+    process->SetWeightingMode(siren::injection::VertexWeightingMode::Fixed());
+    auto loaded = RoundTripEqual<
+        cereal::BinaryOutputArchive,
+        cereal::BinaryInputArchive>(process);
+    ASSERT_NE(loaded, nullptr);
+    EXPECT_EQ(loaded->GetWeightingMode(), siren::injection::VertexWeightingMode::Fixed());
 }
 
 TEST(PhaseSpaceSerialization, WeightingModeRoundTripsItsTwoSwitches) {
