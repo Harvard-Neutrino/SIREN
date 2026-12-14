@@ -164,10 +164,9 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
     # taken from the product Q2min Q2max = m^4 M^2 / s, which avoids the
     # cancellation between its terms.
     #
-    # DarkNews's phase_space.upscattering_Q2min and upscattering_Q2max agree to
-    # 1e-11, except just above threshold: they subtract (M + m)^2 from s, and
-    # 1e-12 above threshold the width of their Q2 range is off by about 1%.
-    # Below threshold they are NaN. This scalar form is also faster to evaluate.
+    # DarkNews's phase_space.upscattering_Q2min and upscattering_Q2max agree away
+    # from threshold. Within about 1e-9 (relative) above it they lose accuracy,
+    # and below it they are not finite.
     def _q2_limits(self, energy):
         m, M = self.ups_case.m_ups, self.ups_case.MA
         s = M**2 + 2 * M * energy

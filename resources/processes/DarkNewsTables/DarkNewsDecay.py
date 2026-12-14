@@ -614,13 +614,9 @@ class PyDarkNewsDecay(DarkNewsDecay):
     #     c3 = cosine of the l+ angle from the parent's direction of flight,
     #     phi34 = azimuth of the nu about the l+ direction, from the plane of
     #             the direction of flight and the l+, in (-pi, pi].
-    # cos(phi34) follows from the nu angle c4 = c3 c34 - s3 s34 cos(phi34), c34
-    # fixed by t and u. sin(phi34) has the sign of n.(p_l+ x p_nu), n the direction
-    # of flight; a boost along n keeps this product, so the lab momenta give it.
-    # The sign matters for a polarized parent when the couplings have a relative
-    # phase (a T-odd term).
-    # DarkNews's differential_width computes the same variables; here rounding at
-    # the edge of phase space is handled (onto_range).
+    # sin(phi34) has the sign of n.(p_l+ x p_nu), n the direction of flight; a
+    # boost along n keeps this product, so the lab momenta give it. The sign
+    # matters for a polarized parent when the couplings have a relative phase.
     # Zero outside phase space; leptons in DarkNews's roles (_leptons_exchanged).
     def _three_body_shape(self, parent, lepton_minus, lepton_plus, daughter):
         dec = self.dec_case
@@ -662,10 +658,8 @@ class PyDarkNewsDecay(DarkNewsDecay):
         sines = np.sqrt(max((1 - c3**2) * (1 - c34**2), 0.0))
         cos_phi34 = np.clip((c3 * c34 - c4) / sines, -1.0, 1.0) if sines > 0 else 1.0
         n = _flight_axis(parent)
-        k3, k4 = lepton_plus, daughter
-        orientation = (n[0] * (k3[2] * k4[3] - k3[3] * k4[2]) + n[1] * (k3[3] * k4[1] - k3[1] * k4[3])
-                       + n[2] * (k3[1] * k4[2] - k3[2] * k4[1]))
-        phi34 = np.arccos(cos_phi34) if orientation >= 0 else -np.arccos(cos_phi34)
+        orientation = n @ np.cross(lepton_plus[1:], daughter[1:])
+        phi34 = np.copysign(np.arccos(cos_phi34), orientation)
         v = m1**2 + m2**2 + m3**2 + m4**2 - t - u
         return decay_rates.diff_gamma_Ni_to_Nj_ell_ell([t, u, v, c3, phi34], dec)
 
