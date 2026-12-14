@@ -1235,9 +1235,14 @@ double DetectorModel::GetInteractionDepthInCGS(Geometry::IntersectionList const 
       return distance / total_decay_length; // m / m --> dimensionless
     }
     if(distance <= distance_threshold) {
-        return distance / total_decay_length;
+        // The intersection ray retains its direction when endpoints nearly coincide.
+        direction = intersections.direction;
+        if((p1 - p0) * intersections.direction < 0) {
+            direction = intersections.direction * -1.0;
+        }
+    } else {
+        direction.normalize();
     }
-    direction.normalize();
 
     double dot = intersections.direction * direction;
     assert(std::abs(1.0 - std::abs(dot)) < 1e-6);
