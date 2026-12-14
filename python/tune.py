@@ -101,7 +101,9 @@ def _ess(weights):
     if scale == 0:
         return 0.0
     scaled = [w / scale for w in weights]
-    return math.fsum(scaled)**2 / math.fsum(w*w for w in scaled)
+    # The effective sample size cannot exceed the number of weights;
+    # rounding can otherwise place it one step above.
+    return min(math.fsum(scaled)**2 / math.fsum(w*w for w in scaled), float(len(weights)))
 
 
 def _report(injector):
