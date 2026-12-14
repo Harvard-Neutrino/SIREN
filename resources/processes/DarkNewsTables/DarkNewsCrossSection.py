@@ -164,10 +164,10 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
     # taken from the product Q2min Q2max = m^4 M^2 / s, which avoids the
     # cancellation between its terms.
     #
-    # Used instead of DarkNews's phase_space.upscattering_Q2min and
-    # upscattering_Q2max: for m < 1e-3 sqrt(s) their Q2min is m^4 / (4 E^2),
-    # the m << E limit, which near threshold lies below the true limit and
-    # lets unphysical Q2 into DarkNews's total.
+    # DarkNews's phase_space.upscattering_Q2min and upscattering_Q2max agree to
+    # 1e-11, except just above threshold: they subtract (M + m)^2 from s, and
+    # 1e-12 above threshold the width of their Q2 range is off by about 1%.
+    # Below threshold they are NaN. This scalar form is also faster to evaluate.
     def _q2_limits(self, energy):
         m, M = self.ups_case.m_ups, self.ups_case.MA
         s = M**2 + 2 * M * energy
@@ -179,9 +179,8 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
 
     # dsigma/dQ2 in cm^2/GeV^2 from the DarkNews amplitude, for a massless
     # projectile of this energy on the target at rest, at one Q2 or an array.
-    # Used instead of ups_case.diff_xsec_Q2, which in DarkNews <= 0.4.10 builds
-    # u with m_ups instead of m_ups^2 (helicity-flipping values then come out
-    # negative); with this u, dsigma/dQ2 integrates to total_xsec.
+    # ups_case.diff_xsec_Q2 gives the same values, but it is zero at and outside
+    # DarkNews's Q2 limits (see _q2_limits), so it cannot give the ends of the range.
     def _dxsec_dQ2(self, energy, Q2):
         ups = self.ups_case
         s = ups.MA**2 + 2 * energy * ups.MA

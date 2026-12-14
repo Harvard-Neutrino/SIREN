@@ -586,10 +586,10 @@ class PyDarkNewsDecay(DarkNewsDecay):
                 # Isotropic: DarkNews's diff_gamma_Ni_to_Nj_V,
                 #     m_N sqrt(lambda) / (32 pi v^2)
                 #     * [6 r v^2 Re(g^2) + |g|^2 (r^4 + (v^2 - 2) r^2 - 2 v^4 + v^2 + 1)],
-                # g = Dih, r = m_k / m_N, v = m_Z' / m_N, lambda = plus * minus. That
-                # function raises for a complex g in DarkNews 0.4.8, so the bracket is
-                # written as the axial (Re g) plus vector (Im g) rates: both nonnegative,
-                # the second vanishing at threshold (minus = 0) without a cancellation.
+                # g = Dih, r = m_k / m_N, v = m_Z' / m_N, lambda = plus * minus. The
+                # bracket is written as the axial (Re g) plus vector (Im g) rates: both
+                # nonnegative, the second vanishing at threshold (minus = 0) without a
+                # cancellation.
                 r = dec.m_daughter / dec.m_parent
                 v = dec.mzprime / dec.m_parent
                 plus = (1 + r - v) * (1 + r + v)
@@ -681,14 +681,13 @@ class PyDarkNewsDecay(DarkNewsDecay):
     # Dv, Da, and Q = P - m_N s for the parent of momentum P and spin
     # s = (0, h_parent n) in its rest frame, n its direction of flight (z at
     # rest). Vertices: ubar(k) gamma^mu P_L u(P), ubar(p1) gamma^nu (cV - cA gamma^5) v(p2).
-    # tests/python/test_darknews_zprime_polarization.py checks W. DarkNews's
-    # three-body |M|^2 lacks the cA^2 m_l^2 term (its Z' propagator omits q q / m_Z'^2).
+    # tests/python/test_darknews_zprime_polarization.py checks W.
     #
     # W is a sum of channels (Q, exchange), exchange swapping l- and l+:
     # - a parent with _leptons_exchanged has exchange set (matters only if cA != 0);
     # - a Majorana parent adds Q = P + m_N s with the opposite exchange (vertex
     #   gamma^mu P_R). For a massive daughter the two interfere: with the vertex
-    #   gamma^mu (g P_L - g* P_R), g = Dih (real in DarkNews's Majorana width),
+    #   gamma^mu (g P_L - g* P_R), g = Dih,
     #   |M|^2 = 8 |g|^2 W and W gains
     #       Re(g^2)/|g|^2 { 2 m_N m_k [(cV^2 + cA^2) p1.p2 + (2 cV^2 - cA^2) m_l^2]
     #                       - 4 m_k cV cA [(P.p1)(s.p2) - (P.p2)(s.p1)] }

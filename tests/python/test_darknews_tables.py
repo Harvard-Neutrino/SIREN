@@ -448,8 +448,7 @@ def test_differential_table_survives_a_pickle_round_trip():
 
 @pytest.mark.parametrize("helicity,energy", [("conserving", 0.5), ("flipping", 1.0)])
 def test_differential_cross_section_integrates_to_the_total(helicity, energy):
-    """dsigma/dQ2 is positive, and its integral over Q2 is the total from DarkNews's integrand.
-    (DarkNews's diff_xsec_Q2 up to 0.4.10 fails both: its Mandelstam u has m_ups for m_ups^2.)"""
+    """dsigma/dQ2 is positive, and its integral over Q2 is the total from DarkNews's integrand."""
     module = _load("DarkNewsCrossSection", "siren_test_darknews_cross_section")
     ups = _proton_elastic_ups_case(helicity)
     xs = module.PyDarkNewsCrossSection(ups, always_interpolate=False)
