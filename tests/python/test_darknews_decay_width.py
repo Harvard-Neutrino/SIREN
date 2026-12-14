@@ -550,6 +550,39 @@ def test_off_shell_density_is_the_generator_integrand(hnl_type, h_parent, energy
         assert decay.FinalStateProbability(record) == pytest.approx(expected[i], rel=1e-6, abs=0)
 
 
+def _relative_phase_case(h_parent, hnl_type="dirac"):
+    """N4 (150 MeV) -> nu e- e+ through an off-shell Z' (1.25 GeV) and a transition magnetic moment.
+    The Z' coupling d_mu4 has the phase 0.7 relative to the moment, and the Z' couples to electrons as
+    vector and axial vector. The phase makes the rate of a polarized parent depend on sin(phi34)."""
+    model = dn.model.GenericHNLModel(m4=0.15, mzprime=1.25, d_mu4=1e-3 * np.exp(0.7j), mu_tr_mu4=3e-7,
+                                     deV=1e-3, deA=1e-3, HNLtype=hnl_type)
+    return dn.processes.FermionDileptonDecay(
+        nu_parent=dn.pdg.neutrino4, nu_daughter=dn.pdg.nulight, final_lepton1=dn.pdg.electron,
+        final_lepton2=-dn.pdg.electron, h_parent=h_parent, TheoryModel=model)
+
+
+@pytest.mark.parametrize("hnl_type", ["dirac", "majorana"])
+@pytest.mark.parametrize("h_parent", [-1, +1])
+@pytest.mark.parametrize("energy,cos_parent,phi_parent", [(1.0, 0.3, 1.1), (0.15, 1.0, 0.0)],
+                         ids=["in flight", "at rest"])
+def test_off_shell_density_keeps_the_sign_of_phi34(hnl_type, h_parent, energy, cos_parent, phi_parent):
+    """With a relative phase of the couplings, the density at phi34 differs from the density at -phi34.
+    The record's density is DarkNews's integrand at the signed phi34 that made the momenta."""
+    module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
+    decay = module.PyDarkNewsDecay(_relative_phase_case(h_parent, hnl_type))
+    module.assign_helicity_cases([decay], ParticleType.NuMu)
+    decay._helicity_state_width = 1.0  # the width only normalizes; skip its VEGAS integral
+    unit = np.random.default_rng(236).random((200, 4))
+    momenta, expected, _ = _three_body_events(decay.dec_case, unit, energy, cos_parent, phi_parent)
+    mirrored_unit = unit.copy()
+    mirrored_unit[:, 3] = 1.0 - unit[:, 3]  # phi34 -> 2 pi - phi34
+    _, mirrored, _ = _three_body_events(decay.dec_case, mirrored_unit, energy, cos_parent, phi_parent)
+    assert np.median(np.abs(mirrored / expected - 1.0)) > 0.05
+    for i in range(len(unit)):
+        record = _three_body_record(decay, *(p[i] for p in momenta))
+        assert decay.DifferentialDecayWidth(record) == pytest.approx(expected[i], rel=1e-6, abs=0)
+
+
 @pytest.mark.parametrize("energy", [1.0, 100.0])
 def test_off_shell_density_at_the_edge_of_phase_space(energy):
     """Final states at the Dalitz boundary have a finite density, though the lab momenta fix the
