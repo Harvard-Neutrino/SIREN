@@ -1,9 +1,9 @@
 # DarkNews processes
 
-[DarkNews](https://github.com/mhostert/DarkNews-generator) models heavy neutral leptons (HNLs) that couple through a dark photon Z′, a dark scalar h′ or a transition magnetic moment. The `DarkNewsTables` resource makes the processes of one DarkNews model available to SIREN:
+[DarkNews](https://github.com/mhostert/DarkNews-generator) models heavy neutral leptons (HNLs) that couple through a dark photon $Z'$, a dark scalar $h'$ or a transition magnetic moment. The `DarkNewsTables` resource makes the processes of one DarkNews model available to SIREN:
 
-- upscattering, ν A → N A, on a nucleus (coherent) and on its protons and neutrons (elastic);
-- the decays N → ν γ, N → ν e⁺ e⁻ and N → ν μ⁺ μ⁻, through on-shell or off-shell mediators.
+- upscattering, $\nu A \to N A$, on a nucleus (coherent) and on its protons and neutrons (elastic);
+- the decays $N \to \nu \gamma$, $N \to \nu e^+ e^-$ and $N \to \nu \mu^+ \mu^-$, through on-shell or off-shell mediators.
 
 DarkNews supplies the physics of each process: the total and differential cross sections, and the total and differential decay widths. SIREN does the rest. It places the upscattering and the decay in the detector geometry, samples the final states, and computes the weight of each event. The weighted events give the expected rate of these processes in the detector.
 
@@ -49,19 +49,25 @@ The scripts in `resources/examples/example2` show complete runs, from the model 
 
 ## Conventions
 
-**Units.** Cross sections are in cm². Widths, masses and momenta are in GeV.
+**Units.** Cross sections are in $\mathrm{cm}^2$. Widths, masses and momenta are in GeV.
 
 **Particle types.** A Dirac heavy neutrino made by a neutrino is `N4` (or `N5`, `N6`). One made by an antineutrino is `N4Bar`. A Majorana heavy neutrino is always `N4`.
 
-**Helicity.** A beam neutrino has helicity −1/2 and an antineutrino +1/2. Helicity-conserving upscattering gives the heavy neutrino the same helicity, and helicity-flipping upscattering the opposite one. Each record stores this helicity. The heavy neutrino then decays with the angular distribution of its own helicity.
+**Helicity.** A beam neutrino has helicity $-1/2$ and an antineutrino $+1/2$. Helicity-conserving upscattering gives the heavy neutrino the same helicity, and helicity-flipping upscattering the opposite one. Each record stores this helicity. The heavy neutrino then decays with the angular distribution of its own helicity.
 
 **Variables of the differential decay width.** Angles are in the rest frame of the parent, measured from its direction of flight.
 
 | Decay | Variables |
 |---|---|
-| N → ν γ, and N → ν h′ with the h′ on shell | cosine of the angle of the photon or the h′ |
-| N → ν Z′ with the Z′ on shell | cosine of the Z′ angle, and the ℓ⁻ direction in the Z′ rest frame |
-| N → ν ℓ⁻ ℓ⁺ with the mediators off shell | t = (p_ℓ⁻ + p_ℓ⁺)², u = (p_ℓ⁻ + p_ν)², the cosine of the ℓ⁺ angle, and the azimuth of the ν about the ℓ⁺ direction |
+| $N \to \nu \gamma$, and $N \to \nu h'$ with the $h'$ on shell | cosine of the angle of the photon or the $h'$ |
+| $N \to \nu Z'$ with the $Z'$ on shell | cosine of the $Z'$ angle, and the $\ell^-$ direction in the $Z'$ rest frame |
+| $N \to \nu \ell^- \ell^+$ with the mediators off shell | $t$, $u$, the cosine of the $\ell^+$ angle, and the azimuth of the $\nu$ about the $\ell^+$ direction |
+
+The invariants of the three-body decay are
+
+$$
+t = (p_{\ell^-} + p_{\ell^+})^2, \qquad u = (p_{\ell^-} + p_\nu)^2 .
+$$
 
 ## Saved tables
 
