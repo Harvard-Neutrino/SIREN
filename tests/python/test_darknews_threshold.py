@@ -476,32 +476,34 @@ def test_total_cross_section_is_the_darknews_total_where_its_limits_hold(energy,
         vegas, rel=5e-4, abs=0)
 
 
-# Each mediator through which DarkNews upscatters, for a 106 MeV N4: (model, the flag that says
-# the model has that mediator).
+# Each mediator through which DarkNews upscatters, for a 106 MeV N4: (model, a test that the model
+# has that mediator).
 UPSCATTERING_MODELS = {
     "dark photon": (lambda: dn.model.ThreePortalModel(
         m4=0.106, mzprime=0.030, Umu4=math.sqrt(2.0e-10), UD4=1.0, epsilon=8e-4, gD=2.0, HNLtype="dirac"),
-        "has_vector_coupling"),
+        lambda theory: theory.has_vector_coupling),
     "Z-Z' mass mixing": (lambda: dn.model.ThreePortalModel(
         m4=0.106, mzprime=0.3, Umu4=math.sqrt(2.0e-10), UD4=1.0, epsilon=8e-4, epsilonZ=1e-3, gD=2.0,
-        HNLtype="dirac"), "is_mass_mixed"),
+        HNLtype="dirac"),
+        # the mass mixing gives the Z' an axial coupling to quarks, next to the vector one
+        lambda theory: abs(theory.duA) > 0.1 * abs(theory.duV)),
     "scalar": (lambda: dn.model.GenericHNLModel(
-        m4=0.106, mhprime=0.3, s_mu4=1e-3, duS=1e-3, ddS=1e-3, HNLtype="dirac"), "has_scalar_coupling"),
-    "dipole": (lambda: dn.model.GenericHNLModel(m4=0.106, mu_tr_mu4=6e-7, HNLtype="dirac"), "has_TMM"),
+        m4=0.106, mhprime=0.3, s_mu4=1e-3, duS=1e-3, ddS=1e-3, HNLtype="dirac"),
+        lambda theory: theory.has_scalar_coupling),
+    "dipole": (lambda: dn.model.GenericHNLModel(m4=0.106, mu_tr_mu4=6e-7, HNLtype="dirac"),
+               lambda theory: theory.has_TMM),
 }
 
 
 @pytest.mark.parametrize("helicity", ["conserving", "flipping"])
 @pytest.mark.parametrize("model,regime", [
-    (model, regime) for model in UPSCATTERING_MODELS for regime in ("coherent", "p-el", "n-el")
-    # DarkNews gives the dipole no coupling to a neutron: its neutron-elastic cross section is zero
-    if (model, regime) != ("dipole", "n-el")])
+    (model, regime) for model in UPSCATTERING_MODELS for regime in ("coherent", "p-el", "n-el")])
 def test_every_mediator_and_target(model, regime, helicity):
     """For every mediator and target (Ar40, its protons, its neutrons), dsigma/dQ2 from the amplitude is
     positive over the physical Q2 range at 1 GeV, and the total is DarkNews's VEGAS total."""
-    make_model, flag = UPSCATTERING_MODELS[model]
+    make_model, has_mediator = UPSCATTERING_MODELS[model]
     theory = make_model()
-    assert getattr(theory, flag)
+    assert has_mediator(theory)
     ups = dn.processes.UpscatteringProcess(
         nu_projectile=dn.pdg.numu, nu_upscattered=theory.neutrino4,
         nuclear_target=dn.nuclear_tools.NuclearTarget("Ar40"), scattering_regime=regime,

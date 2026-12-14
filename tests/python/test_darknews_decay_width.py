@@ -491,7 +491,7 @@ def _mass_mixed_case(h_parent, hnl_type="dirac"):
     with Z-Z' mass mixing (epsilonZ = 1e-3), which gives the Z' an axial coupling to electrons."""
     model = dn.model.ThreePortalModel(m4=0.15, mzprime=1.25, Umu4=math.sqrt(2.0e-10), UD4=1.0, epsilon=8e-4,
                                       epsilonZ=1e-3, gD=2.0, HNLtype=hnl_type)
-    assert model.is_mass_mixed
+    assert abs(model.deA) > 0.1 * abs(model.deV)  # the axial coupling comes from the mass mixing
     return dn.processes.FermionDileptonDecay(
         nu_parent=dn.pdg.neutrino4, nu_daughter=dn.pdg.nulight, final_lepton1=dn.pdg.electron,
         final_lepton2=-dn.pdg.electron, h_parent=h_parent, TheoryModel=model)
@@ -738,19 +738,17 @@ def _reference_density(case, parent, lepton_minus, lepton_plus, daughter, helici
         'Nbar'      vbar(N) gamma^mu P_L v(nubar)       vbar(N) P_L v(nubar)
         'majorana'  ubar(nu) gamma^mu (P_L - P_R) u(N)  (no h')
 
-    They contract with ubar(l-) gamma_mu (gL P_L + gR P_R) v(l+), each X coupling to leptons as
-    v - a gamma5, and with ubar(l-) v(l+) Ds s / (t - m_h'^2). The vector propagator
-    -g_mu nu / (t - m_X^2) gives the vector amplitude the opposite sign to the scalar one.
-    |M|^2 is summed over the final helicities.
+    They contract with ubar(l-) gamma_mu (v - a gamma5) v(l+) for each X, and with ubar(l-) v(l+) Ds for
+    the h'. The vector propagator -(g_mu nu - q_mu q_nu / m_X^2) / (t - m_X^2) gives the vector amplitude
+    the opposite sign to the scalar one. Its q_mu q_nu term is kept for the Z' (it sees the axial lepton
+    coupling of a mass-mixed Z') and dropped for the Z, as in DarkNews (a term of order m_l m_N / m_Z^2).
+    The light daughter is not observed: |M|^2 is summed over its final helicities and over the daughter
+    states of the case (one per light flavour), each with its own couplings c (Z), d (Z') and s (h').
     """
     assert case.Dp == 0 and (parent_kind != "majorana" or case.Sih == 0)
     m1, m_lepton, m4 = case.m_parent, case.mm, case.m_daughter
-    pair = lepton_minus + lepton_plus
-    t = pair[0] ** 2 - pair[1:] @ pair[1:]
-    bosons = ((case.Dih, case.Dv, case.Da, case.mzprime), (case.Cih, case.Cv, case.Ca, dn.const.m_Z))
-    g_left = sum(g * (v + a) / (t - mass**2) for g, v, a, mass in bosons)
-    g_right = sum(g * (v - a) / (t - mass**2) for g, v, a, mass in bosons)
-    g_scalar = case.Sih * case.Ds / (t - case.mhprime**2)
+    q = lepton_minus + lepton_plus
+    t = q[0] ** 2 - q[1:] @ q[1:]
 
     def current(left, vertex, right):  # left-bar gamma^mu vertex right, mu = 0..3
         return np.array([left.conj() @ _GAMMA[0] @ gamma @ vertex @ right for gamma in _GAMMA])
@@ -758,23 +756,37 @@ def _reference_density(case, parent, lepton_minus, lepton_plus, daughter, helici
     def bilinear(left, vertex, right):  # left-bar vertex right
         return left.conj() @ _GAMMA[0] @ vertex @ right
 
+    def dot(a, b):
+        return np.sum(_METRIC * a * b)
+
     squared = 0.0
-    for h4 in (-0.5, 0.5):
-        if parent_kind == "N":
-            nu, n = _spinor(daughter, m4, h4), _spinor(parent, m1, helicity)
-            heavy, heavy_scalar = current(nu, _P_L, n), bilinear(nu, _P_R, n)
-        elif parent_kind == "Nbar":
-            n, nu = _spinor(parent, m1, helicity, antiparticle=True), _spinor(daughter, m4, h4, antiparticle=True)
-            heavy, heavy_scalar = current(n, _P_L, nu), bilinear(n, _P_L, nu)
-        else:
-            nu, n = _spinor(daughter, m4, h4), _spinor(parent, m1, helicity)
-            heavy, heavy_scalar = current(nu, _P_L - _P_R, n), 0.0
-        for h2 in (-0.5, 0.5):
-            for h3 in (-0.5, 0.5):
-                minus, plus = _spinor(lepton_minus, m_lepton, h2), _spinor(lepton_plus, m_lepton, h3, antiparticle=True)
-                light = current(minus, g_left * _P_L + g_right * _P_R, plus)
-                light_scalar = g_scalar * bilinear(minus, np.eye(4), plus)
-                squared += abs(-np.sum(_METRIC * heavy * light) + heavy_scalar * light_scalar) ** 2
+    for state in case.daughter_states:
+        # real couplings and no W exchange in the models tested here
+        assert all(np.imag(state[key]) == 0 for key in ("c", "d", "s")) and state["cc_lnc"] == state["cc_lnv"] == 0
+        # (coupling to the heavy current, v, a, mass, keeps q_mu q_nu)
+        bosons = ((state["d"], case.Dv, case.Da, case.mzprime, True), (state["c"], case.Cv, case.Ca, dn.const.m_Z, False))
+        g_scalar = state["s"] * case.Ds / (t - case.mhprime**2)
+        for h4 in (-0.5, 0.5):
+            if parent_kind == "N":
+                nu, n = _spinor(daughter, m4, h4), _spinor(parent, m1, helicity)
+                heavy, heavy_scalar = current(nu, _P_L, n), bilinear(nu, _P_R, n)
+            elif parent_kind == "Nbar":
+                n, nu = _spinor(parent, m1, helicity, antiparticle=True), _spinor(daughter, m4, h4, antiparticle=True)
+                heavy, heavy_scalar = current(n, _P_L, nu), bilinear(n, _P_L, nu)
+            else:
+                nu, n = _spinor(daughter, m4, h4), _spinor(parent, m1, helicity)
+                heavy, heavy_scalar = current(nu, _P_L - _P_R, n), 0.0
+            for h2 in (-0.5, 0.5):
+                for h3 in (-0.5, 0.5):
+                    minus = _spinor(lepton_minus, m_lepton, h2)
+                    plus = _spinor(lepton_plus, m_lepton, h3, antiparticle=True)
+                    amplitude = heavy_scalar * g_scalar * bilinear(minus, np.eye(4), plus)
+                    for g, v, a, mass, longitudinal in bosons:
+                        light = g / (t - mass**2) * current(minus, (v + a) * _P_L + (v - a) * _P_R, plus)
+                        amplitude -= dot(heavy, light)
+                        if longitudinal:
+                            amplitude += dot(heavy, q) * dot(light, q) / mass**2
+                    squared += abs(amplitude) ** 2
     return squared / (2 * m1) / (32 * m1**2 * (2 * math.pi) ** 4)
 
 
