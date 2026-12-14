@@ -146,15 +146,12 @@ def test_survival_underflow_remains_a_visible_weight_error(tmp_path):
         weighter.EventWeightWithBreakdown(event)
 
 
-def test_invalid_mode_does_not_replace_process_state():
+def test_mode_fields_are_read_only():
+    # process.weighting_mode returns a copy; the presets are the way to set a mode.
     mode = inj.VertexWeightingMode.Fixed()
-    mode.survival_from_creation = True
-    with pytest.raises(RuntimeError, match="survival_from_creation"):
-        mode.Validate()
-    process = inj.PhysicalProcess()
-    with pytest.raises(RuntimeError, match="survival_from_creation"):
-        process.weighting_mode = mode
-    assert process.weighting_mode == inj.VertexWeightingMode.Propagated()
+    with pytest.raises(AttributeError):
+        mode.survival_from_creation = True
+    assert mode == inj.VertexWeightingMode.Fixed()
 
 
 def test_archives_retain_opt_in_mode(tmp_path):

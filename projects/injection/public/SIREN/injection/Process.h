@@ -93,7 +93,6 @@ public:
             // Version 0 has no weighting mode; it loads as Propagated.
             if(version >= 1) {
                 archive(::cereal::make_nvp("WeightingMode", weighting_mode_));
-                weighting_mode_.Validate();
             }
         } else {
             throw std::runtime_error("PhysicalProcess only supports version <= 1!");

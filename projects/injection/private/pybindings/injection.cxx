@@ -65,14 +65,15 @@ PYBIND11_MODULE(injection,m) {
 
   using VWM = siren::injection::VertexWeightingMode;
 
+  // The fields are read-only: process.weighting_mode returns a copy, so an
+  // assignment to a field would not reach the process. Use the presets.
   class_<VWM>(m, "VertexWeightingMode")
     .def(init<>())
-    .def_readwrite("compute_interaction_probability", &VWM::compute_interaction_probability)
-    .def_readwrite("compute_position_probability", &VWM::compute_position_probability)
+    .def_readonly("compute_interaction_probability", &VWM::compute_interaction_probability)
+    .def_readonly("compute_position_probability", &VWM::compute_position_probability)
+    .def_readonly("survival_from_creation", &VWM::survival_from_creation)
     .def("__eq__", &VWM::operator==)
     .def("__ne__", &VWM::operator!=)
-    .def_readwrite("survival_from_creation", &VWM::survival_from_creation)
-    .def("Validate", &VWM::Validate)
     .def_static("PropagatedFromCreation", &VWM::PropagatedFromCreation)
     .def_static("Propagated", &VWM::Propagated)
     .def_static("Fixed", &VWM::Fixed)
