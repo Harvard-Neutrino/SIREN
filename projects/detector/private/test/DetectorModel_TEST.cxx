@@ -1171,7 +1171,11 @@ TEST_F(FakeLegacyDetectorModelTest, LegacyFileConstantInverseIntegralInternal)
 
         double found_distance = A.DistanceForColumnDepthFromPoint(DetectorPosition(p0), DetectorDirection(direction), sum);
 
-        EXPECT_NEAR(distance, found_distance, std::max(std::abs(distance), std::abs(found_distance))*1e-12);
+        // The column depth of a polynomial layer is integrated numerically to
+        // a relative 1e-6. The two calls can place a layer boundary one
+        // rounding step apart, and the integral then changes by up to that
+        // tolerance, so the distance is not reproduced to rounding precision.
+        EXPECT_NEAR(distance, found_distance, std::max(std::abs(distance), std::abs(found_distance))*1e-8);
     }
 }
 TEST_F(FakeLegacyDetectorModelTest, LegacyFileConstantInverseIntegralHidden)
