@@ -18,6 +18,7 @@ from siren import dataclasses
 from siren.dataclasses import Particle
 
 # DarkNews methods
+import DarkNews
 from DarkNews import amplitudes, const, nuclear_tools
 
 
@@ -107,6 +108,8 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
 
         self.is_configured = False
         self.ups_case = ups_case
+        # pickled with the object; saved_model.load_pickled compares it
+        self.darknews_version = DarkNews.__version__
         # Antiparticle type for a Dirac fermion from an antineutrino (_hnl_type)
         self.signed_hnl = True
         self.tolerance = tolerance
@@ -802,7 +805,7 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
                 )
 
     # The pickled state. The getattr defaults describe an unconfigured object
-    # from an older SIREN version: no table version, signed_hnl False.
+    # from an older SIREN version: no table or DarkNews version, signed_hnl False.
     def get_representation(self):
         return {
             "total_cross_section_table": self.total_cross_section_table,
@@ -810,6 +813,7 @@ class PyDarkNewsCrossSection(DarkNewsCrossSection):
             "differential_cross_section_table": self.differential_cross_section_table,
             "differential_table_version": getattr(self, "differential_table_version", None),
             "ups_case": self.ups_case,
+            "darknews_version": getattr(self, "darknews_version", None),
             "signed_hnl": getattr(self, "signed_hnl", False),
             "tolerance": self.tolerance,
             "interp_tolerance": self.interp_tolerance,

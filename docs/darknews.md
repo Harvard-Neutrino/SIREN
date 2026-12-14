@@ -76,7 +76,7 @@ table_dir = os.path.join(get_processes_model_path("DarkNewsTables"), table_name)
 SaveDarkNewsProcesses(table_dir, primary_processes, upscattering_keys, secondary_processes, decay_keys)
 ```
 
-Use one `table_name` per model, and include the DarkNews version in it. SIREN compares each saved table with the requested model. If they differ, it warns and computes the table again.
+Use one `table_name` per model, and include the DarkNews version in it. SIREN compares each saved table with the requested model and the installed DarkNews version. If they differ, it warns and computes the table again.
 
 ## Results compared with DarkNews 0.4
 

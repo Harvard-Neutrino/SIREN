@@ -20,6 +20,7 @@ from siren import dataclasses
 from siren.dataclasses import Particle
 
 # DarkNews methods
+import DarkNews
 from DarkNews.processes import FermionDileptonDecay, FermionSinglePhotonDecay
 from DarkNews import Cfourvec as Cfv
 from DarkNews import phase_space
@@ -226,6 +227,8 @@ class PyDarkNewsDecay(DarkNewsDecay):
     def __init__(self, dec_case):
         DarkNewsDecay.__init__(self)  # C++ constructor
         self.dec_case = dec_case
+        # pickled with the object; saved_model.load_pickled compares it
+        self.darknews_version = DarkNews.__version__
 
         # Set by assign_helicity_cases
         self.helicity_siblings = None
@@ -285,6 +288,7 @@ class PyDarkNewsDecay(DarkNewsDecay):
                 "PS_weights_CDF": self.PS_weights_CDF,
                 "total_width": self.total_width,
                 # getattr: objects pickled by earlier versions lack these
+                "darknews_version": getattr(self, "darknews_version", None),
                 "helicity_siblings": getattr(self, "helicity_siblings", None),
                 "conjugate_hnl": getattr(self, "conjugate_hnl", False),
                 "projectile_helicity": getattr(self, "projectile_helicity", None),

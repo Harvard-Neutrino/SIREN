@@ -38,19 +38,27 @@ def model_parameters(case):
     return parameters
 
 
-# The cross section or decay pickled in pickle_file, if the file exists and
-# holds the object of the model of `case`. Otherwise None: the caller builds
-# the object for the requested model. A pickle written with another DarkNews
-# can refer to functions this DarkNews no longer has; it is not read either.
+# The cross section or decay pickled in pickle_file, if the file exists, was
+# saved with the installed DarkNews and holds the object of the model of
+# `case`. Otherwise None: the caller builds the object for the requested model.
+# A pickle of another DarkNews can hold other numbers for the same model, or
+# refer to functions this DarkNews no longer has.
 def load_pickled(pickle_file, case):
     if not os.path.isfile(pickle_file):
         return None
     try:
         with open(pickle_file, "rb") as f:
             saved = pickle.load(f)
-    except (AttributeError, ImportError, pickle.UnpicklingError) as exc:
+    except (AttributeError, ImportError, EOFError, pickle.UnpicklingError) as exc:
         warnings.warn("%s cannot be read with DarkNews %s (%s). It is not used; the object is "
                       "built for the requested model." % (pickle_file, DarkNews.__version__, exc))
+        return None
+    saved_version = getattr(saved, "darknews_version", None)
+    if saved_version != DarkNews.__version__:
+        saved_with = ("records no DarkNews version" if saved_version is None
+                      else "was saved with DarkNews %s" % saved_version)
+        warnings.warn("%s %s; DarkNews %s is installed. It is not used; the object is built "
+                      "for the requested model." % (pickle_file, saved_with, DarkNews.__version__))
         return None
     saved_case = saved.ups_case if hasattr(saved, "ups_case") else saved.dec_case
     if model_parameters(saved_case) != model_parameters(case):
