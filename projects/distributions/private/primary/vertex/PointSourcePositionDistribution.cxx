@@ -89,10 +89,11 @@ std::tuple<siren::math::Vector3D, siren::math::Vector3D> PointSourcePositionDist
     }
 
     double dist = path.GetDistanceFromStartAlongPath(traversed_interaction_depth, targets, total_cross_sections, total_decay_length);
-    siren::math::Vector3D init_pos = path.GetFirstPoint();
     siren::math::Vector3D vertex = path.GetFirstPoint() + dist * path.GetDirection();
 
-    return {init_pos, vertex};
+    // The creation point is the source itself, also when it lies outside the
+    // detector model; the vertex is sampled on the path inside the model.
+    return {origin, vertex};
 }
 
 double PointSourcePositionDistribution::GenerationProbability(std::shared_ptr<siren::detector::DetectorModel const> detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> interactions, siren::dataclasses::InteractionRecord const & record) const {

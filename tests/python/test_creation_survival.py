@@ -246,3 +246,61 @@ def test_volume_sampler_replaces_creation_with_bounds_entry(tmp_path):
         assert list(record.primary_initial_position) != [0.0, 0.0, 0.0]
         assert weighter.EventWeightWithBreakdown(event).vertices[0].survival_from_creation == pytest.approx(1.0)
         assert weighter.EventWeight(event) == pytest.approx(conditional.EventWeight(reference), rel=1e-12, abs=0)
+
+
+def make_point_source_weighters(tmp_path, source_z, decay_length):
+    """Injector of a parent with p / m = 3 along +z from a point source at z = source_z,
+    with a detector model of one sphere of radius 1 m at the origin. Returns the
+    injector and the weighters with PropagatedFromCreation() and Propagated()."""
+    materials = tmp_path / "materials.dat"
+    densities = tmp_path / "densities.dat"
+    materials.write_text("ARGON 1\n1000180400 1\n")
+    densities.write_text(
+        "object sphere 0 0 0 0 0 0 1 active ARGON constant 1.4\ndetector 0 0 0\n"
+    )
+    detector = siren.detector.DetectorModel()
+    detector.LoadMaterialModel(str(materials))
+    detector.LoadDetectorModel(str(densities))
+    width = 3.0 * HBARC / decay_length
+    collection = xs.InteractionCollection(
+        P.N4, [two_body_decay([P.NuMu, P.Gamma], width, width)])
+    process = inj.PrimaryInjectionProcess(P.N4, collection)
+    process.weighting_mode = inj.VertexWeightingMode.PropagatedFromCreation()
+    process.distributions = [
+        dist.PrimaryMass(1.0),
+        dist.Monoenergetic(math.sqrt(10)),
+        dist.FixedDirection(Vector3D(0, 0, 1)),
+        dist.PointSourcePositionDistribution(Vector3D(0, 0, source_z), 100.0),
+    ]
+    generator = inj._Injector(8, detector, process, utilities.SIREN_random(17))
+    weighters = []
+    for mode in (inj.VertexWeightingMode.PropagatedFromCreation(),
+                 inj.VertexWeightingMode.Propagated()):
+        physical = inj.PhysicalProcess(P.N4, collection)
+        physical.weighting_mode = mode
+        weighters.append(inj._Weighter([generator], detector, physical))
+    return generator, weighters[0], weighters[1]
+
+
+def test_point_source_outside_the_model_records_its_origin(tmp_path):
+    # The source is 5 m before the sphere; the decay length is 4 m. The path
+    # outside the sphere has no cross section, only the decay.
+    distance_outside, decay_length = 5.0, 4.0
+    generator, from_creation, propagated = make_point_source_weighters(
+        tmp_path, -1.0 - distance_outside, decay_length)
+    survival = math.exp(-distance_outside / decay_length)
+    for _ in range(8):
+        event = generator.GenerateEvent()
+        assert list(event.tree[0].record.primary_initial_position) == [0.0, 0.0, -6.0]
+        ratio = from_creation.EventWeight(event) / propagated.EventWeight(event)
+        assert ratio == pytest.approx(survival, rel=1e-12, abs=0)
+        assert list(from_creation.GetSurvivalProbabilities(event)) == pytest.approx(
+            [survival], rel=1e-12, abs=0)
+
+
+def test_point_source_inside_the_model_has_no_survival_factor(tmp_path):
+    generator, from_creation, propagated = make_point_source_weighters(tmp_path, -0.5, 4.0)
+    for _ in range(8):
+        event = generator.GenerateEvent()
+        assert list(event.tree[0].record.primary_initial_position) == [0.0, 0.0, -0.5]
+        assert from_creation.EventWeight(event) == propagated.EventWeight(event)

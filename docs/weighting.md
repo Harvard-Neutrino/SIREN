@@ -59,18 +59,19 @@ It has three presets.
 material in the detector model along its path.
 
 When the production point is the first injection bound, the two propagated
-modes give the same weight. The column depth, range, decay range, point source
-and volume position distributions record the first bound as the initial
-position. For them the two propagated modes agree.
+modes give the same weight. The column depth, range, decay range and volume
+position distributions record the first bound as the initial position. For
+them the two propagated modes agree.
 
 The bounded and physical vertex distributions, of primaries and of
 secondaries, keep the production point. The fixed target distribution keeps
 it too. With a fiducial volume downstream of the production point, the two
 propagated modes then differ by the factor `exp(-tau_upstream)`.
 
-A point source whose origin lies outside the detector model records the
-entry into the model as the initial position. The path outside the model then
-enters neither mode.
+A point source records its origin as the initial position. With the origin
+inside the detector model, the origin is the first bound and the two propagated
+modes agree. With the origin outside the model, they differ by `exp(-tau)` of
+the path outside the model.
 
 For a decay length `L`, a distance `d` from the production point to the first
 bound, and a path length `l` inside the bounds, the probability to decay
