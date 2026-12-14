@@ -892,7 +892,7 @@ def test_controller_and_loader_share_the_decays(tmp_path, beam, hnl):
                for xs in controller.DN_processes.cross_sections)
     from_controller = [d for d in controller.DN_processes.decays
                        if d.GetPossibleSignatures()[0].primary_type == hnl]
-    production, decays, _, _ = siren.resources.load_processes(
+    production, decays = siren.resources.load_processes(
         "DarkNewsTables", primary_type=beam, nuclear_targets=["Ar40"],
         table_name=str(tmp_path / "loader"), **model)
     assert production[beam]
@@ -1050,7 +1050,7 @@ def test_muon_pairs_from_both_beams(tmp_path, model):
     assert len(collection.decays) == 4
     on_shell = not collection.decays[0].dec_case.vector_off_shell
 
-    _, from_loader, _, _ = siren.resources.load_processes(
+    _, from_loader = siren.resources.load_processes(
         "DarkNewsTables", primary_type=ParticleType.NuMuBar, nuclear_targets=["Ar40"],
         table_name=str(tmp_path / "loader"), **dict(VECTOR_MODEL, **settings))
     n4_length = _decay_length(collection.decays, _hnl_record(collection.decays[0], -0.5))

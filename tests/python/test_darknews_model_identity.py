@@ -151,8 +151,10 @@ def test_loader_does_not_reuse_the_saved_objects_of_another_model(tmp_path):
     for 130 MeV again, it returns the saved decays."""
     from siren.DNModelContainer import ModelContainer
     loader = _load_processes()
-    primary, secondary, ups_keys, dec_keys = siren.resources.load_processes(
+    bundle = siren.resources.load_processes(
         "DarkNewsTables", primary_type=ParticleType.NuMu, table_name=str(tmp_path), m5=0.13, **MODEL)
+    primary, secondary = bundle
+    ups_keys, dec_keys = bundle.metadata
     # widths by parent helicity (model containers do not share keys)
     saved_widths = {decay.dec_case.h_parent: decay.HelicityStateWidth()
                     for kind in secondary for decay in secondary[kind]}
