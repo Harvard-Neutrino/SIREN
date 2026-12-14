@@ -886,6 +886,32 @@ def test_majorana_three_body_density_does_not_depend_on_the_beam(helicity, at_re
         assert nu > 0 and nubar == pytest.approx(nu, rel=1e-10, abs=0)
 
 
+@pytest.mark.parametrize("model", list(THREE_BODY_MODELS))
+@pytest.mark.parametrize("hnl_type", ["dirac", "majorana"])
+@pytest.mark.parametrize("projectile", [ParticleType.NuMu, ParticleType.NuMuBar], ids=["nu", "nubar"])
+@pytest.mark.parametrize("h_parent", [-1, +1])
+def test_three_body_density_is_darknews_differential_width(model, hnl_type, projectile, h_parent):
+    """The record's density is DarkNews's differential_width of the decay case its generator makes for
+    this beam: for an antineutrino beam that case has conjugate=True and exchanges l- and l+ itself.
+    SIREN exchanges them once, on a case built without conjugate (_leptons_exchanged)."""
+    module = _load("DarkNewsDecay", "siren_test_darknews_decay_width")
+    case = THREE_BODY_MODELS[model](h_parent, hnl_type)
+    decay = module.PyDarkNewsDecay(case)
+    module.assign_helicity_cases([decay], projectile)
+    decay._helicity_state_width = 1.0  # the width only normalizes; skip its VEGAS integral
+    assert not getattr(case, "conjugate", False)
+    generator_case = dn.processes.FermionDileptonDecay(
+        nu_parent=case.nu_parent, nu_daughter=case.nu_daughter, final_lepton1=case.secondaries[0],
+        final_lepton2=case.secondaries[1], h_parent=h_parent, TheoryModel=case.TheoryModel,
+        conjugate=int(projectile) < 0)
+    unit = np.random.default_rng(237).random((100, 4))
+    momenta, _, _ = _three_body_events(case, unit, 2.0, 0.3, 1.1)
+    expected = np.asarray(generator_case.differential_width(momenta), dtype=float)
+    for i in range(len(unit)):
+        record = _three_body_record(decay, *(p[i] for p in momenta))
+        assert decay.DifferentialDecayWidth(record) == pytest.approx(expected[i], rel=1e-6, abs=0)
+
+
 # ---------------------------------------- pickles of the older controller decay class
 def _old_controller_decay(module, estimate):
     """An off-shell decay with the attributes a pickle of the older SIREN_DarkNews controller decay
