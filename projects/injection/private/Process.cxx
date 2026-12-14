@@ -3,7 +3,6 @@
 #include "SIREN/utilities/Errors.h"
 
 #include <algorithm>
-#include <set>
 #include <sstream>
 #include <string>
 #include <tuple>
@@ -170,42 +169,53 @@ void InjectionProcess::CheckSignatureList(
     std::string const & kind) const
 {
     using siren::utilities::ConfigurationError;
-    std::string const docs = " [siren-docs: errors#configuration]";
+    char const * const docs = " [siren-docs: errors#configuration]";
     if (signatures.empty()) {
         if (kind == "generated")
-            throw ConfigurationError("The list of generated signatures is empty; use None to generate all signatures" + docs);
+            throw ConfigurationError(std::string("The list of generated signatures is empty; use None to generate all signatures") + docs);
         return;
     }
     auto interactions = GetInteractions();
     // Without interaction models there is nothing to check the list against.
     if (!interactions) return;
 
-    // Every signature that a model of this process has for its primary.
-    std::set<siren::dataclasses::InteractionSignature> available;
+    // Compare the list with the signatures that the models of this process
+    // have for its primary. in_a_model[i] is set if a model has signatures[i];
+    // a_model_has_others is set if a model has a signature that is not listed.
+    std::vector<bool> in_a_model(signatures.size(), false);
+    bool a_model_has_others = false;
+    auto compare = [&](std::vector<siren::dataclasses::InteractionSignature> const & model_signatures) {
+        for (auto const & signature : model_signatures) {
+            bool listed = false;
+            for (size_t i = 0; i < signatures.size(); ++i) {
+                if (signatures[i] == signature) {
+                    in_a_model[i] = true;
+                    listed = true;
+                }
+            }
+            if (!listed) a_model_has_others = true;
+        }
+    };
     for (auto const & decay : interactions->GetDecays())
-        for (auto const & signature : decay->GetPossibleSignaturesFromParent(GetPrimaryType()))
-            available.insert(signature);
+        compare(decay->GetPossibleSignaturesFromParent(GetPrimaryType()));
     for (auto const & [target, cross_sections] : interactions->GetCrossSectionsByTarget())
         for (auto const & cross_section : cross_sections)
-            for (auto const & signature : cross_section->GetPossibleSignaturesFromParents(GetPrimaryType(), target))
-                available.insert(signature);
+            compare(cross_section->GetPossibleSignaturesFromParents(GetPrimaryType(), target));
 
-    std::set<siren::dataclasses::InteractionSignature> seen;
-    for (auto const & signature : signatures) {
+    for (size_t i = 0; i < signatures.size(); ++i) {
+        auto const first = signatures.begin();
+        bool const named_before = std::find(first, first + i, signatures[i]) != first + i;
+        if (in_a_model[i] && !named_before) continue;
         std::ostringstream text;
-        if (!available.count(signature)) {
-            text << "The " << kind << " signature " << signature
+        if (!in_a_model[i])
+            text << "The " << kind << " signature " << signatures[i]
                  << " belongs to no interaction model of this process" << docs;
-            throw ConfigurationError(text.str());
-        }
-        if (!seen.insert(signature).second) {
-            text << "The list of " << kind << " signatures names " << signature << " twice" << docs;
-            throw ConfigurationError(text.str());
-        }
+        else
+            text << "The list of " << kind << " signatures names " << signatures[i] << " twice" << docs;
+        throw ConfigurationError(text.str());
     }
-    // A nonempty generated list of available signatures always leaves one.
-    if (kind == "skipped" && seen.size() == available.size())
-        throw ConfigurationError("The skipped signatures leave nothing to generate" + docs);
+    if (kind == "skipped" && !a_model_has_others)
+        throw ConfigurationError(std::string("The skipped signatures leave nothing to generate") + docs);
 }
 
 PrimaryInjectionProcess::PrimaryInjectionProcess(siren::dataclasses::ParticleType _primary_type, std::shared_ptr<interactions::InteractionCollection> _interactions) : InjectionProcess(_primary_type, _interactions) {};

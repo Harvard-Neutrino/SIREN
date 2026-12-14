@@ -26,6 +26,17 @@ namespace {
 // Relative tolerance [no unit] for decay widths that must agree, or of which
 // one must not exceed the other. It allows for rounding in a sum of widths.
 constexpr double width_tolerance = 1e-12;
+
+// Throws a ConfigurationError whose text is the parts in order, doubles with
+// 17 digits. The text is built here, so a check that passes builds none.
+template<typename... Parts>
+[[noreturn]] void ThrowConfigurationError(Parts const &... parts) {
+    std::ostringstream text;
+    text.precision(17);
+    (text << ... << parts);
+    text << " [siren-docs: errors#configuration]";
+    throw siren::utilities::ConfigurationError(text.str());
+}
 }
 
 void InteractionCollection::InitializeTargetTypes() {
@@ -110,35 +121,21 @@ std::vector<std::shared_ptr<CrossSection>> const & InteractionCollection::GetCro
 }
 
 void InteractionCollection::InitializeParentDecayWidth() {
-    std::ostringstream text;
-    text.precision(17);
     parent_decay_width = 0;
     for (auto const & decay : decays) {
         double declared = decay->ParentDecayWidth(primary_type);
-        if (!std::isfinite(declared) || declared < 0) {
-            text << "The declared parent width (" << declared << " GeV) is negative or not finite"
-                 << " [siren-docs: errors#configuration]";
-            throw siren::utilities::ConfigurationError(text.str());
-        }
+        if (!std::isfinite(declared) || declared < 0)
+            ThrowConfigurationError("The declared parent width (", declared, " GeV) is negative or not finite");
         if (declared == 0) continue;
         if (parent_decay_width > 0
-            && std::abs(parent_decay_width - declared) > width_tolerance * std::max(parent_decay_width, declared)) {
-            text << "Two models declare different parent widths (" << parent_decay_width << " GeV and "
-                 << declared << " GeV) [siren-docs: errors#configuration]";
-            throw siren::utilities::ConfigurationError(text.str());
-        }
+            && std::abs(parent_decay_width - declared) > width_tolerance * std::max(parent_decay_width, declared))
+            ThrowConfigurationError("Two models declare different parent widths (", parent_decay_width,
+                                    " GeV and ", declared, " GeV)");
         parent_decay_width = declared;
     }
 }
 
 void InteractionCollection::CheckDecayWidths(dataclasses::InteractionRecord const & record) const {
-    using siren::utilities::ConfigurationError;
-    auto fail = [](std::ostringstream const & text) {
-        throw ConfigurationError(text.str() + " [siren-docs: errors#configuration]");
-    };
-    std::ostringstream text;
-    text.precision(17);
-
     // The width of each model summed over its final states, and the width of
     // each of its signatures [GeV].
     double modeled_width = 0;
@@ -146,33 +143,25 @@ void InteractionCollection::CheckDecayWidths(dataclasses::InteractionRecord cons
     auto signature_record = record;
     for (auto const & decay : decays) {
         double width = decay->TotalDecayWidthAllFinalStates(record);
-        if (!std::isfinite(width) || width < 0) {
-            text << "A model's decay width summed over its final states (" << width
-                 << " GeV) is negative or not finite";
-            fail(text);
-        }
+        if (!std::isfinite(width) || width < 0)
+            ThrowConfigurationError("A model's decay width summed over its final states (", width,
+                                    " GeV) is negative or not finite");
         modeled_width += width;
         for (auto const & signature : decay->GetPossibleSignaturesFromParent(record.signature.primary_type)) {
             signature_record.signature = signature;
             double width = decay->TotalDecayWidth(signature_record);
-            if (!std::isfinite(width) || width < 0) {
-                text << "The decay width of signature " << signature << " (" << width
-                     << " GeV) is negative or not finite";
-                fail(text);
-            }
+            if (!std::isfinite(width) || width < 0)
+                ThrowConfigurationError("The decay width of signature ", signature, " (", width,
+                                        " GeV) is negative or not finite");
             signature_widths += width;
         }
     }
     double largest_sum = std::max(modeled_width, signature_widths);
-    if (!std::isfinite(largest_sum)) {
-        text << "The sum of the modeled decay widths (" << largest_sum << " GeV) is not finite";
-        fail(text);
-    }
-    if (parent_decay_width > 0 && largest_sum > parent_decay_width * (1 + width_tolerance)) {
-        text << "The modeled decay widths (" << largest_sum << " GeV) exceed the declared parent width ("
-             << parent_decay_width << " GeV)";
-        fail(text);
-    }
+    if (!std::isfinite(largest_sum))
+        ThrowConfigurationError("The sum of the modeled decay widths (", largest_sum, " GeV) is not finite");
+    if (parent_decay_width > 0 && largest_sum > parent_decay_width * (1 + width_tolerance))
+        ThrowConfigurationError("The modeled decay widths (", largest_sum,
+                                " GeV) exceed the declared parent width (", parent_decay_width, " GeV)");
 }
 
 double InteractionCollection::TotalDecayWidthAllFinalStates(dataclasses::InteractionRecord const & record) const {
@@ -187,13 +176,8 @@ double InteractionCollection::TotalDecayWidthAllFinalStates(dataclasses::Interac
 
 double InteractionCollection::TotalDecayLengthAllFinalStates(dataclasses::InteractionRecord const & record) const {
   if (parent_decay_width > 0) {
-    if (!(record.primary_mass > 0)) {
-      std::ostringstream text;
-      text.precision(17);
-      text << "A decaying parent needs a positive mass, not " << record.primary_mass
-           << " GeV [siren-docs: errors#configuration]";
-      throw siren::utilities::ConfigurationError(text.str());
-    }
+    if (!(record.primary_mass > 0))
+        ThrowConfigurationError("A decaying parent needs a positive mass, not ", record.primary_mass, " GeV");
     return DecayLength(parent_decay_width, record);
   }
   double inv_length = 0;
