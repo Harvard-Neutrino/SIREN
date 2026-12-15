@@ -106,8 +106,9 @@ With `events=N` the summed weight overestimates the rate by a relative amount
 of order (1 - acceptance) / N.
 
 A count given to the constructor as `attempts=N` or `events=N` is the default
-of `generate()`. The older `number_of_events` sets no default, and neither does
-a loaded file.
+of `generate()`. With Vertex objects the constructor needs no count; give it to
+`generate`. The older `number_of_events` sets no default, and neither does a
+loaded file.
 
 The counters grow over several calls until `reset()`. Compute the weights after
 the last call, so that they divide by all attempts. `on_failure="raise"` stops

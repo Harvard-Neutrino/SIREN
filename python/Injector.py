@@ -73,9 +73,10 @@ class Injector:
 
     ``generate(attempts=N)`` makes exactly N attempts. ``generate(events=N)``
     retries failures until N events exist. A count given to the constructor
-    as ``attempts=N`` or ``events=N`` is the default for ``generate()``. The
-    older ``number_of_events`` is the attempt limit of the loops that call
-    ``generate_event`` and sets no default.
+    as ``attempts=N`` or ``events=N`` is the default for ``generate()``. With
+    Vertex objects the constructor needs no count. The older
+    ``number_of_events`` is the attempt limit of the loops that call
+    ``generate_event`` and sets no default; the keyword form requires it.
 
     ``report()`` lists the failures by cause; ``engine`` is the C++ injector.
     """
@@ -195,10 +196,18 @@ class Injector:
         else:
             random = _utilities.SIREN_random(self.__seed)
 
+        # The keyword form needs its count here, as on main. With Vertex
+        # objects the count may be left to generate(attempts=N) or
+        # generate(events=N); the C++ attempt limit is then 0, and generate
+        # sets the limit of each run.
+        count_name = self.__default_count or "number_of_events"
+        count_left_to_generate = (self.__primary_vertex is not None
+                                  and self.__default_count is None
+                                  and self.__number_of_events == 0)
         if self.__number_of_events is None:
             raise ValueError("number_of_events must be provided")
-        elif self.__number_of_events <= 0:
-            raise ValueError("number_of_events must be positive")
+        elif self.__number_of_events <= 0 and not count_left_to_generate:
+            raise ValueError("{} must be positive".format(count_name))
 
         if self.__detector_model is None:
             raise ValueError("detector_model must be provided")
