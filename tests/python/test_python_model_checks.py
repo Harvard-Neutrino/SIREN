@@ -1,13 +1,13 @@
-"""Equality and sampling contracts shared by native and Python entry points."""
+"""Python models: measure per signature, equality as seen from C++, and the check for a missing sampler."""
 
 import math
 import types
 
 import pytest
 import siren
-from siren import _validation, models
+from siren import _validation
 from siren.errors import ConfigurationError
-from test_authoring_bases import _LegacyBrokenDecay, _template_csdr
+from test_python_models import _MisspelledDecay, _template_csdr
 from test_vertex_spec import _KeepAliveCrossSection
 
 
@@ -98,8 +98,8 @@ def test_equality_defaults_and_explicit_overrides_through_cpp(base, root):
     assert not root.__eq__(a, b)
 
 
-def test_direct_decay_without_equal_is_rejected_before_native_comparison():
-    methods = {name: value for name, value in vars(_LegacyBrokenDecay).items()
+def test_direct_decay_without_equal_is_rejected():
+    methods = {name: value for name, value in vars(_MisspelledDecay).items()
                if name != "equal" and (not name.startswith("__") or name == "__init__")}
     methods["DifferentialDecayWidth"] = lambda self, record: 1.0
     RawDecay = type("RawDecay", (siren.interactions.Decay,), methods)
@@ -139,7 +139,7 @@ def test_a_measure_does_not_supply_a_sampler(base, skew):
 
 
 def test_sample_final_state_override_is_accepted():
-    class NativeEntry(siren.DecayModel):
+    class CppNameSampler(siren.DecayModel):
         parent = "N4"
         daughters = ("NuLight", "Gamma")
         measure = siren.Measure.SolidAngleRest()
@@ -153,7 +153,7 @@ def test_sample_final_state_override_is_accepted():
         def SampleFinalState(self, record, random):
             self.sample_isotropic(record, random)
 
-    model = NativeEntry()
+    model = CppNameSampler()
     _validation.audit_overrides([model])
     record, source = _template_csdr(model.GetPossibleSignatures()[0])
     model.SampleFinalState(record, siren.utilities.SIREN_random(0))
@@ -169,35 +169,35 @@ def test_direct_cross_section_without_equal_is_rejected():
         _validation.audit_overrides([RawXS()])
 
 
-@pytest.mark.parametrize('native', [
+@pytest.mark.parametrize('cpp_base', [
     siren.interactions.DarkNewsDecay, siren.interactions.DarkNewsCrossSection,
 ])
-def test_darknews_default_equality_is_symmetric_across_entry_points(native):
-    class Legacy(native):
+def test_darknews_default_equality_is_symmetric_from_python_and_cpp(cpp_base):
+    class Subclass(cpp_base):
         pass
 
-    objects = [native(), native(), Legacy(), Legacy()]
+    objects = [cpp_base(), cpp_base(), Subclass(), Subclass()]
     for left in objects:
         for right in objects:
             assert (left == right) == (left is right)
-            assert native.__eq__(left, right) == (left is right)
+            assert cpp_base.__eq__(left, right) == (left is right)
             assert left.equal(right) == (left is right)
-    # Python overrides on legacy subclasses must still reach C++ comparisons.
-    class ByValue(Legacy):
+    # An equal() defined in Python must be used by the C++ comparison.
+    class ByValue(Subclass):
         def equal(self, other):
             return isinstance(other, ByValue) and self.value == other.value
 
     left, right = ByValue(), ByValue()
     left.value = right.value = 7
-    assert native.__eq__(left, right) and native.__eq__(right, left)
+    assert cpp_base.__eq__(left, right) and cpp_base.__eq__(right, left)
     right.value = 8
-    assert not native.__eq__(left, right)
+    assert not cpp_base.__eq__(left, right)
 
 
 @pytest.mark.parametrize('base', [
     siren.DecayModel, siren.CrossSectionModel,
 ])
-@pytest.mark.parametrize('entry', ['default', 'class', 'bound', 'lambda', 'native', 'noncallable'])
+@pytest.mark.parametrize('entry', ['default', 'class', 'bound', 'lambda', 'cpp_name', 'noncallable'])
 def test_sampler_audit_matches_runtime_method_resolution(base, entry):
     class Model(base):
         parent = primary = 'N4'
@@ -233,7 +233,7 @@ def test_sampler_audit_matches_runtime_method_resolution(base, entry):
                         else types.MethodType(sample, model))
     elif entry == 'lambda':
         model.sample = lambda record, random: sample(model, record, random)
-    elif entry == 'native':
+    elif entry == 'cpp_name':
         model.SampleFinalState = types.MethodType(sample, model)
     elif entry == 'noncallable':
         model.sample = None

@@ -1,5 +1,5 @@
-"""Layer-2 Injector: generate() success counting, shortfall policy, reset,
-save guard, positional-Box warning, and legacy __iter__ semantics.
+"""The Python Injector: counts in generate(), shortfall policy, reset, what
+save refuses, and iteration over attempts.
 
 Data-free where possible; anything needing detector data files skips cleanly.
 """
@@ -224,7 +224,7 @@ def test_reset_allows_reuse():
 
 
 # ------------------------------------------------------------------ #
-#  __iter__ legacy semantics                                          #
+#  __iter__                                                           #
 # ------------------------------------------------------------------ #
 
 def test_iter_warns_and_yields_attempt_count():
@@ -408,49 +408,14 @@ def test_duplicate_secondary_vertex_type_raises():
 
 
 # ------------------------------------------------------------------ #
-#  Secondaries declared with no expansion wiring                      #
+#  Keyword form: secondaries need a stopping condition                #
 # ------------------------------------------------------------------ #
 
-def test_secondaries_without_expand_raises_at_build():
-    """A spec-form chain that registers a secondary but declares no expand
-    rule anywhere is rejected at build.
-
-    Without an expand declaration (and no legacy stopping condition) the
-    engine's default stopping condition prunes every secondary, silently
-    collapsing the chain to primary-only trees. The expansion-wiring
-    validation runs whenever a chain carries secondaries, so the
-    misconfiguration raises a typed ConfigurationError.
-    """
-    from siren.vertex import Vertex
-
-    pxs = interactions.DummyCrossSection()
-    psig = pxs.GetPossibleSignatures()[0]
-    primary = Vertex(psig.primary_type, pxs,
-                     distributions=_distributions(0.0))
-    # A self-scatter secondary of the same type as the primary/root, so it is
-    # reachable-as-root and the only wiring fault is the absent expand rule
-    # (case (c)); no expand is declared anywhere and no stopping condition is
-    # supplied.
-    secondary = Vertex(
-        psig.primary_type, interactions.DummyCrossSection(),
-        distributions=[distributions.SecondaryPhysicalVertexDistribution()])
-
-    inj = injection.Injector(
-        detector=detector.DetectorModel(),
-        primary=primary,
-        secondaries=(secondary,),
-        events=2,
-        seed=1,
-    )
-    with pytest.raises(siren.errors.ConfigurationError, match="expand"):
-        inj._build()
-
-
-def test_legacy_secondaries_without_stopping_condition_raises_at_build():
-    """A legacy-dict chain with secondaries but no stopping_condition is
+def test_keyword_secondaries_without_stopping_condition_raises_at_build():
+    """A keyword-form chain with secondaries but no stopping_condition is
     rejected at build.
 
-    The legacy secondary_interactions/secondary_injection_distributions dict
+    The secondary_interactions/secondary_injection_distributions dict
     form has no Vertex objects for validate_expansion_wiring to check, so this
     independent safety net is the only thing that catches it: without a
     stopping_condition, the engine's default stopping condition prunes every
@@ -469,66 +434,6 @@ def test_legacy_secondaries_without_stopping_condition_raises_at_build():
     )
     with pytest.raises(siren.errors.ConfigurationError, match="stopping"):
         inj._build()
-
-
-# ------------------------------------------------------------------ #
-#  Phase-space probe propagates typed SIREN errors                    #
-# ------------------------------------------------------------------ #
-
-def _process_with_phase_space():
-    xs = interactions.DummyCrossSection()
-    sig = xs.GetPossibleSignatures()[0]
-    ic = interactions.InteractionCollection(sig.primary_type, [xs])
-    proc = injection.PrimaryInjectionProcess(sig.primary_type, ic)
-    mc = injection.MixtureProposal([injection.Isotropic2BodyProposal()])
-    proc.SetFinalStateProposal(sig, mc)
-    return proc
-
-
-class _RaisingValidation:
-    """Stub whose probe_proposal_densities raises a chosen exception."""
-
-    def __init__(self, exc):
-        self._exc = exc
-
-    def probe_proposal_densities(self, mcps, sig, detector_model, rng):
-        raise self._exc
-
-
-def test_probe_reraises_typed_configuration_error():
-    """A ConfigurationError from the probe propagates (it is a real fault)."""
-    inj = injection.Injector(
-        detector=detector.DetectorModel(),
-        number_of_events=1,
-        primary_type=_NuMu,
-        primary_interactions=[interactions.DummyCrossSection()],
-        primary_injection_distributions=_distributions(0.0),
-    )
-    proc = _process_with_phase_space()
-    stub = _RaisingValidation(
-        siren.errors.ConfigurationError("bad model configuration"))
-    rng = utilities.SIREN_random(1)
-    with pytest.raises(siren.errors.ConfigurationError, match="bad model"):
-        inj._probe_phase_spaces(stub, proc, [], rng)
-
-
-def test_probe_swallows_plain_probe_inapplicability():
-    """A bare ValueError/RuntimeError means the probe could not run: swallowed."""
-    inj = injection.Injector(
-        detector=detector.DetectorModel(),
-        number_of_events=1,
-        primary_type=_NuMu,
-        primary_interactions=[interactions.DummyCrossSection()],
-        primary_injection_distributions=_distributions(0.0),
-    )
-    proc = _process_with_phase_space()
-    rng = utilities.SIREN_random(1)
-    # A plain ValueError (synthetic template unsolvable) is skipped, not raised.
-    inj._probe_phase_spaces(
-        _RaisingValidation(ValueError("unsolvable template")), proc, [], rng)
-    # A plain RuntimeError that is not a typed SIREN error is likewise skipped.
-    inj._probe_phase_spaces(
-        _RaisingValidation(RuntimeError("engine hiccup")), proc, [], rng)
 
 
 # ------------------------------------------------------------------ #
@@ -596,7 +501,7 @@ def test_pickle_roundtrip_preserves_stopping_condition_on_engine():
 
 
 def test_pickle_roundtrips_phase_space_map():
-    """Pickle preserves the facade and engine views of a phase-space map."""
+    """Pickle keeps the final-state proposals as seen from Python and from C++."""
     inj = _forced_failure_injector(events=2, seed=1)
     inj._build()
     xs = interactions.DummyCrossSection()
@@ -682,8 +587,8 @@ def test_constructor_count_is_the_default_of_generate():
     assert by_attempts.generate() == []
     assert by_attempts.attempts == 4
 
-    legacy = build(number_of_events=4)
+    by_number = build(number_of_events=4)
     with pytest.raises(TypeError, match="attempts=N.*events=N"):
-        legacy.generate()
+        by_number.generate()
     with pytest.raises(TypeError, match="only one of attempts, events or number_of_events"):
         build(attempts=4, events=4)

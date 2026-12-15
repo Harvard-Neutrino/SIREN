@@ -1,7 +1,7 @@
-"""Registered masses reach authoring defaults through Python and native callers."""
+"""Masses given to siren.particles.define reach the Python models, also when C++ calls them."""
 import pytest
 import siren
-from siren import particles, models
+from siren import particles
 from siren.errors import ConfigurationError
 
 BASES = [
@@ -78,11 +78,11 @@ def test_registration_cannot_replace_registry_functions(name):
     assert callable(particles.mass) and callable(particles.define)
 
 
-def test_native_sampling_uses_registered_daughter_masses():
+def test_sampling_called_from_cpp_uses_registered_daughter_masses():
     base = siren.DecayModel
     import math
     import numpy as np
-    from test_authoring_bases import _template_record
+    from test_python_models import _template_record
 
     chi = particles.define('SampleMassChi', 9010096, 0.125)
 

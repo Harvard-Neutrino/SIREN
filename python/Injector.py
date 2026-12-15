@@ -7,13 +7,14 @@ from . import interactions as _interactions
 from . import distributions as _distributions
 from . import injection as _injection
 
-import json
 import operator
 import warnings
 from functools import wraps
 
 from typing import Tuple, List, Dict, Optional, Union, Callable
 from typing import TYPE_CHECKING
+
+from ._validation import is_python_subclass
 
 if TYPE_CHECKING:
     import siren
@@ -118,7 +119,7 @@ class Injector:
         self.__seed = None
         self.__number_of_events = 0
         # Which count generate() uses when it is given none: "attempts",
-        # "events", or None when only the legacy number_of_events was given.
+        # "events", or None when only number_of_events was given.
         self.__default_count = None
         self.__detector_model = None
 
@@ -194,10 +195,10 @@ class Injector:
             self.__seed = random.get_seed()
         else:
             random = _utilities.SIREN_random(self.__seed)
-        # An independent stream for config-time validation probes, so a probe
-        # draw never perturbs the generation stream. The seed is masked to the
-        # 32-bit range the RNG constructor accepts.
-        validation_random = _utilities.SIREN_random(int(self.__seed) & 0x7FFFFFFF)
+        # A second random stream for the check of the mixtures below, so that
+        # the check takes no draw from the stream of the events. The generator
+        # accepts seeds below 2^31.
+        check_random = _utilities.SIREN_random(int(self.__seed) & 0x7FFFFFFF)
 
         if self.__number_of_events is None:
             raise ValueError("number_of_events must be provided")
@@ -251,8 +252,18 @@ class Injector:
             vertex.compile(is_primary=False, detector=self.__detector_model)
             for vertex in secondaries]
 
-        self._probe_phase_spaces(
-            _validation, primary_process, secondary_processes, validation_random)
+        # 3. For each mixture of proposals, draw final states from every term
+        # and evaluate the other terms there. A term that is zero or very
+        # small where another term samples gives a warning. The kinematics of
+        # this check are made up (build_template_record), so it warns and
+        # does not refuse the configuration.
+        for process in [primary_process] + secondary_processes:
+            for signature, mixture in process.GetFinalStateProposals().items():
+                findings = _injection.ProbeMixtureDensities(
+                    mixture, check_random, self.__detector_model,
+                    _validation.build_template_record(signature), 100)
+                for finding in findings:
+                    warnings.warn(finding, RuntimeWarning, stacklevel=2)
 
         self.__injector = _Injector(
             self.__number_of_events,
@@ -267,11 +278,14 @@ class Injector:
 
     def _read_vertices(self, primary, secondaries, _validation, _expand):
         """Take the expansion rules and the read-only properties from the Vertices."""
+        from .errors import ConfigurationError
         all_vertices = [primary] + secondaries
-        has_expand = any(v.expand or v.continue_if is not None
-                         for v in all_vertices)
-        _validation.check_expand_vs_legacy_stopping(
-            self.__stopping_condition is not None, has_expand)
+        if self.__stopping_condition is not None and any(
+                vertex.expand or vertex.continue_if is not None for vertex in all_vertices):
+            raise ConfigurationError(
+                "Both stopping_condition and Vertex expand/continue_if are set. "
+                "Use one of them: drop stopping_condition and state the chain "
+                "with Vertex(expand=[...], continue_if=...).")
 
         self.__primary_type = primary._resolved_particle
         self.__primary_interactions = list(primary.interactions)
@@ -279,8 +293,7 @@ class Injector:
         for vertex in secondaries:
             ptype = vertex._resolved_particle
             if ptype in self.__secondary_interactions:
-                from . import errors as _errors
-                raise _errors.ConfigurationError(
+                raise ConfigurationError(
                     "two secondary vertices have the same particle type {!r}; "
                     "one vertex per secondary type is allowed".format(str(ptype)))
             self.__secondary_interactions[ptype] = list(vertex.interactions)
@@ -296,34 +309,6 @@ class Injector:
             specs, [vertex.expand is None for vertex in all_vertices])
         if any(spec.expand or spec.continue_if is not None for spec in specs):
             self.__stopping_condition = _expand.compile_expansion(specs)
-
-    def _probe_phase_spaces(self, _validation, primary_process,
-                            secondary_processes, validation_random):
-        """Run the detector-dependent ProbeMixtureDensities probe.
-
-        Only mixtures actually registered on a process are probed. A typed
-        SIREN error (a measure incompatibility, a configuration error, a weight
-        calculation error, and every other error in ``errors.py``) is a real
-        fault and propagates; a probe that simply cannot run on the synthetic
-        template (unsolvable kinematics, missing target mass) surfaces as a bare
-        ValueError/TypeError/RuntimeError and is skipped -- the config-time
-        Mixture.validate() already screened measures without a detector.
-        """
-        typed_errors = _typed_siren_errors()
-        processes = [primary_process] + list(secondary_processes)
-        for process in processes:
-            ps_map = process.GetFinalStateProposals()
-            for sig, mcps in ps_map.items():
-                try:
-                    diagnostics = _validation.probe_proposal_densities(
-                        mcps, sig, self.__detector_model, validation_random)
-                    for diagnostic in diagnostics:
-                        warnings.warn(str(diagnostic), RuntimeWarning, stacklevel=3)
-                except typed_errors:
-                    raise
-                except (ValueError, TypeError, RuntimeError) as error:
-                    warnings.warn("Proposal density probe skipped: " + str(error),
-                                  RuntimeWarning, stacklevel=3)
 
     # ------------------------------------------------------------------ #
     #  Generation                                                          #
@@ -394,7 +379,7 @@ class Injector:
                 raise TypeError("max_attempts applies only with events=")
             attempt_budget = _positive_integer(attempts, "attempts")
             if attempt_budget > remaining_in_counter:
-                raise ValueError("Native attempt counter is exhausted; reset before a new run")
+                raise ValueError("The attempt counter of the C++ injector is full; call reset() before a new run")
         else:
             events = _positive_integer(events, "events")
             if max_attempts is None:
@@ -404,7 +389,7 @@ class Injector:
             attempt_budget = min(_positive_integer(max_attempts, "max_attempts"),
                                  remaining_in_counter)
             if attempt_budget == 0:
-                raise ValueError("Native attempt counter is exhausted; reset before a new run")
+                raise ValueError("The attempt counter of the C++ injector is full; call reset() before a new run")
 
         # Give the efficiency estimate a minimum sample before it can end the
         # run, so that an unlucky start does not.
@@ -509,15 +494,15 @@ class Injector:
         return "\n".join(lines)
 
     def save(self, filename):
-        """Serialize the injector, refusing configurations that cannot survive.
+        """Write the injector to a file.
 
-        The engine archives processes, including weighting modes and phase-space
-        maps and declarative expansion rules, but not Python stopping predicates.
-        It cannot serialize Python
-        trampoline-derived interactions/distributions or vertex physical
-        declarations. Save the Weighter to archive its physical processes.
-        Unsupported state raises NotSerializableError. Pickle preserves the stopping
-        condition, so pickle a chain that needs one.
+        The file holds the processes with their weighting modes and final-state
+        proposals, the `expand` rules and the state of the random number
+        generator. It cannot hold a model or distribution written in Python, a
+        stopping_condition or continue_if function, or the physical
+        distributions and physical interactions of a Vertex. Each of these
+        raises NotSerializableError. Save the Weighter to keep the physical
+        side; use pickle to keep a stopping function.
         """
         from . import errors as _errors
         if self.__injector is None:
@@ -540,30 +525,31 @@ class Injector:
                         .format(vertex.particle))
         # The stopping condition rides along in the pickle state tuple, so
         # pickle preserves it; the standalone C++ archive cannot.
-        if self.stopping_condition is not None and not for_pickle and not _is_native_expansion(self.stopping_condition):
+        if (self.stopping_condition is not None and not for_pickle
+                and not isinstance(self.stopping_condition, _injection.SecondaryExpansion)):
             offenders.append(
                 "a stopping condition is set (not archived; use pickle, which "
                 "preserves it)")
         for interaction in self.__primary_interactions:
-            if _is_trampoline(interaction):
+            if is_python_subclass(interaction):
                 offenders.append(
                     "primary interaction {!r} is a Python subclass (not "
                     "serializable)".format(type(interaction).__name__))
         for dist in self.__primary_injection_distributions:
-            if _is_trampoline(dist):
+            if is_python_subclass(dist):
                 offenders.append(
                     "primary distribution {!r} is a Python subclass (not "
                     "serializable)".format(type(dist).__name__))
         for stype, interactions in self.__secondary_interactions.items():
             for interaction in interactions:
-                if _is_trampoline(interaction):
+                if is_python_subclass(interaction):
                     offenders.append(
                         "secondary interaction {!r} for type {} is a Python "
                         "subclass (not serializable)".format(
                             type(interaction).__name__, str(stype)))
         for stype, dists in self.__secondary_injection_distributions.items():
             for dist in dists:
-                if _is_trampoline(dist):
+                if is_python_subclass(dist):
                     offenders.append(
                         "secondary distribution {!r} for type {} is a Python "
                         "subclass (not serializable)".format(
@@ -577,13 +563,11 @@ class Injector:
     load = _ArchiveLoader()
 
     def _load_archive(self, filename):
-        """Construct an Injector from a saved archive.
+        """Read an injector from a file written by save().
 
-        A version-1 or newer archive carries the RNG engine state, so the reloaded
-        injector RESUMES its generation stream where the saved one left off.
-        Version 0 archives omit the engine; the reloaded injector then
-        starts a fresh unseeded stream. Version 2 also preserves native
-        declarative expansion. Arbitrary Python predicates require pickle.
+        The loaded injector continues the random number stream where the saved
+        one stopped, and keeps the `expand` rules. A file of version 0 has no
+        generator state; the loaded injector then starts a new unseeded stream.
         """
         condition = self.stopping_condition
         if self.__injector is None:
@@ -608,7 +592,7 @@ class Injector:
             self._build()
         self._guard_serializable(_errors, for_pickle=True)
         condition = self.stopping_condition
-        if condition is not None and not _is_native_expansion(condition):
+        if condition is not None and not isinstance(condition, _injection.SecondaryExpansion):
             # A callback set directly on the engine comes back as a pybind
             # wrapper, whose pickle error ("cannot pickle 'PyCapsule'") does
             # not say what to change.
@@ -620,14 +604,15 @@ class Injector:
                     "the stopping condition cannot be pickled ({}: {}). A callback "
                     "set directly with injector.engine.SetStoppingCondition loses "
                     "its Python identity; set it through Injector.stopping_condition "
-                    "with a picklable function, or use native expansion rules."
+                    "with a picklable function, or use Vertex(expand=[...])."
                     .format(type(error).__name__, error),
                     offenders=["stopping condition is not picklable"]) from error
         return (self.__seed, condition, self.__injector._getstate_without_callback(),
                 self.__max_attempts, self.__default_count)
 
     def __setstate__(self, state):
-        if len(state) not in (3, 4, 5):
+        # Three fields is the earlier layout, without the last two.
+        if len(state) not in (3, 5):
             raise ValueError("Unsupported Injector pickle state")
         self.__seed, self.__stopping_condition, injector_state = state[:3]
         self.__injector = _Injector.__new__(_Injector)
@@ -635,15 +620,13 @@ class Injector:
             raise TypeError("Failed to create C++ Injector object")
         self.__injector.__setstate__(injector_state)
         self._restore_engine_configuration()
-        if len(state) >= 4:
-            self.__max_attempts = state[3]
         if len(state) == 5:
-            self.__default_count = state[4]
+            self.__max_attempts, self.__default_count = state[3:]
         if self.__stopping_condition is not None:
             self.stopping_condition = self.__stopping_condition
 
     def _restore_engine_configuration(self):
-        """Restore the shared facade caches after either archive or pickle load."""
+        """Read the configuration back from the C++ injector after a load."""
         self.__stopping_revision = self.__injector.GetStoppingConditionRevision()
         self.__number_of_events = self.__injector.AttemptLimit()
         self.__default_count = None
@@ -662,12 +645,12 @@ class Injector:
             self.__secondary_injection_distributions[secondary_type] = list(secondary_process.distributions)
 
     # ------------------------------------------------------------------ #
-    #  Properties (legacy surface, retained)                              #
+    #  Properties                                                          #
     # ------------------------------------------------------------------ #
 
     @property
     def primary(self):
-        """The primary Vertex, or None for a legacy/loaded injector."""
+        """The primary Vertex. None for the keyword form and for a loaded injector."""
         return self.__primary_vertex
 
     @property
@@ -872,39 +855,8 @@ class Injector:
         return self.number_of_events
 
 
-def _typed_siren_errors():
-    """The tuple of typed SIREN exception classes exported by ``errors.py``.
-
-    Every name in ``errors.py`` derives from ``RuntimeError``; a probe raising
-    any of them signals a real fault that must propagate rather than be treated
-    as probe-inapplicability.
-    """
-    from . import errors as _errors
-    classes = []
-    for name in dir(_errors):
-        obj = getattr(_errors, name)
-        if isinstance(obj, type) and issubclass(obj, BaseException) \
-                and issubclass(obj, RuntimeError):
-            classes.append(obj)
-    return tuple(classes)
-
-
-def _is_native_expansion(condition):
-    from . import injection
-    return isinstance(condition, injection.SecondaryExpansion)
-
-
 def _set_stopping_condition(engine, condition):
-    if _is_native_expansion(condition):
+    if isinstance(condition, _injection.SecondaryExpansion):
         engine.SetSecondaryExpansion(condition)
     else:
         engine.SetStoppingCondition(condition)
-
-
-def _is_trampoline(obj):
-    """Whether `obj` is a Python subclass of a pybind base (a trampoline).
-
-    Uses the same native-type identity check as ``audit_overrides``.
-    """
-    from . import _validation
-    return _validation.is_trampoline(obj)

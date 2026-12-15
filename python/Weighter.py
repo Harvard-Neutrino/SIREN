@@ -7,14 +7,13 @@ from . import interactions as _interactions
 from . import distributions as _distributions
 from . import injection as _injection
 from . import Injector as _Injector_module
-from .Injector import _is_trampoline
-from ._validation import validate_reweighting_compatibility, validate_creation_position
+from ._validation import (
+    is_python_subclass, validate_reweighting_compatibility, validate_creation_position)
 
 from typing import Tuple, List, Dict, Optional, Union, Callable
 from typing import TYPE_CHECKING
 import math
 from numbers import Real
-import warnings
 
 import numpy as np
 
@@ -63,7 +62,7 @@ class Weighter:
 
     The pooled weight (``__call__`` / ``event_weight``) includes the optional
     ``event_factor``. The per-vertex ``interaction_probabilities`` and
-    ``survival_probabilities`` expose native quantities for one chosen injector
+    ``survival_probabilities`` give the C++ values for one chosen injector
     without this factor. Still finer per-vertex factors -- the individual generation
     and physical probability terms -- are reachable through the bound
     ``siren.injection.PrimaryProcessWeighter`` /
@@ -446,10 +445,10 @@ class Weighter:
         """
         Serialize the weighter to ``<filename>.siren_weighter``.
 
-        Phase space maps are archived with their processes. Configurations that
-        still cannot survive the round-trip -- Python trampoline-derived
-        interactions or distributions, a Python injector's stopping condition,
-        and ``event_factor`` -- raise ``NotSerializableError`` instead.
+        The file holds the physical processes and the injectors with their
+        final-state proposals. A model or distribution written in Python, a
+        stopping function of an injector, and ``event_factor`` cannot be
+        stored; each raises ``NotSerializableError``.
 
         Args:
             filename: Base path; the ".siren_weighter" suffix is added.
@@ -489,7 +488,7 @@ class Weighter:
             engine = self.engine
             self._guard_serializable(errors)
         return ("siren.Weighter", 1, {
-            "native": engine.__getstate__() if engine is not None else None,
+            "engine": engine.__getstate__() if engine is not None else None,
             "python": {key: value for key, value in self.__dict__.items()
                        if engine is None or not key.startswith("_Weighter__")},
             "slots": slots,
@@ -508,10 +507,10 @@ class Weighter:
         tag, version, state = state
         if tag != "siren.Weighter" or version != 1:
             raise ValueError("Unsupported Weighter pickle state")
-        if state["native"] is not None:
+        if state["engine"] is not None:
             Weighter.__init__(self)
             self.__weighter = _Weighter.__new__(_Weighter)
-            self.__weighter.__setstate__(state["native"])
+            self.__weighter.__setstate__(state["engine"])
             self.__injectors = list(self.__weighter.GetInjectors())
             self._restore_engine_configuration()
         self.__dict__.update(state["python"])
@@ -530,7 +529,7 @@ class Weighter:
         return copy_state(self, memo)
 
     def _guard_serializable(self, _errors):
-        """Reject configurations the native archive cannot preserve."""
+        """Raise NotSerializableError for what a weighter file cannot hold."""
         self._guard_event_factor_serializable()
         offenders = []
         for injector in (self.__injectors or []):
@@ -540,25 +539,25 @@ class Weighter:
                 except _errors.NotSerializableError as exc:
                     offenders.extend("injector: " + o for o in exc.offenders)
         for interaction in self.primary_interactions:
-            if _is_trampoline(interaction):
+            if is_python_subclass(interaction):
                 offenders.append(
                     "primary interaction {!r} is a Python subclass (not "
                     "serializable)".format(type(interaction).__name__))
         for dist in self.primary_physical_distributions:
-            if _is_trampoline(dist):
+            if is_python_subclass(dist):
                 offenders.append(
                     "primary distribution {!r} is a Python subclass (not "
                     "serializable)".format(type(dist).__name__))
         for stype, interactions in self.secondary_interactions.items():
             for interaction in interactions:
-                if _is_trampoline(interaction):
+                if is_python_subclass(interaction):
                     offenders.append(
                         "secondary interaction {!r} for type {} is a Python "
                         "subclass (not serializable)".format(
                             type(interaction).__name__, str(stype)))
         for stype, dists in self.secondary_physical_distributions.items():
             for dist in dists:
-                if _is_trampoline(dist):
+                if is_python_subclass(dist):
                     offenders.append(
                         "secondary distribution {!r} for type {} is a Python "
                         "subclass (not serializable)".format(

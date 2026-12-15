@@ -1,4 +1,5 @@
-"""The public compiler preserves native fixed-seed generation and weights."""
+"""An injector built from a Vertex gives the same events and weights as the
+same processes given to the C++ injector directly, for the same seed."""
 
 import pytest
 import siren
@@ -29,7 +30,7 @@ def test_vertex_matches_existing_scattering_events_and_weights(detector_model, r
     assert compiled.injection_attempts == raw.InjectionAttempts() == 100
 
 
-def test_stationary_decay_keeps_native_direction_marginalization(record_state):
+def test_stationary_decay_keeps_the_direction_marginalization(record_state):
     model = pi0_decay(1e-9, 1e-9)
     mass = 0.1349768
     raw, raw_weights = fixed_decay_setup(

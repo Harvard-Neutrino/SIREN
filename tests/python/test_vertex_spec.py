@@ -376,8 +376,3 @@ class TestVertexSpec:
         assert spec.continue_if is cont
         assert sig.primary_type in spec.secondary_types
         assert siren.particles.Nucleon in spec.secondary_types
-
-
-# ------------------------------------------------------------------ #
-#  Directed sugar over channels.py                                     #
-# ------------------------------------------------------------------ #
