@@ -1,3 +1,4 @@
+#include <cmath>
 #include <vector>
 #include <optional>
 #include "SIREN/math/FourMomentum.h"
@@ -66,6 +67,9 @@ PYBIND11_MODULE(math,m) {
         .def_static("invariant_mass", &FourMomentum::InvariantMass, arg("a"), arg("b"))
         .def(self + self)
         .def(self - self)
+        // The state is the components and the known mass, or None for the mass.
+        // With a known mass the energy is not read back: it is computed again
+        // from the mass and the three-momentum, as FromMass does.
         .def(pickle(
             [](FourMomentum const & p) {
                 std::optional<double> mass;
@@ -75,10 +79,10 @@ PYBIND11_MODULE(math,m) {
             [](tuple state) {
                 if (state.size() != 2)
                     throw std::runtime_error("Invalid FourMomentum pickle state");
-                auto components = state[0].cast<std::array<double, 4>>();
+                auto p = state[0].cast<std::array<double, 4>>();
                 auto mass = state[1].cast<std::optional<double>>();
-                if (!mass) return FourMomentum::FromComponents(components);
-                return FourMomentum::RestoreOnShell(components, *mass);
+                if (!mass) return FourMomentum::FromComponents(p);
+                return FourMomentum::FromMass(*mass, Vector3D(p[1], p[2], p[3]), std::signbit(p[0]));
             }));
 
     class_<Matrix3D, std::shared_ptr<Matrix3D>>(m, "Matrix3D")

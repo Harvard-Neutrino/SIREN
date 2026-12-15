@@ -1,4 +1,4 @@
-"""Independent decimal Lorentz reference, value ownership and persistence."""
+"""siren.math.FourMomentum: boosts against a decimal reference, records, and pickles."""
 from decimal import Decimal, localcontext
 import math
 import pickle
@@ -45,8 +45,12 @@ def test_known_mass_boost_against_decimal(frame_scale, mass, momentum, negative)
     assert result.components() == pytest.approx(reference, rel=0, abs=bound)
     assert result.mass() == mass
     assert result.has_known_mass()
+    # A pickle keeps the mass and the three-momentum. The energy is computed
+    # again from them, so it can differ from the boosted one in the last bits.
     restored = pickle.loads(pickle.dumps(result))
-    assert restored.components() == result.components()
+    assert restored.components()[1:] == result.components()[1:]
+    assert restored.energy() == P4.from_mass(mass, result.momentum(), negative).energy()
+    assert restored.energy() == pytest.approx(result.energy(), rel=4*sys.float_info.epsilon, abs=0)
     assert restored.mass() == mass
     assert restored.has_known_mass()
     if frame_scale <= 1e3:
@@ -74,46 +78,20 @@ def test_pickle_keeps_small_known_mass_and_raw_components(negative):
         assert struct.pack('4d', *loaded.components()) == struct.pack('4d', *components)
 
 
-@pytest.mark.parametrize("sign", [1., -1.])
-@pytest.mark.parametrize("energy", ["0x1.419615a98e7a1p+33", "0x1.419615a98e7a2p+33"])
-def test_restore_boosted_state_from_different_compiler(sign, energy):
-    # Two archived evaluations of the same on-shell norm, with and without FMA.
-    components = [sign * float.fromhex(energy), *(float.fromhex(p) for p in
-                  ("-0x1.28d94f12e8b49p+31", "0x1.8bcc696e25351p+31", "-0x1.28d94f12a8b49p+33"))]
-    value = P4.__new__(P4)
-    value.__setstate__((components, 0.4))
-    for restored in (value, pickle.loads(pickle.dumps(value))):
-        assert struct.pack("4d", *restored.components()) == struct.pack("4d", *components)
-        assert restored.mass() == 0.4
-        assert restored.has_known_mass()
-        summed = restored + P4.from_mass(1., Vector3D(0., 0., 0.))
-        assert summed.components() == [components[0] + 1., *components[1:]]
-        frame_momentum = [0., 0., 1.]
-        boosted = restored.boost_to_lab(P4.from_mass(2., Vector3D(*frame_momentum)))
-        reference = decimal_boost(0.4, components[1:], 2., frame_momentum, sign < 0.)
-        gamma = math.hypot(2., *frame_momentum) / 2.
-        bound = 32*sys.float_info.epsilon*gamma*(abs(components[0]) + math.hypot(*components[1:]))
-        assert boosted.components() == pytest.approx(reference, rel=0., abs=bound)
-        assert boosted.has_known_mass() and boosted.mass() == 0.4
-
-
-@pytest.mark.parametrize(("components", "mass"), [
-    ([math.nextafter(1., 2.), 0., 0., 0.], 1.),
-    ([math.inf, 0., 0., 0.], 1.),
-    ([math.nan, 0., 0., 0.], 1.),
-    ([1., 0., 0., 0.], -1.),
-    ([math.inf, 1e308, 0., 0.], 1.),
-    ([math.inf, math.inf, 0., 0.], 1.),
-    ([math.inf, 0., 0., 0.], math.inf),
-    ([1., 0., 0., 0.], math.nan),
+@pytest.mark.parametrize(("momentum", "mass"), [
+    ([0., 0., 0.], -1.),
+    ([0., 0., 0.], math.nan),
+    ([0., 0., 0.], math.inf),
+    ([math.inf, 0., 0.], 1.),
+    ([1e308, 1e308, 0.], 1.),
 ])
-def test_known_mass_pickle_rejects_invalid_state(components, mass):
+def test_known_mass_pickle_state_is_checked_like_from_mass(momentum, mass):
     value = P4.__new__(P4)
-    with pytest.raises((ValueError, RuntimeError)):
-        value.__setstate__((components, mass))
+    with pytest.raises(ValueError):
+        value.__setstate__(([1., *momentum], mass))
 
 
-def test_record_copy_setters_and_record_pickle_keep_array_contract():
+def test_record_setters_copy_and_record_pickle_keeps_the_arrays():
     r = siren.dataclasses.InteractionRecord()
     r.primary_mass = 9.
     r.primary_momentum = [1., 2., 3., 4.]
@@ -161,7 +139,7 @@ def test_raw_nonparticle_operations_fail_deliberately(components):
         P4.invariant_mass(raw, rest)
 
 
-def test_legacy_rk_exports_remain_available():
+def test_rk_exports_remain_available():
     rk = siren.utilities.rk
     v = rk.geom3.Vector3(0., 0., 3.)
     p = rk.P4(v, 2.)
