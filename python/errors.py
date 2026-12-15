@@ -1,15 +1,13 @@
-"""Typed error vocabulary for SIREN's high-level interface.
+"""The error classes of SIREN in one module.
 
-Re-exports the pybind-translated C++ exceptions (registered on
-``siren.utilities`` with a ``RuntimeError`` base) under one namespace and adds
-the pure-Python errors the Layer-2 surface raises. Every name here derives from
-``RuntimeError`` (or ``Exception``) so existing ``pytest.raises(RuntimeError)``
-call sites keep matching.
+The first group are the exceptions of the C++ library, which
+``siren.utilities`` exports. The second group are raised by the Python code.
+All of them derive from ``RuntimeError``.
 """
 
 from . import utilities as _utilities
 
-# ---- C++ exceptions surfaced through pybind (siren.utilities) ----
+# ---- Exceptions of the C++ library ----
 ConfigurationError = _utilities.ConfigurationError
 MeasureCompatibilityError = _utilities.MeasureCompatibilityError
 WeightCalculationError = _utilities.WeightCalculationError
@@ -19,21 +17,19 @@ InjectionFailure = _utilities.InjectionFailure
 PythonImplementationError = _utilities.PythonImplementationError
 
 
-# ---- Pure-Python errors for the Layer-2 surface ----
+# ---- Errors raised by the Python code ----
 class ClosureError(RuntimeError):
-    """A sampler and its density disagree beyond tolerance.
+    """The sampler of a model does not follow its differential rate.
 
-    Raised by the closure gauge when a model's FinalStateProbability does not
-    match the distribution its SampleFinalState draws from.
+    Raised by ``check_closure(...).raise_if_failed()``.
     """
 
 
 class NotSerializableError(RuntimeError):
-    """An injector or weighter cannot be round-tripped to disk.
+    """An injector or weighter holds something that a file cannot store.
 
-    Python interactions/distributions and live physical callbacks require
-    explicit persistence support. Native weighting modes, phase spaces and
-    declarative expansion rules are archived.
+    Models and distributions written in Python and Python functions cannot be
+    stored. ``offenders`` lists what was found.
     """
 
     def __init__(self, message, offenders=None):
@@ -42,7 +38,11 @@ class NotSerializableError(RuntimeError):
 
 
 class GenerationFailure(RuntimeError):
-    """Strict generation encountered a failure beyond a geometric miss."""
+    """An attempt failed for a reason other than missing the geometry.
+
+    Raised by ``generate(on_failure="raise")``. ``report`` is the
+    InjectionReport at that point.
+    """
 
     def __init__(self, message, report=None):
         super().__init__(message)

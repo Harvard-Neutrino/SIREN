@@ -1,6 +1,8 @@
-"""Generation outcome carried by strict failures and shortfall exceptions.
+"""InjectionReport: the attempts of an injector and its failures by cause.
 
-Reports read the native failure ledger without evaluating models.
+``Injector.report()`` returns one. GenerationFailure and InjectionShortfall
+carry one. The numbers come from the record that the C++ injector keeps of
+its failed attempts.
 """
 
 from __future__ import annotations
