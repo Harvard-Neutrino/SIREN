@@ -174,9 +174,9 @@ class Vertex:
     position : optional
         Convenience vertex-position distribution, appended to
         `distributions` if given.
-    physical : list, optional
-        Physical-side distributions kept on the Vertex for the Weighter
-        to read; not consumed by Vertex.compile() itself.
+    physical_distributions : list, optional
+        Physical distributions, for example the flux. The Weighter reads
+        them; generation does not use them.
     physical_interactions : Decay/CrossSection or non-empty list/tuple, optional
         Physical model(s) for the Weighter. None means use `interactions`.
     kinematics : channels.Mixture, channels.Channel, optional
@@ -195,8 +195,6 @@ class Vertex:
     continue_if : callable, optional
         (tree, parent, i) -> bool predicate consulted by
         expand.compile_expansion().
-    label : str, optional
-        Human-readable label, not consumed by the engine.
 
     Everything after `interactions` is keyword-only. Field storage uses
     __slots__: assigning an unknown attribute raises AttributeError
@@ -211,18 +209,17 @@ class Vertex:
         "interactions",
         "_generated_decays",
         "distributions",
-        "physical",
+        "physical_distributions",
         "physical_interactions",
         "kinematics",
         "weighting",
         "expand",
         "continue_if",
-        "label",
     )
 
     def __init__(self, particle, interactions, *, distributions=None,
-                 position=None, physical=None, physical_interactions=None, kinematics=None,
-                 weighting=None, expand=(), continue_if=None, label=None, generated_decays=None):
+                 position=None, physical_distributions=None, physical_interactions=None, kinematics=None,
+                 weighting=None, expand=(), continue_if=None, generated_decays=None):
         self.particle = particle
         self._resolved_particle = _particles.resolve(particle)
         self.interactions = _as_list(interactions)
@@ -238,7 +235,8 @@ class Vertex:
             dists.append(position)
         self.distributions = dists
 
-        self.physical = list(physical) if physical is not None else []
+        self.physical_distributions = (
+            list(physical_distributions) if physical_distributions is not None else [])
         self.physical_interactions = (
             None if physical_interactions is None else _as_list(physical_interactions))
         if self.physical_interactions is not None:
@@ -255,19 +253,10 @@ class Vertex:
         self.weighting = weighting
         self.expand = tuple(expand)
         self.continue_if = continue_if
-        self.label = label
 
     # ------------------------------------------------------------------ #
     #  Introspection                                                       #
     # ------------------------------------------------------------------ #
-
-    def is_primary(self, *, is_primary):
-        """Return whether this Vertex would compile as a primary process."""
-        return bool(is_primary)
-
-    def is_secondary(self, *, is_primary):
-        """Return whether this Vertex would compile as a secondary process."""
-        return not is_primary
 
     @property
     def generated_decays(self):

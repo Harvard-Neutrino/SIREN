@@ -15,7 +15,7 @@ def test_vertex_matches_existing_scattering_events_and_weights(detector_model, r
     physical = _physical_process(model, dists)
     vertex = siren.Vertex(
         raw.GetPrimaryProcess().primary_type, model,
-        distributions=dists, physical=physical.distributions,
+        distributions=dists, physical_distributions=physical.distributions,
     )
     compiled = siren.injection.Injector(
         detector=detector_model, primary=vertex, seed=7821, events=100,
@@ -40,7 +40,7 @@ def test_stationary_decay_keeps_native_direction_marginalization(record_state):
     vertex = siren.Vertex(
         siren.particles.Pi0, model,
         distributions=list(process.distributions),
-        physical=list(process.distributions),
+        physical_distributions=list(process.distributions),
         weighting=siren.Fixed(),
     )
     generator = siren.injection.Injector(

@@ -411,15 +411,14 @@ def test_duplicate_secondary_vertex_type_raises():
     primary = Vertex(psig.primary_type, pxs,
                      distributions=_distributions(0.0))
 
-    def _sec(label):
+    def _sec():
         xs = interactions.DummyCrossSection()
         sig = xs.GetPossibleSignatures()[0]
         return Vertex(
             sig.primary_type, xs,
-            distributions=[distributions.SecondaryPhysicalVertexDistribution()],
-            label=label)
+            distributions=[distributions.SecondaryPhysicalVertexDistribution()])
 
-    va, vb = _sec("a"), _sec("b")
+    va, vb = _sec(), _sec()
     # Both resolve to DummyCrossSection's signature primary type.
     assert va._resolved_particle == vb._resolved_particle
 

@@ -20,12 +20,12 @@ def _injector(*, chain=True):
     primary = siren.Vertex(
         PT.NuMu, interactions.DummyCrossSection(),
         distributions=_distributions(25.0),
-        physical=[d.NormalizationConstant(0.2)],
+        physical_distributions=[d.NormalizationConstant(0.2)],
         physical_interactions=interactions.DummyCrossSection())
     secondary = siren.Vertex(
         PT.NuMu, interactions.DummyCrossSection(),
         position=d.SecondaryPhysicalVertexDistribution(),
-        physical=[d.NormalizationConstant(0.7)],
+        physical_distributions=[d.NormalizationConstant(0.7)],
         physical_interactions=interactions.DummyCrossSection())
     return injection.Injector(
         detector=_load_ccm_detector(), primary=primary,
@@ -39,8 +39,8 @@ def test_inherited_primary_and_secondary_weights_match_explicit_configuration():
     p, s = inj.primary, inj.secondaries[0]
     inherited = injection.Weighter(inj)
     explicit = injection.Weighter(
-        inj, primary_physical=p.physical,
-        secondary_physical={PT.NuMu: s.physical},
+        inj, primary_physical=p.physical_distributions,
+        secondary_physical={PT.NuMu: s.physical_distributions},
         overrides={"primary_interactions": p.physical_interactions,
                    "secondary_interactions": {PT.NuMu: s.physical_interactions}})
     conditional = injection.Weighter(inj, primary_physical=[], secondary_physical={})
@@ -89,7 +89,7 @@ def test_none_inherits_sampling_models_and_first_injector_defines_pooled_target(
     w = injection.Weighter(first, second)
     assert w.primary_interactions[0] is first.primary.interactions[0]
     assert w.secondary_interactions[PT.NuMu][0] is first.secondaries[0].interactions[0]
-    assert w.primary_physical_distributions[0] is first.primary.physical[0]
+    assert w.primary_physical_distributions[0] is first.primary.physical_distributions[0]
 
 
 def test_weighter_owns_copies_of_inherited_lists_and_python_models():
@@ -100,9 +100,9 @@ def test_weighter_owns_copies_of_inherited_lists_and_python_models():
     inj.secondaries[0].physical_interactions = [model]
     w = injection.Weighter(inj)
     inj.primary.physical_interactions.clear()
-    inj.primary.physical.clear()
+    inj.primary.physical_distributions.clear()
     inj.secondaries[0].physical_interactions.clear()
-    inj.secondaries[0].physical.clear()
+    inj.secondaries[0].physical_distributions.clear()
     del model
     gc.collect()
     assert w.primary_interactions[0] is ref()
@@ -114,16 +114,16 @@ def test_weighter_owns_copies_of_inherited_lists_and_python_models():
         w._guard_serializable(siren.errors)
 
 
-@pytest.mark.parametrize("field", ["physical", "physical_interactions"])
+@pytest.mark.parametrize("field", ["physical_distributions", "physical_interactions"])
 @pytest.mark.parametrize("secondary", [False, True])
 @pytest.mark.parametrize("archive", ["save", "pickle"])
 def test_injector_refuses_to_drop_physical_declarations(tmp_path, field, secondary, archive):
     inj = _injector(chain=secondary)
     for vertex in [inj.primary, *inj.secondaries]:
-        vertex.physical = []
+        vertex.physical_distributions = []
         vertex.physical_interactions = None
     vertex = inj.secondaries[0] if secondary else inj.primary
-    setattr(vertex, field, [d.NormalizationConstant(0.3)] if field == "physical"
+    setattr(vertex, field, [d.NormalizationConstant(0.3)] if field == "physical_distributions"
             else [interactions.DummyCrossSection()])
     with pytest.raises(NotSerializableError, match="declares physical"):
         if archive == "save":
