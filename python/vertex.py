@@ -1,10 +1,10 @@
 """Vertex: what happens to one particle type.
 
-A Vertex names a particle type and states its interaction models, the
-distributions that generate the interaction, the physical distributions used
-for the weight, and how the final state is sampled. The Injector takes one
-primary Vertex and any number of secondary Vertices. The Weighter reads the
-same objects.
+A Vertex names a particle type and states how its interaction is generated:
+the interaction models, the distributions that are sampled, and how the final
+state is sampled. The Injector takes one primary Vertex and any number of
+secondary Vertices. The physical side of the weight, for example the flux, is
+given to the Weighter.
 
     primary = siren.Vertex(
         "N4", decay,
@@ -55,16 +55,12 @@ class Vertex:
         The particle type. It is the primary of the primary Vertex, or the
         daughter type that a secondary Vertex continues.
     interactions : Decay, CrossSection, or a list of them
-        The models used to generate the interaction.
+        The models used to generate the interaction. The Weighter uses the
+        same models for the weight unless it is given others.
     distributions : list, optional
         The injection distributions, in the order they are sampled.
     position : optional
         A position distribution, added at the end of `distributions`.
-    physical_distributions : list, optional
-        Physical distributions, for example the flux. The Weighter reads
-        them; generation does not use them.
-    physical_interactions : Decay, CrossSection, or a list of them, optional
-        The models for the weight. None means `interactions`.
     final_state : proposals.Proposal or proposals.Mixture, optional
         How the final state is sampled, for every signature of
         `interactions`. None means the sampler of the model itself.
@@ -74,8 +70,10 @@ class Vertex:
         generates every decay.
     weighting : VertexWeightingMode, optional
         siren.PropagatedFromCreation() (the default), siren.Propagated() or
-        siren.Fixed(). The default also includes the survival from the
-        creation point to the entry of the injection bounds (see
+        siren.Fixed(). It states how the source of the particles relates to
+        the generated region, and so which position factors the weight
+        contains. The default also includes the survival from the creation
+        point to the entry of the injection bounds (see
         docs/decay_accounting.md).
     expand : list, optional
         Which daughters continue to a Vertex of their own: rules from
@@ -95,8 +93,6 @@ class Vertex:
         "interactions",
         "_generated_decays",
         "distributions",
-        "physical_distributions",
-        "physical_interactions",
         "final_state",
         "weighting",
         "expand",
@@ -104,8 +100,7 @@ class Vertex:
     )
 
     def __init__(self, particle, interactions, *, distributions=None,
-                 position=None, physical_distributions=None,
-                 physical_interactions=None, final_state=None, weighting=None,
+                 position=None, final_state=None, weighting=None,
                  expand=None, continue_if=None, generated_decays=None):
         self.particle = particle
         self._resolved_particle = _particles.resolve(particle)
@@ -119,19 +114,6 @@ class Vertex:
         self.distributions = list(distributions) if distributions is not None else []
         if position is not None:
             self.distributions.append(position)
-
-        self.physical_distributions = (
-            list(physical_distributions) if physical_distributions is not None else [])
-        self.physical_interactions = (
-            None if physical_interactions is None else _as_list(physical_interactions))
-        if self.physical_interactions is not None and (
-                not self.physical_interactions or not all(
-                    isinstance(model, (_interactions.Decay, _interactions.CrossSection))
-                    for model in self.physical_interactions)):
-            raise ConfigurationError(
-                "Vertex(particle={!r}): physical_interactions must be a Decay/"
-                "CrossSection or a non-empty list/tuple thereof; use None to "
-                "inherit interactions".format(particle))
 
         self.final_state = final_state
         self.weighting = weighting

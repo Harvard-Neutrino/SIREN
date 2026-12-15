@@ -1,7 +1,6 @@
-"""Vertex physical declarations reach weighting without changing generation."""
+"""The Weighter states the physical side and reads the rest from its injectors."""
 
 import gc
-import pickle
 import weakref
 
 import numpy as np
@@ -9,24 +8,21 @@ import pytest
 
 import siren
 from siren import distributions as d, injection, interactions
-from siren.errors import NotSerializableError
+from siren.errors import ConfigurationError, NotSerializableError
 from test_injector_api import _distributions, _load_ccm_detector, _depth_ge_1
 from test_vertex_spec import _KeepAliveCrossSection
 
 PT = siren.dataclasses.ParticleType
 
 
-def _injector(*, chain=True):
+def _injector(*, chain=True, model=None):
+    """A NuMu primary and, with `chain`, a NuMu secondary. Each has one model."""
     primary = siren.Vertex(
-        PT.NuMu, interactions.DummyCrossSection(),
-        distributions=_distributions(25.0),
-        physical_distributions=[d.NormalizationConstant(0.2)],
-        physical_interactions=interactions.DummyCrossSection())
+        PT.NuMu, model or interactions.DummyCrossSection(),
+        distributions=_distributions(25.0))
     secondary = siren.Vertex(
-        PT.NuMu, interactions.DummyCrossSection(),
-        position=d.SecondaryPhysicalVertexDistribution(),
-        physical_distributions=[d.NormalizationConstant(0.7)],
-        physical_interactions=interactions.DummyCrossSection())
+        PT.NuMu, model or interactions.DummyCrossSection(),
+        position=d.SecondaryPhysicalVertexDistribution())
     return injection.Injector(
         detector=_load_ccm_detector(), primary=primary,
         secondaries=[secondary] if chain else [],
@@ -34,31 +30,38 @@ def _injector(*, chain=True):
         events=5, max_attempts=5000, seed=71)
 
 
-def test_inherited_primary_and_secondary_weights_match_explicit_configuration():
+def test_the_two_arguments_match_the_older_keywords():
     inj = _injector()
-    p, s = inj.primary, inj.secondaries[0]
-    inherited = injection.Weighter(inj)
+    flux = [d.NormalizationConstant(0.2)]
+    model = interactions.DummyCrossSection()
+    short = injection.Weighter(inj, physical_distributions=flux, physical_interactions={"NuMu": model})
     explicit = injection.Weighter(
-        inj, primary_physical_distributions=p.physical_distributions,
-        secondary_physical_distributions={PT.NuMu: s.physical_distributions},
-        primary_interactions=p.physical_interactions,
-        secondary_interactions={PT.NuMu: s.physical_interactions})
-    conditional = injection.Weighter(
-        inj, primary_physical_distributions=[], secondary_physical_distributions={})
+        inj, primary_physical_distributions=flux,
+        primary_interactions=[model], secondary_interactions={PT.NuMu: [model]})
+    without_flux = injection.Weighter(inj, physical_interactions={PT.NuMu: [model]})
     trees = inj.generate(events=5, on_shortfall="raise", on_failure="raise")
     assert all(len(tree.tree) == 2 for tree in trees)
     expected = explicit.weight_all(trees)
     assert np.all(expected > 0)
-    np.testing.assert_array_equal(inherited.weight_all(trees), expected)
-    np.testing.assert_allclose(expected / conditional.weight_all(trees), 0.2 * 0.7,
-                               rtol=1e-12, atol=0)
-    assert inherited.engine.GetPrimaryPhysicalProcess().interactions.GetCrossSections()[0] is p.physical_interactions[0]
-    assert inherited.engine.GetSecondaryPhysicalProcesses()[0].interactions.GetCrossSections()[0] is s.physical_interactions[0]
-    assert inj.engine.GetPrimaryProcess().interactions.GetCrossSections()[0] is p.interactions[0]
-    assert inj.engine.GetSecondaryProcessMap()[PT.NuMu].interactions.GetCrossSections()[0] is s.interactions[0]
+    np.testing.assert_array_equal(short.weight_all(trees), expected)
+    np.testing.assert_allclose(expected / without_flux.weight_all(trees), 0.2, rtol=1e-12, atol=0)
+    # The entry for NuMu applies to the primary and to the secondary of that type.
+    assert short.engine.GetPrimaryPhysicalProcess().interactions.GetCrossSections()[0] is model
+    assert short.engine.GetSecondaryPhysicalProcesses()[0].interactions.GetCrossSections()[0] is model
+    # Generation keeps its own models.
+    assert inj.engine.GetPrimaryProcess().interactions.GetCrossSections()[0] is inj.primary.interactions[0]
 
 
-def test_explicit_overrides_replace_inheritance_including_empty_collections():
+def test_without_arguments_the_weight_uses_the_generating_models_and_no_flux():
+    inj = _injector()
+    w = injection.Weighter(inj)
+    assert w.primary_interactions[0] is inj.primary.interactions[0]
+    assert w.secondary_interactions[PT.NuMu][0] is inj.secondaries[0].interactions[0]
+    assert w.primary_physical_distributions == []
+    assert w.secondary_physical_distributions == {}
+
+
+def test_older_keywords_replace_what_the_injectors_state_also_when_empty():
     inj = _injector()
     model = interactions.DummyCrossSection()
     w = injection.Weighter(
@@ -71,7 +74,7 @@ def test_explicit_overrides_replace_inheritance_including_empty_collections():
 
 
 @pytest.mark.parametrize("raw", [False, True])
-def test_keyword_and_cpp_injectors_keep_sampling_model_defaults(raw):
+def test_keyword_and_cpp_injectors_give_their_generating_models(raw):
     spec = _injector(chain=False)
     inj = injection.Injector(
         detector=spec.detector_model, events=5,
@@ -83,63 +86,113 @@ def test_keyword_and_cpp_injectors_keep_sampling_model_defaults(raw):
     assert w.secondary_physical_distributions == {}
 
 
-def test_none_inherits_sampling_models_and_first_injector_defines_pooled_target():
-    first, second = _injector(), _injector()
-    first.primary.physical_interactions = None
-    first.secondaries[0].physical_interactions = None
-    w = injection.Weighter(first, second)
-    assert w.primary_interactions[0] is first.primary.interactions[0]
-    assert w.secondary_interactions[PT.NuMu][0] is first.secondaries[0].interactions[0]
-    assert w.primary_physical_distributions[0] is first.primary.physical_distributions[0]
+def test_injectors_are_one_injector_or_one_list():
+    inj = _injector(chain=False)
+    assert injection.Weighter(inj).injectors == [inj]
+    assert injection.Weighter([inj]).injectors == [inj]
+    assert injection.Weighter(injectors=[inj]).injectors == [inj]
+    with pytest.raises(TypeError):
+        injection.Weighter(inj, inj)
 
 
-def test_weighter_owns_copies_of_inherited_lists_and_python_models():
+def test_a_quantity_given_under_both_names_is_refused():
+    inj = _injector(chain=False)
+    with pytest.raises(TypeError, match="physical_distributions= or primary_physical_distributions="):
+        injection.Weighter(inj, physical_distributions=[], primary_physical_distributions=[])
+    with pytest.raises(TypeError, match="physical_interactions= or primary_interactions="):
+        injection.Weighter(inj, physical_interactions={}, primary_interactions=inj.primary.interactions)
+    with pytest.raises(TypeError, match="physical_interactions= or primary_interactions="):
+        injection.Weighter(inj, physical_interactions={}, secondary_interactions={})
+
+
+def test_physical_interactions_must_name_a_particle_of_the_injectors_and_give_models():
+    inj = _injector(chain=False)
+    with pytest.raises(ConfigurationError, match="not a particle type of the injectors"):
+        injection.Weighter(inj, physical_interactions={"NuE": interactions.DummyCrossSection()})
+    with pytest.raises(ConfigurationError, match="must be a Decay, a CrossSection"):
+        injection.Weighter(inj, physical_interactions={"NuMu": []})
+    with pytest.raises(TypeError, match="needs the injectors"):
+        injection.Weighter(physical_interactions={"NuMu": interactions.DummyCrossSection()})
+
+
+def test_a_vertex_takes_no_physical_side():
+    with pytest.raises(TypeError, match="physical_distributions"):
+        siren.Vertex(PT.NuMu, interactions.DummyCrossSection(), physical_distributions=[])
+    with pytest.raises(TypeError, match="physical_interactions"):
+        siren.Vertex(PT.NuMu, interactions.DummyCrossSection(),
+                     physical_interactions=interactions.DummyCrossSection())
+
+
+def test_injectors_that_share_their_models_pool_without_further_arguments():
+    model = interactions.DummyCrossSection()
+    first, second = _injector(model=model), _injector(model=model)
+    w = injection.Weighter([first, second], physical_distributions=[d.NormalizationConstant(0.2)])
+    assert w.primary_interactions[0] is model
+    assert w.secondary_interactions[PT.NuMu][0] is model
+
+
+class _OtherCrossSection(_KeepAliveCrossSection):
+    """A model that is not equal to a DummyCrossSection."""
+
+    def equal(self, other):
+        return self is other
+
+
+def test_injectors_with_different_models_need_physical_interactions():
+    first, second = _injector(), _injector(model=_OtherCrossSection())
+    with pytest.raises(ConfigurationError, match="different interaction models for NuMu"):
+        injection.Weighter([first, second])
+    # The order of the injectors does not select the physics.
+    with pytest.raises(ConfigurationError, match="different interaction models for NuMu"):
+        injection.Weighter([second, first])
+    chosen = first.primary.interactions[0]
+    w = injection.Weighter([first, second], physical_interactions={"NuMu": chosen})
+    assert w.primary_interactions[0] is chosen
+    assert w.secondary_interactions[PT.NuMu][0] is chosen
+
+
+def test_injectors_with_different_primary_types_are_refused():
+    first = _injector(chain=False)
+    other = injection.Injector(
+        detector=first.detector_model, events=5,
+        primary=siren.Vertex(PT.NuE, interactions.DummyCrossSection(),
+                             distributions=_distributions(25.0)))
+    with pytest.raises(ConfigurationError, match="different primary types"):
+        injection.Weighter([first, other])
+
+
+def test_weighter_keeps_its_own_lists_and_keeps_python_models_alive():
     inj = _injector()
     model = _KeepAliveCrossSection()
     ref = weakref.ref(model)
-    inj.primary.physical_interactions = [model]
-    inj.secondaries[0].physical_interactions = [model]
-    w = injection.Weighter(inj)
-    inj.primary.physical_interactions.clear()
-    inj.primary.physical_distributions.clear()
-    inj.secondaries[0].physical_interactions.clear()
-    inj.secondaries[0].physical_distributions.clear()
+    flux = [d.NormalizationConstant(0.2)]
+    w = injection.Weighter(inj, physical_distributions=flux, physical_interactions={"NuMu": [model]})
+    flux.clear()
+    inj.primary.interactions.clear()
     del model
     gc.collect()
     assert w.primary_interactions[0] is ref()
     assert w.secondary_interactions[PT.NuMu][0] is ref()
     assert ref().TotalCrossSection(None) == 1.0
     assert len(w.primary_physical_distributions) == 1
-    assert len(w.secondary_physical_distributions[PT.NuMu]) == 1
     with pytest.raises(NotSerializableError, match="Python subclass"):
         w._guard_serializable(siren.errors)
 
 
-@pytest.mark.parametrize("field", ["physical_distributions", "physical_interactions"])
-@pytest.mark.parametrize("secondary", [False, True])
-@pytest.mark.parametrize("archive", ["save", "pickle"])
-def test_injector_refuses_to_drop_physical_declarations(tmp_path, field, secondary, archive):
-    inj = _injector(chain=secondary)
-    for vertex in [inj.primary, *inj.secondaries]:
-        vertex.physical_distributions = []
-        vertex.physical_interactions = None
-    vertex = inj.secondaries[0] if secondary else inj.primary
-    setattr(vertex, field, [d.NormalizationConstant(0.3)] if field == "physical_distributions"
-            else [interactions.DummyCrossSection()])
-    with pytest.raises(NotSerializableError, match="declares physical"):
-        if archive == "save":
-            inj.save(str(tmp_path / "injector"))
-        else:
-            pickle.dumps(inj)
+def test_an_injector_made_from_vertices_can_be_saved(tmp_path):
+    inj = _injector(chain=False)
+    inj.save(str(tmp_path / "injector"))
+    assert (tmp_path / "injector").exists()
 
 
-def test_weighter_archive_preserves_inherited_physical_processes(tmp_path):
+def test_weighter_archive_keeps_the_physical_side(tmp_path):
     inj = _injector(chain=False)
     trees = inj.generate(events=3, on_shortfall="raise", on_failure="raise")
-    w = injection.Weighter(inj)
+    w = injection.Weighter(inj, physical_distributions=[d.NormalizationConstant(0.2)])
     expected = w.weight_all(trees)
     filename = str(tmp_path / "weighter")
     w.save(filename)
     restored = injection.Weighter()
     restored.load(filename)
     np.testing.assert_allclose(restored.weight_all(trees), expected, rtol=1e-12, atol=0)
+    assert len(restored.primary_physical_distributions) == 1

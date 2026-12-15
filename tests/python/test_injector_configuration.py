@@ -109,7 +109,7 @@ def test_pool_rejects_full_weighting_mode_mismatch(secondary):
                if secondary else second.engine.GetPrimaryProcess())
     process.weighting_mode = siren.Fixed()
     with pytest.raises(siren.errors.ConfigurationError, match="mode"):
-        inj.Weighter(first, second).engine
+        inj.Weighter([first, second]).engine
 
 
 def test_sum_of_three_proposals_keeps_the_written_coefficients():
@@ -148,7 +148,7 @@ def test_count_is_stable_inside_progress_callback():
 @pytest.mark.parametrize("positional_list", [False, True])
 def test_weighter_rejects_two_injector_arguments(positional_list):
     first, second = _working_injector(), _working_injector()
-    with pytest.raises(TypeError, match="positional.*injectors"):
+    with pytest.raises(TypeError, match="multiple values for argument 'injectors'"):
         inj.Weighter([first] if positional_list else first, injectors=[second])
 
 
