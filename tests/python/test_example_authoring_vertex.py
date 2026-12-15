@@ -5,6 +5,7 @@ import math
 from pathlib import Path
 
 import siren
+import siren.closure
 from siren._validation import build_template_record
 
 EXAMPLE = Path(__file__).parents[2] / "resources" / "examples" / "authoring_vertex.py"
@@ -30,5 +31,5 @@ def test_sampler_follows_the_differential_width():
         model.GetPossibleSignatures()[0], primary_mass=example.MASS,
         energy=math.hypot(example.MASS, example.MOMENTUM))
     record.secondary_masses = [0.0, 0.0]
-    report = siren.check_closure(model, record=record, samples=20000, seed=7)
+    report = siren.closure.check_closure(model, record=record, samples=20000, seed=7)
     assert report.ok, str(report)

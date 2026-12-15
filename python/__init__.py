@@ -95,7 +95,6 @@ utilities.darknews_version = darknews_version
 from . import errors, particles, dist, proposals, expand
 from .vertex import Vertex
 from .models import DecayModel, CrossSectionModel, Measure, Topology
-from .closure import check_closure, ClosureReport
 
 Propagated = injection.VertexWeightingMode.Propagated
 PropagatedFromCreation = injection.VertexWeightingMode.PropagatedFromCreation
