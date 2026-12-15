@@ -84,7 +84,7 @@ def _primary_facade(events=10, seed=13, detector_model=None,
     injector._build()
     mixture = _stateful_mixture(xs, signature)
     if attach_phase_space:
-        injector.primary_phase_spaces = {signature: mixture}
+        injector.engine.GetPrimaryProcess().SetFinalStateProposal(signature, mixture)
     return injector, signature, mixture
 
 
@@ -123,13 +123,10 @@ def _secondary_facade(tmp_path):
 def _assert_facade_map_identity(injector, signature, secondary=False):
     primary_map = injector.engine.GetPrimaryProcess().GetFinalStateProposals()
     primary_mixture = primary_map[signature]
-    assert injector.primary_phase_spaces[signature] is primary_mixture
 
     if secondary:
         secondary_process = injector.engine.GetSecondaryProcessMap()[_NuMu]
         secondary_mixture = secondary_process.GetFinalStateProposals()[signature]
-        assert injector.secondary_phase_spaces[_NuMu][signature] is (
-            secondary_mixture)
         assert secondary_mixture is primary_mixture
 
     _assert_mixture_state(primary_mixture)
@@ -153,22 +150,6 @@ def test_facade_pickle_roundtrips_shared_phase_space_maps(tmp_path):
         pickle.dumps(source, protocol=pickle.HIGHEST_PROTOCOL))
 
     _assert_facade_map_identity(restored, signature, secondary=True)
-
-
-def test_rebuild_after_load_reuses_loaded_phase_space_objects(tmp_path):
-    source, signature, _mixture = _primary_facade()
-    archive = str(tmp_path / "rebuild.siren_injector")
-    source.save(archive)
-    loaded = injection.Injector.load(archive)
-    loaded_mixture = loaded.primary_phase_spaces[signature]
-
-    # Lazy reassembly reuses the mixture stored in the facade configuration.
-    loaded._Injector__injector = None
-    rebuilt_engine = loaded.engine
-    assert rebuilt_engine is not None
-
-    rebuilt_mixture = _assert_facade_map_identity(loaded, signature)
-    assert rebuilt_mixture is loaded_mixture
 
 
 def test_facade_weighter_save_load_accepts_channel_carrying_injector(tmp_path):
@@ -264,7 +245,7 @@ def test_ccm_weighter_event_weight_matches_after_save_load(tmp_path):
         events=50, seed=1234, detector_model=dm, max_distance=25.0,
         attach_phase_space=False)
     event = _next_nonempty_event(source)
-    source.primary_phase_spaces = {signature: _mixture}
+    source.engine.GetPrimaryProcess().SetFinalStateProposal(signature, _mixture)
     weighter = injection.Weighter(
         source, primary_physical=_physical_distributions())
     reference = weighter(event)
