@@ -13,8 +13,6 @@ from test_vertex_spec import _KeepAliveCrossSection
 
 @pytest.mark.parametrize("base", [
     siren.DecayModel, siren.CrossSectionModel,
-    models.decay_model_base(siren.interactions.DarkNewsDecay),
-    models.cross_section_model_base(siren.interactions.DarkNewsCrossSection),
 ])
 @pytest.mark.parametrize("measure", [
     siren.Measure.Recursive2Body(2, 0, 1),
@@ -40,8 +38,6 @@ def test_selected_signature_preserves_declared_measure(base, measure):
 
 @pytest.mark.parametrize("base", [
     siren.DecayModel, siren.CrossSectionModel,
-    models.decay_model_base(siren.interactions.DarkNewsDecay),
-    models.cross_section_model_base(siren.interactions.DarkNewsCrossSection),
 ])
 def test_advertised_additional_signatures_keep_declared_measure(base):
     # A subclass may advertise more channels than the convenience attributes
@@ -85,8 +81,6 @@ def test_advertised_additional_signatures_keep_declared_measure(base):
 @pytest.mark.parametrize("base,root", [
     (siren.DecayModel, siren.interactions.Decay),
     (siren.CrossSectionModel, siren.interactions.CrossSection),
-    (models.decay_model_base(siren.interactions.DarkNewsDecay), siren.interactions.Decay),
-    (models.cross_section_model_base(siren.interactions.DarkNewsCrossSection), siren.interactions.CrossSection),
 ])
 def test_equality_defaults_and_explicit_overrides_through_cpp(base, root):
     a, b = base(), base()
@@ -102,14 +96,6 @@ def test_equality_defaults_and_explicit_overrides_through_cpp(base, root):
     assert root.__eq__(a, b)
     b.value = 8
     assert not root.__eq__(a, b)
-
-
-@pytest.mark.parametrize("base", [siren.DecayModel, siren.CrossSectionModel])
-def test_equality_typo_is_rejected(base):
-    with pytest.raises(ConfigurationError, match="equal"):
-        class Typo(base):
-            def equals(self, other):
-                return self is other
 
 
 def test_direct_decay_without_equal_is_rejected_before_native_comparison():
@@ -130,16 +116,16 @@ def test_a_measure_does_not_supply_a_sampler(base, skew):
         daughters = finals = ("NuLight", "Gamma")
         measure = siren.Measure.SolidAngleRest()
 
-        def total_width(self):
+        def partial_width(self):
             return 1.0
 
         def differential_width(self, record):
             return (1 + skew) / (4 * math.pi)
 
-        def total_xs(self, record):
+        def total_cross_section(self, record):
             return 1.0
 
-        def differential_xs(self, record):
+        def differential_cross_section(self, record):
             return (1 + skew) / (4 * math.pi)
 
     model = MissingSampler()
@@ -152,15 +138,13 @@ def test_a_measure_does_not_supply_a_sampler(base, skew):
     assert model.FinalStateProbability(source) == expected
 
 
-def test_explicit_native_entry_point_is_accepted_on_factory_base():
-    Base = models.decay_model_base(siren.interactions.DarkNewsDecay)
-
-    class NativeEntry(Base):
+def test_sample_final_state_override_is_accepted():
+    class NativeEntry(siren.DecayModel):
         parent = "N4"
         daughters = ("NuLight", "Gamma")
         measure = siren.Measure.SolidAngleRest()
 
-        def total_width(self):
+        def partial_width(self):
             return 1.0
 
         def differential_width(self, record):
@@ -185,16 +169,14 @@ def test_direct_cross_section_without_equal_is_rejected():
         _validation.audit_overrides([RawXS()])
 
 
-@pytest.mark.parametrize('native,factory', [
-    (siren.interactions.DarkNewsDecay, models.decay_model_base),
-    (siren.interactions.DarkNewsCrossSection, models.cross_section_model_base),
+@pytest.mark.parametrize('native', [
+    siren.interactions.DarkNewsDecay, siren.interactions.DarkNewsCrossSection,
 ])
-def test_darknews_default_equality_is_symmetric_across_entry_points(native, factory):
+def test_darknews_default_equality_is_symmetric_across_entry_points(native):
     class Legacy(native):
         pass
 
-    Author = factory(native)
-    objects = [native(), native(), Legacy(), Legacy(), Author(), Author()]
+    objects = [native(), native(), Legacy(), Legacy()]
     for left in objects:
         for right in objects:
             assert (left == right) == (left is right)
@@ -214,8 +196,6 @@ def test_darknews_default_equality_is_symmetric_across_entry_points(native, fact
 
 @pytest.mark.parametrize('base', [
     siren.DecayModel, siren.CrossSectionModel,
-    models.decay_model_base(siren.interactions.DarkNewsDecay),
-    models.cross_section_model_base(siren.interactions.DarkNewsCrossSection),
 ])
 @pytest.mark.parametrize('entry', ['default', 'class', 'bound', 'lambda', 'native', 'noncallable'])
 def test_sampler_audit_matches_runtime_method_resolution(base, entry):
@@ -225,16 +205,16 @@ def test_sampler_audit_matches_runtime_method_resolution(base, entry):
         daughters = finals = ('NuLight', 'Gamma')
         measure = siren.Measure.SolidAngleRest()
 
-        def total_width(self):
+        def partial_width(self):
             return 1.0
 
         def differential_width(self, record):
             return 1 / (4*math.pi)
 
-        def total_xs(self, record):
+        def total_cross_section(self, record):
             return 1.0
 
-        def differential_xs(self, record):
+        def differential_cross_section(self, record):
             return 1 / (4*math.pi)
 
     def sample(self, record, random):

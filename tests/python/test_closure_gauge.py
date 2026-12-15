@@ -26,7 +26,7 @@ class GoodIsoDecay(siren.DecayModel):
     def sample(self, record, random):
         self.sample_isotropic(record, random)
 
-    def total_width(self):
+    def partial_width(self):
         return 1.0
 
     def differential_width(self, record):
@@ -72,7 +72,7 @@ class SkewedDensityDecay(siren.DecayModel):
     def sample(self, record, random):
         self.sample_isotropic(record, random)
 
-    def total_width(self):
+    def partial_width(self):
         return 1.0
 
     def differential_width(self, record):
@@ -117,7 +117,7 @@ class ScaledDensityDecay(siren.DecayModel):
     def sample(self, record, random):
         self.sample_isotropic(record, random)
 
-    def total_width(self):
+    def partial_width(self):
         return 1.0
 
     def differential_width(self, record):
@@ -180,7 +180,7 @@ class ScaleParamDecay(siren.DecayModel):
     def sample(self, record, random):
         self.sample_isotropic(record, random)
 
-    def total_width(self):
+    def partial_width(self):
         return 1.0
 
     def differential_width(self, record):

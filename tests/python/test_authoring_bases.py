@@ -43,7 +43,7 @@ class IsoDecay(siren.DecayModel):
     def sample(self, record, random):
         self.sample_isotropic(record, random)
 
-    def total_width(self):
+    def partial_width(self):
         return 1.0
 
     def differential_width(self, record):
@@ -113,7 +113,7 @@ class LabDecayNoSampler(siren.DecayModel):
     daughters = ("NuLight", "Gamma")
     measure = siren.Measure.SolidAngleLab()
 
-    def total_width(self):
+    def partial_width(self):
         return 1.0
 
     def differential_width(self, record):
@@ -136,7 +136,7 @@ class LabDecayWithSampler(siren.DecayModel):
     daughters = ("NuLight", "Gamma")
     measure = siren.Measure.SolidAngleLab()
 
-    def total_width(self):
+    def partial_width(self):
         return 1.0
 
     def differential_width(self, record):
@@ -184,7 +184,7 @@ class OverrideMassDecay(siren.DecayModel):
     def sample(self, record, random):
         self.sample_isotropic(record, random)
 
-    def total_width(self):
+    def partial_width(self):
         return 1.0
 
     def differential_width(self, record):
@@ -246,22 +246,24 @@ def test_legacy_interface_uses_secondary_masses_override():
         assert m2 == pytest.approx(m * m, abs=1e-12)
 
 
-# ------------------------------------------------------------------ #
-#  __init_subclass__ near-miss override rejection                     #
-# ------------------------------------------------------------------ #
+def test_misspelt_hook_is_reported_when_the_model_is_checked():
+    class Typo(siren.DecayModel):
+        parent = "N4"
+        daughters = ("NuLight", "Gamma")
+        measure = siren.Measure.SolidAngleRest()
 
-def test_near_miss_override_rejected_at_definition():
-    with pytest.raises(ConfigurationError):
-        class Typo(siren.DecayModel):
-            parent = "N4"
-            daughters = ("NuLight", "Gamma")
-            measure = siren.Measure.SolidAngleRest()
+        def partial_width(self):
+            return 1.0
 
-            def total_width(self):
-                return 1.0
+        def diferential_width(self, record):   # misspelt on purpose
+            return 1.0
 
-            def diferential_width(self, record):   # noqa: intentional typo
-                return 1.0
+        def sample(self, record, random):
+            self.sample_isotropic(record, random)
+
+    from siren import _validation
+    with pytest.raises(ConfigurationError, match="differential_width"):
+        _validation.audit_overrides([Typo()])
 
 
 # ------------------------------------------------------------------ #
@@ -277,10 +279,10 @@ class ElasticXS(siren.CrossSectionModel):
     def sample(self, record, random):
         raise NotImplementedError("This fixture only exercises metadata")
 
-    def total_xs(self, record):
+    def total_cross_section(self, record):
         return 1e-38
 
-    def differential_xs(self, record):
+    def differential_cross_section(self, record):
         return 1e-38 / (4.0 * math.pi)
 
     def density_variables(self):
@@ -358,7 +360,7 @@ def test_audit_flags_default_sampler_without_channel():
 
 
 class _MissingTotalWidthDecay(siren.DecayModel):
-    """Never overrides total_width(); the authoring-base default only raises
+    """Never overrides partial_width(); the authoring-base default only raises
     NotImplementedError when the engine actually calls it, so audit_overrides
     must catch the omission earlier, at Injector build time."""
 
@@ -370,34 +372,10 @@ class _MissingTotalWidthDecay(siren.DecayModel):
         return 1.0 / (4.0 * math.pi)
 
 
-def test_audit_flags_decay_missing_total_width():
+def test_audit_flags_decay_missing_partial_width():
     from siren import _validation
     with pytest.raises(ConfigurationError):
         _validation.audit_overrides([_MissingTotalWidthDecay()])
-
-
-# ------------------------------------------------------------------ #
-#  Base-parameterizable factory over the DarkNews C++ base            #
-# ------------------------------------------------------------------ #
-
-def test_decay_model_base_over_darknews_base():
-    DarkNewsDecay = pytest.importorskip("siren.interactions").DarkNewsDecay
-    Base = models.decay_model_base(base=DarkNewsDecay)
-
-    class DNStyle(Base):
-        parent = "N4"
-        daughters = ("NuLight", "Gamma")
-        measure = siren.Measure.SolidAngleRest()
-
-        def total_width(self):
-            return 1.0
-
-        def differential_width(self, record):
-            return 1.0 / (4.0 * math.pi)
-
-    m = DNStyle()
-    assert isinstance(m, DarkNewsDecay)
-    assert isinstance(m, siren.interactions.Decay)
 
 
 @pytest.mark.parametrize("base,args", [

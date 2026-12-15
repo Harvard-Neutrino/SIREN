@@ -12,11 +12,11 @@ class IsotropicDecay(siren.DecayModel):
     daughters = ("NuLight", "Gamma")
     measure = siren.Measure.SolidAngleRest()
 
-    def total_width(self):
+    def partial_width(self):
         return 3 * 1.973e-16 / 10
 
     def differential_width(self, record):
-        return self.total_width() / (4 * math.pi)
+        return self.partial_width() / (4 * math.pi)
 
     def sample(self, record, random):
         self.sample_isotropic(record, random)

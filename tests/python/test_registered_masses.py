@@ -7,8 +7,6 @@ from siren.errors import ConfigurationError
 BASES = [
     siren.DecayModel,
     siren.CrossSectionModel,
-    models.decay_model_base(siren.interactions.DarkNewsDecay),
-    models.cross_section_model_base(siren.interactions.DarkNewsCrossSection),
 ]
 
 
@@ -80,8 +78,8 @@ def test_registration_cannot_replace_registry_functions(name):
     assert callable(particles.mass) and callable(particles.define)
 
 
-@pytest.mark.parametrize('base', [siren.DecayModel, models.decay_model_base(siren.interactions.DarkNewsDecay)])
-def test_native_sampling_uses_registered_daughter_masses(base):
+def test_native_sampling_uses_registered_daughter_masses():
+    base = siren.DecayModel
     import math
     import numpy as np
     from test_authoring_bases import _template_record
@@ -93,7 +91,7 @@ def test_native_sampling_uses_registered_daughter_masses(base):
         daughters = (chi, 'Electron')
         measure = siren.Measure.SolidAngleRest()
 
-        def total_width(self):
+        def partial_width(self):
             return 1.0
 
         def differential_width(self, record):
