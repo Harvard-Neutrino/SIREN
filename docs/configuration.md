@@ -27,8 +27,9 @@ weight with the analytic decay probability.
 The keyword form of `Injector` and `Weighter` (`primary_type`,
 `primary_interactions`, `primary_injection_distributions`, and so on) remains.
 One injector uses either Vertex objects or these keywords, not both. In the
-keyword form, secondary processes need a `stopping_condition`. Without one no
-daughter would continue, and SIREN raises an error.
+keyword form, `stopping_condition` says which daughters continue. Without one
+no daughter continues, and SIREN warns that the secondary processes are not
+used.
 
 ## The arguments of a Vertex
 
