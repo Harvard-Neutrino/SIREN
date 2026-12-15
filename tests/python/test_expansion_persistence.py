@@ -1,4 +1,4 @@
-"""Expansion control replacement and persistence contracts."""
+"""Replacing the stopping condition of a built injector, and what files and pickles keep of it."""
 import pickle
 import pytest
 import siren
@@ -6,7 +6,8 @@ from test_injector_api import _chain_injector, _depth_ge_1
 
 def _rules():
     pt = siren.particles.NuMu
-    return siren.injection.SecondaryExpansion([[int(pt), int(pt), -1, 1, 0]])
+    Rule = siren.injection.SecondaryExpansion.Rule
+    return siren.injection.SecondaryExpansion([Rule(pt, child=pt, max_parent_depth=1)])
 
 
 def test_none_resets_built_injector_to_primary_only():
@@ -17,7 +18,7 @@ def test_none_resets_built_injector_to_primary_only():
     assert all(len(t.tree) == 1 for t in inj.generate(events=3, on_shortfall="raise"))
 
 
-def test_native_rules_discard_previous_callback_and_wrapper_tracks_clear():
+def test_expansion_rules_discard_previous_callback_and_injector_tracks_clear():
     inj = _chain_injector()
     inj._build()
     calls = []
@@ -50,7 +51,7 @@ def test_raw_v2_load_replaces_control_policy(tmp_path, archived_rules):
     assert not calls
 
 
-def test_raw_callback_replacement_is_visible_and_blocks_native_save(tmp_path):
+def test_callback_set_on_the_cpp_injector_is_visible_and_blocks_save(tmp_path):
     inj = _chain_injector()
     inj._build()
     inj.stopping_condition = _rules()

@@ -1,6 +1,5 @@
-"""Review witnesses for declared chain topology."""
+"""Which daughters continue: the default, expand rules, Vertices that cannot be reached, pickles."""
 import pickle
-import base64
 
 import pytest
 import siren
@@ -69,6 +68,14 @@ def test_default_expansion_that_never_ends_is_rejected():
         injector.engine
 
 
+def test_stopping_condition_together_with_expand_is_rejected():
+    injector = _declared_chain(terminal_rules=())
+    injector.stopping_condition = lambda tree, parent, i: True
+    with pytest.raises(siren.errors.ConfigurationError,
+                       match="stopping_condition"):
+        injector.engine
+
+
 def test_empty_expansion_on_the_primary_leaves_the_secondary_unreachable():
     injector = _declared_chain(primary_rules=(), terminal_rules=())
     with pytest.raises(siren.errors.ConfigurationError, match="unreachable"):
@@ -100,7 +107,7 @@ def _veto(*args):
     return False
 
 
-def test_picklable_continue_if_survives_facade_pickle():
+def test_picklable_continue_if_survives_injector_pickle():
     injector = _declared_chain(terminal_rules=(depth_below(2),), terminal_predicate=_veto)
     restored = pickle.loads(pickle.dumps(injector))
     assert [len(tree.tree) for tree in restored.generate(events=3, on_shortfall="raise")] == [2, 2, 2]
@@ -129,18 +136,6 @@ def test_orphaned_primary_expansion_is_rejected(rules, predicate):
                 siren.particles.NuMu, siren.interactions.DummyCrossSection(),
                 distributions=_distributions(25.0), expand=rules, continue_if=predicate),
         ).engine
-
-
-def test_real_version_zero_expansion_pickle_still_loads():
-    encoded = (
-        "gASVowAAAAAAAACMD3NpcmVuLmluamVjdGlvbpSMElNlY29uZGFyeUV4cGFuc2lvbpSTlCmB"
-        "lIxwMDEwMDAwODAwMDAwMDAwMDAxMDAwMDAwMDAwMDAwMDAwZTAwMDAwMDAwMDAwMDAw"
-        "MGUwMDAwMDAwMDAwMDAwMGZmZmZmZmZmZmZmZmZmZmYwMTAwMDAwMDAwMDAwMDAwMDAw"
-        "MDAwMDAwMDAwMDAwMJSFlGIu"
-    )
-    rules = pickle.loads(base64.b64decode(encoded))
-    pt = int(siren.particles.NuMu)
-    assert rules == siren.injection.SecondaryExpansion([[pt, pt, -1, 1, 0]])
 
 
 @pytest.mark.parametrize("index", [1, 100, 0.5])

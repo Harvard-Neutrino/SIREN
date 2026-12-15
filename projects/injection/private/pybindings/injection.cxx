@@ -182,8 +182,30 @@ PYBIND11_MODULE(injection,m) {
     ))
     ;
 
-  class_<SecondaryExpansion, std::shared_ptr<SecondaryExpansion>>(m, "SecondaryExpansion",
-      "Serializable native child/depth expansion rules; True means stop.")
+  // SecondaryExpansion(rules) and SecondaryExpansion(rules, primary_rules).
+  // Calling it gives True for a daughter that ends.
+  class_<SecondaryExpansion, std::shared_ptr<SecondaryExpansion>> expansion(m, "SecondaryExpansion",
+      "Rules that state which daughters continue to an interaction of their own.");
+  class_<SecondaryExpansion::Rule>(expansion, "Rule",
+      "The matching daughters of `parent` continue.")
+    .def(init([](siren::dataclasses::ParticleType parent, siren::dataclasses::ParticleType child,
+                 std::int64_t child_index, std::int64_t max_parent_depth, bool any_child) {
+        SecondaryExpansion::Rule rule;
+        rule.parent = parent;
+        rule.child = child;
+        rule.child_index = child_index;
+        rule.max_parent_depth = max_parent_depth;
+        rule.any_child = any_child;
+        return rule;
+    }), arg("parent"), arg("child") = siren::dataclasses::ParticleType::unknown,
+        arg("child_index") = -1, arg("max_parent_depth") = -1, arg("any_child") = false)
+    .def_readonly("parent", &SecondaryExpansion::Rule::parent)
+    .def_readonly("child", &SecondaryExpansion::Rule::child)
+    .def_readonly("child_index", &SecondaryExpansion::Rule::child_index)
+    .def_readonly("max_parent_depth", &SecondaryExpansion::Rule::max_parent_depth)
+    .def_readonly("any_child", &SecondaryExpansion::Rule::any_child)
+    .def("__eq__", &SecondaryExpansion::Rule::operator==, pybind11::is_operator());
+  expansion
     .def(init<std::vector<SecondaryExpansion::Rule>>(), arg("rules"))
     .def(init<std::vector<SecondaryExpansion::Rule>, std::vector<SecondaryExpansion::Rule>>(),
          arg("rules"), arg("primary_rules"))

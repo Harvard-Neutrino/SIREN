@@ -1,4 +1,4 @@
-"""Tests for siren.expand vocabulary and expansion-wiring validation."""
+"""siren.expand rules and the check that every secondary Vertex can be reached."""
 
 import pytest
 import pickle
@@ -7,10 +7,7 @@ siren = pytest.importorskip("siren")
 
 from siren import dataclasses as dc
 from siren.expand import child, depth_below, compile_expansion, VertexSpec
-from siren._validation import (
-    validate_expansion_wiring,
-    check_expand_vs_legacy_stopping,
-)
+from siren._validation import validate_expansion_wiring
 from siren.errors import ConfigurationError
 
 PT = dc.ParticleType
@@ -146,25 +143,14 @@ def test_empty_expansion_terminates_daughters():
     assert all(stop(tree, parent, i) for i in range(2))
 
 
-def test_legacy_stopping_condition_with_expand_is_hard_error():
-    """Legacy stopping_condition plus expand/continue_if -> ConfigurationError."""
-    with pytest.raises(ConfigurationError):
-        check_expand_vs_legacy_stopping(True, True)
-
-    # Either alone is fine.
-    check_expand_vs_legacy_stopping(True, False)
-    check_expand_vs_legacy_stopping(False, True)
-    check_expand_vs_legacy_stopping(False, False)
-
-
 @pytest.mark.parametrize('rule', [child('unknown'), depth_below(2.5), depth_below(float('inf')),
     depth_below(2**40), depth_below(float('nan')), depth_below(-1), child('EMinus', 2**1000),
     child('EMinus', 0.5), child('EMinus', float('inf'))])
-def test_native_rule_matches_callback_semantics(rule):
+def test_archivable_rules_match_the_python_callback(rule):
     tree, parent = _tree_with_root(PT.N4, [PT.EMinus, PT.unknown])
-    native = compile_expansion([VertexSpec(PT.N4, (rule,), None)])
+    archivable = compile_expansion([VertexSpec(PT.N4, (rule,), None)])
     callback = compile_expansion([VertexSpec(PT.N4, (rule,), lambda *args: True)])
-    assert native == pickle.loads(pickle.dumps(native))
+    assert archivable == pickle.loads(pickle.dumps(archivable))
     for depth in range(5):
-        assert [native(tree, parent, i) for i in range(2)] == [callback(tree, parent, i) for i in range(2)]
+        assert [archivable(tree, parent, i) for i in range(2)] == [callback(tree, parent, i) for i in range(2)]
         parent = tree.add_entry(_make_record(PT.N4, [PT.EMinus, PT.unknown]), parent)
