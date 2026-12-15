@@ -187,7 +187,6 @@ class Injector:
         one Vertex, checked, and compiled by Vertex.compile.
         """
         from . import _validation
-        from . import errors as _errors
         from . import expand as _expand
 
         if self.__seed is None:
@@ -227,16 +226,17 @@ class Injector:
                 Vertex(secondary_type, models,
                        distributions=self.__secondary_injection_distributions[secondary_type])
                 for secondary_type, models in self.__secondary_interactions.items()]
+            if secondaries and self.__stopping_condition is None:
+                # As on main: without a stopping condition no daughter continues.
+                warnings.warn(
+                    "secondary processes are given for {} but no stopping_condition "
+                    "is set. No daughter continues, so these processes are not "
+                    "used.".format(sorted(str(v._resolved_particle) for v in secondaries)),
+                    RuntimeWarning)
         else:
             self._read_vertices(primary, secondaries, _validation, _expand)
 
         _validation.validate_injection_distributions(primary.distributions)
-        if secondaries and self.__stopping_condition is None:
-            raise _errors.ConfigurationError(
-                "secondary processes are configured ({}) but nothing says which "
-                "daughters continue, so none would. Give "
-                "stopping_condition=...".format(
-                    sorted(str(v._resolved_particle) for v in secondaries)))
         # A Python model that leaves a required method to the abstract C++ base
         # would abort inside C++ without a message.
         for vertex in [primary] + secondaries:

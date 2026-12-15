@@ -408,32 +408,30 @@ def test_duplicate_secondary_vertex_type_raises():
 
 
 # ------------------------------------------------------------------ #
-#  Keyword form: secondaries need a stopping condition                #
+#  Keyword form without a stopping condition                           #
 # ------------------------------------------------------------------ #
 
-def test_keyword_secondaries_without_stopping_condition_raises_at_build():
-    """A keyword-form chain with secondaries but no stopping_condition is
-    rejected at build.
-
-    The secondary_interactions/secondary_injection_distributions dict
-    form has no Vertex objects for validate_expansion_wiring to check, so this
-    independent safety net is the only thing that catches it: without a
-    stopping_condition, the engine's default stopping condition prunes every
-    secondary, silently collapsing the chain to primary-only trees.
-    """
+def test_keyword_secondaries_without_stopping_condition_continue_no_daughter(tmp_path):
+    """As on main, the daughters end at the primary vertex; a warning says so."""
+    from test_creation_survival import make_injector_and_weighter, P
+    raw, _ = make_injector_and_weighter(tmp_path, 5., True)
+    process = raw.GetPrimaryProcess()
+    decays = list(process.interactions.GetDecays())
     inj = injection.Injector(
-        detector=detector.DetectorModel(),
-        number_of_events=2,
+        detector_model=raw.GetDetectorModel(),
+        number_of_events=20,
         seed=1,
-        primary_type=_NuMu,
-        primary_interactions=[interactions.DummyCrossSection()],
-        primary_injection_distributions=_distributions(0.0),
-        secondary_interactions={_NuMu: [interactions.DummyCrossSection()]},
+        primary_type=P.N4,
+        primary_interactions=decays,
+        primary_injection_distributions=list(process.distributions),
+        secondary_interactions={P.NuMu: [interactions.DummyCrossSection()]},
         secondary_injection_distributions={
-            _NuMu: [distributions.SecondaryPhysicalVertexDistribution()]},
+            P.NuMu: [distributions.SecondaryPhysicalVertexDistribution()]},
     )
-    with pytest.raises(siren.errors.ConfigurationError, match="stopping"):
-        inj._build()
+    with pytest.warns(RuntimeWarning, match="No daughter continues"):
+        trees = inj.generate(attempts=20)
+    assert trees
+    assert all(len(tree.tree) == 1 for tree in trees)
 
 
 # ------------------------------------------------------------------ #
