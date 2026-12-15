@@ -10,11 +10,12 @@ from siren.expand import VertexSpec, child, depth_below
 from test_injector_api import _distributions, _load_ccm_detector
 
 
-def _declared_chain(*, terminal_rules, terminal_predicate=None):
+def _declared_chain(*, terminal_rules, terminal_predicate=None,
+                    primary_rules=(depth_below(2),)):
     particle = siren.particles.NuMu
     primary = siren.Vertex(
         particle, siren.interactions.DummyCrossSection(),
-        distributions=_distributions(25.0), expand=(depth_below(2),),
+        distributions=_distributions(25.0), expand=primary_rules,
     )
     secondary = siren.Vertex(
         particle, siren.interactions.DummyCrossSection(),
@@ -53,6 +54,25 @@ def test_empty_expansion_marks_reachable_terminal_vertex():
     injector = _declared_chain(terminal_rules=())
     trees = injector.generate(events=3, on_shortfall="raise")
     assert [len(tree.tree) for tree in trees] == [2, 2, 2]
+
+
+def test_vertex_without_expand_continues_a_daughter_that_has_a_vertex():
+    injector = _declared_chain(primary_rules=None, terminal_rules=())
+    trees = injector.generate(events=3, on_shortfall="raise")
+    assert [len(tree.tree) for tree in trees] == [2, 2, 2]
+
+
+def test_default_expansion_that_never_ends_is_rejected():
+    # The secondary NuMu scatters to a NuMu, which would scatter again.
+    injector = _declared_chain(primary_rules=None, terminal_rules=None)
+    with pytest.raises(siren.errors.ConfigurationError, match="without end"):
+        injector.engine
+
+
+def test_empty_expansion_on_the_primary_leaves_the_secondary_unreachable():
+    injector = _declared_chain(primary_rules=(), terminal_rules=())
+    with pytest.raises(siren.errors.ConfigurationError, match="unreachable"):
+        injector.engine
 
 
 def test_named_expansion_requires_an_advertised_daughter():
