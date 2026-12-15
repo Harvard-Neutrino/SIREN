@@ -206,7 +206,7 @@ def test_distinct_model_state_is_rechecked():
 
 
 # ------------------------------------------------------------------ #
-#  Mixture path exercises the validation surface                      #
+#  check_closure on a mixture                                        #
 # ------------------------------------------------------------------ #
 
 def test_mixture_path_returns_report():

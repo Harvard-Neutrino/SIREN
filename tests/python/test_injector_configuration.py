@@ -1,4 +1,5 @@
-"""Public configuration and generation regressions from the U04 review."""
+"""Injector and Weighter configuration: counts over several generate() calls,
+arguments that exclude each other, pickles and files."""
 import pickle
 from types import SimpleNamespace
 
@@ -9,8 +10,7 @@ import siren
 from siren import distributions as d, injection as inj
 from siren._validation import validate_ordering
 from test_injector_api import (
-    _working_injector, _forced_failure_injector, _chain_injector,
-    _process_with_phase_space,
+    _working_injector, _forced_failure_injector, _chain_injector, _distributions,
 )
 from test_weighter_inheritance import _injector
 
@@ -44,7 +44,7 @@ def test_configured_count_survives_retry_budget(round_trip, tmp_path):
     assert generator.injection_attempts >= 7
 
 
-def test_default_retry_budget_cannot_overflow_native_counter():
+def test_default_retry_budget_cannot_overflow_the_attempt_counter():
     generator = _forced_failure_injector(events=1)
     with pytest.raises(siren.errors.InjectionShortfall, match="min_efficiency") as exc:
         generator.generate(events=4_294_968, on_shortfall="raise", min_efficiency=0.5)
@@ -118,13 +118,29 @@ def test_sum_of_three_proposals_keeps_the_written_coefficients():
     assert list(mixture.weights) == pytest.approx([0.2, 0.3, 0.5])
 
 
-def test_density_probe_diagnostics_are_visible():
-    generator = _forced_failure_injector()
-    validation = SimpleNamespace(
-        probe_proposal_densities=lambda *args: ["probe template outside support"])
-    with pytest.warns(RuntimeWarning, match="outside support"):
-        generator._probe_phase_spaces(validation, _process_with_phase_space(), [],
-                                      siren.utilities.SIREN_random(1))
+def _injector_with_two_proposals():
+    particle = siren.particles.NuMu
+    return inj.Injector(
+        events=1, detector=siren.detector.DetectorModel(), seed=1,
+        primary=siren.Vertex(
+            particle, siren.interactions.DummyCrossSection(),
+            distributions=_distributions(0.0),
+            final_state=0.5 * siren.proposals.isotropic() + 0.5 * siren.proposals.isotropic()))
+
+
+def test_findings_of_the_mixture_check_are_warnings(monkeypatch):
+    monkeypatch.setattr(siren.injection, "ProbeMixtureDensities",
+                        lambda *args: ["term 0 is zero where term 1 samples"])
+    with pytest.warns(RuntimeWarning, match="term 0 is zero"):
+        _injector_with_two_proposals().engine
+
+
+def test_errors_of_the_mixture_check_are_not_hidden(monkeypatch):
+    def fail(*args):
+        raise ValueError("no solution for these masses")
+    monkeypatch.setattr(siren.injection, "ProbeMixtureDensities", fail)
+    with pytest.raises(ValueError, match="no solution"):
+        _injector_with_two_proposals().engine
 
 
 def test_weighter_pickle_retains_declared_physical_target():
@@ -169,7 +185,7 @@ def test_injector_pickle_retains_retry_policy():
     assert exc.value.report.attempts == 3
 
 
-def test_injector_accepts_legacy_three_field_pickle_state():
+def test_injector_accepts_the_three_field_pickle_state_of_main():
     generator = _working_injector(events=3)
     state = generator.__getstate__()[:3]
     restored = inj.Injector.__new__(inj.Injector)
@@ -180,11 +196,11 @@ def test_injector_accepts_legacy_three_field_pickle_state():
     assert len(restored.generate(events=3, on_shortfall="raise")) == 3
 
 
-def test_old_weighter_pickle_accepts_native_user_attribute():
+def test_weighter_pickle_written_by_main_loads_with_its_user_attribute():
     from pathlib import Path
     import base64
     encoded = (Path(__file__).parent / "fixtures" /
-               "weighter-native-attribute-v0.b64").read_text()
+               "weighter-pickle-from-main.b64").read_text()
     restored = pickle.loads(base64.b64decode(encoded))
     assert restored.native == "user metadata"
     assert restored.injectors is None

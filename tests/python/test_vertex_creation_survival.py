@@ -1,4 +1,4 @@
-"""Public compiler witnesses for U03's physical survival contract."""
+"""Survival from the creation point for injectors built from a Vertex."""
 
 import math
 import pickle
@@ -9,7 +9,7 @@ from siren import distributions as dist, injection as inj
 from test_creation_survival import make_injector_and_weighter
 
 
-def facade(tmp_path, *, volume=False, selected=True):
+def vertex_injector(tmp_path, *, volume=False, selected=True):
     raw, _ = make_injector_and_weighter(tmp_path, 5.0, True, branch=0.2, selected=selected, volume=volume)
     process = raw.GetPrimaryProcess()
     vertex = siren.Vertex(
@@ -25,7 +25,7 @@ def facade(tmp_path, *, volume=False, selected=True):
 
 
 def test_selected_external_source_survives_archive_and_pickle(tmp_path):
-    generator = facade(tmp_path)
+    generator = vertex_injector(tmp_path)
     events = generator.generate(on_failure="raise")
     weights = inj.Weighter(generator)
     expected = 0.2 * -math.expm1(-1.0) * math.exp(-5.0) / 8
@@ -50,14 +50,14 @@ def test_selected_external_source_survives_archive_and_pickle(tmp_path):
         ]
 
 
-@pytest.mark.parametrize("surface", ["vertex", "legacy", "raw_weighter"])
-def test_lost_external_origin_is_rejected_on_every_compiler_path(tmp_path, surface):
+@pytest.mark.parametrize("form", ["vertex", "keywords", "cpp_weighter"])
+def test_lost_external_origin_is_rejected_in_every_form(tmp_path, form):
     raw, _ = make_injector_and_weighter(tmp_path, 5.0, True, volume=True)
     process = raw.GetPrimaryProcess()
     with pytest.raises(siren.errors.ConfigurationError, match="creation point"):
-        if surface == "vertex":
-            facade(tmp_path, volume=True).engine
-        elif surface == "legacy":
+        if form == "vertex":
+            vertex_injector(tmp_path, volume=True).engine
+        elif form == "keywords":
             inj.Injector(
                 events=8,
                 detector=raw.GetDetectorModel(),
@@ -71,7 +71,7 @@ def test_lost_external_origin_is_rejected_on_every_compiler_path(tmp_path, surfa
 
 def test_point_source_is_accepted(tmp_path):
     # The point source records its source as the creation point.
-    generator = facade(tmp_path)
+    generator = vertex_injector(tmp_path)
     generator.primary.distributions = [
         dist.PrimaryMass(1.0),
         dist.Monoenergetic(math.sqrt(10)),
@@ -82,7 +82,7 @@ def test_point_source_is_accepted(tmp_path):
 
 
 def test_secondary_replacement_is_transactional(tmp_path):
-    generator = facade(tmp_path).engine
+    generator = vertex_injector(tmp_path).engine
     primary = generator.GetPrimaryProcess()
     valid = inj.SecondaryInjectionProcess(primary.primary_type, primary.interactions)
     valid.distributions = [dist.SecondaryPhysicalVertexDistribution()]
@@ -105,7 +105,7 @@ def test_creation_survival_uses_the_recorded_origin_before_vertex(tmp_path, sour
         def Sample(self, random, model, interactions, record):
             record.initial_position = [0., 0., 9.]
 
-    generator = facade(tmp_path)
+    generator = vertex_injector(tmp_path)
     bounded = generator.primary.distributions[-1]
     direction = dist.FixedDirection([0., 0., 1.])
     path = tmp_path / "origin.csv"

@@ -144,8 +144,8 @@ def test_save_checks_lazy_injector_state_after_compilation(tmp_path, offender):
         inj.stopping_condition = None
         for vertex in [inj.primary, *inj.secondaries]:
             vertex.expand = [siren.expand.depth_below(1)]
-            # Pure declarative expansion is native and archived. An arbitrary
-            # Python predicate still cannot be preserved by a native archive.
+            # expand rules alone can be stored in a file. A Python function
+            # in continue_if cannot.
             vertex.continue_if = lambda tree, parent, i: True
         expected = "stopping condition"
     else:
@@ -157,7 +157,7 @@ def test_save_checks_lazy_injector_state_after_compilation(tmp_path, offender):
             vertex.distributions[0] = PythonPosition() if chain else PythonMass(0)
             expected = "distribution.*Python subclass"
 
-    # Spec fields have not yet been compiled into the legacy injector fields.
+    # Before the injector is built, the keyword properties are still empty.
     assert inj.primary_interactions == []
     assert inj.primary_injection_distributions == []
     w = injection.Weighter(
@@ -201,8 +201,8 @@ def test_deepcopy_preserves_callback_and_python_subclass_state(cascade, kind):
     _, trees = cascade
     factor = {"function": _kinematic_factor, "lambda": lambda tree: 1.0,
               "instance": _Factor(2.0)}[kind]
-    # Native objects retain their own copy limitations; pure Python state can
-    # be copied before configuring a detector or injector.
+    # C++ objects have their own limits on copying; the Python state can be
+    # copied before a detector or an injector is set.
     w = _SlottedWeighter(event_factor=factor)
     w.marker = {"owner": w, "values": [1]}
     w.alias = w.marker["values"]

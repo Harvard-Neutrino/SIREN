@@ -1,5 +1,5 @@
-"""Authoring contracts: signatures, explicit samplers, identity equality,
-near-miss rejection, and the override audit at Injector build.
+"""siren.DecayModel and siren.CrossSectionModel: signatures, samplers, equality,
+and the check for missing methods when the injector is built.
 """
 
 import math
@@ -8,7 +8,6 @@ import pytest
 
 siren = pytest.importorskip("siren")
 
-import siren.models as models
 from siren.errors import ConfigurationError
 
 
@@ -169,7 +168,7 @@ def test_audit_accepts_overridden_sampler_for_unsupported_measure():
 
 
 # ------------------------------------------------------------------ #
-#  Legacy attribute interface reaches the explicit isotropic sampler             #
+#  The keyword form of the Injector reaches sample_isotropic         #
 # ------------------------------------------------------------------ #
 
 class OverrideMassDecay(siren.DecayModel):
@@ -194,8 +193,8 @@ class OverrideMassDecay(siren.DecayModel):
         return [0.004, 0.002]
 
 
-def _legacy_decay_injector(model, events=4, seed=101):
-    """A legacy attribute-form Injector (interactions only, no phase spaces)
+def _keyword_decay_injector(model, events=4, seed=101):
+    """A keyword-form Injector (interactions only, no final-state proposal)
     around a models.py decay as the primary process. A bare vacuum detector
     suffices: decays need no material targets. Because no phase space is
     registered, GenerateEvent routes through SampleFinalStateFromModel, whose
@@ -216,12 +215,12 @@ def _legacy_decay_injector(model, events=4, seed=101):
     )
 
 
-def test_legacy_interface_drives_explicit_sampler():
-    """Exercises the explicit isotropic sampler through the legacy attribute-form
-    Injector path, whose SampleFinalState call arrives with unsized
+def test_keyword_form_reaches_sample_isotropic():
+    """Exercises sample_isotropic through the keyword form of the
+    Injector, whose SampleFinalState call arrives with unsized
     secondary storage; the sampler must size the record itself from the
     model's SecondaryMasses for the engine channel to accept it."""
-    inj = _legacy_decay_injector(IsoDecay())
+    inj = _keyword_decay_injector(IsoDecay())
     trees = inj.generate(events=3, on_shortfall="raise")
     assert len(trees) == 3
     for tree in trees:
@@ -233,10 +232,10 @@ def test_legacy_interface_drives_explicit_sampler():
         assert p_out == pytest.approx(p_in, abs=1e-9)
 
 
-def test_legacy_interface_uses_secondary_masses_override():
+def test_keyword_form_uses_secondary_masses_override():
     """Daughter masses flow from the model's SecondaryMasses override through
     the sampler bridge into the finalized record (not from the mass map)."""
-    inj = _legacy_decay_injector(OverrideMassDecay())
+    inj = _keyword_decay_injector(OverrideMassDecay())
     (tree,) = inj.generate(events=1, on_shortfall="raise")
     (datum,) = list(tree.tree)
     rec = datum.record
@@ -301,10 +300,10 @@ def test_cross_section_signature_and_targets():
 
 
 # ------------------------------------------------------------------ #
-#  audit_overrides on a legacy-style typo'd direct subclass           #
+#  audit_overrides on a direct subclass with a misspelled method     #
 # ------------------------------------------------------------------ #
 
-class _LegacyBrokenDecay(siren.interactions.Decay):
+class _MisspelledDecay(siren.interactions.Decay):
     """A direct pyDecay subclass that misspells DifferentialDecayWidth."""
 
     def __init__(self):
@@ -341,10 +340,10 @@ class _LegacyBrokenDecay(siren.interactions.Decay):
         pass
 
 
-def test_audit_overrides_catches_legacy_typo():
+def test_audit_overrides_catches_misspelled_method():
     from siren import _validation
     with pytest.raises(ConfigurationError):
-        _validation.audit_overrides([_LegacyBrokenDecay()])
+        _validation.audit_overrides([_MisspelledDecay()])
 
 
 def test_audit_overrides_passes_complete_model():
@@ -360,7 +359,7 @@ def test_audit_flags_default_sampler_without_channel():
 
 
 class _MissingTotalWidthDecay(siren.DecayModel):
-    """Never overrides partial_width(); the authoring-base default only raises
+    """Never overrides partial_width(); the version of the base class only raises
     NotImplementedError when the engine actually calls it, so audit_overrides
     must catch the omission earlier, at Injector build time."""
 
@@ -383,10 +382,10 @@ def test_audit_flags_decay_missing_partial_width():
     (siren.interactions.DummyCrossSection, ()),
 ])
 @pytest.mark.parametrize("module", [__name__, "siren.models", "siren.distributions"])
-def test_empty_python_subclass_is_not_a_native_type(base, args, module):
+def test_empty_python_subclass_is_not_a_cpp_type(base, args, module):
     from siren import _validation
 
-    assert not _validation.is_trampoline(base(*args))
-    # Sharing a native name or a siren module prefix does not register the type.
+    assert not _validation.is_python_subclass(base(*args))
+    # Sharing the name of a C++ class or a siren module prefix does not make it one.
     subclass = type(base.__name__, (base,), {"__module__": module})
-    assert _validation.is_trampoline(subclass(*args))
+    assert _validation.is_python_subclass(subclass(*args))

@@ -1,9 +1,8 @@
-"""Facade persistence coverage for per-process phase-space maps."""
+"""Files and pickles of injectors and weighters keep the final-state proposals of each process."""
 
 import math
 import os
 import pickle
-from pathlib import Path
 
 import pytest
 
@@ -66,7 +65,7 @@ def _assert_mixture_state(mixture):
     ]
 
 
-def _primary_facade(events=10, seed=13, detector_model=None,
+def _primary_injector(events=10, seed=13, detector_model=None,
                     max_distance=0.0, phase_space_primary=_NuMu,
                     attach_phase_space=True):
     dm = detector_model or detector.DetectorModel()
@@ -113,14 +112,14 @@ def _raw_injector_with_shared_maps(events=10, seed=13):
     return raw, signature, mixture
 
 
-def _secondary_facade(tmp_path):
+def _secondary_injector(tmp_path):
     raw, signature, mixture = _raw_injector_with_shared_maps()
     seed_archive = str(tmp_path / "secondary_seed.siren_injector")
     raw.SaveInjector(seed_archive)
     return injection.Injector.load(seed_archive), signature, mixture
 
 
-def _assert_facade_map_identity(injector, signature, secondary=False):
+def _assert_same_proposals(injector, signature, secondary=False):
     primary_map = injector.engine.GetPrimaryProcess().GetFinalStateProposals()
     primary_mixture = primary_map[signature]
 
@@ -133,30 +132,30 @@ def _assert_facade_map_identity(injector, signature, secondary=False):
     return primary_mixture
 
 
-def test_facade_save_load_roundtrips_shared_phase_space_maps(tmp_path):
-    source, signature, _mixture = _secondary_facade(tmp_path)
-    archive = str(tmp_path / "facade_roundtrip.siren_injector")
+def test_save_load_roundtrips_shared_phase_space_maps(tmp_path):
+    source, signature, _mixture = _secondary_injector(tmp_path)
+    archive = str(tmp_path / "roundtrip.siren_injector")
 
     source.save(archive)
     loaded = injection.Injector.load(archive)
 
-    _assert_facade_map_identity(loaded, signature, secondary=True)
+    _assert_same_proposals(loaded, signature, secondary=True)
 
 
-def test_facade_pickle_roundtrips_shared_phase_space_maps(tmp_path):
-    source, signature, _mixture = _secondary_facade(tmp_path)
+def test_pickle_roundtrips_shared_phase_space_maps(tmp_path):
+    source, signature, _mixture = _secondary_injector(tmp_path)
 
     restored = pickle.loads(
         pickle.dumps(source, protocol=pickle.HIGHEST_PROTOCOL))
 
-    _assert_facade_map_identity(restored, signature, secondary=True)
+    _assert_same_proposals(restored, signature, secondary=True)
 
 
-def test_facade_weighter_save_load_accepts_channel_carrying_injector(tmp_path):
-    source, signature, _mixture = _primary_facade()
+def test_weighter_save_load_accepts_channel_carrying_injector(tmp_path):
+    source, signature, _mixture = _primary_injector()
     weighter = injection.Weighter(
         source, primary_physical_distributions=_physical_distributions())
-    archive = str(tmp_path / "facade_weighter")
+    archive = str(tmp_path / "weighter")
 
     weighter.save(archive)
     loaded = injection.Weighter()
@@ -170,7 +169,7 @@ def test_facade_weighter_save_load_accepts_channel_carrying_injector(tmp_path):
 
 
 def test_forced_failure_resume_preserves_rng_and_phase_space_map(tmp_path):
-    source, signature, _mixture = _primary_facade(events=10, seed=13)
+    source, signature, _mixture = _primary_injector(events=10, seed=13)
     for _ in range(3):
         assert len(source.generate_event().tree) == 0
     assert source.injection_attempts == 3
@@ -192,7 +191,7 @@ def test_forced_failure_resume_preserves_rng_and_phase_space_map(tmp_path):
     assert loaded.engine.FailedEvents() == 3
     assert loaded.injection_attempts == (
         loaded.injected_events + loaded.engine.FailedEvents())
-    _assert_facade_map_identity(loaded, signature)
+    _assert_same_proposals(loaded, signature)
 
 
 
@@ -241,7 +240,7 @@ def _physics_bytes(event):
 
 def test_ccm_weighter_event_weight_matches_after_save_load(tmp_path):
     dm = _load_ccm_detector()
-    source, signature, _mixture = _primary_facade(
+    source, signature, _mixture = _primary_injector(
         events=50, seed=1234, detector_model=dm, max_distance=25.0,
         attach_phase_space=False)
     event = _next_nonempty_event(source)
@@ -265,7 +264,7 @@ def test_ccm_weighter_event_weight_matches_after_save_load(tmp_path):
 
 def test_ccm_generation_continues_exactly_with_phase_space_map(tmp_path):
     dm = _load_ccm_detector()
-    source, signature, _mixture = _primary_facade(
+    source, signature, _mixture = _primary_injector(
         events=100, seed=4321, detector_model=dm, max_distance=25.0,
         phase_space_primary=_NuE)
     for _ in range(3):
@@ -287,4 +286,4 @@ def test_ccm_generation_continues_exactly_with_phase_space_map(tmp_path):
         _physics_bytes(loaded.generate_event())
         for _ in range(len(expected))]
     assert actual == expected
-    _assert_facade_map_identity(loaded, signature)
+    _assert_same_proposals(loaded, signature)

@@ -71,7 +71,7 @@ def test_explicit_overrides_replace_inheritance_including_empty_collections():
 
 
 @pytest.mark.parametrize("raw", [False, True])
-def test_legacy_and_raw_injectors_keep_sampling_model_defaults(raw):
+def test_keyword_and_cpp_injectors_keep_sampling_model_defaults(raw):
     spec = _injector(chain=False)
     inj = injection.Injector(
         detector=spec.detector_model, events=5,

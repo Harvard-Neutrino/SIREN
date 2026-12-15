@@ -213,10 +213,10 @@ def test_mixture_configuration_success_is_not_density_certification():
 
     bare = siren.check_closure(Unprobed())
     assert bare.status == 'incomplete'
-    native = siren.injection.MixtureProposal(
+    mixture = siren.injection.MixtureProposal(
         [siren.injection.Isotropic2BodyProposal()])
-    native_report = siren.check_closure(native)
-    assert native_report.status == 'incomplete'
+    mixture_report = siren.check_closure(mixture)
+    assert mixture_report.status == 'incomplete'
     mixture = siren.check_closure(siren.proposals.isotropic() + siren.proposals.isotropic())
     assert mixture.checks['configuration'] == 'passed'
     assert mixture.status == 'incomplete' and not mixture.ok
@@ -311,7 +311,7 @@ def test_sampler_cached_density_cannot_certify_an_isotropic_mismatch(correlation
             record.interaction_parameters = {'costheta': cost}
 
         def differential_width(self, record):
-            # The plain cos(theta) case is the exact regression witness:
+            # The plain cos(theta) case is the one that failed before:
             # the parent rejected it at z=-41.17; 4371232 falsely passed it.
             cost = record.interaction_parameters.get('costheta', 0.0)
             _, phi = rest_angles(record.secondary_momenta[0], record.primary_momentum)
@@ -438,7 +438,7 @@ def test_uniform_shape_comparison_is_symmetric_under_sample_exchange(monkeypatch
 
 @pytest.mark.parametrize('correlation', [0.0, 0.8])
 def test_shape_statistics_have_a_calibrated_false_rejection_rate(correlation):
-    # Independent draws isolate statistical calibration from the native sampler.
+    # Independent draws separate the statistics of the check from the sampler of the model.
     # At four sigma across 68 checks, 2% is a generous rejection bound; the old
     # reference-only denominator exceeded it for the uniform RNG sequence.
     random = np.random.default_rng(20260913)
