@@ -1,6 +1,6 @@
 """check_closure: test that the sampler of a model follows its differential rate.
 
-    report = siren.check_closure(model, record=record, samples=20000, seed=7)
+    report = siren.closure.check_closure(model, record=record, samples=20000, seed=7)
     report.raise_if_failed()
 
 For a two-body decay with the measure SolidAngleRest, final states are drawn

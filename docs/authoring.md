@@ -77,11 +77,13 @@ model, for example when events from two injectors are weighted together.
 
 ## Checking a model
 
-`siren.check_closure` tests that the sampler and the differential rate of a
-model agree.
+`siren.closure.check_closure` tests that the sampler and the differential rate
+of a model agree.
 
 ```python
-report = siren.check_closure(model, record=record, samples=20000, seed=7)
+import siren.closure
+
+report = siren.closure.check_closure(model, record=record, samples=20000, seed=7)
 print(report)
 report.raise_if_failed()
 ```
