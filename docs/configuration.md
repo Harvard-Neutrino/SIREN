@@ -1,126 +1,134 @@
-# Vertex configuration
+# Describing a simulation with Vertex objects
 
-`Vertex` declares one particle's physical models, proposal distributions,
-phase-space channels and secondary expansion. `siren.injection.Injector`
-compiles these declarations into the native processes.
-`siren.injection.Weighter(generator)` uses the same declarations for the
-physical target. Existing Injector keyword arguments use the same validation.
+A `siren.Vertex` describes what happens to one particle type: which
+interactions it can have, where they are generated, and what its physical flux
+is. `siren.injection.Injector` generates events from one primary Vertex and any
+number of secondary Vertices. `siren.injection.Weighter` reads the same objects
+to compute the weights.
 
-Run the complete, data-free example with the matching installed SIREN package:
-
-```sh
-python resources/examples/authoring_vertex.py
+```python
+primary = siren.Vertex(
+    "N4",
+    AsymmetricDecay(),
+    distributions=[siren.dist.External("source.csv"),
+                   siren.dist.BoundedPrimaryVertex(volume, 100)],
+)
+generator = siren.injection.Injector(
+    detector=detector, primary=primary, events=100, seed=31)
+trees = generator.generate()
+weights = siren.injection.Weighter(generator).weight_all(trees)
 ```
 
-It defines an explicit two-body sampler, reads a fixed creation point and
-momentum, samples a decay in a sphere, and checks the summed weight against
-`exp(-1) * (1 - exp(-0.2))`. This is a transport check for a toy model;
-it is not a beam-rate prediction. Model authoring and closure requirements
-are described in [authoring.md](authoring.md).
+The complete script is `resources/examples/authoring_vertex.py`. It defines a
+decay model in Python, generates decays in a sphere, and compares the summed
+weight with the analytic decay probability.
+[Python interaction models](authoring.md) explains how to write the model.
 
-## Physical laws and proposals
+The keyword form of `Injector` and `Weighter` (`primary_type`,
+`primary_interactions`, `primary_injection_distributions`, and so on) works as
+before. One injector uses either Vertex objects or these keywords, not both.
 
-- `interactions` holds the models used for generation. `physical_interactions`
-  optionally supplies different models for weighting; otherwise they are shared.
-- `distributions` and `position` describe the proposal. `physical` contains
-  physical flux factors. Supply each explicitly; the compiler never widens a
-  physical energy interval to match the proposal.
-- `kinematics` accepts `channels.physical()`, `channels.isotropic(daughter)` or
-  a `channels.Channel` factory. Weighted sums form a normalized mixture:
-  `0.3 * channels.isotropic(0) + 0.7 * channels.physical()`.
-- `generated_decays` restricts generated decays. Keep competing models in
-  `interactions` so the inclusive parent width still controls propagation.
-- `event_factor` on Weighter multiplies the whole-tree physical density. It
-  does not change the proposal or repair missing support.
+## The arguments of a Vertex
 
-`PowerLaw` bounds apply both to its proposal density and to its physical flux.
-Use separate distributions when the physical and proposal ranges differ.
-A zero physical density yields zero weight; missing proposal support and
-invalid densities remain errors. Equal physical and proposal factors retain
-the native support checks even when they cancel numerically.
+- `particle`: the particle type, as a name or a `ParticleType`.
+- `interactions`: the model or models used to generate the interaction.
+- `distributions`: the injection distributions, in the order they are sampled.
+  `position` adds a position distribution at the end of that list.
+- `physical_distributions`: the physical flux factors, used only for the
+  weight. SIREN never changes a physical range to match an injection range.
+- `physical_interactions`: models for the weight, if they differ from
+  `interactions`.
+- `final_state`: how the final state is sampled. See the next section.
+- `generated_decays`: generate only these decays. Keep all decay models of the
+  particle in `interactions`, so that the lifetime uses the total width. See
+  [decay accounting](decay_accounting.md).
+- `weighting`: `PropagatedFromCreation()`, `Propagated()` or `Fixed()`. See
+  [weighting](weighting.md).
+- `expand` and `continue_if`: which daughters continue. See below.
 
-`PropagatedFromCreation()` is the default weighting mode. It includes the
-survival from the creation point to the injection bounds. `Propagated()` leaves
-out this survival, and `Fixed()` also leaves out the position density. The
-mode is set on the injection process, and the weighter reads it there.
-`Propagated()` applies to a primary only, because a secondary is created at the
-previous vertex.
+## Final-state proposals
 
-This mode needs a position sampler with a known creation point. The primary
-and secondary bounded and physical samplers keep the creation point given by
-an earlier distribution or by the parent vertex. The volume, column depth,
-range, decay range and point source samplers, and FixedTargetPosition, set the
-creation point themselves. The first four start the path at the first bound,
-so their survival factor is 1. The point source sampler uses its source as the
-creation point (see [weighting](weighting.md)). These samplers cannot be
-combined with an external origin, because they would replace it.
-A custom position sampler states the creation point by the initial position
-it records. A sampler that records its first bound gets a survival factor of 1.
+Without `final_state`, the final state is sampled by the model itself. A
+proposal from `siren.proposals` samples it differently. The physical result is
+the same, because the weight holds the ratio of the physical density to the
+proposal density. A good proposal lowers the spread of the weights.
 
-## Expansion and generation
+```python
+from siren import proposals
 
-Declare secondary Vertices in `secondaries`. The parent uses
-`expand=(siren.expand.child("N4"),)` to continue a named daughter, or
-`siren.expand.depth_below(n)` for a depth limit. Unlisted daughters terminate.
-Duplicate secondary types and unreachable or missing declarations fail during
-configuration. An optional `continue_if(tree, parent, index)` can veto expansion.
-An empty expansion list ends the chain at that vertex. When the primary and
-a secondary share a particle type, each retains its own expansion policy.
+siren.Vertex(..., final_state=proposals.isotropic())
+siren.Vertex(..., final_state=0.3 * proposals.isotropic() + 0.7 * proposals.physical())
+```
+
+`proposals.isotropic()` is a two-body final state, uniform in solid angle in
+the rest frame. `proposals.physical()` is the sampler of the model. A weighted
+sum is a mixture: each final state is drawn from one term, chosen with a
+probability proportional to its coefficient. The C++ classes are described in
+[final-state proposals](final_state_proposals.md).
+
+## Secondary interactions
+
+Give the Vertices of the daughters in `secondaries`. A daughter continues to
+its own interaction if a secondary Vertex exists for its particle type. All
+other daughters end there.
+
+`expand` on the parent Vertex changes this rule:
+
+- `expand=[siren.expand.child("N4")]` continues only the named daughter.
+- `expand=[siren.expand.depth_below(n)]` continues every daughter that has a
+  Vertex, while the depth of the parent is below `n`. The primary has depth 0.
+- `expand=[]` continues no daughter.
+
+`continue_if(tree, parent, index)` is an optional function. It returns False
+to stop one daughter in one event.
+
+SIREN refuses a configuration in which a secondary Vertex can never be
+reached. It also refuses secondary Vertices without `expand` that would
+continue each other without end. When the primary and a secondary Vertex have
+the same particle type, each keeps its own rules.
+
+## Generating events
 
 An attempt is one draw from the injector. An event is an attempt that returned
-a tree. A failure is an attempt that returned an empty tree. So
-attempts = events + failures, and the injector reports the three as `attempts`,
-`events` and `failures`.
+a tree. A failure is an attempt that returned nothing. The injector reports the
+three as `attempts`, `events` and `failures`, with attempts = events + failures.
 
-`generate` takes its count by keyword. `generate(attempts=N)` makes exactly N
-attempts and returns the events among them. `generate(events=N)` retries failed
-attempts until N events exist, subject to `max_attempts`. Neither returns empty
-trees. A count without a keyword is refused, because the two give different
-statistics. With `attempts=N` the summed weight is an unbiased rate. With
-`events=N` the number of attempts is random, and the summed weight
-overestimates the rate by a relative amount of order (1 - acceptance) / N.
-Prefer `attempts=N` for a rate, and `events=N` when a sample of fixed size
-matters more.
+`generate(attempts=N)` makes exactly N attempts and returns the events among
+them. `generate(events=N)` repeats failed attempts until N events exist, up to
+`max_attempts`. A count without a keyword is refused, because the two give
+different statistics. With `attempts=N` the summed weight is an unbiased rate.
+With `events=N` the summed weight overestimates the rate by a relative amount
+of order (1 - acceptance) / N.
 
 A count given to the constructor as `attempts=N` or `events=N` is the default
-of `generate()`. The legacy `number_of_events` sets no default, and neither
-does a loaded archive; give the count to `generate` there.
+of `generate()`. The older `number_of_events` sets no default, and neither does
+a loaded file.
 
-The counters include failed attempts and grow over several calls until
-`reset()`. Compute weights after the last call, so that they divide by all
-attempts. Retry limits do not change the count given to the constructor.
-Use `on_failure="raise"` to expose non-geometric failures immediately and
-`on_shortfall="raise"` to require the requested count. `report()` exposes the
-attempt and failure counts. Validation probes use a separate random stream.
-Probe diagnostics are warnings; an inapplicable template does not certify closure.
+The counters grow over several calls until `reset()`. Compute the weights after
+the last call, so that they divide by all attempts. `on_failure="raise"` stops
+at the first failure that is not geometric. `on_shortfall="raise"` requires the
+requested number of events. `report()` lists the attempts and the failures by
+cause.
 
-Use either Vertex process declarations or legacy process keywords. Mixing them,
-unknown Weighter override keys, and pooled processes with different weighting
-modes are errors. The first injector defines the shared physical target for
-`Weighter(first, second, ...)`; explicit physical overrides replace that target.
-Construct a new Injector to change generation distributions after it is built.
+## Weighting several injectors
 
-## Persistence
+`Weighter(first, second, ...)` weights events from several injectors together.
+The detector model, the physical interactions and the physical distributions
+come from the first injector. An argument of `Weighter` replaces the value
+taken from the injector. The injectors must use the same weighting mode for
+each particle type. `event_factor` multiplies the physical density of the whole
+event.
 
-Native process modes, mixtures and declarative expansion rules survive saving
-and pickling. Injector archive version 2 adds expansion rules; version 1 already
-contains the random-engine state. Version 0 archives use the caller's fresh
-random engine. SecondaryExpansion version 1 distinguishes primary and secondary
-policies; its version-0 archives retain their original policy by particle type.
+## Saving and loading
 
-`Injector.save()` stores generation processes. A Vertex's separate physical
-declarations require `Weighter.save()`. Python interaction/distribution
-subclasses and `event_factor` cannot be saved as native physics; unsupported
-state raises explicitly. A picklable stopping function or `continue_if` predicate
-can travel in a Python Injector pickle, separately from the native state.
-Native archive callbacks
-remain unsupported. Loading restores the random stream rather than restarting
-from its seed. `Injector.load(path)` constructs an injector; `injector.load(path)`
-replaces an existing instance. The constructor's `max_attempts` setting limits
-each `generate()` call and survives Python pickling. Native archives restore
-the default retry policy. Weighter pickling resolves its native generation and
-physical processes first; incomplete configurations and live injector callbacks
-therefore fail explicitly, even if the weighter has not yet been used.
+`Injector.save(path)` and `pickle` keep the processes, the proposals, the
+`expand` rules and the state of the random number generator.
+`Injector.load(path)` returns a new injector. `Weighter.save(path)` is needed
+in addition when a Vertex has `physical_distributions` or
+`physical_interactions`.
 
-[Compatibility changes](configuration-compatibility.md) records intentional
-differences from the legacy interface and the initial U04 draft.
+A model or distribution written in Python cannot be saved. Neither can
+`event_factor`. A `stopping_condition` or `continue_if` function is kept by
+`pickle` if the function itself can be pickled, and is refused by `save`. In
+each of these cases SIREN raises `NotSerializableError` and names what could
+not be stored.

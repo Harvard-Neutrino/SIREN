@@ -63,37 +63,26 @@ record.SetSecondaryFourMomentum(0, daughter.BoostToLab(parent));
 A boost throws `std::domain_error` if either four-momentum has no known mass,
 or if the frame does not have a positive mass and energy.
 
-## Python authoring
+## In Python
 
-The same value is `siren.math.FourMomentum`. Existing `siren.utilities.rk`
-exports and array fields remain available. Python checks raise `ValueError`
-for invalid particle/frame domains and `IndexError` for secondary bounds.
-Secondary indices must be nonnegative integers; negative and oversized integer
-indices raise `IndexError`, while non-integer inputs raise `TypeError`.
+The same class is `siren.math.FourMomentum`, with the methods `from_mass`,
+`from_components`, `components`, `energy`, `momentum`, `mass`, `mass_squared`,
+`has_known_mass`, `boost_to_lab`, `boost_to_rest` and `invariant_mass(a, b)`.
+`+` and `-` act on the components.
+
+A record returns and stores four-momenta with `get_primary_momentum()`,
+`set_primary_momentum(p)`, `get_secondary_momentum(i)` and
+`set_secondary_momentum(i, p)`. Storing a momentum does not change the mass
+stored in the record.
 
 ```python
-import pickle
-from siren import dataclasses, math
+from siren.math import FourMomentum, Vector3D
 
-record = dataclasses.InteractionRecord()
-record.primary_momentum = [1.0, 2.0, 3.0, 4.0]
-raw = record.get_primary_momentum()
-assert raw.mass_squared() == -28.0
-record.set_primary_momentum(raw + raw)
-assert raw.components() == [1.0, 2.0, 3.0, 4.0]
-
-parent = math.FourMomentum.from_mass(2.0, math.Vector3D(0, 0, 2e9))
-daughter = math.FourMomentum.from_mass(0.001, math.Vector3D(0, 0, 0))
-lab = daughter.boost_to_lab(parent)
-assert lab.mass() == 0.001
-assert pickle.loads(pickle.dumps(lab)).mass() == 0.001
+parent = FourMomentum.from_mass(record.primary_mass,
+                                record.get_primary_momentum().momentum())
+daughter = FourMomentum.from_mass(0.0, Vector3D(0, 0, 0.5))
+record.set_secondary_momentum(0, daughter.boost_to_lab(parent))
 ```
 
-Methods are `from_components`, `from_mass`, `components`, `energy`, `momentum`,
-`mass`, `mass_squared`, `has_known_mass`, `boost_to_lab`, `boost_to_rest` and
-`invariant_mass(a, b)`, with `+`/`-` for component arithmetic. Record methods are
-`get_primary_momentum`, `set_primary_momentum`, `get_secondary_momentum(index)`
-and `set_secondary_momentum(index, momentum)`. Reads return values; setting a
-momentum does not update the record's mass metadata. Pickling the value preserves
-both raw components and retained known mass, while record pickles keep the
-existing array representation and do not acquire an implicit mass-shell claim.
+A boost raises `ValueError` if either four-momentum has no known mass. An
+index outside the list of secondaries raises `IndexError`.
