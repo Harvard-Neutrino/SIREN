@@ -448,8 +448,8 @@ def build_template_record(signature, *, primary_mass=0.02, energy=0.05):
     return rec
 
 
-def probe_channel_densities(mcps, signature, detector_model, random,
-                            *, samples_per_channel=100):
+def probe_proposal_densities(mcps, signature, detector_model, random,
+                            *, samples_per_proposal=100):
     """Run the detector-dependent ProbeMixtureDensities probe on a mixture.
 
     Draws samples through each channel and checks the sampled density matches
@@ -461,7 +461,7 @@ def probe_channel_densities(mcps, signature, detector_model, random,
 
     template = build_template_record(signature)
     return _injection.ProbeMixtureDensities(
-        mcps, random, detector_model, template, samples_per_channel)
+        mcps, random, detector_model, template, samples_per_proposal)
 
 
 def _pybind_base_of(model):

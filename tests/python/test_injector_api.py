@@ -486,12 +486,12 @@ def _process_with_phase_space():
 
 
 class _RaisingValidation:
-    """Stub whose probe_channel_densities raises a chosen exception."""
+    """Stub whose probe_proposal_densities raises a chosen exception."""
 
     def __init__(self, exc):
         self._exc = exc
 
-    def probe_channel_densities(self, mcps, sig, detector_model, rng):
+    def probe_proposal_densities(self, mcps, sig, detector_model, rng):
         raise self._exc
 
 

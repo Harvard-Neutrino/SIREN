@@ -310,14 +310,14 @@ class Injector:
             ps_map = process.GetFinalStateProposals()
             for sig, mcps in ps_map.items():
                 try:
-                    diagnostics = _validation.probe_channel_densities(
+                    diagnostics = _validation.probe_proposal_densities(
                         mcps, sig, self.__detector_model, validation_random)
                     for diagnostic in diagnostics:
                         warnings.warn(str(diagnostic), RuntimeWarning, stacklevel=3)
                 except typed_errors:
                     raise
                 except (ValueError, TypeError, RuntimeError) as error:
-                    warnings.warn("Channel density probe skipped: " + str(error),
+                    warnings.warn("Proposal density probe skipped: " + str(error),
                                   RuntimeWarning, stacklevel=3)
 
     # ------------------------------------------------------------------ #

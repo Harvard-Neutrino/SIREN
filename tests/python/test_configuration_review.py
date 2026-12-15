@@ -112,17 +112,16 @@ def test_pool_rejects_full_weighting_mode_mismatch(secondary):
         inj.Weighter(first, second).engine
 
 
-def test_three_channel_sum_preserves_written_coefficients():
-    a, b, c = [siren.channels.isotropic(0) for _ in range(3)]
-    mixture = (0.2 * a + 0.3 * b + 0.5 * c).compile(
-        siren.channels._template_signature())
+def test_sum_of_three_proposals_keeps_the_written_coefficients():
+    a, b, c = [siren.proposals.isotropic() for _ in range(3)]
+    mixture = (0.2 * a + 0.3 * b + 0.5 * c).validate()
     assert list(mixture.weights) == pytest.approx([0.2, 0.3, 0.5])
 
 
 def test_density_probe_diagnostics_are_visible():
     generator = _forced_failure_injector()
     validation = SimpleNamespace(
-        probe_channel_densities=lambda *args: ["probe template outside support"])
+        probe_proposal_densities=lambda *args: ["probe template outside support"])
     with pytest.warns(RuntimeWarning, match="outside support"):
         generator._probe_phase_spaces(validation, _process_with_phase_space(), [],
                                       siren.utilities.SIREN_random(1))

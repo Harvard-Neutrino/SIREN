@@ -13,7 +13,7 @@ import pytest
 
 siren = pytest.importorskip("siren")
 vertex = pytest.importorskip("siren.vertex")
-channels = pytest.importorskip("siren.channels")
+proposals = pytest.importorskip("siren.proposals")
 
 Vertex = vertex.Vertex
 
@@ -136,7 +136,7 @@ class TestVertexCompileParity:
         xs = _dummy_xs()
         sigs = xs.GetPossibleSignatures()
         v = Vertex(sigs[0].primary_type, xs, distributions=[],
-                   kinematics=channels.isotropic(0))
+                   final_state=proposals.isotropic())
 
         # A phase space is registered for each signature sharing this Vertex's
         # primary_type (InteractionCollection resolves by primary_type).
@@ -148,7 +148,7 @@ class TestVertexCompileParity:
             assert isinstance(ps, siren.injection.MixtureProposal)
 
     def test_no_kinematics_registers_no_phase_space(self):
-        """kinematics=None leaves the process with no registered phase space."""
+        """final_state=None leaves the process with no registered phase space."""
         xs = _dummy_xs()
         sig = xs.GetPossibleSignatures()[0]
         v = Vertex(sig.primary_type, xs, distributions=[])
@@ -168,7 +168,7 @@ class TestVertexCompileParity:
         assert xs_a.GetPossibleSignatures()[0] == xs_b.GetPossibleSignatures()[0]
         v = Vertex(xs_a.GetPossibleSignatures()[0].primary_type,
                    [xs_a, xs_b], distributions=[],
-                   kinematics=channels.isotropic(0))
+                   final_state=proposals.isotropic())
         with pytest.raises(siren.utilities.ConfigurationError,
                            match="produce signature"):
             v.compile(is_primary=True)
@@ -242,9 +242,9 @@ class TestPhysicalInteractions:
 
         proposal = _dummy_xs()
         physical = PhysicalOnly()
-        baseline = Vertex(siren.particles.NuMu, proposal, kinematics=channels.isotropic(0))
+        baseline = Vertex(siren.particles.NuMu, proposal, final_state=proposals.isotropic())
         v = Vertex(siren.particles.NuMu, proposal, physical_interactions=physical,
-                   kinematics=channels.isotropic(0))
+                   final_state=proposals.isotropic())
         proc = v.compile(is_primary=is_primary)
         assert len(proc.interactions.GetCrossSections()) == 1
         assert proc.interactions.GetCrossSections()[0] is proposal
@@ -341,15 +341,15 @@ class TestStrongRefs:
         xs = _dummy_xs()
         sig = xs.GetPossibleSignatures()[0]
         dists = [siren.distributions.PrimaryMass(0)]
-        mix = channels.isotropic(0)
+        mix = proposals.isotropic()
 
-        v = Vertex(sig.primary_type, xs, distributions=dists, kinematics=mix)
+        v = Vertex(sig.primary_type, xs, distributions=dists, final_state=mix)
         v.compile(is_primary=True)
         gc.collect()
 
         assert v.interactions == [xs]
         assert v.distributions == dists
-        assert v.kinematics is mix
+        assert v.final_state is mix
 
 
 # ------------------------------------------------------------------ #
