@@ -66,7 +66,9 @@ siren.Vertex(..., final_state=0.3 * proposals.isotropic() + 0.7 * proposals.phys
 the rest frame. `proposals.physical()` is the sampler of the model. A weighted
 sum is a mixture: each final state is drawn from one term, chosen with a
 probability proportional to its coefficient. The C++ classes are described in
-[final-state proposals](final_state_proposals.md).
+[final-state proposals](final_state_proposals.md). That page also describes
+`ProbeMixtureDensities`, which compares the terms of a mixture at a vertex
+that you give.
 
 ## Secondary interactions
 

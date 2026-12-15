@@ -118,31 +118,6 @@ def test_sum_of_three_proposals_keeps_the_written_coefficients():
     assert list(mixture.weights) == pytest.approx([0.2, 0.3, 0.5])
 
 
-def _injector_with_two_proposals():
-    particle = siren.particles.NuMu
-    return inj.Injector(
-        events=1, detector=siren.detector.DetectorModel(), seed=1,
-        primary=siren.Vertex(
-            particle, siren.interactions.DummyCrossSection(),
-            distributions=_distributions(0.0),
-            final_state=0.5 * siren.proposals.isotropic() + 0.5 * siren.proposals.isotropic()))
-
-
-def test_findings_of_the_mixture_check_are_warnings(monkeypatch):
-    monkeypatch.setattr(siren.injection, "ProbeMixtureDensities",
-                        lambda *args: ["term 0 is zero where term 1 samples"])
-    with pytest.warns(RuntimeWarning, match="term 0 is zero"):
-        _injector_with_two_proposals().engine
-
-
-def test_errors_of_the_mixture_check_are_not_hidden(monkeypatch):
-    def fail(*args):
-        raise ValueError("no solution for these masses")
-    monkeypatch.setattr(siren.injection, "ProbeMixtureDensities", fail)
-    with pytest.raises(ValueError, match="no solution"):
-        _injector_with_two_proposals().engine
-
-
 def test_weighter_pickle_retains_declared_physical_target():
     generator = _injector(chain=False)
     trees = generator.generate(events=3, on_shortfall="raise")

@@ -195,10 +195,6 @@ class Injector:
             self.__seed = random.get_seed()
         else:
             random = _utilities.SIREN_random(self.__seed)
-        # A second random stream for the check of the mixtures below, so that
-        # the check takes no draw from the stream of the events. The generator
-        # accepts seeds below 2^31.
-        check_random = _utilities.SIREN_random(int(self.__seed) & 0x7FFFFFFF)
 
         if self.__number_of_events is None:
             raise ValueError("number_of_events must be provided")
@@ -251,19 +247,6 @@ class Injector:
         secondary_processes = [
             vertex.compile(is_primary=False, detector=self.__detector_model)
             for vertex in secondaries]
-
-        # 3. For each mixture of proposals, draw final states from every term
-        # and evaluate the other terms there. A term that is zero or very
-        # small where another term samples gives a warning. The kinematics of
-        # this check are made up (build_template_record), so it warns and
-        # does not refuse the configuration.
-        for process in [primary_process] + secondary_processes:
-            for signature, mixture in process.GetFinalStateProposals().items():
-                findings = _injection.ProbeMixtureDensities(
-                    mixture, check_random, self.__detector_model,
-                    _validation.build_template_record(signature), 100)
-                for finding in findings:
-                    warnings.warn(finding, RuntimeWarning, stacklevel=2)
 
         self.__injector = _Injector(
             self.__number_of_events,
