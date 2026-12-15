@@ -655,7 +655,7 @@ class Injector:
             vertices = ([self.__primary_vertex] if self.__primary_vertex is not None else [])
             vertices += self.__secondary_vertices
             for vertex in vertices:
-                if vertex.physical or vertex.physical_interactions is not None:
+                if vertex.physical_distributions or vertex.physical_interactions is not None:
                     offenders.append(
                         "vertex {!r} declares physical models/distributions "
                         "(not archived by Injector; save the Weighter instead)"

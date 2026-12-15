@@ -265,10 +265,10 @@ class Weighter:
         self.__secondary_interactions = secondary_interactions
 
         if primary_physical is None:
-            primary_physical = primary_vertex.physical if primary_vertex is not None else []
+            primary_physical = primary_vertex.physical_distributions if primary_vertex is not None else []
         if secondary_physical is None:
             secondary_physical = {
-                vertex._resolved_particle: list(vertex.physical)
+                vertex._resolved_particle: list(vertex.physical_distributions)
                 for vertex in first.secondaries
             } if isinstance(first, _PyInjector) else {}
         self.__primary_physical_distributions = list(primary_physical)
