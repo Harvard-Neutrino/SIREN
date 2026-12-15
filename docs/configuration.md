@@ -50,12 +50,11 @@ Each part of a script states one of these quantities:
 | In the script | In the physics |
 |---|---|
 | `detector` | the geometry and the materials, and so the number density of each target along a path |
-| `siren.Vertex` | one particle species, with everything that the simulation states about it |
+| `siren.Vertex` | one particle species, and how its interaction is generated |
 | `particle` | the species |
 | `interactions` | its cross sections and decay widths. The totals give the probability to interact per unit path length. The differential ones give the final state. |
 | `distributions` | the generation density of the primary: its mass, energy and direction, and the position of its interaction. This is your choice. It decides the statistical precision, and the region that the result refers to. |
-| `physical_distributions` | the flux: the physical spectrum and angular distribution, with the normalization |
-| `weighting` | what the flux describes: particles at the point where they are created, particles that arrive at the detector, or interaction positions. This decides which survival and interaction probabilities the weight contains. |
+| `weighting` | how the source of the particles relates to the generated region: the source gives particles at the point where they are created, particles that arrive at the detector, or interaction positions. This decides which survival and interaction probabilities the weight contains. |
 | `final_state` | the generation density of the final state, in place of the differential cross section or decay distribution |
 | `generated_decays` | the decay modes that are generated. The lifetime still follows from the total width. |
 | `secondaries` | the later interactions and decays of the produced particles |
@@ -63,6 +62,8 @@ Each part of a script states one of these quantities:
 | one `InteractionTree` | one event: the primary interaction and the later ones, each with its position and its four-momenta |
 | `attempts` | `N` in the weight |
 | `siren.injection.Weighter` | evaluates the weight of an event |
+| `physical_distributions` | the flux: the physical spectrum and angular distribution of the primary, with the normalization |
+| `physical_interactions` | the cross sections and decay widths of nature, where they differ from the ones used to generate |
 
 ## A first simulation
 
@@ -140,12 +141,13 @@ forms.
 
 ## Adding the physical flux
 
-The `distributions` say how events are generated. They are chosen for
-efficiency. The `physical_distributions` state the flux: the spectrum and the
-angular distribution of the particles in nature. The weight of an event
-contains the physical density of its energy and direction, divided by the
-generation density. Without `physical_distributions` the weight contains no
-flux and is not a physical rate.
+The `distributions` of a Vertex say how events are generated. They are chosen
+for efficiency. The flux is the spectrum and the angular distribution of the
+particles in nature. It is given to the `Weighter` as
+`physical_distributions`. The weight of an event contains the physical density
+of its energy and direction, divided by the generation density. Without
+`physical_distributions` the weight contains no flux and is not a physical
+rate.
 
 ```python
 generated = siren.dist.PowerLaw(1, 1e3, 1e6)   # more events at high energy
@@ -161,23 +163,34 @@ primary = siren.Vertex(
         direction,
         siren.dist.ColumnDepth(600, 600.0, siren.dist.LeptonDepthFunction()),
     ],
-    physical_distributions=[physical, direction],
 )
+injector = siren.injection.Injector(detector=detector, primary=primary, seed=1)
+trees = injector.generate(attempts=1000)
+
+weighter = siren.injection.Weighter(
+    injector, physical_distributions=[physical, direction])
+weights = weighter.weight_all(trees)
 ```
 
 Here the events are generated from a spectrum proportional to E^-1, and each
 weight contains the ratio of the E^-2 spectrum to it. The direction is the
-same object on both sides, so its density cancels.
-
-The injector and the weighter are made as before. The weighter reads the
-physical distributions from the Vertex. SIREN never changes a physical range
-to match an injection range.
+same object on both sides, so its density cancels. SIREN never changes a
+physical range to match an injection range.
 
 The spectra above are probability densities. To give the flux its
 normalization, add `siren.dist.NormalizationConstant(value)` to
 `physical_distributions`. Every weight is multiplied by this value, and the
 summed weight is then a number of events. [Event weights](weighting.md)
 defines each factor of the weight.
+
+The flux is not a property of the generated events, so a Vertex does not hold
+it. The same events can be weighted to another flux with another `Weighter`:
+
+```python
+steeper = siren.dist.PowerLaw(3, 1e3, 1e6)
+other_weights = siren.injection.Weighter(
+    injector, physical_distributions=[steeper, direction]).weight_all(trees)
+```
 
 ## Adding secondary interactions
 
@@ -269,9 +282,8 @@ Each of these changes one default. None is required.
 
 | Argument | Default | Use it to |
 |---|---|---|
-| `physical_interactions` | the models in `interactions` | weight with cross sections or widths that differ from the generating ones |
 | `generated_decays` | every decay mode is generated | generate only some decay modes. Keep all decay models of the particle in `interactions`: the lifetime follows from the total width, and each event keeps the physical probability of its decay mode. See [decay accounting](decay_accounting.md). |
-| `weighting` | `siren.PropagatedFromCreation()` | state what the flux describes. See the table below. |
+| `weighting` | `siren.PropagatedFromCreation()` | state how the source relates to the generated region. See the table below. |
 
 The weighting mode decides which position factors the weight contains:
 
@@ -330,25 +342,31 @@ the weights after the last call, so that they divide by all attempts.
 
 ## Weighting
 
-`Weighter(injector)` reads the detector, the models and the physical
-distributions from the injector and its Vertex objects.
+`Weighter(injector, physical_distributions=[...])` reads the detector and the
+interaction models from the injector, and takes the flux as
+`physical_distributions`.
 `weighter.weight_all(trees)` returns all weights, and `weighter(tree)` returns
 one. The sum of the weights of the events in a selection estimates the
 expected number of events in that selection, for the flux as it is
 normalized.
 
-Three additions are possible:
+The injectors state how the events were generated. The `Weighter` states the
+physical side. Four additions are possible:
 
-- **Several injectors.** `Weighter(first, second, ...)` weights events from
-  several injectors together. The detector and the physical side come from the
-  first injector. The injectors must use the same weighting mode for each
-  particle type. See
+- **Several injectors.**
+  `Weighter([first, second], physical_distributions=flux)` weights events from
+  several injectors together. The flux is stated once, for all of them. The
+  injectors must state the same primary type, the same interaction models for
+  each particle type, and the same weighting mode. Otherwise the weighter
+  raises `ConfigurationError`. See
   [several injectors in one weighter](weighting.md#several-injectors-in-one-weighter).
-- **A different physical model.** An argument of the `Weighter` replaces the
-  value read from the injector. For example,
-  `Weighter(injector, primary_physical_distributions=[other_flux, direction])`
-  weights the same events to another flux. The arguments are listed
-  [below](#all-arguments).
+- **Other physical models.** `physical_interactions={"N4": [other_decay]}`
+  weights with models that differ from the generating ones. Name only the
+  particle types that differ. This is also the answer if two injectors were
+  generated with different models.
+- **Another flux or parameter value.** Make another `Weighter` with the same
+  injectors and another `physical_distributions` or `physical_interactions`.
+  The events and the injectors do not change.
 - **A factor for the whole event.** `event_factor(tree)` returns a number that
   multiplies the weight of the tree.
 
@@ -361,9 +379,8 @@ Three additions are possible:
 | `weighter.save(path)` | the physical side and the injectors, in `path.siren_weighter` |
 | `weighter = Weighter()` then `weighter.load(path)` | restores a saved weighter |
 
-Save the weighter when a Vertex has `physical_distributions` or
-`physical_interactions`. The file of an injector cannot hold them, and
-`injector.save` refuses such an injector. A loaded injector has no Vertex
+The file of an injector holds the generation side only. Save the weighter to
+keep the flux and the physical models. A loaded injector has no Vertex
 objects.
 
 Some objects cannot be saved: a model or distribution written in Python, and
@@ -417,12 +434,12 @@ Each keyword corresponds to one part of the Vertex form:
 | `Injector(stopping_condition=)` | `Vertex(expand=, continue_if=)` |
 | `Injector(number_of_events=)` | `generate(attempts=)` |
 | `Injector(detector_model=)` | `Injector(detector=)`; both names are accepted |
-| `Weighter(primary_physical_distributions=)` | `Vertex(physical_distributions=)` of the primary |
-| `Weighter(secondary_physical_distributions=)`, a dictionary by particle type | `Vertex(physical_distributions=)` of each secondary |
-| `Weighter(primary_interactions=, secondary_interactions=)` | `Vertex(physical_interactions=)`, needed only if they differ |
+| `Weighter(primary_physical_distributions=)` | `Weighter(physical_distributions=)` |
+| `Weighter(primary_interactions=, secondary_interactions=)`, a list and a dictionary by particle type | `Weighter(physical_interactions=)`, one dictionary by particle, needed only if the models differ from the generating ones |
+| `Weighter(secondary_physical_distributions=)`, a dictionary by particle type | no shorter name |
 | not available | `Vertex(final_state=, generated_decays=, weighting=)` |
 
-The keyword form differs from the Vertex form in four ways:
+The keyword form differs from the Vertex form in three ways:
 
 - **The count is required.** `number_of_events` is the limit of attempts. It
   is not a default of `generate()`: give `attempts=N` or `events=N` to
@@ -434,11 +451,11 @@ The keyword form differs from the Vertex form in four ways:
   Without one no daughter continues, and SIREN warns that the secondary
   processes are not used. In the Vertex form the daughters that have a Vertex
   continue.
-- **The weighter needs the physical distributions.** `Weighter(injector)`
-  reads the detector and the models from the injector. The flux must be given
-  to the `Weighter`.
 - **Three features are missing.** A proposal for the final state, a selection
   of decays and a choice of the weighting mode are arguments of a Vertex only.
+
+The `Weighter` is the same object in both forms. It accepts injectors of
+either form, and the names of either column above.
 
 The two forms cannot be mixed in one injector. One exception exists: an
 injector with Vertex objects accepts `stopping_condition` in place of
@@ -456,8 +473,6 @@ Required arguments are marked. All others are optional.
 | `interactions` (required) | one model or a list of models that generate the interaction |
 | `distributions` (required for the primary) | the injection distributions, in the order they are sampled |
 | `position` | one position distribution, added at the end of `distributions` |
-| `physical_distributions` | the physical distributions, for the weight only |
-| `physical_interactions` | the models for the weight, if they differ from `interactions` |
 | `final_state` | a proposal or mixture from `siren.proposals` |
 | `generated_decays` | the decays that are generated |
 | `weighting` | the weighting mode |
@@ -499,15 +514,23 @@ Required arguments are marked. All others are optional.
 | `on_shortfall` | `"warn"`, `"raise"` or `"ignore"` |
 | `on_failure` | `"retry"` or `"raise"` |
 
-### `siren.injection.Weighter`, both forms
+### `siren.injection.Weighter`
 
 | Argument | Meaning | If not given |
 |---|---|---|
-| the injectors (required) | as positional arguments or as one list | |
-| `detector_model` | the detector model | the detector of the first injector |
-| `primary_type` | the particle type of the primary | the type of the first injector |
-| `primary_interactions` | the physical models of the primary | `physical_interactions` of the Vertex, else the generating models |
-| `primary_physical_distributions` | the physical distributions of the primary | `physical_distributions` of the Vertex, else none |
-| `secondary_interactions` | the same per particle type, as a dictionary | as for the primary |
-| `secondary_physical_distributions` | the same per particle type, as a dictionary | as for the primary |
+| `injectors` (required) | one injector or a list of injectors | |
+| `physical_distributions` | the distributions of the primary in nature: the flux | the weight contains no flux |
+| `physical_interactions` | a dictionary from particle to the models for the weight | the models of the injectors, which must agree |
 | `event_factor` | a function of the tree that multiplies its weight | no factor |
+
+The older keywords state the same quantities separately for the primary and
+by secondary type. A quantity given under both names is refused.
+
+| Older keyword | Meaning | If not given |
+|---|---|---|
+| `detector_model` | the detector model | the detector of the first injector |
+| `primary_type` | the particle type of the primary | the type of the injectors, which must agree |
+| `primary_physical_distributions` | the same as `physical_distributions` | the weight contains no flux |
+| `primary_interactions` | the physical models of the primary | the models of the injectors, which must agree |
+| `secondary_interactions` | the physical models per secondary type, as a dictionary | the models of the injectors, which must agree |
+| `secondary_physical_distributions` | physical distributions per secondary type, as a dictionary | none |

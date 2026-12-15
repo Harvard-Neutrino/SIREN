@@ -489,11 +489,10 @@ class Injector:
 
         The file holds the processes with their weighting modes and final-state
         proposals, the `expand` rules and the state of the random number
-        generator. It cannot hold a model or distribution written in Python, a
-        stopping_condition or continue_if function, or the physical
-        distributions and physical interactions of a Vertex. Each of these
-        raises NotSerializableError. Save the Weighter to keep the physical
-        side; use pickle to keep a stopping function.
+        generator. It cannot hold a model or distribution written in Python,
+        or a stopping_condition or continue_if function. Each of these raises
+        NotSerializableError. Use pickle to keep a stopping function. The
+        physical side of the weight is saved with the Weighter.
         """
         from . import errors as _errors
         if self.__injector is None:
@@ -501,19 +500,8 @@ class Injector:
         self._guard_serializable(_errors)
         self.__injector.SaveInjector(filename)
 
-    def _guard_serializable(self, _errors, for_pickle=False, for_weighter=False):
+    def _guard_serializable(self, _errors, for_pickle=False):
         offenders = []
-        # Injector archives contain sampling processes only. A Weighter archive
-        # also stores the resolved physical processes, so it preserves these.
-        if not for_weighter:
-            vertices = ([self.__primary_vertex] if self.__primary_vertex is not None else [])
-            vertices += self.__secondary_vertices
-            for vertex in vertices:
-                if vertex.physical_distributions or vertex.physical_interactions is not None:
-                    offenders.append(
-                        "vertex {!r} declares physical models/distributions "
-                        "(not archived by Injector; save the Weighter instead)"
-                        .format(vertex.particle))
         # The stopping condition rides along in the pickle state tuple, so
         # pickle preserves it; the standalone C++ archive cannot.
         if (self.stopping_condition is not None and not for_pickle
