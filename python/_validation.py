@@ -382,6 +382,36 @@ def validate_expansion_wiring(vertices):
                 "Vertex {!r} is unreachable from the primary expand rules".format(vertex.particle))
 
 
+def check_default_expansion_ends(vertices, uses_default):
+    """Raise if Vertices without `expand` would continue each other without end.
+
+    `vertices` are the expand.VertexSpec records, the primary first.
+    `uses_default[i]` is True where the rules of vertices[i] are the default.
+    Secondary Vertices that reach themselves through default rules alone
+    would give a chain of interactions that never stops.
+    """
+    from .expand import _ChildRule
+    default_children = {}
+    for vertex, default in zip(vertices[1:], uses_default[1:]):
+        if default:
+            default_children[_particles.resolve(vertex.particle)] = [
+                _particles.resolve(rule.name) for rule in vertex.expand
+                if isinstance(rule, _ChildRule)]
+    for start in default_children:
+        pending = list(default_children[start])
+        seen = set()
+        while pending:
+            particle = pending.pop()
+            if particle == start:
+                raise ConfigurationError(
+                    "The secondary Vertex for {!r} would continue its own daughters "
+                    "without end. State which daughters continue with "
+                    "Vertex(expand=[...]); an empty list means none.".format(str(start)))
+            if particle not in seen:
+                seen.add(particle)
+                pending.extend(default_children.get(particle, ()))
+
+
 def check_expand_vs_legacy_stopping(has_legacy_stopping, has_expand_or_continue_if):
     """Reject configurations mixing legacy stopping_condition with expand.
 

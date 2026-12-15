@@ -237,8 +237,8 @@ class Injector:
         if secondaries and self.__stopping_condition is None:
             raise _errors.ConfigurationError(
                 "secondary processes are configured ({}) but nothing says which "
-                "daughters continue, so none would. Give Vertex(expand=[...]) "
-                "or stopping_condition=...".format(
+                "daughters continue, so none would. Give "
+                "stopping_condition=...".format(
                     sorted(str(v._resolved_particle) for v in secondaries)))
         # A Python model that leaves a required method to the abstract C++ base
         # would abort inside C++ without a message.
@@ -286,10 +286,15 @@ class Injector:
             self.__secondary_interactions[ptype] = list(vertex.interactions)
             self.__secondary_injection_distributions[ptype] = list(vertex.distributions)
 
-        specs = [vertex.as_vertex_spec() for vertex in all_vertices]
-        if self.__stopping_condition is None:
-            _validation.validate_expansion_wiring(specs)
-        if has_expand:
+        if self.__stopping_condition is not None:
+            return
+        # A Vertex without `expand` continues every daughter that has a Vertex.
+        specs = [vertex.as_vertex_spec(self.__secondary_interactions.keys())
+                 for vertex in all_vertices]
+        _validation.validate_expansion_wiring(specs)
+        _validation.check_default_expansion_ends(
+            specs, [vertex.expand is None for vertex in all_vertices])
+        if any(spec.expand or spec.continue_if is not None for spec in specs):
             self.__stopping_condition = _expand.compile_expansion(specs)
 
     def _probe_phase_spaces(self, _validation, primary_process,

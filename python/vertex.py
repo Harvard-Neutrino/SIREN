@@ -181,8 +181,10 @@ class Vertex:
         shorthand. PropagatedFromCreation() also
         charges the survival from the creation point to the entry of the
         injection bounds (see docs/decay_accounting.md).
-    expand : tuple, optional
-        Expansion rules from expand.child() / expand.depth_below().
+    expand : list, optional
+        Which daughters continue to a Vertex of their own: rules from
+        expand.child() / expand.depth_below(). None means every daughter
+        that has a secondary Vertex continues. An empty list means none.
     continue_if : callable, optional
         (tree, parent, i) -> bool predicate consulted by
         expand.compile_expansion().
@@ -210,7 +212,7 @@ class Vertex:
 
     def __init__(self, particle, interactions, *, distributions=None,
                  position=None, physical_distributions=None, physical_interactions=None, final_state=None,
-                 weighting=None, expand=(), continue_if=None, generated_decays=None):
+                 weighting=None, expand=None, continue_if=None, generated_decays=None):
         self.particle = particle
         self._resolved_particle = _particles.resolve(particle)
         self.interactions = _as_list(interactions)
@@ -242,7 +244,7 @@ class Vertex:
                     "inherit interactions".format(particle))
         self.final_state = final_state
         self.weighting = weighting
-        self.expand = tuple(expand)
+        self.expand = None if expand is None else tuple(expand)
         self.continue_if = continue_if
 
     # ------------------------------------------------------------------ #
@@ -272,8 +274,12 @@ class Vertex:
                 pairs.append((model, sig))
         return pairs
 
-    def as_vertex_spec(self):
+    def as_vertex_spec(self, secondary_particles=()):
         """Build the expand.VertexSpec for this Vertex.
+
+        `secondary_particles` are the particle types that have a secondary
+        Vertex. A Vertex without `expand` continues each of its daughters
+        that is one of them.
 
         `secondary_types` is the union, across every signature this
         vertex's models can produce, of the secondary particle types --
@@ -285,9 +291,12 @@ class Vertex:
             for t in sig.secondary_types:
                 if t not in seen:
                     seen.append(t)
+        expand = self.expand
+        if expand is None:
+            expand = tuple(_expand.child(t) for t in seen if t in secondary_particles)
         return _expand.VertexSpec(
             particle=self._resolved_particle,
-            expand=self.expand,
+            expand=expand,
             continue_if=self.continue_if,
             secondary_types=seen,
             secondary_signatures=tuple(tuple(sig.secondary_types)
