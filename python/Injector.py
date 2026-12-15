@@ -311,16 +311,15 @@ class Injector:
                  on_failure="retry"):
         """Generate events and return their trees. Failed attempts return nothing.
 
-        Give one count by keyword. A count without a keyword is refused,
-        because the two counts give different statistics:
+        Give one count by keyword. A count without a keyword is refused, so
+        that a script states which of the two it means:
 
         * ``attempts=N`` makes exactly N attempts and returns the events among
-          them. The number of events is binomial. The weights divide by the
-          number of attempts, and their sum is an unbiased rate.
+          them. The number of events is binomial.
         * ``events=N`` retries failed attempts until N events exist, or until
-          ``max_attempts`` attempts were made (default ``1000 * N``). Here the
-          number of attempts is random, and the summed weight overestimates
-          the rate by a relative amount of order ``(1 - acceptance) / N``.
+          ``max_attempts`` attempts were made (default ``1000 * N``).
+
+        The weights divide by the number of attempts in both cases.
 
         With no count, ``generate`` uses the one given to the constructor as
         ``attempts=`` or ``events=``.
