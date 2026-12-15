@@ -126,6 +126,13 @@ class TestCompositionScale:
         weights = [round(w, 6) for w, _ in composed._entries]
         assert weights == [0.15, 0.15, 0.7]
 
+    def test_coefficient_of_a_sum_applies_to_each_term(self):
+        """0.3 * (a + b) + 0.7 * c has the coefficients 0.3, 0.3 and 0.7 before normalization."""
+        composed = (0.3 * (proposals.isotropic() + proposals.isotropic())
+                    + 0.7 * proposals.isotropic())
+        weights = [w for w, _ in composed._entries]
+        assert weights == pytest.approx([0.3 / 1.3, 0.3 / 1.3, 0.7 / 1.3])
+
     def test_standalone_mixture_stays_normalized(self):
         """A scaled mixture used on its own is still normalized to sum 1."""
         mix = 0.3 * (0.5 * proposals.isotropic() + 0.5 * proposals.isotropic())

@@ -67,9 +67,10 @@ class Mixture:
     """A weighted sum of proposals.
 
     The stored weights are normalized to sum to 1. The sum of the coefficients
-    as written is kept as well, so that `0.3 * (a + b) + 0.7 * c` gives a and b
-    0.15 each. An empty list, a negative weight and a weight that is not
-    finite raise a ConfigurationError.
+    as written is kept as well, so that products and sums follow ordinary
+    algebra: `0.3 * (0.5 * a + 0.5 * b) + 0.7 * c` gives a and b 0.15 each.
+    An empty list, a negative weight and a weight that is not finite raise a
+    ConfigurationError.
     """
 
     def __init__(self, entries):
