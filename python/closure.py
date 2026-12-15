@@ -1,9 +1,16 @@
-"""Check model sampling against an independent physical-density reference.
+"""check_closure: test that the sampler of a model follows its differential rate.
 
-Two-body SolidAngleRest decays have a built-in uniform reference. Its weighted
-samples test absolute normalization and the joint (cos(theta), phi) shape.
-Other measures and detector-dependent mixtures report incomplete coverage;
-configuration checks alone do not certify their sampling densities.
+    report = siren.check_closure(model, record=record, samples=20000, seed=7)
+    report.raise_if_failed()
+
+For a two-body decay with the measure SolidAngleRest, final states are drawn
+from the model and, independently, uniformly in solid angle. The uniform
+sample, weighted by the density of the model, gives the integral of the
+density (which must be 1) and the expected distribution in (cos(theta), phi),
+which is compared with the sample of the model.
+
+For every other model no reference sampler exists here. The report then says
+"incomplete"; this is not a pass.
 """
 
 import math
@@ -19,17 +26,22 @@ from .errors import ClosureError
 
 
 class ClosureReport:
-    """Closure diagnostics at the tested kinematics and statistical resolution.
+    """The result of check_closure, for the kinematics and sample size tested.
 
-    ``checks`` maps check names to ``passed``, ``failed``, or ``incomplete``.
-    ``ok`` requires every check to pass; ``complete`` requires every check to
-    have been performed. A failed check takes precedence over incomplete ones.
-    ``normalization`` is the absolute density integral and its standard error.
-    ``flatness`` summarizes sampled/reference bin-probability ratios, normalized
-    to remove the overall density scale. ``moment_z`` names only coordinates
-    actually measured. ``joint_shape`` is the joint histogram's chi-square
-    statistic, degrees of freedom, and p-value, or None when not tested.
-    Missing normalization/flatness diagnostics are ``(nan, nan)``.
+    checks: the name of each check with "passed", "failed" or "incomplete".
+    ok: True if every check passed.
+    complete: True if every check was made.
+    status: "failed" if a check failed, else "passed" or "incomplete".
+    normalization: the integral of the density and its standard error;
+        1 is expected. (nan, nan) if not measured.
+    flatness: the ratio of sampled to expected bin content, averaged over the
+        bins, and its spread; 1 is expected. It does not depend on the
+        overall scale of the density. (nan, nan) if not measured.
+    moment_z: for each measured coordinate, the deviation of its mean in
+        standard errors.
+    joint_shape: chi-square, degrees of freedom and p-value of the histogram
+        in (cos(theta), phi); None if not tested.
+    worst_region, frame_check, notes: text for the printed report.
     """
 
     def __init__(self, *, checks, normalization=(float('nan'), float('nan')),
@@ -59,7 +71,7 @@ class ClosureReport:
         return 'passed' if self.ok else 'incomplete'
 
     def raise_if_failed(self):
-        """Raise ClosureError for failed or incomplete certification."""
+        """Raise ClosureError unless every check passed."""
         if not self.ok:
             raise ClosureError(str(self))
 
@@ -88,21 +100,22 @@ class ClosureReport:
 
 def check_closure(model_or_mixture, *, primary_energy=None, target=None,
                   record=None, samples=2000, seed=0, tol_sigma=4.0):
-    """Test density normalization and sampling shape with independent RNG streams.
+    """Compare the sampler of a model with its differential rate.
 
-    ``record`` supplies the initial kinematics and signature without being
-    modified. Otherwise a synthetic template uses the first model signature,
-    ``primary_energy`` (default 0.05 GeV), and ``target``. Unknown masses get
-    synthetic defaults; supply a record to test specific model parameters.
-    ``record`` cannot be combined with the energy/target shortcuts.
+    record: an InteractionRecord with the signature, the masses and the
+        momentum of the parent. It is not changed. Without it, a record is
+        made from the first signature of the model, `primary_energy`
+        (default 0.05 GeV) and `target`, with made-up masses where none is
+        known; give a record to test the actual parameters of a model.
+    samples: the number of final states drawn from the model, and again from
+        the reference sampler.
+    seed: seed of the random numbers.
+    tol_sigma: a deviation above this number of standard errors fails. The
+        errors include the statistical error of the reference sample.
 
-    ``samples`` draws are made from each of the model and reference samplers.
-    ``tol_sigma`` bounds normalization, bin and moment deviations in standard
-    errors, including reference Monte Carlo uncertainty. The joint histogram
-    test uses the corresponding two-sided Gaussian tail probability. Tests cover the
-    joint angular histogram at the reported resolution, not arbitrarily fine
-    structure. Unsupported references or insufficient coverage are incomplete.
-    Results are recomputed because model state can change between calls.
+    Returns a ClosureReport. The test resolves the angular distribution at the
+    bin size it reports, not finer structure. For a mixture and for a model
+    without a reference sampler the report is "incomplete".
     """
     if int(samples) != samples or samples < 2:
         raise ValueError('samples must be an integer >= 2')

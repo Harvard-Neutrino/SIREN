@@ -178,7 +178,8 @@ class DecayModel(_interactions.Decay):
                 or self.Measure().type != PhaseSpaceMeasureType.SolidAngleRest):
             raise ConfigurationError(
                 "sample_isotropic requires a two-body SolidAngleRest decay")
-        # The legacy injection path does not size secondary storage.
+        # A model called without a final-state proposal receives a record
+        # whose lists of daughter masses and momenta are still empty.
         ir = record.record
         n = len(ir.signature.secondary_types)
         if len(ir.secondary_masses) != n:

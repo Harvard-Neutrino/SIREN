@@ -25,8 +25,10 @@ weight with the analytic decay probability.
 [Python interaction models](authoring.md) explains how to write the model.
 
 The keyword form of `Injector` and `Weighter` (`primary_type`,
-`primary_interactions`, `primary_injection_distributions`, and so on) works as
-before. One injector uses either Vertex objects or these keywords, not both.
+`primary_interactions`, `primary_injection_distributions`, and so on) remains.
+One injector uses either Vertex objects or these keywords, not both. In the
+keyword form, secondary processes need a `stopping_condition`. Without one no
+daughter would continue, and SIREN raises an error.
 
 ## The arguments of a Vertex
 

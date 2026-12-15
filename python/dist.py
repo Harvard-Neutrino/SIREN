@@ -22,22 +22,6 @@ from . import distributions as _d
 #  Auto-export every class from siren.distributions                    #
 # ------------------------------------------------------------------ #
 
-# Base classes that we expose but are not "concrete" distributions
-_BASE_CLASSES = {
-    "PrimaryInjectionDistribution",
-    "SecondaryInjectionDistribution",
-    "WeightableDistribution",
-    "PrimaryEnergyDistribution",
-    "PrimaryDirectionDistribution",
-    "PrimaryEnergyDirectionDistribution",
-    "PrimaryAreaDistribution",
-    "VertexPositionDistribution",
-    "SecondaryVertexPositionDistribution",
-    "PhysicallyNormalizedDistribution",
-    "DepthFunction",
-    "RangeFunction",
-}
-
 for _name in dir(_d):
     if _name.startswith("_"):
         continue
@@ -83,5 +67,5 @@ del _alias, _canonical
 
 
 # FixedDirection, Cone, and PointSourcePositionDistribution accept
-# list/tuple natively via pybind11 overloads (std::array<double,3>
+# list/tuple directly through pybind11 overloads (std::array<double,3>
 # constructors added in distributions.cxx).  No Python wrapper needed.
