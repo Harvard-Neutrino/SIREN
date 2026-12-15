@@ -81,199 +81,119 @@ class Weighter:
         injectors: Optional[List[_Injector]] = None,
         detector_model: Optional[DetectorModel] = None,
         primary_type: Optional[_dataclasses.ParticleType] = None,
-        primary_interactions: Optional[Dict[_dataclasses.ParticleType, List[Union[_interactions.CrossSection, _interactions.Decay]]]] = None,
+        primary_interactions: Optional[List[Union[_interactions.CrossSection, _interactions.Decay]]] = None,
         primary_physical_distributions: Optional[List[_distributions.WeightableDistribution]] = None,
         secondary_interactions: Optional[Dict[_dataclasses.ParticleType, List[Union[_interactions.CrossSection, _interactions.Decay]]]] = None,
         secondary_physical_distributions: Optional[Dict[_dataclasses.ParticleType, List[_distributions.WeightableDistribution]]] = None,
-        primary_physical: Optional[List[_distributions.WeightableDistribution]] = None,
-        secondary_physical: Optional[Dict[_dataclasses.ParticleType, List[_distributions.WeightableDistribution]]] = None,
-        overrides: Optional[Dict[str, object]] = None,
         event_factor: Optional[Callable[[InteractionTree], float]] = None,
     ):
         """
-        Initialize the Weighter with interactions and physical processes.
+        Give the injectors and, where it differs from them, the physical model.
 
-        Two calling conventions are supported.
-
-        Legacy keyword form::
-
-            Weighter(injectors=[...], detector_model=..., primary_type=...,
-                     primary_interactions=..., primary_physical_distributions=...,
-                     secondary_interactions=..., secondary_physical_distributions=...)
-
-        Spec form inherits the first injector's detector, types, and vertex
-        physical models/distributions for the shared physical target::
-
-            Weighter(injector)
-
-        ``event_factor(tree)`` multiplies the physical event weight once, after
-        combining injectors. It must be deterministic for a fixed tree and
-        model, leave the tree unchanged, and return a finite nonnegative scalar.
-        For correlations, supply the joint/reference physical density ratio;
-        the sampler must cover the joint density's support. Generation densities
-        and per-vertex factors are unchanged. ``None`` applies no correction.
-
-        ``primary_physical`` and ``secondary_physical`` replace the inherited
-        distributions, including when explicitly empty.
-
-        Injectors without Vertex specifications default to their sampling
-        models and no physical distributions.
-
-        ``overrides`` (spec form only) is a dict of legacy field names
-        (``detector_model``, ``primary_type``, ``primary_interactions``,
-        ``secondary_interactions``) to override what would otherwise be
-        inherited from the injectors.
+        ``Weighter(injector)`` or ``Weighter(first, second, ...)`` is enough
+        when the injectors were built from Vertex objects. Every argument
+        that is not given is taken from the first injector:
 
         Args:
-            injectors: List of injector objects (legacy keyword form).
-            detector_model: The detector model.
-            primary_type: The primary particle type.
-            primary_interactions: Dictionary of primary particle interactions.
-            primary_physical_distributions: List of primary physical distributions.
-            secondary_interactions: Dictionary of secondary particle interactions.
-            secondary_physical_distributions: Dictionary of secondary physical distributions.
-            primary_physical: Primary physical distributions (spec form).
-            secondary_physical: Secondary physical distributions (spec form).
-            overrides: Legacy-field overrides for the spec form.
-            event_factor: Optional physical factor evaluated on the whole tree.
+            injectors: The injectors that generated the events, as positional
+                arguments or as one list.
+            detector_model: Default: the detector of the first injector.
+            primary_type: Default: the primary type of the first injector.
+            primary_interactions: Physical models of the primary. Default:
+                ``Vertex.physical_interactions``, else the generation models.
+            primary_physical_distributions: Physical distributions of the
+                primary, for example the flux. Default:
+                ``Vertex.physical_distributions``, else none.
+            secondary_interactions: The same per secondary type, as a
+                dictionary.
+            secondary_physical_distributions: The same per secondary type.
+            event_factor: ``event_factor(tree)`` multiplies the weight of the
+                whole tree, for example by a ratio of two physical densities
+                that are correlated between vertices. It must return a finite
+                number that is not negative and must not change the tree.
 
-        Note:
-            All parameters are optional and can be set later using property setters.
+        An argument that is given replaces the inherited value, also when it
+        is empty. The inherited values are copied here, so a later change of
+        a Vertex does not change this weighter.
+
+        A weighter made without injectors inherits nothing. Set ``injectors``
+        and the other attributes before the first weight is calculated.
         """
 
         self.__injectors = None
-        self.__detector_model = None
-
-        self.__primary_type = None
-        self.__primary_interactions = []
-        self.__primary_physical_distributions = []
-
-        self.__secondary_interactions = {}
-        self.__secondary_physical_distributions = {}
-
         self.__weighter = None
         self.event_factor = event_factor
 
         if args and injectors is not None:
-            raise TypeError("Cannot supply both positional injectors and injectors=")
-        spec_injectors = self.__detect_spec_injectors(args, injectors)
-
-        if spec_injectors is not None:
-            legacy = {
-                "detector_model": detector_model, "primary_type": primary_type,
-                "primary_interactions": primary_interactions,
-                "primary_physical_distributions": primary_physical_distributions,
-                "secondary_interactions": secondary_interactions,
-                "secondary_physical_distributions": secondary_physical_distributions,
-            }
-            supplied = [key for key, value in legacy.items() if value is not None]
-            if supplied:
-                raise TypeError("Cannot mix inherited and legacy Weighter arguments: "
-                                + ", ".join(supplied))
-            unknown = set(overrides or {}) - {
-                "detector_model", "primary_type", "primary_interactions",
-                "secondary_interactions"}
-            if unknown:
-                raise TypeError("unknown Weighter overrides: " + ", ".join(sorted(unknown)))
-            self.__init_from_injectors(
-                spec_injectors, primary_physical, secondary_physical, overrides)
-            return
-        if primary_physical is not None or secondary_physical is not None or overrides is not None:
-            raise TypeError("Cannot mix legacy Weighter arguments with inherited physical arguments")
-
-        if len(args) == 1 and injectors is None:
-            # Legacy form with injectors passed positionally as a list.
+            raise TypeError("Give the injectors as positional arguments or as injectors=, not both")
+        if len(args) == 1 and isinstance(args[0], list):
             injectors = args[0]
-        elif len(args) > 1:
-            raise TypeError(
-                "Weighter() accepts either legacy keyword arguments or "
-                "one-or-more positional Injector arguments, not {} "
-                "positional arguments".format(len(args)))
+        elif args:
+            injectors = list(args)
 
         if injectors is not None:
             self.injectors = injectors
-        if detector_model is not None:
-            self.__detector_model = detector_model
-        if primary_type is not None:
-            self.__primary_type = primary_type
-        if primary_interactions is not None:
-            self.__primary_interactions = primary_interactions
-        if primary_physical_distributions is not None:
-            self.__primary_physical_distributions = primary_physical_distributions
-        if secondary_interactions is not None:
-            self.__secondary_interactions = secondary_interactions
-        if secondary_physical_distributions is not None:
-            self.__secondary_physical_distributions = secondary_physical_distributions
+        arguments = (detector_model, primary_type, primary_interactions,
+                     primary_physical_distributions, secondary_interactions,
+                     secondary_physical_distributions)
+        inherited = {}
+        if injectors and any(argument is None for argument in arguments):
+            inherited = self._from_first_injector()
 
-    @staticmethod
-    def __detect_spec_injectors(args, injectors_kwarg):
-        """Return the positional injectors list if this is the spec-form call.
+        def chosen(name, given, default):
+            if given is not None:
+                return given
+            return inherited.get(name, default)
 
-        Spec form is detected by one-or-more positional args that are each an
-        Injector (python wrapper or raw C++ engine), with no ``injectors=``
-        keyword given. A single positional list (the legacy form) is left for
-        the caller to handle.
+        self.__detector_model = chosen("detector_model", detector_model, None)
+        self.__primary_type = chosen("primary_type", primary_type, None)
+        self.__primary_interactions = chosen("primary_interactions", primary_interactions, [])
+        self.__primary_physical_distributions = chosen(
+            "primary_physical_distributions", primary_physical_distributions, [])
+        self.__secondary_interactions = chosen(
+            "secondary_interactions", secondary_interactions, {})
+        self.__secondary_physical_distributions = chosen(
+            "secondary_physical_distributions", secondary_physical_distributions, {})
+
+    def _from_first_injector(self):
+        """The physical model as the first injector states it.
+
+        Returns a dictionary with the six fields of the constructor. Models
+        and distributions come from the Vertex objects when the injector has
+        them. Otherwise the generation models are used, with no physical
+        distributions.
         """
-        if injectors_kwarg is not None:
-            return None
-        if len(args) == 0:
-            return None
-        if len(args) == 1 and isinstance(args[0], list):
-            return None
-        if all(isinstance(a, (_Injector, _PyInjector)) for a in args):
-            return list(args)
-        return None
+        first = self.__injectors[0]
+        vertices = isinstance(first, _PyInjector) and first.primary is not None
+        engine = first.engine if isinstance(first, _PyInjector) else first
 
-    def __init_from_injectors(self, injectors, primary_physical,
-                               secondary_physical, overrides):
-        """Inherit the first injector's physical target, then apply overrides."""
-        overrides = overrides or {}
+        def models(process):
+            return (list(process.interactions.GetCrossSections())
+                    + list(process.interactions.GetDecays()))
 
-        self.injectors = injectors
-
-        first = injectors[0]
-        engine0 = first.engine if isinstance(first, _PyInjector) else first
-        primary_proc = engine0.GetPrimaryProcess()
-        primary_vertex = first.primary if isinstance(first, _PyInjector) else None
-
-        self.__detector_model = overrides.get(
-            "detector_model",
-            first.detector_model if isinstance(first, _PyInjector)
-            else engine0.GetDetectorModel())
-        self.__primary_type = overrides.get(
-            "primary_type", primary_proc.primary_type)
-        primary_interactions = (
-            list(primary_proc.interactions.GetCrossSections())
-            + list(primary_proc.interactions.GetDecays()))
-        if primary_vertex is not None and primary_vertex.physical_interactions is not None:
-            primary_interactions = list(primary_vertex.physical_interactions)
-        self.__primary_interactions = overrides.get(
-            "primary_interactions", primary_interactions)
-
-        secondary_interactions = overrides.get("secondary_interactions", None)
-        if secondary_interactions is None:
-            secondary_interactions = {}
-            for ptype, sproc in engine0.GetSecondaryProcessMap().items():
-                secondary_interactions[ptype] = (
-                    list(sproc.interactions.GetCrossSections())
-                    + list(sproc.interactions.GetDecays()))
-            if isinstance(first, _PyInjector):
-                for vertex in first.secondaries:
-                    if vertex.physical_interactions is not None:
-                        secondary_interactions[vertex._resolved_particle] = list(
-                            vertex.physical_interactions)
-        self.__secondary_interactions = secondary_interactions
-
-        if primary_physical is None:
-            primary_physical = primary_vertex.physical_distributions if primary_vertex is not None else []
-        if secondary_physical is None:
-            secondary_physical = {
-                vertex._resolved_particle: list(vertex.physical_distributions)
-                for vertex in first.secondaries
-            } if isinstance(first, _PyInjector) else {}
-        self.__primary_physical_distributions = list(primary_physical)
-        self.__secondary_physical_distributions = {
-            ptype: list(dists) for ptype, dists in secondary_physical.items()}
+        primary_process = engine.GetPrimaryProcess()
+        inherited = {
+            "detector_model": engine.GetDetectorModel(),
+            "primary_type": primary_process.primary_type,
+            "primary_interactions": models(primary_process),
+            "primary_physical_distributions": [],
+            "secondary_interactions": {
+                ptype: models(process)
+                for ptype, process in engine.GetSecondaryProcessMap().items()},
+            "secondary_physical_distributions": {},
+        }
+        if vertices:
+            primary = first.primary
+            if primary.physical_interactions is not None:
+                inherited["primary_interactions"] = list(primary.physical_interactions)
+            inherited["primary_physical_distributions"] = list(primary.physical_distributions)
+            for vertex in first.secondaries:
+                ptype = vertex._resolved_particle
+                if vertex.physical_interactions is not None:
+                    inherited["secondary_interactions"][ptype] = list(vertex.physical_interactions)
+                inherited["secondary_physical_distributions"][ptype] = list(
+                    vertex.physical_distributions)
+        return inherited
 
     @property
     def event_factor(self) -> Optional[Callable[[InteractionTree], float]]:
@@ -619,24 +539,24 @@ class Weighter:
                     injector._guard_serializable(_errors, for_weighter=True)
                 except _errors.NotSerializableError as exc:
                     offenders.extend("injector: " + o for o in exc.offenders)
-        for interaction in self.__primary_interactions:
+        for interaction in self.primary_interactions:
             if _is_trampoline(interaction):
                 offenders.append(
                     "primary interaction {!r} is a Python subclass (not "
                     "serializable)".format(type(interaction).__name__))
-        for dist in self.__primary_physical_distributions:
+        for dist in self.primary_physical_distributions:
             if _is_trampoline(dist):
                 offenders.append(
                     "primary distribution {!r} is a Python subclass (not "
                     "serializable)".format(type(dist).__name__))
-        for stype, interactions in self.__secondary_interactions.items():
+        for stype, interactions in self.secondary_interactions.items():
             for interaction in interactions:
                 if _is_trampoline(interaction):
                     offenders.append(
                         "secondary interaction {!r} for type {} is a Python "
                         "subclass (not serializable)".format(
                             type(interaction).__name__, str(stype)))
-        for stype, dists in self.__secondary_physical_distributions.items():
+        for stype, dists in self.secondary_physical_distributions.items():
             for dist in dists:
                 if _is_trampoline(dist):
                     offenders.append(
@@ -728,9 +648,6 @@ class Weighter:
 
 
     def __initialize_weighter(self):
-        return self.__do_initialize_weighter()
-
-    def __do_initialize_weighter(self):
         if self.__injectors is None:
             raise ValueError("Injectors have not been set.")
         if self.__detector_model is None:

@@ -57,7 +57,7 @@ def test_scalar_and_batch_physical_factor(cascade, factor):
 def test_invalid_factor_is_not_hidden_by_zero_physical_weight(cascade, factor):
     inj, trees = cascade
     weighted = injection.Weighter(
-        inj, primary_physical=[d.NormalizationConstant(0)],
+        inj, primary_physical_distributions=[d.NormalizationConstant(0)],
         event_factor=lambda tree: factor,
     )
     with pytest.raises(WeightCalculationError, match="event factor"):

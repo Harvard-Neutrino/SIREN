@@ -155,7 +155,7 @@ def test_facade_pickle_roundtrips_shared_phase_space_maps(tmp_path):
 def test_facade_weighter_save_load_accepts_channel_carrying_injector(tmp_path):
     source, signature, _mixture = _primary_facade()
     weighter = injection.Weighter(
-        source, primary_physical=_physical_distributions())
+        source, primary_physical_distributions=_physical_distributions())
     archive = str(tmp_path / "facade_weighter")
 
     weighter.save(archive)
@@ -247,7 +247,7 @@ def test_ccm_weighter_event_weight_matches_after_save_load(tmp_path):
     event = _next_nonempty_event(source)
     source.engine.GetPrimaryProcess().SetFinalStateProposal(signature, _mixture)
     weighter = injection.Weighter(
-        source, primary_physical=_physical_distributions())
+        source, primary_physical_distributions=_physical_distributions())
     reference = weighter(event)
     assert math.isfinite(reference) and reference > 0.0
 

@@ -39,11 +39,12 @@ def test_inherited_primary_and_secondary_weights_match_explicit_configuration():
     p, s = inj.primary, inj.secondaries[0]
     inherited = injection.Weighter(inj)
     explicit = injection.Weighter(
-        inj, primary_physical=p.physical_distributions,
-        secondary_physical={PT.NuMu: s.physical_distributions},
-        overrides={"primary_interactions": p.physical_interactions,
-                   "secondary_interactions": {PT.NuMu: s.physical_interactions}})
-    conditional = injection.Weighter(inj, primary_physical=[], secondary_physical={})
+        inj, primary_physical_distributions=p.physical_distributions,
+        secondary_physical_distributions={PT.NuMu: s.physical_distributions},
+        primary_interactions=p.physical_interactions,
+        secondary_interactions={PT.NuMu: s.physical_interactions})
+    conditional = injection.Weighter(
+        inj, primary_physical_distributions=[], secondary_physical_distributions={})
     trees = inj.generate(events=5, on_shortfall="raise", on_failure="raise")
     assert all(len(tree.tree) == 2 for tree in trees)
     expected = explicit.weight_all(trees)
@@ -60,9 +61,9 @@ def test_inherited_primary_and_secondary_weights_match_explicit_configuration():
 def test_explicit_overrides_replace_inheritance_including_empty_collections():
     inj = _injector()
     model = interactions.DummyCrossSection()
-    w = injection.Weighter(inj, primary_physical=[], secondary_physical={},
-                           overrides={"primary_interactions": [model],
-                                      "secondary_interactions": {}})
+    w = injection.Weighter(
+        inj, primary_physical_distributions=[], secondary_physical_distributions={},
+        primary_interactions=[model], secondary_interactions={})
     assert w.primary_physical_distributions == []
     assert w.secondary_physical_distributions == {}
     assert w.primary_interactions[0] is model

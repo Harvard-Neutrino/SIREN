@@ -96,16 +96,10 @@ def test_vertex_injector_rejects_process_keywords():
                      primary_interactions=reference.primary.interactions)
 
 
-@pytest.mark.parametrize("surface", ["spec", "legacy", "unknown"])
-def test_weighter_rejects_ignored_arguments(surface):
+def test_weighter_rejects_unknown_arguments():
     generator = _working_injector()
-    with pytest.raises((TypeError, siren.errors.ConfigurationError), match="legacy|mix|unknown"):
-        if surface == "spec":
-            inj.Weighter(generator, primary_physical_distributions=[])
-        elif surface == "legacy":
-            inj.Weighter(injectors=[generator], primary_physical=[])
-        else:
-            inj.Weighter(generator, overrides={"typo_physical": []})
+    with pytest.raises(TypeError):
+        inj.Weighter(generator, typo_physical=[])
 
 
 @pytest.mark.parametrize("secondary", [False, True])
