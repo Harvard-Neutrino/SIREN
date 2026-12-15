@@ -1,112 +1,102 @@
 # Python interaction models
 
-`DecayModel` and `CrossSectionModel` provide signatures, topology, normalized
-physical densities, and identity-based equality. Declare the particles and
-measure, then implement the total rate, differential rate, and `sample`.
-Override `equal(other)` when two distinct instances should compare by value.
-The same rules apply to bases created with `decay_model_base(base=...)` and
-`cross_section_model_base(base=...)`.
+A decay or a cross section that SIREN does not provide can be written as a
+Python class. `siren.DecayModel` and `siren.CrossSectionModel` are the base
+classes. The class states the particles and the variables of its differential
+rate, and implements the total rate, the differential rate and a sampler.
 
-Selected-signature weighting uses the declared measure, including its daughter
-indices, for every signature the model advertises through
-`GetPossibleSignatures()`; the topology follows each signature's final-state
-count. Signatures outside that set resolve to `Unspecified`.
-`DensityVariables()` labels do not override the declaration.
-
-For a `DecayModel`, `total_width()` is the partial width of its declared final
-state. Keep all competing models in `Vertex.interactions` and use
-[`generated_decays`](decay_accounting.md) to restrict generation while preserving
-the full propagation lifetime and physical branching fractions.
-
-Daughter masses default to `particles.mass(type)`: values registered with
-`particles.define(name, pdg, mass)` take precedence over the built-in mass table.
-Masses are in GeV and must be finite and non-negative. Unknown masses raise a
-configuration error. Override `SecondaryMasses(types)` for masses controlled by
-model parameters; explicit mass and helicity hooks remain authoritative, including
-through the DarkNews trampolines. Registration does not change the native mass table.
-
-The differential hook receives an `InteractionRecord`. The sampler receives a
-`CrossSectionDistributionRecord` and writes its secondary particle records.
-Sampling must follow the normalized differential rate in the declared measure;
-the measure alone does not determine the distribution.
-
-For an isotropic two-body decay, the existing engine sampler is available
-through `sample_isotropic`:
+## A decay
 
 ```python
 import math
 import siren
 
 
-class IsotropicDecay(siren.DecayModel):
+class AsymmetricDecay(siren.DecayModel):
     parent = "N4"
-    daughters = ("NuLight", "Gamma")
+    daughters = ("Gamma", "NuLight")
     measure = siren.Measure.SolidAngleRest()
 
-    def total_width(self):
-        return 1e-12  # GeV
+    def partial_width(self):
+        return 1e-16  # GeV
 
     def differential_width(self, record):
-        return self.total_width() / (4 * math.pi)
+        # Width per solid angle of the first daughter in the parent rest frame.
+        return self.partial_width() * (1 + 0.6 * cos_theta(record)) / (4 * math.pi)
 
+    def sample(self, record, random):
+        # Write the four-momenta of the daughters to the record.
+        ...
+```
+
+`resources/examples/authoring_vertex.py` contains the complete class, with the
+calculation of the angle and the sampler.
+
+- `parent` and `daughters` are particle names or `ParticleType` values.
+- `measure` states the variables in which `differential_width` is a density.
+  [Phase-space measures](phase_space_measures.md) lists the choices.
+- `partial_width()` is the width of this final state in GeV. A particle with
+  several decays needs one model for each, all given to the same Vertex. Their
+  sum gives the lifetime.
+- `differential_width(record)` receives an `InteractionRecord` with the momenta
+  of the parent and the daughters. Its integral over the measure must equal
+  `partial_width()`.
+- `sample(record, random)` receives a `CrossSectionDistributionRecord` and
+  writes the mass and four-momentum of each daughter. The samples must follow
+  `differential_width`. The measure does not sample anything by itself.
+
+A two-body decay that is isotropic in the rest frame can use the built-in
+sampler:
+
+```python
     def sample(self, record, random):
         self.sample_isotropic(record, random)
 ```
 
-`sample_isotropic` preserves configured secondary masses and fills missing
-storage from `SecondaryMasses`, including for the legacy Injector interface.
-It is suitable only when the physical density is uniform in rest-frame solid
-angle. An anisotropic model supplies its own sampler. Direct overrides of
-`SampleFinalState` remain supported.
+[Four-momentum values](four_momentum.md) describes the class used for boosts.
 
-Isotropic two-body decay models that previously relied on implicit sampling
-need the explicit `sample` method shown above. Their rate and density functions
-need no changes. Cross-section models, including those created with
-`cross_section_model_base`, must implement their own scattering sampler;
-`sample_isotropic` supplies decay kinematics and is available only on decay bases.
-The override audit catches a missing sampler and a missing `equal` in direct
-subclasses of the abstract native interaction bases.
+## A cross section
 
-## Checking closure
+`siren.CrossSectionModel` has the same structure. The class attributes are
+`primary`, `target`, `finals`, `measure` and `threshold` (GeV). The methods are
+`total_cross_section(record)` and `differential_cross_section(record)`, in
+cm^2 and cm^2 per unit of the measure, and `sample(record, random)`.
+
+## Masses
+
+The mass of a daughter is taken from `siren.particles.mass(type)`.
+`siren.particles.define(name, pdg, mass)` adds a new particle or replaces a
+mass, in GeV. An unknown mass is an error. A model whose masses are parameters
+overrides `SecondaryMasses(types)`.
+
+## Comparing two models
+
+Two model objects are equal only if they are the same object. Override
+`equal(other)` if two objects with the same parameters should count as one
+model, for example when events from two injectors are weighted together.
+
+## Checking a model
+
+`siren.check_closure` tests that the sampler and the differential rate of a
+model agree.
 
 ```python
-report = siren.check_closure(model, record=initial_record, samples=8000, seed=7)
+report = siren.check_closure(model, record=record, samples=20000, seed=7)
 print(report)
 report.raise_if_failed()
 ```
 
-Supply `record` to test a particular signature, masses, and initial momentum.
-Secondary output arrays may be empty; missing masses are resolved through
-`SecondaryMasses`, while supplied masses are preserved. The record is left
-unchanged. The alternative `primary_energy` and `target` shortcuts
-construct a synthetic template; unknown masses receive synthetic defaults.
-Each call uses independent validation RNG streams and recomputes the result,
-so changing model parameters cannot reuse a stale result.
+`record` is an `InteractionRecord` with the signature, the masses and the
+momentum of the parent. The function draws samples from the model and from an
+independent reference sampler. It compares the integral of the differential
+rate with the total rate, and the angular distribution of the samples with the
+differential rate.
 
-The built-in reference covers two-body `SolidAngleRest` decays. It checks the
-absolute density integral and the joint angular distribution using independent
-reference samples. The report names measured coordinates and includes reference
-Monte Carlo uncertainty. It tests both individual bins and their combined
-deviation, using the full covariance of the model and weighted reference
-histograms. This retains sensitivity to correlations spread across many bins.
-`report.joint_shape` contains the joint chi-square statistic, degrees of freedom,
-and p-value. The joint test uses the two-sided Gaussian tail probability
-corresponding to `tol_sigma`. Passing applies to the tested kinematics and histogram
-resolution, not to arbitrarily fine structure or untested model parameters.
+The comparison exists for two-body decays with the measure `SolidAngleRest`.
+For other models the report states that the check is incomplete, and
+`raise_if_failed()` raises. A check that passes holds for the momentum, the
+model parameters and the bin size that were tested.
 
-The density must be evaluable from the reference kinematics and configured
-template parameters. If it depends on a coordinate cached in
-`interaction_parameters` by the sampler, closure reports incomplete coverage:
-the independent reference cannot reconstruct that cache. Compute such density
-coordinates from the momenta so both paths evaluate the same physical function.
-Sampler-written bookkeeping that does not affect the density is permitted.
-
-`report.checks` distinguishes `passed`, `failed`, and `incomplete` checks.
-`report.ok` requires every check to pass. `raise_if_failed()` also rejects
-incomplete coverage. Unsupported measures, unresolved angles, sparse reference
-coverage, and mixture density probes that have not run cannot certify closure.
-Mixture configuration validation is reported separately. Three-body and
-scattering models still need an independent reference before full certification.
-
-The shared three-body authoring helpers are planned in U09. This unit does not
-provide them or certify three-body closure.
+The differential rate must be computed from the momenta in the record. A
+rate that reads a value stored by the sampler in `interaction_parameters`
+cannot be compared with the reference, and the report says so.
