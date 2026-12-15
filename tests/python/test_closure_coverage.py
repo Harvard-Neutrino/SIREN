@@ -217,7 +217,7 @@ def test_mixture_configuration_success_is_not_density_certification():
         [siren.injection.Isotropic2BodyProposal()])
     native_report = siren.check_closure(native)
     assert native_report.status == 'incomplete'
-    mixture = siren.check_closure(siren.channels.isotropic(0) + siren.channels.isotropic(1))
+    mixture = siren.check_closure(siren.proposals.isotropic() + siren.proposals.isotropic())
     assert mixture.checks['configuration'] == 'passed'
     assert mixture.status == 'incomplete' and not mixture.ok
 

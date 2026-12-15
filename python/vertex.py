@@ -4,7 +4,7 @@ A Vertex describes everything the engine needs to compile one
 PrimaryInjectionProcess (root) or SecondaryInjectionProcess (non-root)
 node: which particle it is, which Decay/CrossSection models drive it,
 which injection distributions sample its free parameters, and which
-channels.Mixture biases its phase-space sampling.
+proposals.Mixture samples its final state.
 Vertex.compile() builds the engine process object; Vertex.as_vertex_spec()
 builds the expand.VertexSpec consumed by expand.compile_expansion().
 
@@ -62,32 +62,25 @@ def _model_signatures(model):
     return list(model.GetPossibleSignatures())
 
 
-def _as_compilable(kinematics):
-    """Normalize `kinematics` to something exposing compile(sig, ...).
-
-    A channels.Mixture exposes compile(signature, *, detector, models);
-    a bare channels.Channel (the un-mixed
-    single-channel case) does not, so it is wrapped in a
-    one-entry Mixture.
-    """
-    if hasattr(kinematics, "compile"):
-        return kinematics
-    from . import channels as _channels
-    if isinstance(kinematics, _channels._MixtureNode):
-        return _channels.Mixture([(kinematics.weight, kinematics)])
+def _as_mixture(final_state):
+    """`final_state` as a proposals.Mixture; a single Proposal becomes a mixture of one."""
+    from . import proposals as _proposals
+    if isinstance(final_state, _proposals.Mixture):
+        return final_state
+    if isinstance(final_state, _proposals.Proposal):
+        return _proposals.Mixture([(final_state.weight, final_state)])
     raise ConfigurationError(
-        "Vertex(kinematics=...): expected a channels.Mixture, "
-        "channels.Channel, got {!r}".format(
-            type(kinematics).__name__))
+        "Vertex(final_state=...): expected a proposals.Proposal or a "
+        "proposals.Mixture, got {!r}".format(type(final_state).__name__))
 
 
-def _compile_phase_spaces(kinematics, models, *, detector=None, particle=None,
+def _compile_final_state_proposals(final_state, models, *, detector=None, particle=None,
                           primary_type=None, generated_decays=None):
     """Compile signatures, optionally scoped to a vertex's primary type.
 
     Only models advertising the same in-scope signature have ambiguous ownership.
     """
-    compilable = _as_compilable(kinematics)
+    mixture = _as_mixture(final_state)
     seen = {}
     for model in models:
         for sig in _model_signatures(model):
@@ -100,13 +93,12 @@ def _compile_phase_spaces(kinematics, models, *, detector=None, particle=None,
             if sig in seen:
                 raise ConfigurationError(
                     "Vertex(particle={!r}): models {!r} and {!r} both "
-                    "produce signature {}; combine colliding-signature "
-                    "models into a single channels.Mixture per "
-                    "signature".format(
+                    "produce signature {}; a signature needs one model "
+                    "to give it a final-state proposal".format(
                         sig.primary_type if particle is None else particle,
                         type(seen[sig]).__name__, type(model).__name__, sig))
             seen[sig] = model
-    return {sig: compilable.compile(sig, detector=detector, models=[model])
+    return {sig: mixture.compile(sig, detector=detector, models=[model])
             for sig, model in seen.items()}
 
 
@@ -179,10 +171,9 @@ class Vertex:
         them; generation does not use them.
     physical_interactions : Decay/CrossSection or non-empty list/tuple, optional
         Physical model(s) for the Weighter. None means use `interactions`.
-    kinematics : channels.Mixture, channels.Channel, optional
-        Phase-space biasing description, compiled once per signature
-        enumerated from `interactions`. None means no phase space is
-        registered (the engine's default sampler is used).
+    final_state : proposals.Proposal or proposals.Mixture, optional
+        How the final state is sampled, for every signature of
+        `interactions`. None means the sampler of the model itself.
     weighting : VertexWeightingMode, optional
         Defaults to PropagatedFromCreation(). Accepts the engine enum value
         however it is exposed as siren.injection.VertexWeightingMode, or the
@@ -211,14 +202,14 @@ class Vertex:
         "distributions",
         "physical_distributions",
         "physical_interactions",
-        "kinematics",
+        "final_state",
         "weighting",
         "expand",
         "continue_if",
     )
 
     def __init__(self, particle, interactions, *, distributions=None,
-                 position=None, physical_distributions=None, physical_interactions=None, kinematics=None,
+                 position=None, physical_distributions=None, physical_interactions=None, final_state=None,
                  weighting=None, expand=(), continue_if=None, generated_decays=None):
         self.particle = particle
         self._resolved_particle = _particles.resolve(particle)
@@ -249,7 +240,7 @@ class Vertex:
                     "Vertex(particle={!r}): physical_interactions must be a Decay/"
                     "CrossSection or a non-empty list/tuple thereof; use None to "
                     "inherit interactions".format(particle))
-        self.kinematics = kinematics
+        self.final_state = final_state
         self.weighting = weighting
         self.expand = tuple(expand)
         self.continue_if = continue_if
@@ -314,7 +305,7 @@ class Vertex:
         `is_primary` is True, else a SecondaryInjectionProcess. Builds
         the InteractionCollection from `self.interactions`, assigns
         `self.distributions`, registers a phase space for every
-        signature this vertex's models can produce (when `kinematics`
+        signature this vertex's models can produce (when `final_state`
         is not None), and sets `weighting_mode`.
         """
         siren = _siren()
@@ -335,14 +326,14 @@ class Vertex:
 
         process.distributions = self.distributions
 
-        if self.kinematics is not None:
-            phase_spaces = _compile_phase_spaces(
-                self.kinematics, self.interactions,
+        if self.final_state is not None:
+            proposals = _compile_final_state_proposals(
+                self.final_state, self.interactions,
                 detector=detector, particle=self.particle,
                 primary_type=self._resolved_particle,
                 generated_decays=self.generated_decays)
-            for sig, mcps in phase_spaces.items():
-                process.SetFinalStateProposal(sig, mcps)
+            for sig, proposal in proposals.items():
+                process.SetFinalStateProposal(sig, proposal)
 
         process.weighting_mode = _resolve_weighting_mode(self.weighting)
         from ._validation import validate_creation_position

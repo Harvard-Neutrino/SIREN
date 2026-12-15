@@ -210,7 +210,7 @@ def test_distinct_model_state_is_rechecked():
 # ------------------------------------------------------------------ #
 
 def test_mixture_path_returns_report():
-    mix = 0.98 * siren.channels.isotropic() + 0.02 * siren.channels.physical()
+    mix = 0.98 * siren.proposals.isotropic() + 0.02 * siren.proposals.physical()
     report = siren.check_closure(mix)
     # The standalone mixture gauge cannot run the detector-dependent probe; it
     # returns a report noting the build-time probe rather than crashing.
