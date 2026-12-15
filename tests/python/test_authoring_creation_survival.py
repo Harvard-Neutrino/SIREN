@@ -64,7 +64,6 @@ def test_lost_external_origin_is_rejected_on_every_compiler_path(tmp_path, surfa
                 primary_type=process.primary_type,
                 primary_interactions=list(process.interactions.GetDecays()),
                 primary_injection_distributions=list(process.distributions),
-                primary_weighting_mode=siren.PropagatedFromCreation(),
             ).engine
         else:
             inj.Weighter(raw).engine

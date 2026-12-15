@@ -216,30 +216,6 @@ def test_reset_allows_reuse():
 
 
 # ------------------------------------------------------------------ #
-#  typo'd secondary dict key raises                                   #
-# ------------------------------------------------------------------ #
-
-def test_typo_secondary_key_raises():
-    """A secondary key present in one dict but not the interactions dict raises."""
-    _skip_unless_ccm_data()
-    dm = _load_ccm_detector()
-    xs = interactions.DummyCrossSection()
-    inj = injection.Injector(
-        detector=dm,
-        number_of_events=2,
-        seed=1,
-        primary_type=_NuMu,
-        primary_interactions=[xs],
-        primary_injection_distributions=_distributions(25.0),
-        secondary_interactions={_NuMu: [interactions.DummyCrossSection()]},
-        secondary_injection_distributions={_NuMu: [distributions.SecondaryPhysicalVertexDistribution()]},
-        secondary_weighting_modes={dc.Particle.ParticleType.NuE: injection.VertexWeightingMode.Fixed()},
-    )
-    with pytest.raises((siren.errors.ConfigurationError, ValueError)):
-        inj.generate(events=2, on_shortfall="ignore")
-
-
-# ------------------------------------------------------------------ #
 #  positional Box raises                                              #
 # ------------------------------------------------------------------ #
 
@@ -271,13 +247,11 @@ def test_save_on_fixed_mode_succeeds(tmp_path):
     _skip_unless_ccm_data()
     dm = _load_ccm_detector()
     inj = injection.Injector(
-        detector=dm,
-        number_of_events=2,
-        seed=1,
-        primary_type=_NuMu,
-        primary_interactions=[interactions.DummyCrossSection()],
-        primary_injection_distributions=_distributions(25.0),
-        primary_weighting_mode=injection.VertexWeightingMode.Fixed(),
+        detector=dm, attempts=2, seed=1,
+        primary=siren.Vertex(
+            _NuMu, interactions.DummyCrossSection(),
+            distributions=_distributions(25.0),
+            weighting=injection.VertexWeightingMode.Fixed()),
     )
     path = str(tmp_path / "inj")
     inj.save(path)   # no NotSerializableError: the mode rides with the process
@@ -628,13 +602,11 @@ def test_pickle_roundtrips_phase_space_map():
     xs = interactions.DummyCrossSection()
     sig = xs.GetPossibleSignatures()[0]
     mc = injection.MixtureProposal([injection.Isotropic2BodyProposal()])
-    inj.primary_phase_spaces = {sig: mc}
+    inj.engine.GetPrimaryProcess().SetFinalStateProposal(sig, mc)
 
     restored = pickle.loads(pickle.dumps(inj))
-    restored_mc = restored.primary_phase_spaces[sig]
-    engine_mc = restored.engine.GetPrimaryProcess().GetFinalStateProposals()[sig]
+    restored_mc = restored.engine.GetPrimaryProcess().GetFinalStateProposals()[sig]
     assert list(restored_mc.weights) == [1.0]
-    assert restored_mc is engine_mc
 
 
 def test_pickle_allows_stopping_condition():

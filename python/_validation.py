@@ -407,34 +407,6 @@ def check_expand_vs_legacy_stopping(has_legacy_stopping, has_expand_or_continue_
         )
 
 
-def validate_secondary_keys(*dicts_with_labels):
-    """Check that no secondary-keyed dict carries an unknown key.
-
-    Each argument is a (label, mapping) pair. The first pair is the reference
-    key set (the secondary interactions); every other mapping's keys must be a
-    subset of it. An EXTRA key -- a phase-space or weighting-mode entry for a
-    particle with no registered interaction -- raises ConfigurationError, since
-    it is almost always a typo. A MISSING key is allowed: not every secondary
-    needs a custom phase space or weighting mode.
-    """
-    pairs = [(label, mapping) for label, mapping in dicts_with_labels
-             if mapping is not None]
-    if not pairs:
-        return
-    ref_label, ref_map = pairs[0]
-    ref_keys = set(ref_map.keys())
-    for label, mapping in pairs[1:]:
-        keys = set(mapping.keys())
-        extra = keys - ref_keys
-        if extra:
-            raise ConfigurationError(
-                "{} has secondary keys {} not present in {} (keys {}). "
-                "Fix: the key is likely a typo or a stray entry; it must "
-                "match a registered secondary type.".format(
-                    label, sorted(str(k) for k in extra),
-                    ref_label, sorted(str(k) for k in ref_keys)))
-
-
 def model_secondary_masses(model, secondary_types):
     """Resolve an author-supplied mass list with a named contract error."""
     types = list(secondary_types)

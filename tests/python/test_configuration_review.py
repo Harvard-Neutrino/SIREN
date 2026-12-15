@@ -88,16 +88,12 @@ def test_built_injector_refuses_distribution_replacement(secondary):
                 generator.primary_injection_distributions)
 
 
-@pytest.mark.parametrize("keyword", [
-    "primary_weighting_mode", "primary_phase_spaces", "primary_generated_decays",
-])
-def test_vertex_injector_rejects_legacy_process_keywords(keyword):
+def test_vertex_injector_rejects_process_keywords():
     reference = _injector(chain=False)
-    values = {"primary_weighting_mode": siren.PropagatedFromCreation(),
-              "primary_phase_spaces": {}, "primary_generated_decays": []}
-    with pytest.raises((TypeError, siren.errors.ConfigurationError), match="legacy|mix"):
+    with pytest.raises(TypeError, match="both Vertex objects and process keywords"):
         inj.Injector(events=2, detector=reference.detector_model,
-                     primary=reference.primary, **{keyword: values[keyword]})
+                     primary=reference.primary,
+                     primary_interactions=reference.primary.interactions)
 
 
 @pytest.mark.parametrize("surface", ["spec", "legacy", "unknown"])
