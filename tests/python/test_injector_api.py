@@ -590,3 +590,32 @@ def test_constructor_count_is_the_default_of_generate():
         by_number.generate()
     with pytest.raises(TypeError, match="only one of attempts, events or number_of_events"):
         build(attempts=4, events=4)
+
+
+def test_vertex_form_needs_no_count_in_the_constructor():
+    def build(**count):
+        vertex = siren.Vertex(_NuMu, interactions.DummyCrossSection(),
+                              distributions=_distributions(0.0))
+        return injection.Injector(
+            detector=detector.DetectorModel(), primary=vertex, seed=11, **count)
+
+    inj = build()
+    assert inj.generate(attempts=7) == []
+    assert (inj.attempts, inj.events, inj.failures) == (7, 0, 7)
+    with pytest.raises(TypeError, match="attempts=N.*events=N"):
+        inj.generate()
+
+    # A count that is given must still be positive, and the message names it.
+    with pytest.raises(ValueError, match="attempts must be positive"):
+        build(attempts=0).generate()
+    with pytest.raises(ValueError, match="events must be positive"):
+        build(events=-1).generate()
+
+
+def test_keyword_form_requires_its_count():
+    inj = injection.Injector(
+        detector=detector.DetectorModel(), seed=11, primary_type=_NuMu,
+        primary_interactions=[interactions.DummyCrossSection()],
+        primary_injection_distributions=_distributions(0.0))
+    with pytest.raises(ValueError, match="number_of_events must be positive"):
+        inj.generate(attempts=3)
