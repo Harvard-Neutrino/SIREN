@@ -4,7 +4,7 @@ C++ code that samples or evaluates a final state, such as a
 [final-state proposal](final_state_proposals.md#writing-a-new-proposal), can
 work with four-momenta through the class `siren::math::FourMomentum`, declared
 in `SIREN/math/FourMomentum.h`. The components are (E, p_x, p_y, p_z) in GeV,
-with the metric (+, −, −, −). This page describes the C++ class; the last
+with the metric (+, -, -, -). This page describes the C++ class; the last
 section gives its Python form.
 
 ## Two kinds of four-momentum
@@ -22,7 +22,7 @@ be done with it.
   and cannot be boosted.
 
 The mass of the first kind is the one supplied. The mass of the second kind is
-computed from E² − p², which loses precision for a fast, light particle. This
+computed from E^2 - p^2, which loses precision for a fast, light particle. This
 is the reason a boost requires the first kind.
 
 ## Reading and writing a record
