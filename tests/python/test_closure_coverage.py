@@ -38,7 +38,7 @@ class AngularDecay(siren.DecayModel):
     correlation = 0.0
     scale = 1.0
 
-    def total_width(self):
+    def partial_width(self):
         return 1.0
 
     def differential_width(self, record):

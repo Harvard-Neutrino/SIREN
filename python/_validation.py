@@ -574,7 +574,7 @@ def audit_overrides(interactions):
     requires authoring models to supply a sampler matching their density.
 
     For an authoring-base-derived model, also requires its declared physics
-    hook -- total_width/differential_width, or total_xs/differential_xs -- to
+    hook -- partial_width/differential_width, or total_cross_section/differential_cross_section -- to
     be overridden rather than left at the authoring base's own
     NotImplementedError-raising default.
     """
@@ -627,8 +627,8 @@ def _audit_default_sampler(model):
 def _audit_required_physics_hooks(model):
     """Fail loudly when an authoring-base subclass never supplies a physics hook.
 
-    ``total_width``/``differential_width`` (DecayModel) and ``total_xs``/
-    ``differential_xs`` (CrossSectionModel) default to a NotImplementedError-
+    ``partial_width``/``differential_width`` (DecayModel) and ``total_cross_section``/
+    ``differential_cross_section`` (CrossSectionModel) default to a NotImplementedError-
     raising stub on the authoring base itself. The required-virtual walk
     above never catches their omission: TotalDecayWidth/TotalCrossSection and
     the rest of the pybind virtual set are always implemented on the
@@ -643,9 +643,9 @@ def _audit_required_physics_hooks(model):
     if base_class is None:
         return
     if base_class.__name__ == "DecayModel":
-        hook_names = ("total_width", "differential_width")
+        hook_names = ("partial_width", "differential_width")
     else:
-        hook_names = ("total_xs", "differential_xs")
+        hook_names = ("total_cross_section", "differential_cross_section")
     for hook_name in hook_names:
         if not _resolves_before_root(model, hook_name, base_class):
             raise ConfigurationError(
