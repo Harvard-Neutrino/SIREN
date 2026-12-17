@@ -19,7 +19,8 @@ weight = P_phys / (N × P_gen)
   with the physical processes given to the weighter.
 - `P_gen` is the probability density with which the injector generates the
   event. It is evaluated with the injection processes of the injector.
-- `N` is the number of attempts the injector has made.
+- `N` is the total number of attempts of the run that made the event. The
+  [plan of the run](#the-plan-of-a-run) fixes it.
 
 Both densities are products over the vertices of the tree. Each vertex
 contributes these factors:
@@ -123,21 +124,42 @@ replaced by another draw.
 
 Weights are normalized by the number of attempts, including the failed ones.
 The failed attempts are part of the distribution that was sampled, so leaving
-them out would overestimate every weight.
+them out would overestimate every weight. An empty tree cannot be weighted,
+and `SaveEvents` skips empty trees.
 
-In practice:
+## The plan of a run
 
-- Generate the whole sample before weighting it. The weight of an event
-  changes while the number of attempts grows.
-- An empty tree cannot be weighted, and `SaveEvents` skips empty trees.
-- A loop that needs a fixed number of attempts counts attempts with
-  `InjectionAttempts()`, not events.
+The first argument of the injector is the plan of its run. The plan fixes the
+number `N` that divides every weight of the run.
 
-The injector keeps a record of its failures:
+| Plan | The run makes | `N` |
+|---|---|---|
+| `RunPlan.Attempts(n)`, or a bare number `n` | exactly `n` attempts | `n`, known from the start |
+| `RunPlan.Events(n, max_attempts)` | attempts until `n` events exist, at most `max_attempts` | the attempts made, known when the run is complete |
+
+`TotalAttempts()` returns `N`. With a plan of attempts an event can be weighted
+while the run continues, and its weight does not change. With a plan of events
+`TotalAttempts()` raises an error until the run is complete, and so does the
+weighter. `Finished()` states whether the run is complete, and
+`GenerateEvent()` raises an error after that.
+
+`Reset(plan)` starts a new run of the same injector with a new plan. The
+progress returns to zero and the random stream continues. A reset warns when
+the run that ends made attempts and was neither saved nor used by a weighter,
+because the number of attempts of its events is then lost.
+
+Each tree records the run number of its injector in its header: `run_id` is a
+random 64-bit number drawn once for each injector from the entropy source of
+the operating system, and `run_index` counts the resets. A weighter refuses a
+tree whose `run_id` is that of one of its injectors and whose `run_index` is
+another, because that injector no longer holds the number of attempts of the
+earlier run.
+
+The injector keeps a record of its progress and its failures:
 
 ```python
-injector.InjectionAttempts()   # attempts made so far
-injector.FailedEvents()        # failed attempts among them
+injector.Plan()                # the plan of the present run
+injector.Progress()            # attempts, events and failures made so far
 for (depth, pdg, reason), (count, first_message) in \
         injector.GetFailureLedger().entries().items():
     print(depth, pdg, reason, count, first_message)

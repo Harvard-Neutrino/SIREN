@@ -267,11 +267,49 @@ PYBIND11_MODULE(injection,m) {
         return out;
     });
 
+  class_<RunPlan>(m, "RunPlan",
+      "The plan of a run: attempts=N, or events=N with max_attempts. A bare number is a plan of attempts.")
+    .def(init<unsigned int>(), arg("attempts"))
+    .def_static("Attempts", &RunPlan::Attempts, arg("attempts"))
+    .def_static("Events", &RunPlan::Events, arg("events"), arg("max_attempts"))
+    .def_readonly("attempts", &RunPlan::attempts)
+    .def_readonly("events", &RunPlan::events)
+    .def_readonly("max_attempts", &RunPlan::max_attempts)
+    .def("CountsEvents", &RunPlan::CountsEvents)
+    .def("AttemptLimit", &RunPlan::AttemptLimit)
+    .def("__eq__", &RunPlan::operator==, pybind11::is_operator())
+    .def("__repr__", [](RunPlan const & plan) {
+        if(plan.CountsEvents())
+            return "RunPlan(events=" + std::to_string(plan.events)
+                + ", max_attempts=" + std::to_string(plan.max_attempts) + ")";
+        return "RunPlan(attempts=" + std::to_string(plan.attempts) + ")";
+    })
+    .def(pybind11::pickle(
+        [](RunPlan const & plan) { return pybind11::make_tuple(plan.attempts, plan.events, plan.max_attempts); },
+        [](pybind11::tuple t) {
+            RunPlan plan;
+            plan.attempts = t[0].cast<unsigned int>();
+            plan.events = t[1].cast<unsigned int>();
+            plan.max_attempts = t[2].cast<unsigned int>();
+            return plan;
+        }));
+  implicitly_convertible<unsigned int, RunPlan>();
+
+  class_<RunProgress>(m, "RunProgress", "What the present run has made: attempts = events + failures.")
+    .def_readonly("attempts", &RunProgress::attempts)
+    .def_readonly("events", &RunProgress::events)
+    .def_readonly("failures", &RunProgress::failures)
+    .def("__repr__", [](RunProgress const & progress) {
+        return "RunProgress(attempts=" + std::to_string(progress.attempts)
+            + ", events=" + std::to_string(progress.events)
+            + ", failures=" + std::to_string(progress.failures) + ")";
+    });
+
   class_<Injector, std::shared_ptr<Injector>>(m, "Injector")
-    .def(init<unsigned int, std::shared_ptr<siren::detector::DetectorModel>, std::shared_ptr<siren::utilities::SIREN_random>>())
-    .def(init<unsigned int, std::string, std::shared_ptr<siren::utilities::SIREN_random>>())
-    .def(init<unsigned int, std::shared_ptr<siren::detector::DetectorModel>, std::shared_ptr<PrimaryInjectionProcess>, std::shared_ptr<siren::utilities::SIREN_random>>(), keep_alive<1, 4>())
-    .def(init<unsigned int, std::shared_ptr<siren::detector::DetectorModel>, std::shared_ptr<PrimaryInjectionProcess>, std::vector<std::shared_ptr<SecondaryInjectionProcess>>, std::shared_ptr<siren::utilities::SIREN_random>>(), keep_alive<1, 4>(), keep_alive<1, 5>())
+    .def(init<RunPlan, std::shared_ptr<siren::detector::DetectorModel>, std::shared_ptr<siren::utilities::SIREN_random>>())
+    .def(init<RunPlan, std::string, std::shared_ptr<siren::utilities::SIREN_random>>())
+    .def(init<RunPlan, std::shared_ptr<siren::detector::DetectorModel>, std::shared_ptr<PrimaryInjectionProcess>, std::shared_ptr<siren::utilities::SIREN_random>>(), keep_alive<1, 4>())
+    .def(init<RunPlan, std::shared_ptr<siren::detector::DetectorModel>, std::shared_ptr<PrimaryInjectionProcess>, std::vector<std::shared_ptr<SecondaryInjectionProcess>>, std::shared_ptr<siren::utilities::SIREN_random>>(), keep_alive<1, 4>(), keep_alive<1, 5>())
     .def("SetStoppingCondition",&Injector::SetStoppingCondition)
     .def("GetStoppingCondition",&Injector::GetStoppingCondition)
     .def("SetPrimaryProcess",&Injector::SetPrimaryProcess, keep_alive<1, 2>())
@@ -298,6 +336,26 @@ PYBIND11_MODULE(injection,m) {
     .def("GetFailureLedger",&Injector::GetFailureLedger, pybind11::return_value_policy::reference_internal)
     .def("ResetInjectedEvents",overload_cast<unsigned int>(&Injector::ResetInjectedEvents))
     .def("ResetInjectedEvents",overload_cast<>(&Injector::ResetInjectedEvents))
+    .def("Plan", &Injector::Plan)
+    .def("Progress", &Injector::Progress)
+    .def("Finished", &Injector::Finished)
+    .def("TotalAttempts", &Injector::TotalAttempts)
+    .def("RunID", &Injector::RunID)
+    .def("RunIndex", &Injector::RunIndex)
+    .def("RunRecorded", &Injector::RunRecorded)
+    // The warning of Reset becomes a Python RuntimeWarning, which a script can filter.
+    .def("Reset", [](Injector & injector, RunPlan const & plan) {
+        if(not injector.RunRecorded()) {
+            std::string const message = "the run that ends made "
+                + std::to_string(injector.Progress().attempts)
+                + " attempts and was neither saved nor weighted, so the number of"
+                  " attempts that divides the weights of its events is lost";
+            if(PyErr_WarnEx(PyExc_RuntimeWarning, message.c_str(), 1) == -1)
+                throw pybind11::error_already_set();
+        }
+        injector.Reset(plan, false);
+    }, arg("plan"))
+    .def("__bool__", &Injector::operator bool)
     .def("PrimaryInjectionBounds",&Injector::PrimaryInjectionBounds)
     .def("SecondaryInjectionBounds",&Injector::SecondaryInjectionBounds)
     .def("SaveInjector",&Injector::SaveInjector)

@@ -260,6 +260,8 @@ PYBIND11_MODULE(dataclasses, m) {
     py::class_<InteractionTreeHeader, std::shared_ptr<InteractionTreeHeader>>(m, "InteractionTreeHeader")
         .def(py::init<>())
         .def_readwrite("event_number", &InteractionTreeHeader::event_number)
+        .def_readwrite("run_id", &InteractionTreeHeader::run_id)
+        .def_readwrite("run_index", &InteractionTreeHeader::run_index)
         .def_readwrite("weights", &InteractionTreeHeader::weights)
         .def_readwrite("provenance", &InteractionTreeHeader::provenance)
         .def("__str__", [](InteractionTreeHeader const & h){ return to_str(h); })
