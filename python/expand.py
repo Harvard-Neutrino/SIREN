@@ -138,7 +138,7 @@ def compile_expansion(vertices):
     from .errors import ConfigurationError
     for vertex in vertices:
         if any(not isinstance(rule, (_ChildRule, _DepthBelowRule)) for rule in vertex.expand):
-            raise ConfigurationError("expand entries must be child() or depth_below() rules")
+            raise TypeError("expand entries must be child() or depth_below() rules")
     by_particle, primary = _index_vertices_by_particle(vertices)
 
     from . import injection

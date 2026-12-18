@@ -31,8 +31,8 @@ def rest_angles(momentum, primary):
 
 
 class AngularDecay(siren.DecayModel):
-    parent = "N4"
-    daughters = ("NuLight", "Gamma")
+    primary = "N4"
+    secondaries = ("NuLight", "Gamma")
     measure = siren.Measure.SolidAngleRest()
     skew = 0.0
     correlation = 0.0
@@ -184,11 +184,11 @@ def test_unresolved_angular_coordinate_is_incomplete():
 @pytest.mark.parametrize('scatter', [False, True])
 def test_three_body_coverage_is_incomplete(scatter):
     class ThreeBody(AngularDecay):
-        daughters = ("NuLight", "Gamma", "NuMu")
+        secondaries = ("NuLight", "Gamma", "NuMu")
         measure = siren.Measure.Recursive2Body(2, 0, 1)
 
         def TopologyForSignature(self, signature):
-            return siren.Topology.Scatter2to3 if scatter else siren.Topology.Decay3Body
+            return siren.dataclasses.PhaseSpaceTopology.Scatter2to3 if scatter else siren.dataclasses.PhaseSpaceTopology.Decay3Body
 
         def sample(self, record, random):
             # Three massless particles, equally spaced in the rest-frame plane.
@@ -217,8 +217,8 @@ def test_mixture_configuration_success_is_not_density_certification():
         [siren.injection.Isotropic2BodyProposal()])
     mixture_report = siren.closure.check_closure(mixture)
     assert mixture_report.status == 'incomplete'
-    mixture = siren.closure.check_closure(siren.proposals.isotropic() + siren.proposals.isotropic())
-    assert mixture.checks['configuration'] == 'passed'
+    mixture = siren.closure.check_closure(
+        0.5 * siren.proposals.isotropic() + 0.5 * siren.proposals.isotropic())
     assert mixture.status == 'incomplete' and not mixture.ok
 
 
@@ -233,7 +233,7 @@ def test_cm_frame_and_explicit_lab_frame():
 
     class Scatter(AngularDecay):
         def TopologyForSignature(self, signature):
-            return siren.Topology.Scatter2to2
+            return siren.dataclasses.PhaseSpaceTopology.Scatter2to2
 
     model = Scatter()
     signature = model.GetPossibleSignatures()[0]

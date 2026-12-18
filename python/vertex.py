@@ -8,8 +8,8 @@ given to the Weighter.
 
     primary = siren.Vertex(
         "N4", decay,
-        distributions=[siren.dist.External("source.csv"),
-                       siren.dist.BoundedPrimaryVertex(volume, 100)],
+        distributions=[siren.distributions.PrimaryExternal("source.csv"),
+                       siren.distributions.PrimaryBoundedVertex(volume, 100)],
         expand=[])
 
 ``Vertex.compile`` builds the C++ injection process of a Vertex.
@@ -77,8 +77,8 @@ class Vertex:
         `interactions`: the lifetime and the weight use all of them. None
         generates every decay.
     weighting : VertexWeightingMode, optional
-        siren.PropagatedFromCreation() (the default), siren.Propagated() or
-        siren.Fixed(). It states how the source of the particles relates to
+        siren.injection.VertexWeightingMode.PropagatedFromCreation() (the default), siren.injection.VertexWeightingMode.Propagated() or
+        siren.injection.VertexWeightingMode.Fixed(). It states how the source of the particles relates to
         the generated region, and so which position factors the weight
         contains. The default also includes the survival from the creation
         point to the entry of the injection bounds (see
@@ -109,7 +109,7 @@ class Vertex:
         self._resolved_particle = _particles.resolve(particle)
         self.interactions = _as_list(interactions)
         if not self.interactions:
-            raise ConfigurationError(
+            raise TypeError(
                 "Vertex(particle={!r}): interactions must be a Decay/"
                 "CrossSection or a non-empty list thereof".format(particle))
         self.generated_decays = generated_decays
@@ -141,10 +141,10 @@ class Vertex:
             elif isinstance(entry, _dataclasses.InteractionSignature):
                 selected.append(entry)
             else:
-                raise ConfigurationError(
+                raise TypeError(
                     "generated_decays expects Decay models or InteractionSignatures")
         if not selected:
-            raise ConfigurationError(
+            raise ValueError(
                 "generated_decays must be non-empty; use None for all decays")
         available = _decay_signatures(self._resolved_particle, self.interactions)
         for i, signature in enumerate(selected):
@@ -153,7 +153,7 @@ class Vertex:
                     "generated_decays contains a signature absent from this "
                     "parent's decay models")
             if signature in selected[:i]:
-                raise ConfigurationError("generated_decays contains a duplicate signature")
+                raise ValueError("generated_decays contains a duplicate signature")
         self._generated_decays = selected
 
     def _generated_signatures(self):
@@ -272,7 +272,7 @@ class Vertex:
                                 .format(self.particle, type(key).__name__))
                     for signature in signatures:
                         if signature in proposal_of:
-                            raise ConfigurationError(
+                            raise ValueError(
                                 "Vertex(particle={!r}): final_state names signature {} "
                                 "twice".format(self.particle, signature))
                         proposal_of[signature] = proposal
@@ -287,7 +287,7 @@ class Vertex:
                         "Vertex(final_state=...): expected a proposals.Proposal, a "
                         "proposals.Mixture or a dictionary of them, got {!r}"
                         .format(type(proposal).__name__))
-                process.SetFinalStateProposal(signature, proposal.compile(
+                process.SetFinalStateProposal(signature, proposal._compile(
                     signature, detector=detector, models=[model_of[signature]]))
 
         process.weighting_mode = (

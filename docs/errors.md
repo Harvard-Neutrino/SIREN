@@ -4,12 +4,25 @@ Error messages end with a tag such as `[siren-docs: errors#configuration]`
 that names a section below. Examples are in
 [Final-state proposals](final_state_proposals.md).
 
+## Which exception a wrong argument raises
+
+The Python classes of SIREN follow one rule.
+
+- `TypeError`: an argument has the wrong type, or the call does not allow
+  the combination of arguments that was given. For example,
+  `Injector(attempts=10, events=10)`.
+- `ValueError`: one argument has a value outside its range. For example,
+  `Injector(attempts=0)`, or a mixture whose coefficients do not sum to 1.
+- `ConfigurationError`: each object is valid, but the objects do not fit
+  together. For example, a model for another particle in a Vertex, or a
+  secondary Vertex that no rule reaches.
+
 <a id="configuration"></a>
 ## Configuration errors
 
 `ConfigurationError` or `AddProcessFailure` means a process cannot be used as
 configured: for example, it has no vertex distribution, its primary and
-secondary processes do not match, its mixture weights are invalid, it asks
+secondary processes do not match, it asks
 for a material interaction at zero momentum, its decay widths are not
 consistent, or its list of generated or skipped signatures cannot be used
 with its models. Correct the configuration before generating more events.

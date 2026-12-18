@@ -105,10 +105,28 @@ def darknews_version():
 utilities.darknews_version = darknews_version
 
 
-from . import errors, particles, dist, proposals, expand
-from .vertex import Vertex
-from .models import DecayModel, CrossSectionModel, Measure, Topology
+# Short names in siren.distributions: the long name without
+# "PositionDistribution" or "Distribution", for example ColumnDepth for
+# ColumnDepthPositionDistribution. VertexPositionDistribution keeps its long
+# name only, so that "Vertex" means siren.Vertex.
+for _long_name in dir(distributions):
+    _class = getattr(distributions, _long_name)
+    if not isinstance(_class, type) or _long_name == "VertexPositionDistribution":
+        continue
+    for _suffix in ("PositionDistribution", "Distribution"):
+        if _long_name.endswith(_suffix) and _long_name != _suffix:
+            setattr(distributions, _long_name[:-len(_suffix)], _class)
+            break
+del _long_name, _class, _suffix
 
-Propagated = injection.VertexWeightingMode.Propagated
-PropagatedFromCreation = injection.VertexWeightingMode.PropagatedFromCreation
-Fixed = injection.VertexWeightingMode.Fixed
+# The names that a script needs at the top level. The families of classes
+# stay in their modules: siren.distributions, siren.interactions,
+# siren.injection.VertexWeightingMode, siren.dataclasses.PhaseSpaceTopology.
+from . import errors, particles, proposals, expand
+from .vertex import Vertex
+from .models import DecayModel, CrossSectionModel, Measure
+Injector = injection.Injector
+Weighter = injection.Weighter
+load_flux = _util.load_flux
+load_detector = _util.load_detector
+load_processes = _util.load_processes

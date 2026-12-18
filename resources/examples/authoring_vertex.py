@@ -29,8 +29,8 @@ SEED = 31
 
 
 class AsymmetricDecay(siren.DecayModel):
-    parent = "N4"
-    daughters = ("Gamma", "NuLight")
+    primary = "N4"
+    secondaries = ("Gamma", "NuLight")
     measure = siren.Measure.SolidAngleRest()
 
     def partial_width(self):
@@ -91,8 +91,8 @@ def run(events=EVENTS):
             "N4",
             AsymmetricDecay(),
             distributions=[
-                siren.dist.External(str(source)),
-                siren.dist.BoundedPrimaryVertex(volume, 100),
+                siren.distributions.PrimaryExternal(str(source)),
+                siren.distributions.PrimaryBoundedVertex(volume, 100),
             ],
             expand=[],
         )

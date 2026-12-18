@@ -96,14 +96,19 @@ def test_pool_rejects_full_weighting_mode_mismatch(secondary):
     first, second = _chain_injector(), _chain_injector()
     process = (second.engine.GetSecondaryProcessMap()[siren.particles.NuMu]
                if secondary else second.engine.GetPrimaryProcess())
-    process.weighting_mode = siren.Fixed()
+    process.weighting_mode = siren.injection.VertexWeightingMode.Fixed()
     with pytest.raises(siren.errors.ConfigurationError, match="mode"):
         inj.Weighter([first, second]).engine
 
 
 def test_sum_of_three_proposals_keeps_the_written_coefficients():
     a, b, c = [siren.proposals.isotropic() for _ in range(3)]
-    mixture = (0.2 * a + 0.3 * b + 0.5 * c).validate()
+    signature = siren.dataclasses.InteractionSignature()
+    signature.primary_type = siren.dataclasses.ParticleType.N4
+    signature.target_type = siren.dataclasses.ParticleType.Decay
+    signature.secondary_types = [siren.dataclasses.ParticleType.NuLight,
+                                 siren.dataclasses.ParticleType.Gamma]
+    mixture = (0.2 * a + 0.3 * b + 0.5 * c)._validate(signature)
     assert list(mixture.weights) == pytest.approx([0.2, 0.3, 0.5])
 
 

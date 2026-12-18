@@ -1,4 +1,4 @@
-"""Proposals and mixtures: normalization of the weights, physical(), validate().
+"""Proposals and mixtures: the coefficients, physical(), and the check of the measures.
 
 The tests need no detector model and no data files.
 """
@@ -61,18 +61,18 @@ class TestNormalization:
 
 
     def test_empty_mixture_rejected(self):
-        with pytest.raises(siren.utilities.ConfigurationError):
+        with pytest.raises(ValueError):
             proposals.Mixture([])
 
     def test_negative_weight_rejected(self):
-        with pytest.raises(siren.utilities.ConfigurationError):
+        with pytest.raises(ValueError):
             proposals.Mixture([(-0.5, proposals.isotropic()),
                                (1.5, proposals.isotropic())])
 
     def test_nonfinite_weight_rejected(self):
-        with pytest.raises(siren.utilities.ConfigurationError):
+        with pytest.raises(ValueError):
             proposals.Mixture([(float("nan"), proposals.isotropic())])
-        with pytest.raises(siren.utilities.ConfigurationError):
+        with pytest.raises(ValueError):
             proposals.Mixture([(float("inf"), proposals.isotropic())])
 
 
@@ -106,14 +106,14 @@ class TestPhysical:
         sig = _scatter_signature()
         xs = siren.interactions.DummyCrossSection()
         mix = proposals.Mixture([(1.0, proposals.physical())])
-        mcps = mix.compile(sig, models=[xs])
+        mcps = mix._compile(sig, models=[xs])
         assert isinstance(mcps.proposals[0], siren.injection.PhysicalCrossSectionProposal)
 
     def test_physical_validates_via_mixture(self):
         sig = _scatter_signature()
         xs = siren.interactions.DummyCrossSection()
         mix = proposals.Mixture([(1.0, proposals.physical())])
-        mcps = mix.validate(sig, models=[xs])
+        mcps = mix._validate(sig, models=[xs])
         assert isinstance(mcps.proposals[0], siren.injection.PhysicalCrossSectionProposal)
 
 
@@ -137,3 +137,27 @@ class TestCompositionScale:
         """A scaled mixture used on its own is still normalized to sum 1."""
         mix = 0.3 * (0.5 * proposals.isotropic() + 0.5 * proposals.isotropic())
         assert math.isclose(sum(w for w, _ in mix._entries), 1.0)
+
+
+class TestCoefficientsSumToOne:
+
+    def test_coefficients_that_do_not_sum_to_one_are_refused(self):
+        sig = _scatter_signature()
+        xs = siren.interactions.DummyCrossSection()
+        for proposal in (0.3 * proposals.physical() + 0.3 * proposals.physical(),
+                         proposals.physical() + proposals.physical(),
+                         proposals.Mixture([(0.5, proposals.physical())])):
+            with pytest.raises(ValueError, match="must sum to 1"):
+                proposal._compile(sig, models=[xs])
+
+    def test_coefficients_that_sum_to_one_compile(self):
+        sig = _scatter_signature()
+        xs = siren.interactions.DummyCrossSection()
+        mixture = 0.3 * proposals.physical() + 0.7 * proposals.physical()
+        assert list(mixture._compile(sig, models=[xs]).weights) == pytest.approx([0.3, 0.7])
+
+    def test_repr_shows_the_coefficients(self):
+        assert repr(proposals.isotropic()) == "isotropic"
+        assert repr(0.5 * proposals.isotropic()) == "0.5 * isotropic"
+        assert repr(0.3 * proposals.isotropic() + 0.7 * proposals.physical()) == (
+            "0.3 * isotropic + 0.7 * physical")

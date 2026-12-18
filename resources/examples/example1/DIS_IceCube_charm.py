@@ -49,7 +49,7 @@ if not SPLINES_DIR:
         "before running this example."
     )
 EXPERIMENT        = "IceCube"
-PRIMARY_TYPE      = siren.dataclasses.ParticleType.NuE
+PRIMARY_TYPE      = siren.particles.resolve("NuE")  # electron neutrino
 NUMBER_OF_EVENTS  = 10_000
 SEED              = 1
 GEN_EMIN, GEN_EMAX = 1e2, 1e6  # generation energy range [GeV]

@@ -747,6 +747,11 @@ def load_resource(resource_type, resource_name, *args, **kwargs):
     loader = get_resource_loader(resource_type, resource_name)
     if loader is None:
         return None
+    # A loader takes particles as ParticleType; a name or a PDG code works too.
+    from . import particles as _particles
+    for key in ("primary_types", "target_types"):
+        if kwargs.get(key) is not None:
+            kwargs[key] = [_particles.resolve(p) for p in kwargs[key]]
     resource = loader(*args, **kwargs)
     return resource
 

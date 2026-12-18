@@ -13,8 +13,8 @@ import siren
 
 
 class AsymmetricDecay(siren.DecayModel):
-    parent = "N4"
-    daughters = ("Gamma", "NuLight")
+    primary = "N4"
+    secondaries = ("Gamma", "NuLight")
     measure = siren.Measure.SolidAngleRest()
 
     def partial_width(self):
@@ -32,7 +32,8 @@ class AsymmetricDecay(siren.DecayModel):
 `resources/examples/authoring_vertex.py` contains the complete class, with the
 calculation of the angle and the sampler.
 
-- `parent` and `daughters` are particle names or `ParticleType` values.
+- `primary` and `secondaries` are particle names, `ParticleType` values or PDG
+  codes.
 - `measure` states the variables in which `differential_width` is a density.
   [Phase-space measures](phase_space_measures.md) lists the choices.
 - `partial_width()` is the width of this final state in GeV. A particle with
@@ -58,7 +59,7 @@ sampler:
 ## A cross section
 
 `siren.CrossSectionModel` has the same structure. The class attributes are
-`primary`, `target`, `finals`, `measure` and `threshold` (GeV). The methods are
+`primary`, `target`, `secondaries`, `measure` and `threshold` (GeV). The methods are
 `total_cross_section(record)` and `differential_cross_section(record)`, in
 cm^2 and cm^2 per unit of the measure, and `sample(record, random)`.
 
@@ -71,9 +72,10 @@ overrides `SecondaryMasses(types)`.
 
 ## Comparing two models
 
-Two model objects are equal only if they are the same object. Override
-`equal(other)` if two objects with the same parameters should count as one
-model, for example when events from two injectors are weighted together.
+Two model objects are equal if they have the same class and the same instance
+attributes, compared with `==`. Equal models count as one model, for example
+when events from two injectors are weighted together. Override `equal(other)`
+if the parameters of a model are not its instance attributes.
 
 ## Checking a model
 

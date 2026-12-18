@@ -10,7 +10,7 @@ experiment = "IceCube"
 detector_model = siren.utilities.load_detector(experiment)
 
 # Particle to inject
-primary_type = siren.dataclasses.Particle.ParticleType.NuMu
+primary_type = siren.particles.resolve("NuMu")  # muon neutrino
 
 # Cross-section model to use
 cross_section_model = "CSMSDISSplines"
@@ -19,7 +19,7 @@ cross_section_model = "CSMSDISSplines"
 primary_processes, _ = siren.utilities.load_processes(
     cross_section_model,
     primary_types=[primary_type],
-    target_types=[siren.dataclasses.Particle.ParticleType.Nucleon],
+    target_types=["Nucleon"],  # isoscalar nucleon
     isoscalar=True,
     process_types=["CC"]
 )

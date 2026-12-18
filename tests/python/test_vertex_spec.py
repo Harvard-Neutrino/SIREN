@@ -226,7 +226,7 @@ class TestVertexCompileParity:
 
         twice = Vertex(n4, decay, final_state={
             decay: proposals.isotropic(), signatures[1]: proposals.isotropic()})
-        with pytest.raises(siren.errors.ConfigurationError, match="twice"):
+        with pytest.raises(ValueError, match="twice"):
             twice.compile(is_primary=False)
 
         other = _dummy_xs()

@@ -16,6 +16,7 @@ from typing import Tuple, List, Dict, Optional, Union, Callable
 from typing import TYPE_CHECKING
 
 from ._validation import is_python_subclass
+from .errors import ConfigurationError
 
 if TYPE_CHECKING:
     import siren
@@ -236,7 +237,7 @@ class Injector:
                             "Injector(..., attempts=N) or Injector(..., events=N)")
 
         if self.__detector_model is None:
-            raise ValueError("detector_model must be provided")
+            raise TypeError("detector_model must be provided")
 
         # 1. One Vertex per process. The keyword form states the same content
         # as lists and dictionaries, so it is turned into Vertex objects here.
@@ -245,14 +246,14 @@ class Injector:
         secondaries = list(self.__secondary_vertices)
         if primary is None:
             if self.__primary_type is None:
-                raise ValueError("primary_type must be provided")
+                raise TypeError("primary_type must be provided")
             if len(self.__primary_interactions) == 0:
-                raise ValueError("primary_interactions must be provided")
+                raise TypeError("primary_interactions must be provided")
             if len(self.__primary_injection_distributions) == 0:
-                raise ValueError("primary_injection_distributions must be provided")
+                raise TypeError("primary_injection_distributions must be provided")
             if sorted(self.__secondary_interactions.keys()) != sorted(
                     self.__secondary_injection_distributions.keys()):
-                raise ValueError(
+                raise ConfigurationError(
                     "secondary_interactions and secondary_injection_distributions "
                     "must have the same keys")
             primary = Vertex(self.__primary_type, self.__primary_interactions,
@@ -296,7 +297,6 @@ class Injector:
 
     def _read_vertices(self, primary, secondaries, _validation, _expand):
         """Take the expansion rules and the read-only properties from the Vertices."""
-        from .errors import ConfigurationError
         all_vertices = [primary] + secondaries
         self.__primary_type = primary._resolved_particle
         self.__primary_interactions = list(primary.interactions)
@@ -722,7 +722,6 @@ class Injector:
     @primary_injection_distributions.setter
     def primary_injection_distributions(self, primary_injection_distributions):
         if self.__injector is not None:
-            from .errors import ConfigurationError
             raise ConfigurationError(
                 "Cannot replace distributions on a built Injector; construct a new Injector")
         self.__primary_injection_distributions = primary_injection_distributions
@@ -761,7 +760,6 @@ class Injector:
     @secondary_injection_distributions.setter
     def secondary_injection_distributions(self, secondary_injection_distributions):
         if self.__injector is not None:
-            from .errors import ConfigurationError
             raise ConfigurationError(
                 "Cannot replace distributions on a built Injector; construct a new Injector")
         self.__secondary_injection_distributions = secondary_injection_distributions

@@ -26,7 +26,7 @@ experiment = "ND280UPGRD"
 controller = SIREN_Controller(events_to_inject, experiment)
 
 # Particle to inject
-primary_type = siren.dataclasses.Particle.ParticleType.NuMu
+primary_type = siren.particles.resolve("NuMu")  # muon neutrino
 
 xs_path = siren.utilities.get_cross_section_model_path(f"DarkNewsTables-v{siren.utilities.darknews_version()}", must_exist=False)
 # Define DarkNews Model
@@ -72,7 +72,7 @@ controller.Initialize()
 
 def stop(tree, datum, i):
     secondary_type = datum.record.signature.secondary_types[i]
-    return secondary_type != siren.dataclasses.Particle.ParticleType.N4
+    return secondary_type != siren.particles.N4  # heavy neutral lepton
 
 controller.injector.SetStoppingCondition(stop)
 

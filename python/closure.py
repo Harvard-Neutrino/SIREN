@@ -20,6 +20,7 @@ from scipy.special import gammaincc
 
 from . import dataclasses as _dataclasses
 from . import injection as _injection
+from . import proposals as _proposals
 from . import utilities as _utilities
 from . import _validation
 from .errors import ClosureError
@@ -124,18 +125,10 @@ def check_closure(model_or_mixture, *, primary_energy=None, target=None,
     if record is not None and (primary_energy is not None or target is not None):
         raise ValueError('record cannot be combined with primary_energy or target')
     obj = model_or_mixture
-    if (isinstance(obj, _injection.MixtureProposal)
-            or hasattr(obj, 'ProbeMixtureDensities')
-            or (hasattr(obj, 'compile') and hasattr(obj, 'validate'))):
+    if (isinstance(obj, (_injection.MixtureProposal, _proposals.Mixture, _proposals.Proposal))
+            or hasattr(obj, 'ProbeMixtureDensities')):
         report = ClosureReport(checks={'configuration': 'incomplete',
                                       'normalization': 'incomplete', 'shape': 'incomplete'})
-        if hasattr(obj, 'validate'):
-            try:
-                obj.validate()
-                report.checks['configuration'] = 'passed'
-            except Exception as exc:
-                report.checks['configuration'] = 'failed'
-                report.notes.append('%s: %s' % (type(exc).__name__, exc))
         report.notes.append('The detector-dependent density probe was not run; '
                             'configuration validation does not establish closure.')
         return report

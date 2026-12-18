@@ -52,7 +52,7 @@ def test_unknown_mass_has_actionable_error(base):
 
 @pytest.mark.parametrize('mass', [-0.1, float('nan'), float('inf')])
 def test_invalid_mass_does_not_register(mass):
-    with pytest.raises(ConfigurationError, match='finite and non-negative'):
+    with pytest.raises(ValueError, match='finite and non-negative'):
         particles.define('InvalidMassTest', 9010094, mass)
     with pytest.raises(ValueError, match='Unknown particle'):
         particles.resolve('InvalidMassTest')
@@ -73,7 +73,7 @@ def test_builtin_aliases_cannot_register_conflicting_masses():
 
 @pytest.mark.parametrize('name', ['mass', 'define', '_internal', 'not a name'])
 def test_registration_cannot_replace_registry_functions(name):
-    with pytest.raises(ConfigurationError, match='unreserved public identifier'):
+    with pytest.raises(ValueError, match='unreserved public identifier'):
         particles.define(name, 9010095, 1.0)
     assert callable(particles.mass) and callable(particles.define)
 
@@ -87,8 +87,8 @@ def test_sampling_called_from_cpp_uses_registered_daughter_masses():
     chi = particles.define('SampleMassChi', 9010096, 0.125)
 
     class Decay(base):
-        parent = 'N4'
-        daughters = (chi, 'Electron')
+        primary = 'N4'
+        secondaries = (chi, 'Electron')
         measure = siren.Measure.SolidAngleRest()
 
         def partial_width(self):

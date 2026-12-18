@@ -74,33 +74,33 @@ IceCube. Energies are in GeV and lengths in meters.
 import siren
 
 # 1. The detector and the interaction model.
-detector = siren.utilities.load_detector("IceCube")
-numu = siren.dataclasses.ParticleType.NuMu
-processes, _ = siren.utilities.load_processes(
+detector = siren.load_detector("IceCube")
+processes, _ = siren.load_processes(
     "CSMSDISSplines",
-    primary_types=[numu],
-    target_types=[siren.dataclasses.ParticleType.Nucleon],
+    primary_types=["NuMu"],     # muon neutrino, ParticleType.NuMu
+    target_types=["Nucleon"],   # isoscalar nucleon, ParticleType.Nucleon
     isoscalar=True,
     process_types=["CC"],
 )
+numu = siren.particles.resolve("NuMu")   # the key of processes
 
 # 2. What a muon neutrino does, and how its interactions are generated.
 primary = siren.Vertex(
-    "NuMu",
+    "NuMu",                     # muon neutrino
     processes[numu],
     distributions=[
-        siren.dist.PrimaryMass(0),
-        siren.dist.PowerLaw(2, 1e3, 1e6),
-        siren.dist.IsotropicDirection(),
-        siren.dist.ColumnDepth(600, 600.0, siren.dist.LeptonDepthFunction()),
+        siren.distributions.PrimaryMass(0),
+        siren.distributions.PowerLaw(2, 1e3, 1e6),
+        siren.distributions.IsotropicDirection(),
+        siren.distributions.ColumnDepth(600, 600.0, siren.distributions.LeptonDepthFunction()),
     ],
 )
 
 # 3. Generate and weight.
-injector = siren.injection.Injector(
+injector = siren.Injector(
     detector=detector, primary=primary, attempts=1000, seed=1)
 trees = list(injector.generate())
-weights = siren.injection.Weighter(injector).weight_all(trees)
+weights = siren.Weighter(injector).weight_all(trees)
 ```
 
 In physical terms, the script states the following:
@@ -129,14 +129,19 @@ This is everything that a simulation requires:
 `trees` is a list with one `InteractionTree` per event. `weights` is a NumPy
 array with one weight per event.
 
-The particle type is a name such as `"NuMu"` or a `ParticleType`. The
+A particle is given by a name such as `"NuMu"`, a `ParticleType`, or a PDG
+code such as 14. The same holds for `siren.particles.resolve`,
+`siren.particles.mass` and the `primary_types` and `target_types` of the
+process loaders. The dictionaries that the loaders return use `ParticleType`
+as the key. The
 `distributions` are sampled in the order given. A distribution may need a
 quantity that an earlier one sets: `ColumnDepth` needs the mass, the energy and
 the direction, so it comes last. SIREN names the missing quantity if the order
 is wrong.
 
-`siren.dist` contains every class of `siren.distributions`, and short names
-for some of them. For example, `siren.dist.ColumnDepth` is
+Each class of `siren.distributions` has a short name: the long name without
+`PositionDistribution` or `Distribution`. For example,
+`siren.distributions.ColumnDepth` is
 `siren.distributions.ColumnDepthPositionDistribution`. Both names work in both
 forms.
 
@@ -151,18 +156,18 @@ of its energy and direction, divided by the generation density. Without
 rate.
 
 ```python
-generated = siren.dist.PowerLaw(1, 1e3, 1e6)   # more events at high energy
-physical = siren.dist.PowerLaw(2, 1e3, 1e6)    # the spectrum of the flux
-direction = siren.dist.IsotropicDirection()
+generated = siren.distributions.PowerLaw(1, 1e3, 1e6)   # more events at high energy
+physical = siren.distributions.PowerLaw(2, 1e3, 1e6)    # the spectrum of the flux
+direction = siren.distributions.IsotropicDirection()
 
 primary = siren.Vertex(
     "NuMu",
     processes[numu],
     distributions=[
-        siren.dist.PrimaryMass(0),
+        siren.distributions.PrimaryMass(0),
         generated,
         direction,
-        siren.dist.ColumnDepth(600, 600.0, siren.dist.LeptonDepthFunction()),
+        siren.distributions.ColumnDepth(600, 600.0, siren.distributions.LeptonDepthFunction()),
     ],
 )
 injector = siren.injection.Injector(
@@ -180,7 +185,7 @@ same object on both sides, so its density cancels. SIREN never changes a
 physical range to match an injection range.
 
 The spectra above are probability densities. To give the flux its
-normalization, add `siren.dist.NormalizationConstant(value)` to
+normalization, add `siren.distributions.NormalizationConstant(value)` to
 `physical_distributions`. Every weight is multiplied by this value, and the
 summed weight is then a number of events. [Event weights](weighting.md)
 defines each factor of the weight.
@@ -189,7 +194,7 @@ The flux is not a property of the generated events, so a Vertex does not hold
 it. The same events can be weighted to another flux with another `Weighter`:
 
 ```python
-steeper = siren.dist.PowerLaw(3, 1e3, 1e6)
+steeper = siren.distributions.PowerLaw(3, 1e3, 1e6)
 other_weights = siren.injection.Weighter(
     injector, physical_distributions=[steeper, direction]).weight_all(trees)
 ```
@@ -206,7 +211,7 @@ primary = siren.Vertex("NuMu", upscattering, distributions=[...])
 heavy = siren.Vertex(
     "N4",
     decays,
-    distributions=[siren.dist.BoundedVertex(fiducial_volume, 25)],
+    distributions=[siren.distributions.SecondaryBoundedVertex(fiducial_volume, 25)],
     expand=[],
 )
 injector = siren.injection.Injector(
@@ -219,7 +224,7 @@ distributions of the primary.
 A secondary Vertex needs a position distribution only, because its energy and
 direction come from the parent interaction. `expand=[]` states that the
 daughters of the N4 decay end. The position distributions for secondaries are
-`siren.dist.BoundedVertex` and `siren.dist.PhysicalVertex`. In the fragment,
+`siren.distributions.SecondaryBoundedVertex` and `siren.distributions.SecondaryPhysicalVertex`. In the fragment,
 the decay point of the N4 is drawn inside the fiducial volume, at most 25 m
 from where the N4 was produced.
 
@@ -283,7 +288,8 @@ channel named twice, is an error.
   the rest frame.
 - `proposals.physical()` is the sampler of the model.
 - A weighted sum is a mixture. Each final state is drawn from one term, chosen
-  with a probability proportional to its coefficient.
+  with a probability equal to its coefficient. The coefficients must sum to 1,
+  for example `0.3 * proposals.isotropic() + 0.7 * proposals.physical()`.
 
 [Final-state proposals](final_state_proposals.md) describes the C++ classes.
 It also describes `ProbeMixtureDensities`, which compares the terms of a
@@ -297,15 +303,15 @@ Each of these changes one default. None is required.
 |---|---|---|
 | `distributions` of the primary | `PrimaryMass` of the particle | give another mass. If no distribution gives the mass, SIREN adds `PrimaryMass` with the mass that it knows for the particle. It warns when that mass comes from `siren.particles.define`. |
 | `generated_decays` | every decay mode is generated | generate only some decay modes. Keep all decay models of the particle in `interactions`: the lifetime follows from the total width, and each event keeps the physical probability of its decay mode. See [decay accounting](decay_accounting.md). |
-| `weighting` | `siren.PropagatedFromCreation()` | state how the source relates to the generated region. See the table below. |
+| `weighting` | `siren.injection.VertexWeightingMode.PropagatedFromCreation()` | state how the source relates to the generated region. See the table below. |
 
 The weighting mode decides which position factors the weight contains:
 
 | Mode | The flux describes | The weight contains |
 |---|---|---|
-| `siren.PropagatedFromCreation()` | particles at the point where they are created | the survival up to the region where the vertex is generated, and the probability to interact or decay inside it |
-| `siren.Propagated()` | particles that arrive at that region, for example a flux at the detector | the probability to interact or decay inside it |
-| `siren.Fixed()` | the positions themselves, for example decay points read from a table | no position factor |
+| `siren.injection.VertexWeightingMode.PropagatedFromCreation()` | particles at the point where they are created | the survival up to the region where the vertex is generated, and the probability to interact or decay inside it |
+| `siren.injection.VertexWeightingMode.Propagated()` | particles that arrive at that region, for example a flux at the detector | the probability to interact or decay inside it |
+| `siren.injection.VertexWeightingMode.Fixed()` | the positions themselves, for example decay points read from a table | no position factor |
 
 The first two modes differ only if the creation point lies before the region.
 [The position of a vertex](weighting.md#the-position-of-a-vertex) gives the
@@ -436,10 +442,10 @@ injector = siren.injection.Injector(
     primary_type=numu,
     primary_interactions=processes[numu],
     primary_injection_distributions=[
-        siren.dist.PrimaryMass(0),
-        siren.dist.PowerLaw(2, 1e3, 1e6),
-        siren.dist.IsotropicDirection(),
-        siren.dist.ColumnDepth(600, 600.0, siren.dist.LeptonDepthFunction()),
+        siren.distributions.PrimaryMass(0),
+        siren.distributions.PowerLaw(2, 1e3, 1e6),
+        siren.distributions.IsotropicDirection(),
+        siren.distributions.ColumnDepth(600, 600.0, siren.distributions.LeptonDepthFunction()),
     ],
 )
 trees = list(injector.generate())
@@ -447,8 +453,8 @@ trees = list(injector.generate())
 weighter = siren.injection.Weighter(
     injector,
     primary_physical_distributions=[
-        siren.dist.PowerLaw(2, 1e3, 1e6),
-        siren.dist.IsotropicDirection(),
+        siren.distributions.PowerLaw(2, 1e3, 1e6),
+        siren.distributions.IsotropicDirection(),
     ],
 )
 weights = weighter.weight_all(trees)

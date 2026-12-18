@@ -290,7 +290,7 @@ def validate_expansion_wiring(vertices):
                         "Vertex {!r} names child {!r}, but no secondary Vertex is registered".format(
                             vertex.particle, rule.name))
             elif not isinstance(rule, _DepthBelowRule):
-                raise ConfigurationError("expand entries must be child() or depth_below() rules")
+                raise TypeError("expand entries must be child() or depth_below() rules")
         if len(vertices) == 1 and any(
                 isinstance(rule, _DepthBelowRule) and rule.n > 0 for rule in vertex.expand):
             raise ConfigurationError("Expansion requires a registered secondary Vertex")
