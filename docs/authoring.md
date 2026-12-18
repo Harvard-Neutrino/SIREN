@@ -33,7 +33,8 @@ class AsymmetricDecay(siren.DecayModel):
 calculation of the angle and the sampler.
 
 - `primary` and `secondaries` are particle names, `ParticleType` values or PDG
-  codes.
+  codes. Both are required. The names of earlier versions, `parent`,
+  `daughters` and `finals`, raise TypeError when the model is first used.
 - `measure` states the variables in which `differential_width` is a density.
   [Phase-space measures](phase_space_measures.md) lists the choices.
 - `partial_width()` is the width of this final state in GeV. A particle with

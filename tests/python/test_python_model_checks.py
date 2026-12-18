@@ -295,3 +295,38 @@ def test_isotropic_mass_hook_retains_float_conversion():
     model.sample_isotropic(record, siren.utilities.SIREN_random(0))
     record.finalize(source)
     assert list(source.secondary_masses) == [0.003, 0.004]
+
+
+class _Complete(siren.DecayModel):
+    primary = "N4"
+    secondaries = ("NuMu", "Gamma")
+    measure = siren.Measure.SolidAngleRest()
+
+    def partial_width(self):
+        return 1e-16
+
+    def differential_width(self, record):
+        return 1e-16 / (4 * math.pi)
+
+    def sample(self, record, random):
+        self.sample_isotropic(record, random)
+
+
+@pytest.mark.parametrize("old,new", [("parent", "primary"), ("daughters", "secondaries"),
+                                     ("finals", "secondaries")])
+def test_an_old_attribute_name_is_refused(old, new):
+    model = _Complete()
+    setattr(model, old, "N4")
+    with pytest.raises(TypeError, match="%s is now %s" % (old, new)):
+        _validation.audit_overrides([model])
+    # The other routes run the same check: the Weighter and the closure test.
+    with pytest.raises(TypeError, match="is now"):
+        siren.closure.check_closure(model, siren.dataclasses.InteractionRecord())
+
+
+@pytest.mark.parametrize("attribute", ["primary", "secondaries"])
+def test_an_empty_primary_or_secondaries_is_refused(attribute):
+    model = _Complete()
+    setattr(model, attribute, None if attribute == "primary" else ())
+    with pytest.raises(TypeError, match="must state primary and secondaries"):
+        _validation.audit_overrides([model])

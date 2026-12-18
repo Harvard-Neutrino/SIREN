@@ -432,7 +432,8 @@ def is_python_subclass(obj):
 
 
 def audit_overrides(interactions):
-    """Raise ConfigurationError for a Python model that lacks a required method.
+    """Raise ConfigurationError for a Python model that lacks a required method,
+    and TypeError for one with an old attribute name or no primary or secondaries.
 
     `interactions` is a list of models or an InteractionCollection. Calling a
     method that the C++ base class only declares ends the program inside C++
@@ -461,6 +462,8 @@ def audit_overrides(interactions):
         else:
             continue
         name = type(model).__name__
+        if isinstance(model, (_models.DecayModel, _models.CrossSectionModel)):
+            _models._check_declared(model)
 
         # A method counts if a class below the C++ base defines it. That can
         # be the Python class or a C++ class in between, such as DarkNewsDecay.

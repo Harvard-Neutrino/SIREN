@@ -10,7 +10,8 @@ from . import Injector as _Injector_module
 from . import particles as _particles
 from .errors import ConfigurationError
 from ._validation import (
-    is_python_subclass, validate_reweighting_compatibility, validate_creation_position)
+    audit_overrides, is_python_subclass, validate_reweighting_compatibility,
+    validate_creation_position)
 
 from typing import Tuple, List, Dict, Optional, Union, Callable
 from typing import TYPE_CHECKING
@@ -79,6 +80,7 @@ def replace_models(physical_interactions, primary_type, primary_models, secondar
             raise TypeError(
                 "physical_interactions[{!r}] must be a Decay, a CrossSection or a "
                 "list of them that is not empty".format(particle))
+        audit_overrides(models)
         if ptype != primary_type and ptype not in secondary_models:
             raise ConfigurationError(
                 "physical_interactions names {!r}, which is not a particle type of "

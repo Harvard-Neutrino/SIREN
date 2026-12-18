@@ -133,6 +133,7 @@ def check_closure(model, record, *, samples=2000, seed=0, tol_sigma=4.0):
                         % type(model).__name__)
     if not isinstance(record, _dataclasses.InteractionRecord):
         raise TypeError('record must be an InteractionRecord, got %s' % type(record).__name__)
+    _validation.audit_overrides([model])
     if int(samples) != samples or samples < 2:
         raise ValueError('samples must be an integer >= 2')
     if not math.isfinite(tol_sigma) or tol_sigma <= 0:
