@@ -125,6 +125,7 @@ del _long_name, _class, _suffix
 from . import errors, particles, proposals, expand, closure
 from .vertex import Vertex
 from .models import DecayModel, CrossSectionModel, Measure
+from .saving import save, load
 Injector = injection.Injector
 Weighter = injection.Weighter
 load_flux = _util.load_flux

@@ -411,22 +411,42 @@ physical side. Four additions are possible:
 
 ## Saving and loading
 
-| Call | Keeps |
-|---|---|
-| `injector.save(path)` | the processes, the proposals, the `expand` rules, the plan and the progress of the run, and the state of the random number generator |
-| `siren.injection.Injector.load(path)` | returns a new injector that continues where the saved one stopped |
-| `weighter.save(path)` | the physical side and the injectors, in `path.siren_weighter` |
-| `weighter = Weighter()` then `weighter.load(path)` | restores a saved weighter |
+```python
+siren.save("run.siren", {"injector": injector, "weighter": weighter})
+saved = siren.load("run.siren")
+```
 
-The file of an injector holds the generation side only. Save the weighter to
-keep the flux and the physical models. A loaded injector has no Vertex
-objects.
+`siren.save(path, obj, overwrite=False)` writes one object, or a list, tuple
+or dictionary of objects. The file is a pickle that starts with a short
+header. The header records the versions of SIREN, Python and NumPy. For each
+interaction model and each `event_factor` written in Python, it also records
+the module, the source file and its git commit, the source text with its
+SHA-256, and the parameter values. The source text is a record only. It is
+never executed.
 
-Some objects cannot be saved: a model or distribution written in Python, and
-`event_factor`. A `stopping_condition` function is kept by
-`pickle` if the function itself can be pickled, and is refused by `save`. In
-each case SIREN raises `NotSerializableError` and names what could not be
-stored.
+- An existing file is replaced only with `overwrite=True`.
+- The file is written under a temporary name and then renamed. A failed save
+  leaves no partial file.
+- An `event_factor` must be a function or a callable object of an importable
+  module. A lambda function is refused. A function defined in the run script
+  gives a warning, because only a script that defines the same name can read
+  the file.
+- `siren.load(path)` warns when the file was written by another version of
+  SIREN, or when the source of a model or a factor has changed since.
+
+Loading a pickle can run code that the file names. Load only files that you
+or a trusted colleague wrote.
+
+The injector keeps the processes, the proposals, the `expand` rules, the plan
+and the progress of the run, and the state of the random number generator. A
+loaded injector continues where the saved one stopped, and has no Vertex
+objects. A model or distribution written in Python cannot yet be saved inside
+an injector or a weighter; SIREN then raises `NotSerializableError` and names
+what could not be stored.
+
+The methods `injector.save(path)`, `Injector.load(path)`, `weighter.save(path)`
+and `weighter.load(path)` are deprecated. They still read and write their own
+files, which hold no `event_factor` and no `stopping_condition` function.
 
 ## The keyword form
 

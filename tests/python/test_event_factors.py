@@ -128,15 +128,29 @@ def test_batch_validates_subclass_results_and_identifies_event(cascade, value):
 
 
 @pytest.mark.parametrize("factor", [_kinematic_factor, lambda tree: 1.0, _Factor(1.0)])
-@pytest.mark.parametrize("method", ["save", "pickle"])
-def test_factor_serialization_is_explicitly_unsupported(tmp_path, factor, method):
+def test_a_weighter_file_cannot_hold_a_factor(tmp_path, factor):
     w = injection.Weighter(event_factor=factor)
     with pytest.raises(NotSerializableError, match="event_factor"):
-        if method == "save":
-            w.save(str(tmp_path / "weight"))
-        else:
-            pickle.dumps(w)
+        w.save(str(tmp_path / "weight"))
     assert list(tmp_path.iterdir()) == []
+
+
+def test_a_pickle_holds_a_factor_of_an_importable_module():
+    # Without secondaries the injector has no stopping condition, which a
+    # weighter file and its pickle cannot hold.
+    inj = _injector(chain=False)
+    trees = list(inj.generate(on_shortfall="raise"))
+    w = injection.Weighter(inj, event_factor=[_kinematic_factor, _Factor(2.0)])
+    restored = pickle.loads(pickle.dumps(w))
+    assert restored.event_factor[0] is _kinematic_factor
+    assert restored.event_factor[1].value == 2.0
+    np.testing.assert_allclose(restored.weight_all(trees), w.weight_all(trees), rtol=1e-12)
+
+
+def test_a_pickle_cannot_hold_a_lambda_factor():
+    w = injection.Weighter(event_factor=lambda tree: 1.0)
+    with pytest.raises(NotSerializableError, match="event_factor"):
+        pickle.dumps(w)
 
 
 @pytest.mark.parametrize("offender", ["expansion", "primary_interaction", "primary_distribution",
@@ -200,8 +214,6 @@ def test_shallow_copy_preserves_factor_weights_and_subclass_state(cascade, tmp_p
     np.testing.assert_array_equal(clone.weight_all(trees), np.zeros(len(trees)))
     np.testing.assert_allclose(w.weight_all(trees), expected, rtol=1e-12, atol=0)
     with pytest.raises(NotSerializableError, match="event_factor"):
-        pickle.dumps(clone)
-    with pytest.raises(NotSerializableError, match="event_factor"):
         clone.save(str(tmp_path / "weight"))
     assert list(tmp_path.iterdir()) == []
 
@@ -231,8 +243,9 @@ def test_deepcopy_preserves_callback_and_python_subclass_state(cascade, kind):
         assert factor.value == 2.0
     else:
         assert clone.event_factor is factor
-    with pytest.raises(NotSerializableError, match="event_factor"):
-        pickle.dumps(clone)
+    if kind == "lambda":
+        with pytest.raises(NotSerializableError, match="event_factor"):
+            pickle.dumps(clone)
 
 
 def test_loading_a_base_archive_requires_an_unconfigured_factor(tmp_path):
