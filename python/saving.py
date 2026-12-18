@@ -3,22 +3,30 @@
     siren.save("run.siren", {"injector": injector, "weighter": weighter})
     objects = siren.load("run.siren")
 
-The file is a pickle. It starts with a header, a dictionary of plain values,
-followed by the object. The header records the versions of SIREN, Python and
-NumPy, and for each interaction model and each event_factor written in Python:
-its module and name, its source file, the text of its source and the SHA-256
-of both, the version of its package, the git commit of its source file, and
-the values of its parameters. The source text is a record only; it is never
-executed.
+The file has three parts:
 
-Loading a pickle can run any code that the file names. Load only files that
-you or a trusted colleague wrote.
+    SIREN-SAVE 1                 the first line, fixed
+    {"format_version": 1, ...}   the header, one line of JSON text
+    <pickle of the object>
+
+The header records the class of the saved object, the versions of SIREN,
+Python and NumPy, and for each interaction model and each event_factor
+written in Python: its module and name, its source file, the text of its
+source and the SHA-256 of both, the version of its package, the git commit
+of its source file, and the values of its parameters. The source text is a
+record only; it is never executed. `head -2 file` shows the header, and
+siren.load(path, header_only=True) returns it without reading the object.
+
+Loading the object unpickles it, which can run any code that the file names.
+Load only files that you or a trusted colleague wrote. The first line and the
+header are checked before anything is unpickled.
 """
 
 import hashlib
 import importlib.metadata
 import inspect
 import io
+import json
 import os
 import pickle
 import platform
@@ -37,8 +45,8 @@ from .errors import NotSerializableError
 
 __all__ = ["save", "load"]
 
-_FORMAT = "siren.save"
 _FORMAT_VERSION = 1
+_FIRST_LINE = b"SIREN-SAVE %d\n" % _FORMAT_VERSION
 
 
 def save(path, obj, *, overwrite=False):
@@ -98,9 +106,18 @@ def save(path, obj, *, overwrite=False):
                 "__main__ defines %s as well. Move it to a module to keep the file "
                 "readable." % (record["name"], record["name"]), UserWarning, stacklevel=2)
         records.append(record)
+    def class_name(value):
+        return "%s.%s" % (type(value).__module__, type(value).__qualname__)
+
+    if isinstance(obj, dict):
+        contents = {str(key): class_name(value) for key, value in obj.items()}
+    elif isinstance(obj, (list, tuple)):
+        contents = [class_name(value) for value in obj]
+    else:
+        contents = class_name(obj)
     header = {
-        "format": _FORMAT,
         "format_version": _FORMAT_VERSION,
+        "object": contents,
         "siren": _package_version("siren"),
         "python": platform.python_version(),
         "numpy": numpy.__version__,
@@ -112,7 +129,8 @@ def save(path, obj, *, overwrite=False):
     handle, temporary = tempfile.mkstemp(dir=directory, prefix=".siren-save-")
     try:
         with os.fdopen(handle, "wb") as stream:
-            pickle.dump(header, stream, protocol=pickle.HIGHEST_PROTOCOL)
+            stream.write(_FIRST_LINE)
+            stream.write(json.dumps(header, sort_keys=True).encode("ascii") + b"\n")
             stream.write(body.getvalue())
         os.replace(temporary, path)
     except BaseException:
@@ -120,18 +138,24 @@ def save(path, obj, *, overwrite=False):
         raise
 
 
-def load(path):
-    """Read an object written by siren.save. Returns the object.
+def load(path, *, header_only=False):
+    """Read an object written by siren.save. Returns the object, or with
+    header_only=True the header as a dictionary, without reading the object.
 
-    Warns if the file was written by another version of SIREN, or if the
-    source of a model or an event_factor differs now from the source recorded
-    in the file. Read only files from a trusted source: loading a pickle can
-    run code.
+    A file that does not start with the line "SIREN-SAVE 1" is refused before
+    anything is unpickled. Warns if the file was written by another version
+    of SIREN, or if the source of a model or an event_factor differs now from
+    the source recorded in the file. Read only files from a trusted source:
+    loading the object unpickles it, which can run code.
     """
     with open(os.fspath(path), "rb") as stream:
-        header = pickle.load(stream)
-        if not (isinstance(header, dict) and header.get("format") == _FORMAT):
-            raise ValueError("%s was not written by siren.save" % path)
+        first = stream.readline(64)
+        if first != _FIRST_LINE:
+            raise ValueError("%s was not written by siren.save: its first line is %r, "
+                             "not %r" % (path, first[:32], _FIRST_LINE))
+        header = json.loads(stream.readline())
+        if header_only:
+            return header
         obj = pickle.load(stream)
 
     if header["siren"] != _package_version("siren"):
@@ -144,12 +168,6 @@ def load(path):
             warnings.warn("the source of %s differs from the source recorded in %s"
                           % (record["name"], path), UserWarning, stacklevel=2)
     return obj
-
-
-def read_header(path):
-    """The header of a file written by siren.save, without reading the object."""
-    with open(os.fspath(path), "rb") as stream:
-        return pickle.load(stream)
 
 
 def _provenance(thing):

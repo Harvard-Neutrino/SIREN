@@ -42,7 +42,10 @@ def test_header_records_versions_and_the_python_code(tmp_path, run):
     _, weighter, _ = run
     path = tmp_path / "run.siren"
     siren.save(path, weighter)
-    header = saving.read_header(path)
+    with open(path, "rb") as stream:
+        assert stream.readline() == b"SIREN-SAVE 1\n"
+    header = siren.load(path, header_only=True)
+    assert header["object"] == "siren.Weighter.Weighter"
     assert header["siren"] == siren.__version__
     assert header["python"] and header["numpy"]
     [record] = header["python_code"]
@@ -92,11 +95,35 @@ def test_load_warns_for_another_version_and_a_changed_source(tmp_path, run, monk
     assert any("source of test_saving._factor differs" in m for m in messages)
 
 
-def test_a_file_of_another_kind_is_refused(tmp_path):
+class _RunsOnLoad:
+    """A pickle of this class calls _mark when it is unpickled."""
+    def __reduce__(self):
+        return (_mark, ())
+
+
+_unpickled = []
+
+
+def _mark():
+    _unpickled.append(True)
+
+
+def test_a_file_of_another_kind_is_refused_before_unpickling(tmp_path):
     path = tmp_path / "other.pkl"
-    path.write_bytes(pickle.dumps({"a": 1}))
-    with pytest.raises(ValueError, match="siren.save"):
-        siren.load(path)
+    path.write_bytes(pickle.dumps(_RunsOnLoad()))
+    for header_only in (False, True):
+        with pytest.raises(ValueError, match="not written by siren.save"):
+            siren.load(path, header_only=header_only)
+    assert _unpickled == []
+
+
+def test_the_header_names_the_classes_of_a_dictionary(tmp_path, run):
+    injector, weighter, _ = run
+    path = tmp_path / "run.siren"
+    siren.save(path, {"injector": injector, "weighter": weighter})
+    header = siren.load(path, header_only=True)
+    assert header["object"] == {"injector": "siren.Injector.Injector",
+                                "weighter": "siren.Weighter.Weighter"}
 
 
 def test_the_older_methods_are_deprecated(tmp_path, run):
