@@ -286,9 +286,11 @@ class Weighter:
     def event_factor(self) -> Optional[Callable[[InteractionTree], float]]:
         """One function or a list of functions that multiply the weight of a tree; ``None`` for none.
 
-        Saving or pickling a weighter with this callback is unsupported.
-        Shallow copies retain the callback; deep copies copy it with the
-        remaining state, subject to the contained objects' copy support.
+        siren.save and pickle keep a function or a callable object of an
+        importable module; a lambda function cannot be kept. The deprecated
+        Weighter.save refuses any factor. Shallow copies retain the callback;
+        deep copies copy it with the remaining state, subject to the contained
+        objects' copy support.
         """
         return self.__event_factor
 
@@ -547,8 +549,12 @@ class Weighter:
 
         Args:
             filename: Base path; the ".siren_weighter" suffix is added.
+
+        Deprecated: use siren.save(path, weighter).
         """
         from . import errors as _errors
+        warnings.warn("Weighter.save is deprecated; use siren.save(path, weighter)",
+                      DeprecationWarning, stacklevel=2)
         self._guard_event_factor_serializable()
         if self.__weighter is None:
             self.__initialize_weighter()
@@ -563,10 +569,6 @@ class Weighter:
                 "Weighter serialization does not support event_factor.",
                 offenders=["event_factor"])
 
-    def __reduce_ex__(self, protocol):
-        self._guard_event_factor_serializable()
-        return super().__reduce_ex__(protocol)
-
     def __getstate__(self):
         from . import errors
         from types import MemberDescriptorType
@@ -578,15 +580,27 @@ class Weighter:
                         slots.append((base, name, member.__get__(self, type(self))))
                     except AttributeError:
                         pass
+        # A pickle stores a function or a callable object of an importable
+        # module. Check each factor here, so that the error names event_factor.
+        import pickle
+        for factor in self.__event_factors:
+            try:
+                pickle.dumps(factor)
+            except Exception as error:
+                raise errors.NotSerializableError(
+                    "event_factor {!r} cannot be pickled ({}: {}). Define it with def "
+                    "in an importable module.".format(factor, type(error).__name__, error),
+                    offenders=["event_factor"]) from error
         engine = None
         if self.__weighter is not None or self.__injectors is not None:
             engine = self.engine
-            self._guard_serializable(errors)
+            self._guard_serializable(errors, for_pickle=True)
         return ("siren.Weighter", 1, {
             "engine": engine.__getstate__() if engine is not None else None,
             "python": {key: value for key, value in self.__dict__.items()
                        if engine is None or not key.startswith("_Weighter__")},
             "slots": slots,
+            "event_factor": self.__event_factor,
         })
 
     def __setstate__(self, state):
@@ -611,6 +625,7 @@ class Weighter:
         self.__dict__.update(state["python"])
         for base, name, value in state.get("slots", []):
             vars(base)[name].__set__(self, value)
+        self.event_factor = state.get("event_factor")
 
     def __copy__(self):
         return self._copy_state()
@@ -623,9 +638,13 @@ class Weighter:
         from ._copy import copy_state
         return copy_state(self, memo)
 
-    def _guard_serializable(self, _errors):
-        """Raise NotSerializableError for what a weighter file cannot hold."""
-        self._guard_event_factor_serializable()
+    def _guard_serializable(self, _errors, for_pickle=False):
+        """Raise NotSerializableError for what a weighter file cannot hold.
+
+        A pickle holds the event factors; a weighter file does not.
+        """
+        if not for_pickle:
+            self._guard_event_factor_serializable()
         offenders = []
         for injector in (self.__injectors or []):
             if isinstance(injector, _PyInjector):
@@ -679,7 +698,11 @@ class Weighter:
 
         Args:
             filename: Base path; the ".siren_weighter" suffix is added.
+
+        Deprecated: use siren.load(path) on a file written by siren.save.
         """
+        warnings.warn("Weighter.load is deprecated; use siren.load(path) on a file "
+                      "written by siren.save", DeprecationWarning, stacklevel=2)
         self._guard_event_factor_serializable()
         if self.__injectors is not None:
             injectors = [injector.engine if isinstance(injector, _PyInjector) else injector

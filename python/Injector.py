@@ -38,6 +38,8 @@ class _ArchiveLoader:
     """Class loading constructs an injector; instance loading replaces it."""
     def __get__(self, instance, owner):
         def load(filename):
+            warnings.warn("Injector.load is deprecated; use siren.load(path) on a file "
+                          "written by siren.save", DeprecationWarning, stacklevel=2)
             target = owner() if instance is None else instance
             target._load_archive(filename)
             return target
@@ -482,7 +484,11 @@ class Injector:
         or a stopping_condition function. Each of these raises
         NotSerializableError. Use pickle to keep a stopping function. The
         physical side of the weight is saved with the Weighter.
+
+        Deprecated: use siren.save(path, injector).
         """
+        warnings.warn("Injector.save is deprecated; use siren.save(path, injector)",
+                      DeprecationWarning, stacklevel=2)
         from . import errors as _errors
         if self.__injector is None:
             self._build()
