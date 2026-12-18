@@ -282,14 +282,19 @@ def test_save_events_skips_empty_trees(double_scatter, tmp_path):
     assert len(dc.LoadInteractionTrees(output)) == len(kept)
 
 
-def test_weight_requires_an_attempt(detector):
-    # The normalization is the attempt count of the run that made the events.
+def test_weight_divides_by_the_planned_attempts(detector):
+    # The normalization is the planned attempt count of the run, known before
+    # the first attempt. A run of zero attempts gives no normalization.
     sigma = cross_section_for_unit_depth(25.0)
     source = neutrino_source(sigma, 25.0)
     injector = inj._Injector(4, detector, source, utilities.SIREN_random(5))
     event = injector.GenerateEvent()
+    physical = physical_neutrino_process(source, sigma)
+    weight = inj._Weighter([injector], detector, physical).EventWeight(event)
 
     fresh = inj._Injector(4, detector, source, utilities.SIREN_random(5))
-    weighter = inj._Weighter([fresh], detector, physical_neutrino_process(source, sigma))
-    with pytest.raises(utilities.WeightCalculationError, match="no attempts"):
-        weighter.EventWeight(event)
+    assert inj._Weighter([fresh], detector, physical).EventWeight(event) == weight
+
+    empty = inj._Injector(0, detector, source, utilities.SIREN_random(5))
+    with pytest.raises(utilities.WeightCalculationError, match="has no attempts"):
+        inj._Weighter([empty], detector, physical).EventWeight(event)

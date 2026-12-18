@@ -148,10 +148,11 @@ public:
 class AttemptCountInjector : public Injector {
 public:
     using Injector::Injector;
+    void SetPlan(siren::injection::RunPlan const & plan) { plan_ = plan; }
     void SetCounts(unsigned int attempts, unsigned int successes) {
-        injection_attempts = attempts;
-        injected_events = successes;
-        failed_events = attempts - successes;
+        progress_.attempts = attempts;
+        progress_.events = successes;
+        progress_.failures = attempts - successes;
     }
 };
 
@@ -510,13 +511,41 @@ TEST(WeighterBreakdown, EmptyPoolHasNaNTotal) {
     EXPECT_TRUE(std::isnan(empty.EventWeightWithBreakdown(fixture.tree).total));
 }
 
-TEST(WeighterNormalization, FailedAttemptsRetainTheirZeroContribution) {
+// A plan of attempts divides by the planned attempts at any time, so a weight
+// does not change while the run continues.
+TEST(WeighterNormalization, PlanOfAttemptsDividesByThePlannedAttempts) {
     auto fixture = BuildWeighterGuardFixture(20);
     auto injector = std::dynamic_pointer_cast<AttemptCountInjector>(fixture.injector);
     ASSERT_TRUE(injector);
     injector->SetCounts(8, 3);
+    EXPECT_DOUBLE_EQ(fixture.weighter->EventWeight(fixture.tree), 1.0 / 20.0);
+    EXPECT_DOUBLE_EQ(fixture.weighter->EventWeightWithBreakdown(fixture.tree).total, 1.0 / 20.0);
+    EXPECT_TRUE(injector->RunRecorded());
+}
+
+// A plan of events divides by the attempts made, known only when it is complete.
+TEST(WeighterNormalization, PlanOfEventsIsWeightedOnlyWhenComplete) {
+    auto fixture = BuildWeighterGuardFixture(20);
+    auto injector = std::dynamic_pointer_cast<AttemptCountInjector>(fixture.injector);
+    ASSERT_TRUE(injector);
+    injector->SetPlan(siren::injection::RunPlan::Events(3, 20));
+    injector->SetCounts(8, 2);
+    EXPECT_THROW(fixture.weighter->EventWeight(fixture.tree), std::runtime_error);
+    injector->SetCounts(8, 3);
     EXPECT_DOUBLE_EQ(fixture.weighter->EventWeight(fixture.tree), 1.0 / 8.0);
-    EXPECT_DOUBLE_EQ(fixture.weighter->EventWeightWithBreakdown(fixture.tree).total, 1.0 / 8.0);
+}
+
+TEST(WeighterNormalization, TreeOfAnEarlierRunIsRefused) {
+    auto fixture = BuildWeighterGuardFixture(20);
+    fixture.tree.header.run_id = fixture.injector->RunID();
+    fixture.tree.header.run_index = fixture.injector->RunIndex();
+    EXPECT_DOUBLE_EQ(fixture.weighter->EventWeight(fixture.tree), 1.0 / 20.0);
+    fixture.injector->Reset(20, false);
+    EXPECT_THROW(fixture.weighter->EventWeight(fixture.tree), siren::utilities::WeightCalculationError);
+    EXPECT_TRUE(std::isnan(fixture.weighter->EventWeightWithBreakdown(fixture.tree).total));
+    // A tree that no injector made carries no run number and is accepted.
+    fixture.tree.header.run_id = 0;
+    EXPECT_DOUBLE_EQ(fixture.weighter->EventWeight(fixture.tree), 1.0 / 20.0);
 }
 
 TEST(WeighterNormalization, EmptyFailedTreeCannotReceivePositiveWeight) {

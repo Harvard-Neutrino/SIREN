@@ -118,8 +118,9 @@ public:
     template<typename... Args>
     explicit OneAttemptInjector(Args &&... args)
         : Injector(std::forward<Args>(args)...) {
-        injection_attempts = 1;
-        injected_events = 1;
+        plan_ = siren::injection::RunPlan::Attempts(1);
+        progress_.attempts = 1;
+        progress_.events = 1;
     }
 };
 
@@ -1032,12 +1033,13 @@ TEST(CoreProbability, RecordOverloadUsesConfiguredProposal) {
     auto record = SelectionRecord();
     record.signature = SharedDecaySignature();
     EXPECT_DOUBLE_EQ(injector.GenerationProbability(record, process), 0.25);
-    // The primary density carries the attempts made, not the attempt limit.
-    EXPECT_DOUBLE_EQ(injector.GenerationProbability(record), 0.0);
+    // The primary density carries the total attempts of the run, which a
+    // plan of attempts fixes before the first attempt.
+    EXPECT_DOUBLE_EQ(injector.GenerationProbability(record), 5 * 0.25);
     injector.GenerateEvent();
     injector.GenerateEvent();
     ASSERT_EQ(injector.InjectionAttempts(), 2u);
-    EXPECT_DOUBLE_EQ(injector.GenerationProbability(record), 2 * 0.25);
+    EXPECT_DOUBLE_EQ(injector.GenerationProbability(record), 5 * 0.25);
 }
 
 TEST(GeneratedSignatures, RecordAndDatumGenerationDensitiesAgree) {

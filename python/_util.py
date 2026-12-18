@@ -747,6 +747,11 @@ def load_resource(resource_type, resource_name, *args, **kwargs):
     loader = get_resource_loader(resource_type, resource_name)
     if loader is None:
         return None
+    # A loader takes particles as ParticleType; a name or a PDG code works too.
+    from . import particles as _particles
+    for key in ("primary_types", "target_types"):
+        if kwargs.get(key) is not None:
+            kwargs[key] = [_particles.resolve(p) for p in kwargs[key]]
     resource = loader(*args, **kwargs)
     return resource
 
@@ -912,18 +917,19 @@ def _get_detector_loader(detector_name):
 
 ###### Injector helper functions #######
 
-# Generate events using an injector object
-# Optionally save events to hdf5, parquet, and/or custom SIREN filetypes
-# If the weighter exists, calculate the event weight too
 def GenerateEvents(injector, N=None):
-    if N is None:
-        N = injector.number_of_events
+    """Make attempts until the run is complete, or at most N attempts.
+
+    Returns (trees, times). trees holds one tree per attempt, and the tree of a
+    failed attempt is empty. times holds the seconds each attempt took.
+    Injector.generate gives the events only.
+    """
     count = 0
     gen_times = []
     prev_time = time.time()
     events = []
-    while (injector.attempts < injector.number_of_events) and (count < N):
-        print("Injecting Event %d/%d  " % (count, N), end="\r")
+    while not injector.progress.finished and (N is None or count < N):
+        print("Injecting Event %d  " % count, end="\r")
         event = injector.generate_event()
         events.append(event)
         t = time.time()

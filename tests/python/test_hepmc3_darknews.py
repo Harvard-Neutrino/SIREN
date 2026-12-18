@@ -75,9 +75,7 @@ def _build_darknews_ccm(primary_type, events_to_inject=2):
         for st in secondary_processes.keys()
     }
 
-    injector = siren.injection.Injector()
-    # number_of_events limits the attempts; generate_event raises beyond it.
-    injector.number_of_events = 5000
+    injector = siren.injection.Injector(events=events_to_inject)
     injector.detector_model = detector_model
     injector.primary_type = primary_type
     injector.primary_interactions = primary_processes[primary_type]
@@ -90,12 +88,8 @@ def _build_darknews_ccm(primary_type, events_to_inject=2):
         lambda tree, datum, i: datum.record.signature.secondary_types[i] not in secondary_processes)
 
     # An HNL whose ray misses the fiducial volume fails the attempt (about 99.5%
-    # of attempts here), so draw until the events are made.
-    events = []
-    while len(events) < events_to_inject:
-        tree = injector.generate_event()
-        if len(tree.tree) > 0:
-            events.append(tree)
+    # of attempts here), so generate() retries until the events are made.
+    events = list(injector.generate(on_shortfall="raise"))
 
     weighter = siren.injection.Weighter()
     weighter.injectors = [injector]

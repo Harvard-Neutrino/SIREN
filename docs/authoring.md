@@ -1,0 +1,114 @@
+# Python interaction models
+
+A decay or a cross section that SIREN does not provide can be written as a
+Python class. `siren.DecayModel` and `siren.CrossSectionModel` are the base
+classes. The class states the particles and the variables of its differential
+rate, and implements the total rate, the differential rate and a sampler.
+
+## A decay
+
+```python
+import math
+import siren
+
+
+class AsymmetricDecay(siren.DecayModel):
+    primary = "N4"
+    secondaries = ("Gamma", "NuLight")
+    measure = siren.Measure.SolidAngleRest()
+
+    def partial_width(self):
+        return 1e-16  # GeV
+
+    def differential_width(self, record):
+        # Width per solid angle of the first daughter in the parent rest frame.
+        return self.partial_width() * (1 + 0.6 * cos_theta(record)) / (4 * math.pi)
+
+    def sample(self, record, random):
+        # Write the four-momenta of the daughters to the record.
+        ...
+```
+
+`resources/examples/authoring_vertex.py` contains the complete class, with the
+calculation of the angle and the sampler.
+
+- `primary` and `secondaries` are particle names, `ParticleType` values or PDG
+  codes.
+- `measure` states the variables in which `differential_width` is a density.
+  [Phase-space measures](phase_space_measures.md) lists the choices.
+- `partial_width()` is the width of this final state in GeV. A particle with
+  several decays needs one model for each, all given to the same Vertex. Their
+  sum gives the lifetime.
+- `differential_width(record)` receives an `InteractionRecord` with the momenta
+  of the parent and the daughters. Its integral over the measure must equal
+  `partial_width()`.
+- `sample(record, random)` receives a `CrossSectionDistributionRecord` and
+  writes the mass and four-momentum of each daughter. The samples must follow
+  `differential_width`. The measure does not sample anything by itself.
+
+A two-body decay that is isotropic in the rest frame can use the built-in
+sampler:
+
+```python
+    def sample(self, record, random):
+        self.sample_isotropic(record, random)
+```
+
+[Four-momentum values](four_momentum.md) describes the class used for boosts.
+
+## A cross section
+
+`siren.CrossSectionModel` has the same structure. The class attributes are
+`primary`, `target`, `secondaries`, `measure` and `threshold` (GeV). The methods are
+`total_cross_section(record)` and `differential_cross_section(record)`, in
+cm^2 and cm^2 per unit of the measure, and `sample(record, random)`.
+
+## Masses
+
+The mass of a daughter is taken from `siren.particles.mass(type)`.
+`siren.particles.define(name, pdg, mass)` adds a new particle or replaces a
+mass, in GeV. An unknown mass is an error. A model whose masses are parameters
+overrides `SecondaryMasses(types)`.
+
+## Comparing two models
+
+Two model objects are equal if they have the same class and the same instance
+attributes, compared with `==`. Equal models count as one model, for example
+when events from two injectors are weighted together. Override `equal(other)`
+if the parameters of a model are not its instance attributes.
+
+## Checking a model
+
+`siren.closure.check_closure` tests that the sampler and the differential rate
+of a model agree.
+
+```python
+report = siren.closure.check_closure(model, record, samples=20000, seed=7)
+print(report)
+report.raise_if_failed()
+```
+
+`record` is an `InteractionRecord` with the signature, the masses and the
+momentum of the primary. For scattering it also holds the mass of the target,
+which is at rest. The function draws final states from the model. It also
+draws final states from a reference sampler, in which the first daughter is
+uniform in solid angle in the rest frame of the parent (decay) or in the
+centre-of-mass frame (scattering). The density of the model is converted to
+that measure. Then the function compares the integral of the density with 1,
+and the direction of the first daughter in the two samples.
+
+A reference exists for every measure that converts to `SolidAngleRest`:
+
+| Process | Measures |
+|---|---|
+| decay into two particles | `SolidAngleRest`, `CosThetaRest`, `SolidAngleLab` |
+| scattering into two particles of fixed mass | `SolidAngleRest`, `Q2`, `Q2Phi`, `FixedMassY`, `FixedMassYPhi` |
+
+For other models, including three-body final states and models without a
+measure, the report states that the check is incomplete and why, and
+`raise_if_failed()` raises. A check that passes holds for the momentum, the
+model parameters and the bin size that were tested.
+
+The differential rate must be computed from the momenta in the record. A
+rate that reads a value stored by the sampler in `interaction_parameters`
+cannot be compared with the reference, and the report says so.

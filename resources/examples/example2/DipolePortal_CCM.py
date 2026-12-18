@@ -27,7 +27,7 @@ experiment = "CCM"
 detector_model = utilities.load_detector(experiment)
 
 # Particle to inject
-primary_type = siren.dataclasses.Particle.ParticleType.NuMu
+primary_type = siren.particles.resolve("NuMu")  # muon neutrino
 
 table_name = f"DarkNewsTables-v{siren.utilities.darknews_version()}/"
 table_name += "Dipole_M%2.2e_mu%2.2e"%(model_kwargs["m4"],model_kwargs["mu_tr_mu4"])
@@ -94,16 +94,16 @@ for secondary_type in secondary_processes.keys():
 # Define stopping condition for the injector
 def stop(tree, datum, i):
     secondary_type = datum.record.signature.secondary_types[i]
-    return secondary_type != siren.dataclasses.Particle.ParticleType.N4
+    return secondary_type != siren.particles.N4  # heavy neutral lepton
 
-injector = siren.injection.Injector()
-injector.number_of_events = events_to_inject
+injector = siren.injection.Injector(attempts=events_to_inject)
 injector.detector_model = detector_model
 injector.primary_type = primary_type
 injector.primary_interactions = primary_processes[primary_type]
 injector.primary_injection_distributions = primary_injection_distributions
 injector.secondary_interactions = secondary_processes
 injector.secondary_injection_distributions = secondary_injection_distributions
+injector.stopping_condition = stop
 
 events,gen_times = GenerateEvents(injector)
 

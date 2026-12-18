@@ -22,7 +22,7 @@ detector_model = utilities.load_detector(experiment)
 fiducial_volume = siren.utilities.get_fiducial_volume(experiment)
 
 # Particle to inject (NuE for Marley)
-primary_type = siren.dataclasses.Particle.ParticleType.NuE
+primary_type = siren.particles.resolve("NuE")  # electron neutrino
 
 # Load MARLEY processes
 primary_processes, secondary_processes = siren.resources.load_processes(
@@ -84,8 +84,7 @@ primary_physical_distributions = [
     phys_ddist,  # Direction distribution
 ]
 
-injector = siren.injection.Injector()
-injector.number_of_events = events_to_inject
+injector = siren.injection.Injector(attempts=events_to_inject)
 injector.detector_model = detector_model
 injector.primary_type = primary_type
 injector.primary_interactions = primary_processes[primary_type]

@@ -14,12 +14,12 @@ experiment = "ATLAS"
 detector_model = siren.utilities.load_detector(experiment)
 
 # Particle to inject
-primary_type = siren.dataclasses.Particle.ParticleType.NuMu
+primary_type = siren.particles.resolve("NuMu")  # muon neutrino
 
 cross_section_model = "CSMSDISSplines"
 
 # Cross Section Model
-target_type = siren.dataclasses.Particle.ParticleType.Nucleon
+target_type = siren.particles.resolve("Nucleon")  # isoscalar nucleon
 
 primary_processes, secondary_processes = siren.utilities.load_processes(
     cross_section_model,
@@ -75,9 +75,8 @@ primary_physical_distributions = [
     siren.distributions.FixedDirection(injection_dir),
 ]
 
-injector = siren.injection.Injector()
+injector = siren.injection.Injector(attempts=events_to_inject)
 injector.seed = seed
-injector.number_of_events = events_to_inject
 injector.detector_model = detector_model
 injector.primary_type = primary_type
 injector.primary_interactions = primary_processes[primary_type]

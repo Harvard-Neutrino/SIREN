@@ -40,8 +40,7 @@ primary_processes, _ = siren.utilities.load_processes(
 )
 
 # Configure the injector: energy spectrum, direction, and position
-injector = siren.injection.Injector()
-injector.number_of_events = int(1e4)
+injector = siren.injection.Injector(attempts=int(1e4))
 injector.detector_model = detector_model
 injector.primary_type = primary_type
 injector.primary_interactions = primary_processes[primary_type]

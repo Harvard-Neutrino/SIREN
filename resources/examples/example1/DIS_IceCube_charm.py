@@ -49,7 +49,7 @@ if not SPLINES_DIR:
         "before running this example."
     )
 EXPERIMENT        = "IceCube"
-PRIMARY_TYPE      = siren.dataclasses.ParticleType.NuE
+PRIMARY_TYPE      = siren.particles.resolve("NuE")  # electron neutrino
 NUMBER_OF_EVENTS  = 10_000
 SEED              = 1
 GEN_EMIN, GEN_EMAX = 1e2, 1e6  # generation energy range [GeV]
@@ -183,9 +183,8 @@ secondary_physical_distributions = {d: [] for d in D_TYPES}
 # Injector -- new idiom, property-setter API
 # ----------------------------------------------------------------------------
 
-injector = siren.injection.Injector()
+injector = siren.injection.Injector(attempts=NUMBER_OF_EVENTS)
 injector.seed                              = SEED
-injector.number_of_events                  = NUMBER_OF_EVENTS
 injector.detector_model                    = detector_model
 injector.primary_type                      = PRIMARY_TYPE
 injector.primary_interactions              = primary_interactions

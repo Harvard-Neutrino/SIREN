@@ -5,6 +5,8 @@
 #include <string>
 #include <algorithm>
 #include <fstream>
+#include <iostream>
+#include <random>
 #include <sstream>
 
 #include <rk/rk.hh>
@@ -40,37 +42,90 @@ namespace injection {
 using detector::DetectorPosition;
 using detector::DetectorDirection;
 
+RunPlan RunPlan::Events(unsigned int events, unsigned int max_attempts) {
+    if(events == 0 or max_attempts < events)
+        throw std::invalid_argument("RunPlan::Events: needs 0 < events <= max_attempts, got events="
+            + std::to_string(events) + ", max_attempts=" + std::to_string(max_attempts));
+    RunPlan plan;
+    plan.events = events;
+    plan.max_attempts = max_attempts;
+    return plan;
+}
+
 //---------------
 // class Injector
 //---------------
 
 Injector::Injector() {}
 
+std::uint64_t Injector::NewRunID() {
+    // std::random_device reads the entropy source of the operating system.
+    // Zero is kept for trees that no injector made.
+    std::random_device device;
+    std::uint64_t id = 0;
+    while(id == 0)
+        id = (std::uint64_t(device()) << 32) | std::uint64_t(device());
+    return id;
+}
+
+bool Injector::Finished() const {
+    if(plan_.CountsEvents())
+        return progress_.events >= plan_.events or progress_.attempts >= plan_.max_attempts;
+    return progress_.attempts >= plan_.attempts;
+}
+
+unsigned int Injector::TotalAttempts() const {
+    if(not plan_.CountsEvents())
+        return plan_.attempts;
+    if(not Finished())
+        throw std::runtime_error("Injector::TotalAttempts: the run of " + std::to_string(plan_.events)
+            + " events is not complete (" + std::to_string(progress_.events) + " events in "
+            + std::to_string(progress_.attempts) + " attempts), so the number of attempts that"
+            " divides its weights is not known yet");
+    return progress_.attempts;
+}
+
+void Injector::Reset(RunPlan const & plan, bool warn) {
+    if(warn and not RunRecorded())
+        std::cerr << "SIREN Injector::Reset: the run that ends made " << progress_.attempts
+                  << " attempts and was neither saved nor weighted, so the number of attempts"
+                     " that divides the weights of its events is lost" << std::endl;
+    plan_ = plan;
+    progress_ = RunProgress();
+    run_index_ += 1;
+    run_saved_ = false;
+    run_weighted_ = false;
+    unregistered_secondary_count_ = 0;
+    failure_ledger_.Clear();
+    last_failure_message_.clear();
+    last_failed_tree_ = siren::dataclasses::InteractionTree();
+}
+
 Injector::Injector(
-        unsigned int events_to_inject,
+        RunPlan plan,
         std::string filename,
         std::shared_ptr<siren::utilities::SIREN_random> random) :
-    events_to_inject(events_to_inject),
+    plan_(plan),
     random(random)
 {
     LoadInjector(filename);
 }
 
 Injector::Injector(
-        unsigned int events_to_inject,
+        RunPlan plan,
         std::shared_ptr<siren::detector::DetectorModel> detector_model,
         std::shared_ptr<siren::utilities::SIREN_random> random) :
-    events_to_inject(events_to_inject),
+    plan_(plan),
     random(random),
     detector_model(detector_model)
 {}
 
 Injector::Injector(
-        unsigned int events_to_inject,
+        RunPlan plan,
         std::shared_ptr<siren::detector::DetectorModel> detector_model,
         std::shared_ptr<injection::PrimaryInjectionProcess> primary_process,
         std::shared_ptr<siren::utilities::SIREN_random> random) :
-    events_to_inject(events_to_inject),
+    plan_(plan),
     random(random),
     detector_model(detector_model)
 {
@@ -78,12 +133,12 @@ Injector::Injector(
 }
 
 Injector::Injector(
-        unsigned int events_to_inject,
+        RunPlan plan,
         std::shared_ptr<siren::detector::DetectorModel> detector_model,
         std::shared_ptr<injection::PrimaryInjectionProcess> primary_process,
         std::vector<std::shared_ptr<injection::SecondaryInjectionProcess>> secondary_processes,
         std::shared_ptr<siren::utilities::SIREN_random> random) :
-    events_to_inject(events_to_inject),
+    plan_(plan),
     random(random),
     detector_model(detector_model)
 {
@@ -136,12 +191,16 @@ std::shared_ptr<distributions::SecondaryVertexPositionDistribution> Injector::Fi
 }
 
 void Injector::SetPrimaryProcess(std::shared_ptr<siren::injection::PrimaryInjectionProcess> primary) {
+    if(!primary) throw siren::utilities::AddProcessFailure("Primary process cannot be null");
     std::shared_ptr<distributions::VertexPositionDistribution> vtx_dist = FindPrimaryVertexDistribution(primary);
     primary_process = primary;
     primary_position_distribution = vtx_dist;
 }
 
 void Injector::AddSecondaryProcess(std::shared_ptr<siren::injection::SecondaryInjectionProcess> secondary) {
+    if(!secondary) throw siren::utilities::AddProcessFailure("Secondary process cannot be null");
+    if(secondary_process_map.count(secondary->GetPrimaryType()))
+        throw siren::utilities::AddProcessFailure("Duplicate secondary particle type");
     std::shared_ptr<distributions::SecondaryVertexPositionDistribution> vtx_dist = FindSecondaryVertexDistribution(secondary);
     secondary_processes.push_back(secondary);
     secondary_position_distributions.push_back(vtx_dist);
@@ -150,13 +209,16 @@ void Injector::AddSecondaryProcess(std::shared_ptr<siren::injection::SecondaryIn
 }
 
 void Injector::SetSecondaryProcesses(std::vector<std::shared_ptr<siren::injection::SecondaryInjectionProcess>> secondaries) {
-    secondary_processes.clear();
-    secondary_position_distributions.clear();
-    secondary_process_map.clear();
-    secondary_position_distribution_map.clear();
-    for(auto secondary : secondaries) {
-        AddSecondaryProcess(secondary);
-    }
+    Injector candidate(*this);
+    candidate.secondary_processes.clear();
+    candidate.secondary_position_distributions.clear();
+    candidate.secondary_process_map.clear();
+    candidate.secondary_position_distribution_map.clear();
+    for(auto const & secondary : secondaries) candidate.AddSecondaryProcess(secondary);
+    secondary_processes.swap(candidate.secondary_processes);
+    secondary_position_distributions.swap(candidate.secondary_position_distributions);
+    secondary_process_map.swap(candidate.secondary_process_map);
+    secondary_position_distribution_map.swap(candidate.secondary_position_distribution_map);
 }
 
 siren::dataclasses::InteractionRecord Injector::NewRecord() const {
@@ -366,10 +428,10 @@ siren::dataclasses::InteractionRecord Injector::SampleSecondaryProcess(siren::da
 }
 
 siren::dataclasses::InteractionTree Injector::GenerateEvent() {
-    if(injection_attempts >= events_to_inject) {
-        throw(std::runtime_error("Injector has already made the maximum number of injection attempts!"));
+    if(Finished()) {
+        throw(std::runtime_error("Injector::GenerateEvent: the run is complete; Reset starts a new run"));
     }
-    injection_attempts += 1;
+    progress_.attempts += 1;
     siren::dataclasses::InteractionRecord record;
     // Initial Process
     try {
@@ -380,7 +442,7 @@ siren::dataclasses::InteractionTree Injector::GenerateEvent() {
         primary_record.Finalize(record);
         SampleProcessFinalState(record, *primary_process);
     } catch(siren::utilities::InjectionFailure const & e) {
-        failed_events += 1;
+        progress_.failures += 1;
         int primary_pdg = static_cast<int>(primary_process->GetPrimaryType());
         failure_ledger_.Record(0, primary_pdg, e.reason(), e.what());
         last_failure_message_ = e.what();
@@ -407,7 +469,8 @@ siren::dataclasses::InteractionTree Injector::GenerateEvent() {
                 unregistered_secondary_count_ += 1;
                 continue;
             }
-            if(!stopping_condition || stopping_condition(tree, parent, i)) {
+            if(secondary_expansion_ ? secondary_expansion_->ShouldStop(tree, parent, i)
+                    : (!stopping_condition || stopping_condition(tree, parent, i))) {
                 continue;
             }
             secondaries.emplace_back(
@@ -436,7 +499,7 @@ siren::dataclasses::InteractionTree Injector::GenerateEvent() {
                     parent->record.secondary_times[sidx] = secondary_record.primary_initial_time;
                 add_secondaries(secondary_datum);
             } catch(siren::utilities::InjectionFailure const & e) {
-                failed_events += 1;
+                progress_.failures += 1;
                 int secondary_depth = static_cast<int>(parent->depth(tree)) + 1;
                 int parent_or_primary_pdg = static_cast<int>(parent->record.signature.primary_type);
                 // The ledger keeps only the first message of each kind, so build the
@@ -451,9 +514,11 @@ siren::dataclasses::InteractionTree Injector::GenerateEvent() {
             }
         }
     }
-    tree.header.event_number = injected_events;
+    tree.header.event_number = progress_.events;
+    tree.header.run_id = run_id_;
+    tree.header.run_index = run_index_;
     tree.header.provenance["generator"] = "SIREN";
-    injected_events += 1;
+    progress_.events += 1;
     return tree;
 }
 
@@ -495,7 +560,7 @@ double Injector::GenerationProbability(siren::dataclasses::InteractionRecord con
     double probability = 1.0;
     if(!process) {
         process = primary_process;
-        probability *= InjectionAttempts();
+        probability *= TotalAttempts();
     }
     for(auto const & dist : process->GetPrimaryInjectionDistributions()) {
         double prob = dist->GenerationProbability(detector_model, process->GetInteractions(), record);
@@ -560,22 +625,6 @@ std::shared_ptr<siren::interactions::InteractionCollection> Injector::GetInterac
     return primary_process->GetInteractions();
 }
 
-unsigned int Injector::InjectedEvents() const {
-    return injected_events;
-}
-
-unsigned int Injector::InjectionAttempts() const {
-    return injection_attempts;
-}
-
-unsigned int Injector::EventsToInject() const {
-    return events_to_inject;
-}
-
-unsigned int Injector::FailedEvents() const {
-    return failed_events;
-}
-
 unsigned int Injector::UnregisteredSecondaryCount() const {
     return unregistered_secondary_count_;
 }
@@ -590,25 +639,6 @@ siren::dataclasses::InteractionTree const & Injector::GetLastFailedTree() const 
 
 FailureLedger const & Injector::GetFailureLedger() const {
     return failure_ledger_;
-}
-
-void Injector::ResetInjectedEvents(unsigned int events_to_inject) {
-    this->events_to_inject = events_to_inject;
-    ResetInjectedEvents();
-}
-
-void Injector::ResetInjectedEvents() {
-    injected_events = 0;
-    injection_attempts = 0;
-    failed_events = 0;
-    unregistered_secondary_count_ = 0;
-    failure_ledger_.Clear();
-    last_failure_message_.clear();
-    last_failed_tree_ = siren::dataclasses::InteractionTree();
-}
-
-Injector::operator bool() const {
-    return events_to_inject == 0 or injected_events < events_to_inject;
 }
 
 namespace {
@@ -642,6 +672,8 @@ void Injector::LoadInjector(std::string const & filename) {
     }
     auto preserved_random = random;
     auto preserved_stopping_condition = stopping_condition;
+    auto preserved_expansion = secondary_expansion_;
+    auto next_revision = stopping_condition_revision_ + 1;
     {
         std::ifstream is(filename, std::ios::binary);
         ::cereal::BinaryInputArchive archive(is);
@@ -658,6 +690,11 @@ void Injector::LoadInjector(std::string const & filename) {
                 archive(version);
                 Injector temp;
                 temp.load(archive, version);
+                if(version < 2) {
+                    temp.stopping_condition = preserved_stopping_condition;
+                    temp.secondary_expansion_ = preserved_expansion;
+                }
+                temp.stopping_condition_revision_ = next_revision;
                 *this = std::move(temp);
             } catch(std::exception const & e) {
                 throw std::runtime_error(
@@ -665,7 +702,6 @@ void Injector::LoadInjector(std::string const & filename) {
                     + "': the headered parse failed: " + e.what());
             }
             if(!random) random = preserved_random;
-            stopping_condition = preserved_stopping_condition;
             return;
         }
     }
@@ -675,6 +711,9 @@ void Injector::LoadInjector(std::string const & filename) {
         ::cereal::BinaryInputArchive archive(is);
         Injector temp;
         temp.load(archive, 0);
+        temp.stopping_condition = preserved_stopping_condition;
+        temp.secondary_expansion_ = preserved_expansion;
+        temp.stopping_condition_revision_ = next_revision;
         *this = std::move(temp);
     } catch(std::exception const & e) {
         throw std::runtime_error(

@@ -315,9 +315,9 @@ def test_density_variables():
     """An on-shell Z' has a density in its angle and the l- direction (its
     polarization is followed); an h' or a photon in the boson angle alone."""
     module = _load()
-    assert _selected_decay(module, _vector_case, ParticleType.NuMu, -0.5).DensityVariables() == "cost,cost_lepton,phi_lepton"
-    assert _selected_decay(module, _scalar_case, ParticleType.NuMu, -0.5).DensityVariables() == "cost"
-    assert _selected_decay(module, _photon_case, ParticleType.NuMu, -0.5).DensityVariables() == "cost"
+    assert _selected_decay(module, _vector_case, ParticleType.NuMu, -0.5).DensityVariables() == ["cost", "cost_lepton", "phi_lepton"]
+    assert _selected_decay(module, _scalar_case, ParticleType.NuMu, -0.5).DensityVariables() == ["cost"]
+    assert _selected_decay(module, _photon_case, ParticleType.NuMu, -0.5).DensityVariables() == ["cost"]
 
 
 # N5 (0.30 GeV) -> N4 (0.10 GeV) Z' (0.12 GeV), Majorana
