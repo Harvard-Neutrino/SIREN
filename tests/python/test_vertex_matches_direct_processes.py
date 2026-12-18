@@ -22,12 +22,12 @@ def test_vertex_matches_existing_scattering_events_and_weights(detector_model, r
         detector=detector_model, primary=vertex, seed=7821, events=100,
     )
     reference = [raw.GenerateEvent() for _ in range(100)]
-    candidate = compiled.generate(on_failure="raise", on_shortfall="raise")
+    candidate = list(compiled.generate(on_failure="raise", on_shortfall="raise"))
     raw_weights = siren.injection._Weighter([raw], detector_model, physical)
     weights = siren.injection.Weighter(compiled, physical_distributions=physical.distributions)
     assert [record_state(e) for e in candidate] == [record_state(e) for e in reference]
     assert [weights(e) for e in candidate] == [raw_weights.EventWeight(e) for e in reference]
-    assert compiled.injection_attempts == raw.InjectionAttempts() == 100
+    assert compiled.progress.attempts == raw.InjectionAttempts() == 100
 
 
 def test_stationary_decay_keeps_the_direction_marginalization(record_state):
@@ -47,7 +47,7 @@ def test_stationary_decay_keeps_the_direction_marginalization(record_state):
         detector=raw.GetDetectorModel(), primary=vertex, seed=6217, events=8,
     )
     expected = [raw.GenerateEvent() for _ in range(8)]
-    actual = generator.generate(on_failure="raise", on_shortfall="raise")
+    actual = list(generator.generate(on_failure="raise", on_shortfall="raise"))
     weights = siren.injection.Weighter(generator, physical_distributions=list(process.distributions))
     assert [record_state(e) for e in actual] == [record_state(e) for e in expected]
     assert [weights(e) for e in actual] == pytest.approx(

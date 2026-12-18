@@ -2,7 +2,8 @@
 
 The first group are the exceptions of the C++ library, which
 ``siren.utilities`` exports. The second group are raised by the Python code.
-All of them derive from ``RuntimeError``.
+Each exception derives from ``RuntimeError``. InjectionShortfallWarning is a
+warning.
 """
 
 from . import utilities as _utilities
@@ -49,15 +50,20 @@ class GenerationFailure(RuntimeError):
         self.report = report
 
 
-class InjectionShortfall(RuntimeError, UserWarning):
-    """Generation produced fewer successes than requested.
+class InjectionShortfall(RuntimeError):
+    """A plan of events reached its limit of attempts with fewer events.
 
-    Both an exception and a warning: ``on_shortfall='raise'`` raises it,
-    ``'warn'`` passes the instance to ``warnings.warn``. Carries the
-    ``InjectionReport`` describing where attempts were lost. Raised when the
-    attempt budget is exhausted or efficiency falls below ``min_efficiency``
-    before the requested count is reached.
+    Raised by ``generate(on_shortfall="raise")``. ``report`` is the
+    InjectionReport of the run. The run is complete and its weights are correct.
     """
+
+    def __init__(self, message, report=None):
+        super().__init__(message)
+        self.report = report
+
+
+class InjectionShortfallWarning(UserWarning):
+    """The warning of ``generate(on_shortfall="warn")``, with the same ``report``."""
 
     def __init__(self, message, report=None):
         super().__init__(message)

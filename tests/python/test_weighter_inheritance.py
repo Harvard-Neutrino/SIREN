@@ -39,7 +39,7 @@ def test_the_two_arguments_match_the_older_keywords():
         inj, primary_physical_distributions=flux,
         primary_interactions=[model], secondary_interactions={PT.NuMu: [model]})
     without_flux = injection.Weighter(inj, physical_interactions={PT.NuMu: [model]})
-    trees = inj.generate(events=5, on_shortfall="raise", on_failure="raise")
+    trees = list(inj.generate(on_shortfall="raise", on_failure="raise"))
     assert all(len(tree.tree) == 2 for tree in trees)
     expected = explicit.weight_all(trees)
     assert np.all(expected > 0)
@@ -187,7 +187,7 @@ def test_an_injector_made_from_vertices_can_be_saved(tmp_path):
 
 def test_weighter_archive_keeps_the_physical_side(tmp_path):
     inj = _injector(chain=False)
-    trees = inj.generate(events=3, on_shortfall="raise", on_failure="raise")
+    trees = list(inj.generate(on_shortfall="raise", on_failure="raise"))
     w = injection.Weighter(inj, physical_distributions=[d.NormalizationConstant(0.2)])
     expected = w.weight_all(trees)
     filename = str(tmp_path / "weighter")

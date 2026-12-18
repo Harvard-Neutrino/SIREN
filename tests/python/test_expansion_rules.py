@@ -36,7 +36,7 @@ def test_repeated_particle_uses_secondary_expansion_policy(round_trip, tmp_path)
         path = str(tmp_path / "separate-policies")
         injector.save(path)
         injector = siren.injection.Injector.load(path)
-    trees = injector.generate(events=3, on_shortfall="raise")
+    trees = list(injector.generate(on_shortfall="raise"))
     assert [len(tree.tree) for tree in trees] == [2, 2, 2]
 
 
@@ -45,19 +45,19 @@ def test_repeated_particle_keeps_secondary_continue_if():
         terminal_rules=(depth_below(2),),
         terminal_predicate=lambda *args: False,
     )
-    trees = injector.generate(events=3, on_shortfall="raise")
+    trees = list(injector.generate(on_shortfall="raise"))
     assert [len(tree.tree) for tree in trees] == [2, 2, 2]
 
 
 def test_empty_expansion_marks_reachable_terminal_vertex():
     injector = _declared_chain(terminal_rules=())
-    trees = injector.generate(events=3, on_shortfall="raise")
+    trees = list(injector.generate(on_shortfall="raise"))
     assert [len(tree.tree) for tree in trees] == [2, 2, 2]
 
 
 def test_vertex_without_expand_continues_a_daughter_that_has_a_vertex():
     injector = _declared_chain(primary_rules=None, terminal_rules=())
-    trees = injector.generate(events=3, on_shortfall="raise")
+    trees = list(injector.generate(on_shortfall="raise"))
     assert [len(tree.tree) for tree in trees] == [2, 2, 2]
 
 
@@ -110,7 +110,7 @@ def _veto(*args):
 def test_picklable_continue_if_survives_injector_pickle():
     injector = _declared_chain(terminal_rules=(depth_below(2),), terminal_predicate=_veto)
     restored = pickle.loads(pickle.dumps(injector))
-    assert [len(tree.tree) for tree in restored.generate(events=3, on_shortfall="raise")] == [2, 2, 2]
+    assert [len(tree.tree) for tree in list(restored.generate(on_shortfall="raise"))] == [2, 2, 2]
 
 
 @pytest.mark.parametrize("bad", ["NuMu", object()])

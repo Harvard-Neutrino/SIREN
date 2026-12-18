@@ -37,3 +37,14 @@ total as NaN.
 `InjectionFailure` marks one failed sampling attempt, such as a kinematically
 closed final state or a ray that misses a required volume. Inspect the
 injector's failure ledger, and keep the attempt in the normalization.
+
+<a id="generate"></a>
+## Errors of `Injector.generate`
+
+`GenerationFailure` is raised by `generate(on_failure="raise")` at a failed
+attempt that is not a miss of the geometry. `InjectionShortfall` is raised by
+`generate(on_shortfall="raise")` when an `events=N` run reaches its limit of
+attempts with fewer than N events; `on_shortfall="warn"` gives the warning
+`InjectionShortfallWarning` instead. Each carries the `InjectionReport` of the
+run as `report`. Neither changes the weights: the failed attempts stay in the
+number that divides them.

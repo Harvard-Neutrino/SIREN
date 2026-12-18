@@ -1,5 +1,6 @@
-"""Injector and Weighter configuration: counts over several generate() calls,
+"""Injector and Weighter configuration: a run over several generate() calls,
 arguments that exclude each other, pickles and files."""
+import itertools
 import pickle
 from types import SimpleNamespace
 
@@ -15,49 +16,37 @@ from test_injector_api import (
 from test_weighter_inheritance import _injector
 
 
-def test_batches_share_attempt_denominator():
-    split, single = _working_injector(events=5), _working_injector(events=5)
-    a = split.generate(events=5, on_shortfall="raise")
-    first_attempts = split.injection_attempts
-    a += split.generate(events=5, on_shortfall="raise")
-    b = single.generate(events=10, on_shortfall="raise")
-    assert split.injection_attempts >= first_attempts + 5
-    assert split.injection_attempts == single.injection_attempts
+def test_a_run_in_two_loops_weights_as_a_run_in_one():
+    split, single = _working_injector(events=10), _working_injector(events=10)
+    a = list(itertools.islice(split.generate(on_shortfall="raise"), 5))
+    assert not split.progress.finished
+    a += list(split.generate(on_shortfall="raise"))
+    b = list(single.generate(on_shortfall="raise"))
+    assert split.progress == single.progress
     np.testing.assert_array_equal(
         inj.Weighter(split).weight_all(a), inj.Weighter(single).weight_all(b))
 
 
 @pytest.mark.parametrize("round_trip", ["live", "pickle", "archive"])
-def test_configured_count_survives_retry_budget(round_trip, tmp_path):
+def test_plan_and_progress_survive_a_round_trip(round_trip, tmp_path):
     generator = _working_injector(events=5)
-    generator.generate(events=2, on_shortfall="raise")
+    list(itertools.islice(generator.generate(on_shortfall="raise"), 2))
+    attempts = generator.progress.attempts
     if round_trip == "pickle":
         generator = pickle.loads(pickle.dumps(generator))
     elif round_trip == "archive":
         path = str(tmp_path / "count")
         generator.save(path)
         generator = inj.Injector.load(path)
-    assert generator.number_of_events == 5
-    assert len(generator) == 5
-    # An archive keeps the count but not whether it meant attempts or events.
-    assert len(generator.generate(events=5, on_shortfall="raise")) == 5
-    assert generator.injection_attempts >= 7
+    assert (generator.plan.attempts, generator.plan.events) == (None, 5)
+    assert (generator.progress.attempts, generator.progress.events) == (attempts, 2)
+    assert len(list(generator.generate(on_shortfall="raise"))) == 3
+    assert generator.progress.finished
 
 
-def test_default_retry_budget_cannot_overflow_the_attempt_counter():
-    generator = _forced_failure_injector(events=1)
-    with pytest.raises(siren.errors.InjectionShortfall, match="min_efficiency") as exc:
-        generator.generate(events=4_294_968, on_shortfall="raise", min_efficiency=0.5)
-    assert exc.value.report.attempts == 50
-
-
-def test_zero_efficiency_stops_at_warmup():
-    generator = _forced_failure_injector(events=100, max_attempts=1000)
-    with pytest.raises(siren.errors.InjectionShortfall, match="min_efficiency") as exc:
-        generator.generate(on_shortfall="raise", min_efficiency=0.5)
-    assert exc.value.report.attempts == 50
-    assert exc.value.report.successes == 0
-    assert generator.number_of_events == 100
+def test_default_limit_of_attempts_fits_the_attempt_counter():
+    generator = _forced_failure_injector(events=4_294_968)
+    assert generator.plan.max_attempts == 2**32 - 1
 
 
 @pytest.mark.parametrize("position", [
@@ -120,7 +109,7 @@ def test_sum_of_three_proposals_keeps_the_written_coefficients():
 
 def test_weighter_pickle_retains_declared_physical_target():
     generator = _injector(chain=False)
-    trees = generator.generate(events=3, on_shortfall="raise")
+    trees = list(generator.generate(on_shortfall="raise"))
     weighter = inj.Weighter(generator)
     restored = pickle.loads(pickle.dumps(weighter))
     np.testing.assert_array_equal(restored.weight_all(trees), weighter.weight_all(trees))
@@ -128,21 +117,14 @@ def test_weighter_pickle_retains_declared_physical_target():
 
 def test_instance_load_replaces_configuration(tmp_path):
     source = _working_injector(events=7)
-    source.generate(events=2, on_shortfall="raise")
+    list(itertools.islice(source.generate(on_shortfall="raise"), 2))
     filename = str(tmp_path / "instance-load")
     source.save(filename)
     target = _working_injector(events=3)
     target.engine
     assert target.load(filename) is target
-    assert target.number_of_events == 7
-    assert target.injection_attempts == source.injection_attempts
-
-
-def test_count_is_stable_inside_progress_callback():
-    generator = _working_injector(events=5)
-    observed = []
-    generator.generate(events=2, progress=lambda *args: observed.append(generator.number_of_events))
-    assert observed == [5, 5]
+    assert target.plan.events == 7
+    assert target.progress == source.progress
 
 
 @pytest.mark.parametrize("positional_list", [False, True])
@@ -152,23 +134,22 @@ def test_weighter_rejects_two_injector_arguments(positional_list):
         inj.Weighter([first] if positional_list else first, injectors=[second])
 
 
-def test_injector_pickle_retains_retry_policy():
+def test_injector_pickle_retains_the_plan():
     generator = _forced_failure_injector(events=1, max_attempts=3)
     restored = pickle.loads(pickle.dumps(generator))
     with pytest.raises(siren.errors.InjectionShortfall) as exc:
-        restored.generate(on_shortfall="raise")
+        list(restored.generate(on_shortfall="raise"))
     assert exc.value.report.attempts == 3
 
 
 def test_injector_accepts_the_three_field_pickle_state_of_main():
     generator = _working_injector(events=3)
-    state = generator.__getstate__()[:3]
+    state = generator.__getstate__()
+    assert len(state) == 3
     restored = inj.Injector.__new__(inj.Injector)
     restored.__setstate__(state)
-    assert restored.number_of_events == 3
-    with pytest.raises(TypeError, match="attempts=N.*events=N"):
-        restored.generate(on_shortfall="raise")
-    assert len(restored.generate(events=3, on_shortfall="raise")) == 3
+    assert restored.plan.events == 3
+    assert len(list(restored.generate(on_shortfall="raise"))) == 3
 
 
 def test_weighter_pickle_written_by_main_loads_with_its_user_attribute():

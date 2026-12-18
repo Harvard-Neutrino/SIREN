@@ -103,7 +103,7 @@ def run(events=EVENTS):
             events=events,
             seed=SEED,
         )
-        trees = generator.generate(on_failure="raise", on_shortfall="raise")
+        trees = list(generator.generate(on_failure="raise", on_shortfall="raise"))
         weights = siren.injection.Weighter(generator).weight_all(trees)
 
     # 5. The summed weight is the probability to survive to the sphere and to

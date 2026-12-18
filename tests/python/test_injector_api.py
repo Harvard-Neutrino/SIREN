@@ -1,5 +1,5 @@
-"""The Python Injector: counts in generate(), shortfall policy, reset, what
-save refuses, and iteration over attempts.
+"""The Python Injector: the plan of a run, generate(), the shortfall policy,
+reset, and what save refuses.
 
 Data-free where possible; anything needing detector data files skips cleanly.
 """
@@ -137,22 +137,28 @@ def _chain_injector(events=20, seed=7, max_attempts=8000):
 
 
 # ------------------------------------------------------------------ #
-#  generate() counts successes                                        #
+#  generate() gives the events of the plan                            #
 # ------------------------------------------------------------------ #
 
 def test_generate_counts_successes_not_attempts():
-    """generate(N) returns exactly N non-empty trees."""
+    """A plan of N events gives exactly N non-empty trees."""
     inj = _working_injector(events=10)
-    trees = inj.generate(events=10, on_shortfall="raise")
+    trees = list(inj.generate(on_shortfall="raise"))
     assert len(trees) == 10
     assert all(len(t.tree) > 0 for t in trees)
 
 
-def test_generate_default_events_uses_configured_count():
-    """generate() with no argument uses the configured event count."""
+def test_generate_makes_no_attempt_until_a_loop_asks():
+    """generate() is a generator; a second call continues the same run."""
     inj = _working_injector(events=4)
-    trees = inj.generate(on_shortfall="raise")
-    assert len(trees) == 4
+    events = inj.generate()
+    assert inj.progress.attempts == 0
+    next(events)
+    assert inj.progress.events == 1
+    rest = list(inj.generate())
+    assert len(rest) == 3
+    assert inj.progress.finished
+    assert list(inj.generate()) == []
 
 
 # ------------------------------------------------------------------ #
@@ -163,19 +169,19 @@ def test_on_shortfall_raise():
     """A shortfall with on_shortfall='raise' raises InjectionShortfall."""
     inj = _forced_failure_injector(events=3, max_attempts=20)
     with pytest.raises(siren.errors.InjectionShortfall) as exc:
-        inj.generate(events=3, on_shortfall="raise")
+        list(inj.generate(on_shortfall="raise"))
     assert exc.value.report is not None
     assert exc.value.report.successes == 0
+    assert inj.progress.finished
 
 
 def test_on_shortfall_warn():
-    """A shortfall with on_shortfall='warn' warns and returns what succeeded."""
+    """A shortfall with on_shortfall='warn' warns when the loop ends."""
     inj = _forced_failure_injector(events=3, max_attempts=20)
-    with warnings.catch_warnings(record=True) as w:
-        warnings.simplefilter("always")
-        trees = inj.generate(events=3, on_shortfall="warn")
+    with pytest.warns(siren.errors.InjectionShortfallWarning) as record:
+        trees = list(inj.generate(on_shortfall="warn"))
     assert len(trees) == 0
-    assert any(isinstance(x.message, siren.errors.InjectionShortfall) for x in w)
+    assert record[0].message.report.attempts == 20
 
 
 def test_on_shortfall_ignore():
@@ -183,58 +189,52 @@ def test_on_shortfall_ignore():
     inj = _forced_failure_injector(events=3, max_attempts=20)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        trees = inj.generate(events=3, on_shortfall="ignore")
+        trees = list(inj.generate(on_shortfall="ignore"))
     assert len(trees) == 0
 
 
-# ------------------------------------------------------------------ #
-#  min_efficiency early abort                                         #
-# ------------------------------------------------------------------ #
-
-def test_min_efficiency_early_abort_raises_with_report():
-    """Efficiency below min_efficiency aborts with an InjectionShortfall report."""
-    inj = _forced_failure_injector(events=100, max_attempts=100000)
-    with pytest.raises(siren.errors.InjectionShortfall) as exc:
-        inj.generate(events=100, on_shortfall="raise", min_efficiency=0.5)
-    assert exc.value.report is not None
-    assert exc.value.report.dominant() is not None
+def test_generate_checks_its_options_when_called():
+    inj = _forced_failure_injector(events=3, max_attempts=20)
+    with pytest.raises(ValueError, match="on_failure"):
+        inj.generate(on_failure="retry")
+    with pytest.raises(ValueError, match="on_shortfall"):
+        inj.generate(on_shortfall="stop")
 
 
 # ------------------------------------------------------------------ #
 #  reset / reuse                                                      #
 # ------------------------------------------------------------------ #
 
-def test_reset_allows_reuse():
-    """reset() clears counters so a second generate() starts fresh."""
+def test_reset_starts_a_new_run_with_a_new_plan():
+    """reset(events=N) starts a new run; the unweighted run gives a warning."""
     inj = _working_injector(events=5)
-    first = inj.generate(events=5, on_shortfall="raise")
+    first = list(inj.generate(on_shortfall="raise"))
     assert len(first) == 5
-    inj.reset()
-    assert inj.injected_events == 0
-    second = inj.generate(events=5, on_shortfall="raise")
-    assert len(second) == 5
+    with pytest.raises(TypeError, match="attempts=N or events=N"):
+        inj.reset()
+    with pytest.warns(RuntimeWarning, match="neither saved nor weighted"):
+        inj.reset(events=3)
+    assert (inj.progress.attempts, inj.progress.events, inj.progress.finished) == (0, 0, False)
+    assert inj.plan.events == 3
+    second = list(inj.generate(on_shortfall="raise"))
+    assert len(second) == 3
+    assert {tree.header.run_index for tree in first} == {0}
+    assert {tree.header.run_index for tree in second} == {1}
 
 
 # ------------------------------------------------------------------ #
-#  positional Box raises                                              #
+#  Removed members                                                    #
 # ------------------------------------------------------------------ #
 
-
-
-
-
-# ------------------------------------------------------------------ #
-#  __iter__                                                           #
-# ------------------------------------------------------------------ #
-
-def test_iter_warns_and_yields_attempt_count():
-    """__iter__ warns and yields exactly number_of_events raw attempts."""
-    inj = _working_injector(events=4)
-    with warnings.catch_warnings(record=True) as w:
-        warnings.simplefilter("always")
-        events = list(inj)
-    assert any(issubclass(x.category, DeprecationWarning) for x in w)
-    assert len(events) == 4
+def test_removed_members_are_gone():
+    """The counters of U04, describe() and iteration over attempts are removed."""
+    inj = _forced_failure_injector(events=2, max_attempts=4)
+    for name in ("events", "failures", "injection_attempts", "describe"):
+        assert not hasattr(inj, name)
+    with pytest.raises(TypeError):
+        iter(inj)
+    with pytest.raises(TypeError):
+        len(inj)
 
 
 # ------------------------------------------------------------------ #
@@ -263,7 +263,7 @@ def test_save_on_fixed_mode_succeeds(tmp_path):
 def test_report_is_rendered_after_failures():
     """report() renders an attrition table with a dominant reason."""
     inj = _forced_failure_injector(events=3, max_attempts=10)
-    inj.generate(events=3, on_shortfall="ignore")
+    list(inj.generate(on_shortfall="ignore"))
     report = inj.report()
     text = str(report)
     assert "InjectionReport" in text
@@ -334,7 +334,7 @@ def test_save_secondary_trampoline_raises_not_serializable(tmp_path):
     dm = detector.DetectorModel()
     inj = injection.Injector(
         detector=dm,
-        number_of_events=2,
+        attempts=2,
         seed=1,
         primary_type=_NuMu,
         primary_interactions=[interactions.DummyCrossSection()],
@@ -355,7 +355,7 @@ def test_save_stopping_condition_raises_not_serializable(tmp_path):
     dm = detector.DetectorModel()
     inj = injection.Injector(
         detector=dm,
-        number_of_events=2,
+        attempts=2,
         seed=1,
         primary_type=_NuMu,
         primary_interactions=[interactions.DummyCrossSection()],
@@ -419,7 +419,7 @@ def test_keyword_secondaries_without_stopping_condition_continue_no_daughter(tmp
     decays = list(process.interactions.GetDecays())
     inj = injection.Injector(
         detector_model=raw.GetDetectorModel(),
-        number_of_events=20,
+        attempts=20,
         seed=1,
         primary_type=P.N4,
         primary_interactions=decays,
@@ -429,7 +429,7 @@ def test_keyword_secondaries_without_stopping_condition_continue_no_daughter(tmp
             P.NuMu: [distributions.SecondaryPhysicalVertexDistribution()]},
     )
     with pytest.warns(RuntimeWarning, match="No daughter continues"):
-        trees = inj.generate(attempts=20)
+        trees = list(inj.generate())
     assert trees
     assert all(len(tree.tree) == 1 for tree in trees)
 
@@ -447,7 +447,7 @@ def test_pickle_roundtrip_installs_rng_data_free():
     """
     inj = _forced_failure_injector(events=3, seed=11, max_attempts=20)
     restored = pickle.loads(pickle.dumps(inj))
-    trees = restored.generate(events=3, on_shortfall="ignore")
+    trees = list(restored.generate(on_shortfall="ignore"))
     assert trees == []
 
 
@@ -457,8 +457,8 @@ def test_pickle_roundtrip_plain_injector_generates():
     segfaulting on a null RNG."""
     inj = _working_injector(events=5, seed=11)
     restored = pickle.loads(pickle.dumps(inj))
-    trees = restored.generate(events=2, on_shortfall="raise")
-    assert len(trees) == 2
+    trees = list(restored.generate(on_shortfall="raise"))
+    assert len(trees) == 5
     assert all(len(t.tree) > 0 for t in trees)
 
 
@@ -488,13 +488,13 @@ def test_pickle_roundtrip_preserves_stopping_condition_on_engine():
     the re-attach the engine default prunes every secondary and all trees
     collapse to a single vertex."""
     reference = _chain_injector(seed=7)
-    ref_trees = reference.generate(events=20, on_shortfall="ignore")
+    ref_trees = list(reference.generate(on_shortfall="ignore"))
     if not any(len(t.tree) >= 2 for t in ref_trees):
         pytest.skip("chain fixture produced no multi-vertex events to pin")
 
     inj = _chain_injector(seed=7)
     restored = pickle.loads(pickle.dumps(inj))
-    trees = restored.generate(events=20, on_shortfall="ignore")
+    trees = list(restored.generate(on_shortfall="ignore"))
     assert any(len(t.tree) >= 2 for t in trees)
 
 
@@ -518,7 +518,7 @@ def test_pickle_allows_stopping_condition():
     condition succeeds and the condition round-trips."""
     inj = injection.Injector(
         detector=detector.DetectorModel(),
-        number_of_events=2,
+        attempts=2,
         seed=1,
         primary_type=_NuMu,
         primary_interactions=[interactions.DummyCrossSection()],
@@ -546,76 +546,94 @@ def test_seed_setter_after_build_reseeds_and_generates():
     inj._build()
     inj.seed = 42
     assert inj.seed == 42
-    trees = inj.generate(events=2, on_shortfall="ignore")
+    trees = list(inj.generate(on_shortfall="ignore"))
     assert trees == []
-    assert inj.injection_attempts > 0
+    assert inj.progress.attempts == 20
 
 
-def test_generate_attempts_makes_exactly_that_many_attempts():
-    inj = _forced_failure_injector(events=3)
-    assert inj.generate(attempts=7) == []
-    assert (inj.attempts, inj.events, inj.failures) == (7, 0, 7)
-
-    inj = _working_injector(events=3)
-    trees = inj.generate(attempts=6)
-    assert inj.attempts == 6
-    assert len(trees) == inj.events == 6 - inj.failures
-    assert all(len(tree.tree) > 0 for tree in trees)
-
-
-def test_generate_refuses_a_count_without_a_keyword():
-    inj = _working_injector(events=3)
-    count = 3
-    with pytest.raises(TypeError):
-        inj.generate(count)
-    with pytest.raises(TypeError, match="attempts or events, not both"):
-        inj.generate(attempts=3, events=3)
-    with pytest.raises(TypeError, match="max_attempts applies only with events="):
-        inj.generate(attempts=3, max_attempts=5)
-
-
-def test_constructor_count_is_the_default_of_generate():
-    def build(**count):
+def test_plan_of_attempts_makes_exactly_that_many_attempts():
+    def build(**plan):
         return injection.Injector(
             detector=detector.DetectorModel(), seed=11, primary_type=_NuMu,
             primary_interactions=[interactions.DummyCrossSection()],
-            primary_injection_distributions=_distributions(0.0), **count)
+            primary_injection_distributions=_distributions(0.0), **plan)
 
-    by_attempts = build(attempts=4)
-    assert by_attempts.generate() == []
-    assert by_attempts.attempts == 4
+    inj = build(attempts=7)
+    assert list(inj.generate()) == []
+    assert (inj.progress.attempts, inj.progress.events, inj.progress.finished) == (7, 0, True)
+    assert (inj.plan.attempts, inj.plan.events, inj.plan.max_attempts) == (7, None, None)
+    assert inj.total_attempts == 7
+    with pytest.raises(RuntimeError, match="the run is complete"):
+        inj.generate_event()
 
-    by_number = build(number_of_events=4)
-    with pytest.raises(TypeError, match="attempts=N.*events=N"):
-        by_number.generate()
-    with pytest.raises(TypeError, match="only one of attempts, events or number_of_events"):
-        build(attempts=4, events=4)
+    inj = _working_injector(events=3)
+    inj.reset(attempts=6)
+    trees = list(inj.generate())
+    assert inj.progress.attempts == 6
+    assert len(trees) == inj.progress.events
+    assert all(len(tree.tree) > 0 for tree in trees)
 
 
-def test_vertex_form_needs_no_count_in_the_constructor():
-    def build(**count):
+def test_plan_of_events_divides_by_the_attempts_made():
+    inj = _forced_failure_injector(events=3, max_attempts=20)
+    assert (inj.plan.attempts, inj.plan.events, inj.plan.max_attempts) == (None, 3, 20)
+    with pytest.raises(RuntimeError, match="not complete"):
+        inj.total_attempts
+    list(inj.generate(on_shortfall="ignore"))
+    assert inj.total_attempts == 20
+
+
+def test_generate_takes_no_count():
+    inj = _working_injector(events=3)
+    with pytest.raises(TypeError):
+        inj.generate(3)
+    with pytest.raises(TypeError):
+        inj.generate(attempts=3)
+
+
+def test_the_plan_is_checked_in_the_constructor():
+    def build(**plan):
         vertex = siren.Vertex(_NuMu, interactions.DummyCrossSection(),
                               distributions=_distributions(0.0))
         return injection.Injector(
-            detector=detector.DetectorModel(), primary=vertex, seed=11, **count)
+            detector=detector.DetectorModel(), primary=vertex, seed=11, **plan)
 
+    with pytest.raises(TypeError, match="not both"):
+        build(attempts=4, events=4)
+    with pytest.raises(TypeError, match="max_attempts applies only with events=N"):
+        build(attempts=4, max_attempts=5)
+    with pytest.raises(ValueError, match="attempts must be a positive integer"):
+        build(attempts=0)
+    with pytest.raises(ValueError, match="events must be a positive integer"):
+        build(events=-1)
+    with pytest.raises(ValueError, match="max_attempts must be at least events"):
+        build(events=5, max_attempts=4)
+    assert build(events=5).plan.max_attempts == 5000
+    with pytest.raises(TypeError, match="needs the plan of its run"):
+        build().engine
+
+
+def test_the_names_of_main_work_with_a_warning():
+    def build(**plan):
+        return injection.Injector(
+            detector=detector.DetectorModel(), seed=11, primary_type=_NuMu,
+            primary_interactions=[interactions.DummyCrossSection()],
+            primary_injection_distributions=_distributions(0.0), **plan)
+
+    with pytest.warns(DeprecationWarning, match="number_of_events"):
+        inj = build(number_of_events=4)
+    assert inj.plan.attempts == 4
+
+    # The assignment form of main.
     inj = build()
-    assert inj.generate(attempts=7) == []
-    assert (inj.attempts, inj.events, inj.failures) == (7, 0, 7)
-    with pytest.raises(TypeError, match="attempts=N.*events=N"):
-        inj.generate()
-
-    # A count that is given must still be positive, and the message names it.
-    with pytest.raises(ValueError, match="attempts must be positive"):
-        build(attempts=0).generate()
-    with pytest.raises(ValueError, match="events must be positive"):
-        build(events=-1).generate()
-
-
-def test_keyword_form_requires_its_count():
-    inj = injection.Injector(
-        detector=detector.DetectorModel(), seed=11, primary_type=_NuMu,
-        primary_interactions=[interactions.DummyCrossSection()],
-        primary_injection_distributions=_distributions(0.0))
-    with pytest.raises(ValueError, match="number_of_events must be positive"):
-        inj.generate(attempts=3)
+    with pytest.warns(DeprecationWarning, match="number_of_events"):
+        inj.number_of_events = 3
+    list(inj.generate())
+    with pytest.warns(DeprecationWarning, match="progress.attempts"):
+        assert inj.attempts == 3
+    with pytest.warns(DeprecationWarning, match="progress.events"):
+        assert inj.injected_events == 0
+    with pytest.warns(DeprecationWarning, match="number_of_events"):
+        assert inj.number_of_events == 3
+    with pytest.raises(TypeError, match="not number_of_events as well"):
+        build(number_of_events=4, attempts=4)

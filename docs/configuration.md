@@ -97,8 +97,9 @@ primary = siren.Vertex(
 )
 
 # 3. Generate and weight.
-injector = siren.injection.Injector(detector=detector, primary=primary, seed=1)
-trees = injector.generate(attempts=1000)
+injector = siren.injection.Injector(
+    detector=detector, primary=primary, attempts=1000, seed=1)
+trees = list(injector.generate())
 weights = siren.injection.Weighter(injector).weight_all(trees)
 ```
 
@@ -121,8 +122,8 @@ This is everything that a simulation requires:
 
 - **A Vertex** with a particle type, at least one interaction model, and
   `distributions` that give the energy, the direction and the position.
-- **An Injector** with a detector and the primary Vertex.
-- **A count** for `generate`.
+- **An Injector** with a detector, the primary Vertex and the plan of the run,
+  here exactly 1000 attempts.
 - **A Weighter** made from the injector.
 
 `trees` is a list with one `InteractionTree` per event. `weights` is a NumPy
@@ -164,8 +165,9 @@ primary = siren.Vertex(
         siren.dist.ColumnDepth(600, 600.0, siren.dist.LeptonDepthFunction()),
     ],
 )
-injector = siren.injection.Injector(detector=detector, primary=primary, seed=1)
-trees = injector.generate(attempts=1000)
+injector = siren.injection.Injector(
+    detector=detector, primary=primary, attempts=1000, seed=1)
+trees = list(injector.generate())
 
 weighter = siren.injection.Weighter(
     injector, physical_distributions=[physical, direction])
@@ -306,39 +308,57 @@ analytic decay probability.
 ## Generating events
 
 An attempt is one draw from the injector. An event is an attempt that returned
-a tree. A failure is an attempt that returned nothing, for example because the
-path of the particle misses the detector. The injector reports the three as
-`attempts`, `events` and `failures`, and attempts = events + failures.
+a tree. A failed attempt returns nothing, for example because the path of the
+particle misses the detector.
 
 The weight divides by the number of attempts, not by the number of events.
 The failed attempts are part of the distribution that was sampled, so leaving
 them out would overestimate every weight.
 
-`generate` takes one count, by keyword:
+The constructor of the injector takes the plan of the run:
 
-| Call | What it does |
+| Plan | The run is complete |
 |---|---|
-| `generate(attempts=N)` | makes exactly N attempts and returns the events among them |
-| `generate(events=N)` | repeats failed attempts until N events exist |
+| `attempts=N` | after exactly N attempts |
+| `events=N` | when N events exist, or after `max_attempts` attempts (default 1000 N) |
 
-A count without a keyword is refused, so that a script states which of the
-two it means.
+The weight of an event divides by the total attempts of its run. With
+`attempts=N` this is N, so an event can be weighted while the run continues.
+With `events=N` it is the number of attempts made, so the weighter refuses
+the events until the run is complete.
 
-The other arguments are optional:
+`injector.generate()` gives the events of the run, one at a time, until the
+run is complete:
 
-- `max_attempts` limits the attempts of `generate(events=N)`. The default is
-  1000 N. It can also be given to the constructor of the injector.
-- `on_shortfall` says what happens if `generate(events=N)` ends with fewer
-  than N events: `"warn"` (the default), `"raise"` or `"ignore"`.
-- `on_failure="raise"` stops at the first failure that is not an ordinary miss
-  of the geometry. The default `"retry"` continues.
-- `attempts=N` or `events=N` given to the constructor of the injector is the
-  count that `generate()` uses when it is given none.
+```python
+for tree in injector.generate():
+    ...
+trees = list(injector.generate())   # all events at once
+```
 
-The counters grow over several calls of `generate` until `reset()`. Compute
-the weights after the last call, so that they divide by all attempts.
-`report()` lists the attempts and the failures by cause.
-[Errors](errors.md) lists the exceptions.
+`generate` is a Python generator. It makes no attempt until a loop asks for
+the first event, so `injector.generate()` alone does nothing. A loop that
+stops early can continue the same run with a second call. Two arguments say
+how the loop reacts. Neither changes a weight.
+
+- `on_failure="raise"` stops at the first failed attempt that is not an
+  ordinary miss of the geometry, with `GenerationFailure`. The default
+  `"count"` counts the failed attempt and continues.
+- `on_shortfall` applies when an `events=N` run reaches `max_attempts` with
+  fewer than N events: `"warn"` (the default) gives an
+  `InjectionShortfallWarning` when the loop ends, `"raise"` raises
+  `InjectionShortfall`, and `"ignore"` does nothing. The run is complete and
+  its weights are correct in each case.
+
+`injector.plan` is the request (`attempts`, `events`, `max_attempts`).
+`injector.progress` is what the run has made (`attempts`, `events`,
+`finished`). `injector.total_attempts` is the number that divides the weights.
+`report()` lists the failed attempts by cause.
+`injector.reset(attempts=N)` or `injector.reset(events=N)` starts a new run of
+the same injector, and the random number stream continues. The weights of the
+earlier run are lost unless it was weighted or saved first; SIREN warns in
+that case. [Weighting](weighting.md#the-plan-of-a-run) explains the run number
+that each tree carries. [Errors](errors.md) lists the exceptions.
 
 ## Weighting
 
@@ -374,7 +394,7 @@ physical side. Four additions are possible:
 
 | Call | Keeps |
 |---|---|
-| `injector.save(path)` | the processes, the proposals, the `expand` rules, the counters and the state of the random number generator |
+| `injector.save(path)` | the processes, the proposals, the `expand` rules, the plan and the progress of the run, and the state of the random number generator |
 | `siren.injection.Injector.load(path)` | returns a new injector that continues where the saved one stopped |
 | `weighter.save(path)` | the physical side and the injectors, in `path.siren_weighter` |
 | `weighter = Weighter()` then `weighter.load(path)` | restores a saved weighter |
@@ -397,7 +417,7 @@ reads as follows.
 
 ```python
 injector = siren.injection.Injector(
-    number_of_events=1000,
+    attempts=1000,
     detector_model=detector,
     seed=1,
     primary_type=numu,
@@ -409,7 +429,7 @@ injector = siren.injection.Injector(
         siren.dist.ColumnDepth(600, 600.0, siren.dist.LeptonDepthFunction()),
     ],
 )
-trees = injector.generate(attempts=1000)
+trees = list(injector.generate())
 
 weighter = siren.injection.Weighter(
     injector,
@@ -421,8 +441,11 @@ weighter = siren.injection.Weighter(
 weights = weighter.weight_all(trees)
 ```
 
-The same arguments can be set as attributes after `Injector()` and
-`Weighter()` are made without arguments, as the older example scripts do.
+The same arguments can be set as attributes after `Injector(attempts=N)` and
+`Weighter()` are made, as the older example scripts do. The plan is always
+given to the constructor. `number_of_events` is the older name of `attempts`
+and gives a warning, as do the older counters `injector.attempts` and
+`injector.injected_events`.
 
 Each keyword corresponds to one part of the Vertex form:
 
@@ -432,20 +455,14 @@ Each keyword corresponds to one part of the Vertex form:
 | `Injector(primary_injection_distributions=)` | `Vertex(distributions=)` |
 | `Injector(secondary_interactions=, secondary_injection_distributions=)`, two dictionaries by particle type | one Vertex per particle type in `secondaries=` |
 | `Injector(stopping_condition=)` | `Vertex(expand=, continue_if=)` |
-| `Injector(number_of_events=)` | `generate(attempts=)` |
 | `Injector(detector_model=)` | `Injector(detector=)`; both names are accepted |
 | `Weighter(primary_physical_distributions=)` | `Weighter(physical_distributions=)` |
 | `Weighter(primary_interactions=, secondary_interactions=)`, a list and a dictionary by particle type | `Weighter(physical_interactions=)`, one dictionary by particle, needed only if the models differ from the generating ones |
 | `Weighter(secondary_physical_distributions=)`, a dictionary by particle type | no shorter name |
 | not available | `Vertex(final_state=, generated_decays=, weighting=)` |
 
-The keyword form differs from the Vertex form in three ways:
+The keyword form differs from the Vertex form in two ways:
 
-- **The count is required.** `number_of_events` is the limit of attempts. It
-  is not a default of `generate()`: give `attempts=N` or `events=N` to
-  `generate` as well. Older scripts call `siren._util.GenerateEvents`, which
-  makes attempts up to this limit and also returns the empty trees of failed
-  attempts.
 - **Daughters continue only with a stopping condition.**
   `stopping_condition(tree, parent, index)` returns `True` to end a daughter.
   Without one no daughter continues, and SIREN warns that the secondary
@@ -486,16 +503,16 @@ Required arguments are marked. All others are optional.
 | `detector` (required) | the detector model |
 | `primary` (required) | the primary Vertex |
 | `secondaries` | a list of secondary Vertices |
+| `attempts` or `events` (one is required) | the plan of the run |
+| `max_attempts` | the limit of attempts of a plan of events; default 1000 N |
 | `seed` | the seed of the random number generator; a random seed if not given |
-| `attempts` or `events` | the count that `generate()` uses when it is given none |
-| `max_attempts` | the limit of attempts of `generate(events=N)` |
 | `stopping_condition` | in place of `expand` and `continue_if` |
 
 ### `siren.injection.Injector`, keyword form
 
 | Argument | Meaning |
 |---|---|
-| `number_of_events` (required) | the limit of attempts |
+| `attempts` or `events` (one is required) | as in the Vertex form; `number_of_events` is the older name of `attempts` |
 | `detector_model` (required) | the detector model |
 | `primary_type` (required) | the particle type of the primary |
 | `primary_interactions` (required) | a list of models |
@@ -509,10 +526,8 @@ Required arguments are marked. All others are optional.
 
 | Argument | Meaning |
 |---|---|
-| `attempts` or `events` (one is required, unless the constructor has it) | the count |
-| `max_attempts` | the limit of attempts with `events=N` |
+| `on_failure` | `"count"` or `"raise"` |
 | `on_shortfall` | `"warn"`, `"raise"` or `"ignore"` |
-| `on_failure` | `"retry"` or `"raise"` |
 
 ### `siren.injection.Weighter`
 

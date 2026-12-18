@@ -913,20 +913,18 @@ def _get_detector_loader(detector_name):
 ###### Injector helper functions #######
 
 def GenerateEvents(injector, N=None):
-    """Make at most N attempts (default: the injector's attempt limit).
+    """Make attempts until the run is complete, or at most N attempts.
 
     Returns (trees, times). trees holds one tree per attempt, and the tree of a
     failed attempt is empty. times holds the seconds each attempt took.
-    Injector.generate returns events only and states the count by keyword.
+    Injector.generate gives the events only.
     """
-    if N is None:
-        N = injector.number_of_events
     count = 0
     gen_times = []
     prev_time = time.time()
     events = []
-    while (injector.attempts < injector.number_of_events) and (count < N):
-        print("Injecting Event %d/%d  " % (count, N), end="\r")
+    while not injector.progress.finished and (N is None or count < N):
+        print("Injecting Event %d  " % count, end="\r")
         event = injector.generate_event()
         events.append(event)
         t = time.time()
@@ -1133,9 +1131,9 @@ def SaveEvents(events,
         # attempted/accepted normalize the FATX; events_to_inject is the pooled-
         # weighting seed N_i. Absent when no injector is passed.
         if injector is not None:
-            opts.attempted_events = int(injector.Attempts())
-            opts.accepted_events = int(injector.Events())
-            opts.events_to_inject = int(injector.AttemptLimit())
+            opts.attempted_events = int(injector.InjectionAttempts())
+            opts.accepted_events = int(injector.InjectedEvents())
+            opts.events_to_inject = int(injector.EventsToInject())
         out = output_filename + ".hepmc3"
         if hepmc3_gzip and not out.endswith(".gz"):
             out = out + ".gz"

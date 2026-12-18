@@ -75,9 +75,8 @@ primary_physical_distributions = [
     siren.distributions.FixedDirection(injection_dir),
 ]
 
-injector = siren.injection.Injector()
+injector = siren.injection.Injector(attempts=events_to_inject)
 injector.seed = seed
-injector.number_of_events = events_to_inject
 injector.detector_model = detector_model
 injector.primary_type = primary_type
 injector.primary_interactions = primary_processes[primary_type]
