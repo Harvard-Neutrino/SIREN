@@ -1,8 +1,7 @@
 """check_closure gauge: a correct model passes, a model whose density has the
 wrong SHAPE fails via the flatness profile and worst_region, a model whose
-density is off by a uniform SCALE fails via the absolute normalization, a
-rest/lab frame swap is flagged, and the result is deterministic under a fixed
-validation seed.
+density is off by a uniform SCALE fails via the absolute normalization, and
+the result is deterministic under a fixed validation seed.
 """
 
 import math
@@ -11,8 +10,8 @@ import pytest
 
 siren = pytest.importorskip("siren")
 
-import siren.closure
 from siren.errors import ClosureError
+from siren._validation import build_template_record
 
 
 # ------------------------------------------------------------------ #
@@ -37,8 +36,16 @@ class GoodIsoDecay(siren.DecayModel):
         return "cost"
 
 
+def record_of(model):
+    """An N4 of 20 MeV at rest, decaying into two massless daughters."""
+    record = build_template_record(model.GetPossibleSignatures()[0],
+                                   primary_mass=0.02, energy=0.02)
+    record.secondary_masses = [0.0, 0.0]
+    return record
+
+
 def test_correct_model_passes_closure():
-    report = siren.closure.check_closure(GoodIsoDecay(), samples=3000, seed=0)
+    report = siren.closure.check_closure(GoodIsoDecay(), record_of(GoodIsoDecay()), samples=3000, seed=0)
     assert report.ok, str(report)
     # The absolute normalization (integral of the density over the reference
     # measure) must sit at 1.0 for a correctly normalized density.
@@ -50,7 +57,7 @@ def test_correct_model_passes_closure():
 
 
 def test_closure_report_renders_and_raises():
-    report = siren.closure.check_closure(GoodIsoDecay(), samples=2000, seed=1)
+    report = siren.closure.check_closure(GoodIsoDecay(), record_of(GoodIsoDecay()), samples=2000, seed=1)
     text = str(report)
     assert "Closure report" in text
     # A passing report does not raise.
@@ -88,13 +95,13 @@ class SkewedDensityDecay(siren.DecayModel):
 
 
 def test_broken_density_fails_closure():
-    report = siren.closure.check_closure(SkewedDensityDecay(), samples=4000, seed=0)
+    report = siren.closure.check_closure(SkewedDensityDecay(), record_of(SkewedDensityDecay()), samples=4000, seed=0)
     assert not report.ok
     assert report.worst_region  # names the worst-deviation bin
 
 
 def test_broken_density_raises():
-    report = siren.closure.check_closure(SkewedDensityDecay(), samples=4000, seed=2)
+    report = siren.closure.check_closure(SkewedDensityDecay(), record_of(SkewedDensityDecay()), samples=4000, seed=2)
     with pytest.raises(ClosureError):
         report.raise_if_failed()
 
@@ -130,7 +137,7 @@ class ScaledDensityDecay(siren.DecayModel):
 
 
 def test_uniform_scale_error_fails_via_normalization():
-    report = siren.closure.check_closure(ScaledDensityDecay(), samples=4000, seed=0)
+    report = siren.closure.check_closure(ScaledDensityDecay(), record_of(ScaledDensityDecay()), samples=4000, seed=0)
     # The absolute normalization estimate lands near 2.0, not 1.0, so the gauge
     # fails even though the shape is flat.
     est, _err = report.normalization
@@ -143,7 +150,7 @@ def test_uniform_scale_error_fails_via_normalization():
 
 
 def test_uniform_scale_error_raises():
-    report = siren.closure.check_closure(ScaledDensityDecay(), samples=4000, seed=3)
+    report = siren.closure.check_closure(ScaledDensityDecay(), record_of(ScaledDensityDecay()), samples=4000, seed=3)
     with pytest.raises(ClosureError):
         report.raise_if_failed()
 
@@ -155,8 +162,8 @@ def test_uniform_scale_error_raises():
 def test_closure_deterministic_under_seed():
 
     # Both calls rerun the independent validation streams at the same seed.
-    r1 = siren.closure.check_closure(GoodIsoDecay(), samples=2000, seed=42)
-    r2 = siren.closure.check_closure(GoodIsoDecay(), samples=2000, seed=42)
+    r1 = siren.closure.check_closure(GoodIsoDecay(), record_of(GoodIsoDecay()), samples=2000, seed=42)
+    r2 = siren.closure.check_closure(GoodIsoDecay(), record_of(GoodIsoDecay()), samples=2000, seed=42)
     assert r1.normalization[0] == pytest.approx(r2.normalization[0])
     assert r1.flatness[0] == pytest.approx(r2.flatness[0])
     assert r1.worst_region == r2.worst_region
@@ -198,8 +205,8 @@ def test_distinct_model_state_is_rechecked():
     # Same class, same call parameters, different internal state. Keying on the
     # class + params would return the first report for the second model; keying
     # on the instance keeps them distinct.
-    r_correct = siren.closure.check_closure(correct, samples=4000, seed=7)
-    r_scaled = siren.closure.check_closure(scaled, samples=4000, seed=7)
+    r_correct = siren.closure.check_closure(correct, record_of(correct), samples=4000, seed=7)
+    r_scaled = siren.closure.check_closure(scaled, record_of(scaled), samples=4000, seed=7)
     assert r_correct.ok, str(r_correct)
     assert not r_scaled.ok, str(r_scaled)
     assert abs(r_correct.normalization[0] - 1.0) < 0.2
@@ -207,13 +214,10 @@ def test_distinct_model_state_is_rechecked():
 
 
 # ------------------------------------------------------------------ #
-#  check_closure on a mixture                                        #
+#  check_closure tests models only                                    #
 # ------------------------------------------------------------------ #
 
-def test_mixture_path_returns_report():
+def test_a_mixture_is_not_a_model():
     mix = 0.98 * siren.proposals.isotropic() + 0.02 * siren.proposals.physical()
-    report = siren.closure.check_closure(mix)
-    # The standalone mixture gauge cannot run the detector-dependent probe; it
-    # returns a report noting the build-time probe rather than crashing.
-    assert isinstance(report, siren.closure.ClosureReport)
-    assert report.notes
+    with pytest.raises(TypeError, match="Decay or a CrossSection"):
+        siren.closure.check_closure(mix, record_of(GoodIsoDecay()))

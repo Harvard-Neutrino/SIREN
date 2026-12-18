@@ -36,3 +36,7 @@ def test_unknown_pdg_code_and_wrong_type():
         siren.particles.resolve(987654321)
     with pytest.raises(TypeError):
         siren.particles.resolve(14.0)
+
+
+def test_import_siren_makes_closure_available():
+    assert callable(siren.closure.check_closure)

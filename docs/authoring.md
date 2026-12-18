@@ -83,21 +83,29 @@ if the parameters of a model are not its instance attributes.
 of a model agree.
 
 ```python
-import siren.closure
-
-report = siren.closure.check_closure(model, record=record, samples=20000, seed=7)
+report = siren.closure.check_closure(model, record, samples=20000, seed=7)
 print(report)
 report.raise_if_failed()
 ```
 
 `record` is an `InteractionRecord` with the signature, the masses and the
-momentum of the parent. The function draws samples from the model and from an
-independent reference sampler. It compares the integral of the differential
-rate with the total rate, and the angular distribution of the samples with the
-differential rate.
+momentum of the primary. For scattering it also holds the mass of the target,
+which is at rest. The function draws final states from the model. It also
+draws final states from a reference sampler, in which the first daughter is
+uniform in solid angle in the rest frame of the parent (decay) or in the
+centre-of-mass frame (scattering). The density of the model is converted to
+that measure. Then the function compares the integral of the density with 1,
+and the direction of the first daughter in the two samples.
 
-The comparison exists for two-body decays with the measure `SolidAngleRest`.
-For other models the report states that the check is incomplete, and
+A reference exists for every measure that converts to `SolidAngleRest`:
+
+| Process | Measures |
+|---|---|
+| decay into two particles | `SolidAngleRest`, `CosThetaRest`, `SolidAngleLab` |
+| scattering into two particles of fixed mass | `SolidAngleRest`, `Q2`, `Q2Phi`, `FixedMassY`, `FixedMassYPhi` |
+
+For other models, including three-body final states and models without a
+measure, the report states that the check is incomplete and why, and
 `raise_if_failed()` raises. A check that passes holds for the momentum, the
 model parameters and the bin size that were tested.
 

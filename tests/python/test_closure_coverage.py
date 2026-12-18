@@ -60,7 +60,7 @@ class AngularDecay(siren.DecayModel):
 def test_matching_anisotropic_density_and_sampler_pass(skew, correlation):
     model = AngularDecay()
     model.skew, model.correlation = skew, correlation
-    report = siren.closure.check_closure(model, record=template(model, boost=3), samples=8000, seed=19)
+    report = siren.closure.check_closure(model, template(model, boost=3), samples=8000, seed=19)
     assert report.ok and report.complete, str(report)
     assert report.normalization[0] == pytest.approx(1.0, abs=0.025)
     assert set(report.moment_z) == {name + "_secondary0_rest" for name in ("costheta", "cosphi", "sinphi")}
@@ -74,7 +74,7 @@ def test_joint_angle_mismatch_with_unchanged_marginal_means_fails():
             self.sample_isotropic(record, random)
 
     model = WrongSampler()
-    report = siren.closure.check_closure(model, record=template(model), samples=10000, seed=11)
+    report = siren.closure.check_closure(model, template(model), samples=10000, seed=11)
     assert report.checks['normalization'] == 'passed'
     assert report.checks['shape'] == 'failed'
     assert 'phi in' in report.worst_region
@@ -90,7 +90,7 @@ def test_joint_correlation_mismatch_is_detected_at_default_sample_count(seed):
 
     model = WrongSampler()
     # Keep the public default: the per-bin-only test missed 25/60 seeds here.
-    report = siren.closure.check_closure(model, record=template(model), seed=seed)
+    report = siren.closure.check_closure(model, template(model), seed=seed)
     assert report.checks['shape'] == 'failed', str(report)
     assert report.joint_shape is not None
     statistic, degrees, pvalue = report.joint_shape
@@ -108,7 +108,7 @@ def test_missing_sampling_support_is_not_removed_by_empirical_rebinning():
                     return
 
     model = Hemisphere()
-    report = siren.closure.check_closure(model, record=template(model), samples=2500, seed=4)
+    report = siren.closure.check_closure(model, template(model), samples=2500, seed=4)
     assert report.checks['normalization'] == 'passed'
     assert report.checks['shape'] == 'failed'
 
@@ -120,7 +120,7 @@ def test_invalid_sample_density_is_a_failure(density):
             return density
 
     model = Invalid()
-    report = siren.closure.check_closure(model, record=template(model), samples=200)
+    report = siren.closure.check_closure(model, template(model), samples=200)
     assert report.status == 'failed'
     assert 'model sample 0' in report.worst_region
     with pytest.raises(ClosureError):
@@ -139,7 +139,7 @@ def test_invalid_reference_density_cannot_be_converted_to_zero():
             return 1 / (2 * math.pi) if record.secondary_momenta[0][3] > 0 else float('nan')
 
     model = InvalidReference()
-    report = siren.closure.check_closure(model, record=template(model), samples=200)
+    report = siren.closure.check_closure(model, template(model), samples=200)
     assert report.checks['normalization'] == 'failed'
     assert 'reference sample' in report.worst_region
 
@@ -147,16 +147,16 @@ def test_invalid_reference_density_cannot_be_converted_to_zero():
 def test_current_model_state_is_always_rechecked():
     model = AngularDecay()
     record = template(model)
-    assert siren.closure.check_closure(model, record=record, samples=2500, seed=2).ok
+    assert siren.closure.check_closure(model, record, samples=2500, seed=2).ok
     model.scale = 2.0
-    report = siren.closure.check_closure(model, record=record, samples=2500, seed=2)
+    report = siren.closure.check_closure(model, record, samples=2500, seed=2)
     assert report.checks['normalization'] == 'failed'
     assert report.normalization[0] == pytest.approx(2.0)
 
 
 def test_sparse_reference_coverage_is_incomplete():
     model = AngularDecay()
-    report = siren.closure.check_closure(model, record=template(model), samples=3, seed=0)
+    report = siren.closure.check_closure(model, template(model), samples=3, seed=0)
     assert report.status == 'incomplete', str(report)
     assert not report.ok and not report.complete
     assert report.worst_region == ''
@@ -175,7 +175,7 @@ def test_unresolved_angular_coordinate_is_incomplete():
             return 1 / (4 * math.pi)
 
     model = AtRest()
-    report = siren.closure.check_closure(model, record=template(model), samples=200)
+    report = siren.closure.check_closure(model, template(model), samples=200)
     assert report.status == 'incomplete'
     assert report.checks['normalization'] == 'passed'
     assert report.checks['shape'] == 'incomplete'
@@ -200,59 +200,52 @@ def test_three_body_coverage_is_incomplete(scatter):
             return 1.0
 
     model = ThreeBody()
-    report = siren.closure.check_closure(model, record=template(model), samples=200)
+    report = siren.closure.check_closure(model, template(model), samples=200)
     assert report.status == 'incomplete'
+    assert report.checks['sampling'] == 'passed'
     assert report.checks['normalization'] == report.checks['shape'] == 'incomplete'
-    assert any('secondary2_' + ('cm' if scatter else 'rest') in note for note in report.notes)
+    assert any('No reference sampler' in note for note in report.notes)
 
 
-def test_mixture_configuration_success_is_not_density_certification():
-    class Unprobed:
-        def ProbeMixtureDensities(self, *args):
-            raise AssertionError('no detector context supplied')
+def test_model_without_a_measure_is_incomplete_and_says_why():
+    class NoMeasure(AngularDecay):
+        def MeasureForSignature(self, signature):
+            return siren.Measure.Unspecified()
 
-    bare = siren.closure.check_closure(Unprobed())
-    assert bare.status == 'incomplete'
-    mixture = siren.injection.MixtureProposal(
-        [siren.injection.Isotropic2BodyProposal()])
-    mixture_report = siren.closure.check_closure(mixture)
-    assert mixture_report.status == 'incomplete'
-    mixture = siren.closure.check_closure(
-        0.5 * siren.proposals.isotropic() + 0.5 * siren.proposals.isotropic())
-    assert mixture.status == 'incomplete' and not mixture.ok
+    model = NoMeasure()
+    report = siren.closure.check_closure(model, template(model), samples=200)
+    assert report.status == 'incomplete'
+    assert any('No reference sampler' in note and 'Unspecified' in note
+               for note in report.notes), report.notes
 
 
-def test_cm_frame_and_explicit_lab_frame():
-    record = siren.dataclasses.InteractionRecord()
-    record.primary_momentum = [2.0, 0.0, 0.0, 2.0]
-    record.primary_mass = 0.0
-    record.target_mass = 1.0
-    transform = closure._cm_boost(record)
-    total = transform([3.0, 0.0, 0.0, 2.0])
-    assert total == pytest.approx([math.sqrt(5), 0, 0, 0], abs=1e-14)
+def test_only_a_model_with_a_record_is_tested():
+    model = AngularDecay()
+    with pytest.raises(TypeError):
+        siren.closure.check_closure(model)
+    with pytest.raises(TypeError, match="Decay or a CrossSection"):
+        siren.closure.check_closure(
+            0.5 * siren.proposals.isotropic() + 0.5 * siren.proposals.isotropic(),
+            template(model))
+    with pytest.raises(TypeError, match="InteractionRecord"):
+        siren.closure.check_closure(model, None)
 
-    class Scatter(AngularDecay):
-        def TopologyForSignature(self, signature):
-            return siren.dataclasses.PhaseSpaceTopology.Scatter2to2
 
-    model = Scatter()
-    signature = model.GetPossibleSignatures()[0]
-    assert closure._coordinate_frame(model, signature) == 'cm'
-    model.measure = siren.Measure.SolidAngleLab()
-    assert closure._coordinate_frame(model, signature) == 'lab'
+def test_boost_to_the_centre_of_mass_frame():
+    # A massless primary of 2 GeV on a target of 1 GeV at rest.
+    to_cm = closure._boost_to_rest([3.0, 0.0, 0.0, 2.0])
+    assert to_cm([3.0, 0.0, 0.0, 2.0]) == pytest.approx([math.sqrt(5), 0, 0, 0], abs=1e-14)
 
 
 def test_explicit_record_is_preserved():
     model = AngularDecay()
     record = template(model, boost=2)
     before = list(record.primary_momentum), [list(p) for p in record.secondary_momenta]
-    siren.closure.check_closure(model, record=record, samples=1000, seed=9)
+    siren.closure.check_closure(model, record, samples=1000, seed=9)
     assert before == (list(record.primary_momentum), [list(p) for p in record.secondary_momenta])
-    with pytest.raises(ValueError, match='cannot be combined'):
-        siren.closure.check_closure(model, record=record, primary_energy=1.0)
 
 
-def test_lab_sampler_for_rest_density_fails_with_frame_diagnostic():
+def test_lab_sampler_for_rest_density_fails():
     class LabSampler(AngularDecay):
         def sample(self, record, random):
             cost = random.Uniform(-1, 1)
@@ -263,9 +256,8 @@ def test_lab_sampler_for_rest_density_fails_with_frame_diagnostic():
                 secondary.four_momentum = [0.01, sign*0.01*sine*math.cos(phi), sign*0.01*sine*math.sin(phi), sign*0.01*cost]
 
     model = LabSampler()
-    report = siren.closure.check_closure(model, record=template(model, boost=3), samples=2500, seed=3)
+    report = siren.closure.check_closure(model, template(model, boost=3), samples=2500, seed=3)
     assert report.checks['shape'] == 'failed'
-    assert report.frame_check and 'LAB' in report.frame_check
 
 
 def test_record_copy_preserves_helicities_times_and_parameters():
@@ -295,7 +287,7 @@ def test_report_does_not_claim_unmeasured_density_variables():
             return ["s_pair", "cos_theta_sub", "phi_sub"]
 
     model = ExtraVariables()
-    report = siren.closure.check_closure(model, record=template(model), samples=2000, seed=7)
+    report = siren.closure.check_closure(model, template(model), samples=2000, seed=7)
     assert report.ok, str(report)
     assert set(report.moment_z) == {"costheta_secondary0_rest",
                                     "cosphi_secondary0_rest", "sinphi_secondary0_rest"}
@@ -317,7 +309,7 @@ def test_sampler_cached_density_cannot_certify_an_isotropic_mismatch(correlation
             _, phi = rest_angles(record.secondary_momenta[0], record.primary_momentum)
             return (1 + .8 * cost * (math.cos(phi) if correlation else 1)) / (4*math.pi)
 
-    report = siren.closure.check_closure(CachedAngle(), samples=8000, seed=19)
+    report = siren.closure.check_closure(CachedAngle(), template(AngularDecay()), samples=8000, seed=19)
     assert report.status == 'incomplete', str(report)
     assert report.checks['sampling'] == 'passed'
     assert report.checks['normalization'] == report.checks['shape'] == 'incomplete'
@@ -337,7 +329,7 @@ def test_required_sampler_parameter_is_incomplete_even_without_a_fallback():
         def differential_width(self, record):
             return (1 + .8 * record.interaction_parameters['costheta']) / (4*math.pi)
 
-    report = siren.closure.check_closure(CachedAngle(), samples=200, seed=19)
+    report = siren.closure.check_closure(CachedAngle(), template(AngularDecay()), samples=200, seed=19)
     assert report.status == 'incomplete', str(report)
     assert any('KeyError' in note for note in report.notes)
 
@@ -362,7 +354,7 @@ def test_cached_density_with_a_kinematic_fallback_can_be_checked(matching_sample
                     rest_angles(record.secondary_momenta[0], record.primary_momentum)[0])
             return (1 + self.skew * cost) / (4*math.pi)
 
-    report = siren.closure.check_closure(CachedWithFallback(), samples=8000, seed=19)
+    report = siren.closure.check_closure(CachedWithFallback(), template(AngularDecay()), samples=8000, seed=19)
     assert report.complete, str(report)
     assert report.ok == matching_sampler, str(report)
     assert report.checks['shape'] == ('passed' if matching_sampler else 'failed')
@@ -382,7 +374,7 @@ def test_unused_sampler_parameters_and_configured_density_parameters_pass():
     model = Bookkeeping()
     source = template(model)
     source.interaction_parameters = {'scale': 1.0}
-    report = siren.closure.check_closure(model, record=source, samples=2000, seed=7)
+    report = siren.closure.check_closure(model, source, samples=2000, seed=7)
     assert report.ok, str(report)
     assert source.interaction_parameters == {'scale': 1.0}
 
@@ -405,7 +397,7 @@ def test_initial_record_needs_no_secondary_output_storage(supplied_masses):
     source.primary_momentum = [0.02, 0, 0, 0]
     if supplied_masses:
         source.secondary_masses = [0.005, 0.006]
-    report = siren.closure.check_closure(model, record=source, samples=2000, seed=7)
+    report = siren.closure.check_closure(model, source, samples=2000, seed=7)
     assert report.ok, str(report)
     assert list(source.secondary_momenta) == []
     assert list(source.secondary_masses) == ([0.005, 0.006] if supplied_masses else [])
@@ -420,8 +412,8 @@ def test_uniform_shape_comparison_is_symmetric_under_sample_exchange(monkeypatch
         compare(report, actual, reference, weights, frame, index, tol_sigma)
 
     monkeypatch.setattr(closure, '_compare_shape', capture)
-    from test_closure_gauge import GoodIsoDecay
-    forward = siren.closure.check_closure(GoodIsoDecay(), samples=2000, seed=6)
+    from test_closure_gauge import GoodIsoDecay, record_of
+    forward = siren.closure.check_closure(GoodIsoDecay(), record_of(GoodIsoDecay()), samples=2000, seed=6)
     backward = siren.closure.ClosureReport(checks={'shape': 'incomplete'})
     compare(backward, captured['reference'], captured['actual'], captured['weights'],
             'rest', 0, 4.0)

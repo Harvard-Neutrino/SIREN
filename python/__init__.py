@@ -122,7 +122,7 @@ del _long_name, _class, _suffix
 # The names that a script needs at the top level. The families of classes
 # stay in their modules: siren.distributions, siren.interactions,
 # siren.injection.VertexWeightingMode, siren.dataclasses.PhaseSpaceTopology.
-from . import errors, particles, proposals, expand
+from . import errors, particles, proposals, expand, closure
 from .vertex import Vertex
 from .models import DecayModel, CrossSectionModel, Measure
 Injector = injection.Injector
