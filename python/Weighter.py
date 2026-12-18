@@ -14,6 +14,7 @@ from ._validation import (
 
 from typing import Tuple, List, Dict, Optional, Union, Callable
 from typing import TYPE_CHECKING
+import warnings
 import math
 from numbers import Real
 
@@ -110,8 +111,9 @@ class Weighter:
     interaction datum.
     """
 
-    # Default for pickles written before event_factor existed.
+    # Defaults for pickles written before event_factor existed.
     __event_factor = None
+    __event_factors = ()
 
     def __init__(self, injectors=None, *,
                  physical_distributions=None, physical_interactions=None, event_factor=None,
@@ -145,10 +147,11 @@ class Weighter:
                 type whose physical models differ from the models that
                 generated it. The entry applies to the primary and to a
                 secondary of that type. Default: the models of the injectors.
-            event_factor: ``event_factor(tree)`` multiplies the weight of the
-                whole tree, for example by a ratio of two physical densities
-                that are correlated between vertices. It must return a finite
-                number that is not negative and must not change the tree.
+            event_factor: A function, or a list of functions, ``f(tree)``.
+                Each multiplies the weight of the whole tree, for example by
+                a ratio of two physical densities that are correlated between
+                vertices. It must return a finite number that is not negative
+                and must not change the tree.
 
         The detector model, the primary type and the models that are not
         given are read from the injectors. If two injectors state different
@@ -281,7 +284,7 @@ class Weighter:
 
     @property
     def event_factor(self) -> Optional[Callable[[InteractionTree], float]]:
-        """Whole-tree physical multiplier; ``None`` disables it.
+        """One function or a list of functions that multiply the weight of a tree; ``None`` for none.
 
         Saving or pickling a weighter with this callback is unsupported.
         Shallow copies retain the callback; deep copies copy it with the
@@ -291,9 +294,16 @@ class Weighter:
 
     @event_factor.setter
     def event_factor(self, factor):
-        if factor is not None and not callable(factor):
-            raise TypeError("event_factor must be callable or None")
+        if factor is None:
+            factors = ()
+        elif isinstance(factor, (list, tuple)):
+            factors = tuple(factor)
+        else:
+            factors = (factor,)
+        if not all(callable(f) for f in factors):
+            raise TypeError("event_factor must be a function, a list of functions, or None")
         self.__event_factor = factor
+        self.__event_factors = factors
 
     @property
     def injectors(self) -> List[_Injector]:
@@ -447,14 +457,14 @@ class Weighter:
             float: The calculated event weight.
         """
 
-        base = _checked_weight(self.engine.EventWeight(interaction_tree),
-                               "base event weight")
-        if self.event_factor is None:
-            return base
-        factor = _checked_weight(self.event_factor(interaction_tree), "event factor")
-        return _checked_weight(base * factor,
-                               "corrected event weight (base={!r}, event_factor={!r})",
-                               base, factor)
+        weight = _checked_weight(self.engine.EventWeight(interaction_tree),
+                                 "base event weight")
+        for function in self.__event_factors:
+            factor = _checked_weight(function(interaction_tree), "event factor")
+            weight = _checked_weight(weight * factor,
+                                     "corrected event weight (base={!r}, event_factor={!r})",
+                                     weight, factor)
+        return weight
 
     def event_weight(self, interaction_tree: InteractionTree) -> float:
         """Alias for ``__call__``."""
@@ -777,6 +787,15 @@ class Weighter:
 
         secondary_interactions = self.secondary_interactions
         secondary_physical_distributions = self.secondary_physical_distributions
+        # A secondary has no source of its own: its position and final state
+        # are weighted from its parent and from the physical models.
+        stated = sorted(t.name for t, d in secondary_physical_distributions.items() if d)
+        if stated:
+            warnings.warn(
+                "secondary_physical_distributions is not empty for {}. The position "
+                "and the final state of a secondary are already in the weight; each "
+                "distribution in this list multiplies the weight of the vertex once "
+                "more.".format(", ".join(stated)), RuntimeWarning, stacklevel=3)
 
         secondary_processes = []
         self.__weighter_secondary_phys = {}

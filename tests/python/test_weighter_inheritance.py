@@ -22,7 +22,7 @@ def _injector(*, chain=True, model=None):
         distributions=_distributions(25.0))
     secondary = siren.Vertex(
         PT.NuMu, model or interactions.DummyCrossSection(),
-        position=d.SecondaryPhysicalVertexDistribution())
+        distributions=[d.SecondaryPhysicalVertexDistribution()])
     return injection.Injector(
         detector=_load_ccm_detector(), primary=primary,
         secondaries=[secondary] if chain else [],
@@ -196,3 +196,11 @@ def test_weighter_archive_keeps_the_physical_side(tmp_path):
     restored.load(filename)
     np.testing.assert_allclose(restored.weight_all(trees), expected, rtol=1e-12, atol=0)
     assert len(restored.primary_physical_distributions) == 1
+
+
+def test_physical_distributions_of_a_secondary_give_a_warning():
+    inj = _injector()
+    weighter = injection.Weighter(
+        inj, secondary_physical_distributions={PT.NuMu: [d.NormalizationConstant(2.0)]})
+    with pytest.warns(RuntimeWarning, match="secondary_physical_distributions is not empty for NuMu"):
+        weighter.engine

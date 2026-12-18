@@ -58,7 +58,7 @@ Each part of a script states one of these quantities:
 | `final_state` | the generation density of the final state, in place of the differential cross section or decay distribution |
 | `generated_decays` | the decay modes that are generated. The lifetime still follows from the total width. |
 | `secondaries` | the later interactions and decays of the produced particles |
-| `expand`, `continue_if` | which of the produced particles are followed |
+| `expand` | which of the produced particles are followed |
 | one `InteractionTree` | one event: the primary interaction and the later ones, each with its position and its four-momenta |
 | `attempts` | `N` in the weight |
 | `siren.injection.Weighter` | evaluates the weight of an event |
@@ -206,18 +206,19 @@ primary = siren.Vertex("NuMu", upscattering, distributions=[...])
 heavy = siren.Vertex(
     "N4",
     decays,
-    position=siren.dist.BoundedVertex(fiducial_volume, 25),
+    distributions=[siren.dist.BoundedVertex(fiducial_volume, 25)],
+    expand=[],
 )
 injector = siren.injection.Injector(
-    detector=detector, primary=primary, secondaries=[heavy], seed=1)
+    detector=detector, primary=primary, secondaries=[heavy], attempts=1000, seed=1)
 ```
 
 The fragment leaves out the two models, the fiducial volume and the
 distributions of the primary.
 
 A secondary Vertex needs a position distribution only, because its energy and
-direction come from the parent interaction. `position` adds one distribution
-at the end of `distributions`. The position distributions for secondaries are
+direction come from the parent interaction. `expand=[]` states that the
+daughters of the N4 decay end. The position distributions for secondaries are
 `siren.dist.BoundedVertex` and `siren.dist.PhysicalVertex`. In the fragment,
 the decay point of the N4 is drawn inside the fiducial volume, at most 25 m
 from where the N4 was produced.
@@ -242,8 +243,10 @@ its particle type. All other daughters end. This rule needs no argument.
 | `expand=[siren.expand.depth_below(n)]` | every daughter that has a Vertex, while the depth of the parent is below `n`; the primary has depth 0 |
 | `expand=[]` | none |
 
-`continue_if(tree, parent, index)` is an optional function of the parent
-Vertex. It returns `False` to end one daughter in one event.
+`stopping_condition(tree, parent, index)` of the injector, given together
+with `expand`, can end a daughter that the rules continue in one event. It
+returns `True` to end the daughter. It cannot continue a daughter that the
+rules end.
 
 SIREN refuses two kinds of configuration. The first has a secondary Vertex
 that can never be reached. The second has secondary Vertices without `expand`
@@ -266,7 +269,15 @@ from siren import proposals
 
 siren.Vertex(..., final_state=proposals.isotropic())
 siren.Vertex(..., final_state=0.3 * proposals.isotropic() + 0.7 * proposals.physical())
+siren.Vertex(..., interactions=[dipole_decay, three_body_decay],
+             final_state={dipole_decay: proposals.isotropic()})
 ```
+
+A single proposal applies to every generated channel of the Vertex. A
+dictionary names channels: a key is a model, which stands for all its
+signatures, or one signature. A channel that the dictionary does not name
+uses the sampler of its model. A key that is no channel of the Vertex, or a
+channel named twice, is an error.
 
 - `proposals.isotropic()` is a two-body final state, uniform in solid angle in
   the rest frame.
@@ -284,6 +295,7 @@ Each of these changes one default. None is required.
 
 | Argument | Default | Use it to |
 |---|---|---|
+| `distributions` of the primary | `PrimaryMass` of the particle | give another mass. If no distribution gives the mass, SIREN adds `PrimaryMass` with the mass that it knows for the particle. It warns when that mass comes from `siren.particles.define`. |
 | `generated_decays` | every decay mode is generated | generate only some decay modes. Keep all decay models of the particle in `interactions`: the lifetime follows from the total width, and each event keeps the physical probability of its decay mode. See [decay accounting](decay_accounting.md). |
 | `weighting` | `siren.PropagatedFromCreation()` | state how the source relates to the generated region. See the table below. |
 
@@ -387,8 +399,9 @@ physical side. Four additions are possible:
 - **Another flux or parameter value.** Make another `Weighter` with the same
   injectors and another `physical_distributions` or `physical_interactions`.
   The events and the injectors do not change.
-- **A factor for the whole event.** `event_factor(tree)` returns a number that
-  multiplies the weight of the tree.
+- **A factor for the whole event.** `event_factor` is a function of the tree,
+  or a list of such functions. Each returns a number that multiplies the
+  weight of the tree.
 
 ## Saving and loading
 
@@ -404,7 +417,7 @@ keep the flux and the physical models. A loaded injector has no Vertex
 objects.
 
 Some objects cannot be saved: a model or distribution written in Python, and
-`event_factor`. A `stopping_condition` or `continue_if` function is kept by
+`event_factor`. A `stopping_condition` function is kept by
 `pickle` if the function itself can be pickled, and is refused by `save`. In
 each case SIREN raises `NotSerializableError` and names what could not be
 stored.
@@ -454,7 +467,7 @@ Each keyword corresponds to one part of the Vertex form:
 | `Injector(primary_type=, primary_interactions=)` | `Vertex(particle, interactions)` |
 | `Injector(primary_injection_distributions=)` | `Vertex(distributions=)` |
 | `Injector(secondary_interactions=, secondary_injection_distributions=)`, two dictionaries by particle type | one Vertex per particle type in `secondaries=` |
-| `Injector(stopping_condition=)` | `Vertex(expand=, continue_if=)` |
+| `Injector(stopping_condition=)` | `Vertex(expand=)` |
 | `Injector(detector_model=)` | `Injector(detector=)`; both names are accepted |
 | `Weighter(primary_physical_distributions=)` | `Weighter(physical_distributions=)` |
 | `Weighter(primary_interactions=, secondary_interactions=)`, a list and a dictionary by particle type | `Weighter(physical_interactions=)`, one dictionary by particle, needed only if the models differ from the generating ones |
@@ -475,8 +488,9 @@ The `Weighter` is the same object in both forms. It accepts injectors of
 either form, and the names of either column above.
 
 The two forms cannot be mixed in one injector. One exception exists: an
-injector with Vertex objects accepts `stopping_condition` in place of
-`expand` and `continue_if`, but not together with them.
+injector with Vertex objects accepts `stopping_condition`. Without `expand` on
+any Vertex it decides alone, as in the keyword form. With `expand` it can end
+daughters that the rules continue.
 
 ## All arguments
 
@@ -489,12 +503,10 @@ Required arguments are marked. All others are optional.
 | `particle` (required) | the particle type, as a name or a `ParticleType` |
 | `interactions` (required) | one model or a list of models that generate the interaction |
 | `distributions` (required for the primary) | the injection distributions, in the order they are sampled |
-| `position` | one position distribution, added at the end of `distributions` |
-| `final_state` | a proposal or mixture from `siren.proposals` |
+| `final_state` | a proposal or mixture from `siren.proposals`, or a dictionary from a model or signature to one |
 | `generated_decays` | the decays that are generated |
 | `weighting` | the weighting mode |
 | `expand` | which daughters continue |
-| `continue_if` | a function that ends single daughters |
 
 ### `siren.injection.Injector`, Vertex form
 
@@ -506,7 +518,7 @@ Required arguments are marked. All others are optional.
 | `attempts` or `events` (one is required) | the plan of the run |
 | `max_attempts` | the limit of attempts of a plan of events; default 1000 N |
 | `seed` | the seed of the random number generator; a random seed if not given |
-| `stopping_condition` | in place of `expand` and `continue_if` |
+| `stopping_condition` | a function that ends daughters; with `expand`, of those that the rules continue |
 
 ### `siren.injection.Injector`, keyword form
 
@@ -536,7 +548,7 @@ Required arguments are marked. All others are optional.
 | `injectors` (required) | one injector or a list of injectors | |
 | `physical_distributions` | the distributions of the primary in nature: the flux | the weight contains no flux |
 | `physical_interactions` | a dictionary from particle to the models for the weight | the models of the injectors, which must agree |
-| `event_factor` | a function of the tree that multiplies its weight | no factor |
+| `event_factor` | a function of the tree, or a list of them, each of which multiplies its weight | no factor |
 
 The older keywords state the same quantities separately for the primary and
 by secondary type. A quantity given under both names is refused.
@@ -548,4 +560,4 @@ by secondary type. A quantity given under both names is refused.
 | `primary_physical_distributions` | the same as `physical_distributions` | the weight contains no flux |
 | `primary_interactions` | the physical models of the primary | the models of the injectors, which must agree |
 | `secondary_interactions` | the physical models per secondary type, as a dictionary | the models of the injectors, which must agree |
-| `secondary_physical_distributions` | physical distributions per secondary type, as a dictionary | none |
+| `secondary_physical_distributions` | physical distributions per secondary type, as a dictionary; normally empty, and SIREN warns otherwise, because the position and final state of a secondary are already weighted | none |

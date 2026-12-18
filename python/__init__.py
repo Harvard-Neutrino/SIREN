@@ -57,6 +57,19 @@ del Weighter
 
 dataclasses.Particle.ParticleType = dataclasses.ParticleType
 
+
+# The bindings define equality of models, which removes their hash. Equal
+# models have the same class, so the class is a valid hash; it lets a model be
+# the key of a dictionary, as in Vertex(final_state={model: proposal}).
+def _hash_by_class(self):
+    return hash(type(self))
+
+
+for _model_class in vars(interactions).values():
+    if isinstance(_model_class, type) and issubclass(_model_class, interactions.Interaction):
+        _model_class.__hash__ = _hash_by_class
+del _model_class
+
 # SIREN's DarkNews processes follow the decay-rate conventions of DarkNews 1.1.0.
 DARKNEWS_REQUIRED = "1.1.0"
 

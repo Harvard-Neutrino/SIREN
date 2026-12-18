@@ -9,7 +9,7 @@ from siren.expand import VertexSpec, child, depth_below
 from test_injector_api import _distributions, _load_ccm_detector
 
 
-def _declared_chain(*, terminal_rules, terminal_predicate=None,
+def _declared_chain(*, terminal_rules, stopping_condition=None,
                     primary_rules=(depth_below(2),)):
     particle = siren.particles.NuMu
     primary = siren.Vertex(
@@ -18,13 +18,19 @@ def _declared_chain(*, terminal_rules, terminal_predicate=None,
     )
     secondary = siren.Vertex(
         particle, siren.interactions.DummyCrossSection(),
-        position=siren.distributions.SecondaryPhysicalVertexDistribution(),
-        expand=terminal_rules, continue_if=terminal_predicate,
+        distributions=[siren.distributions.SecondaryPhysicalVertexDistribution()],
+        expand=terminal_rules,
     )
     return siren.injection.Injector(
         events=3, detector=_load_ccm_detector(), seed=7,
         primary=primary, secondaries=[secondary], max_attempts=8000,
+        stopping_condition=stopping_condition,
     )
+
+
+def _end_below_the_primary(tree, parent, i):
+    """End every daughter of a secondary vertex."""
+    return parent.depth(tree) >= 1
 
 
 @pytest.mark.parametrize("round_trip", ["live", "pickle", "archive"])
@@ -40,11 +46,9 @@ def test_repeated_particle_uses_secondary_expansion_policy(round_trip, tmp_path)
     assert [len(tree.tree) for tree in trees] == [2, 2, 2]
 
 
-def test_repeated_particle_keeps_secondary_continue_if():
+def test_stopping_condition_ends_daughters_that_expand_continues():
     injector = _declared_chain(
-        terminal_rules=(depth_below(2),),
-        terminal_predicate=lambda *args: False,
-    )
+        terminal_rules=(depth_below(2),), stopping_condition=_end_below_the_primary)
     trees = list(injector.generate(on_shortfall="raise"))
     assert [len(tree.tree) for tree in trees] == [2, 2, 2]
 
@@ -68,12 +72,16 @@ def test_default_expansion_that_never_ends_is_rejected():
         injector.engine
 
 
-def test_stopping_condition_together_with_expand_is_rejected():
-    injector = _declared_chain(terminal_rules=())
-    injector.stopping_condition = lambda tree, parent, i: True
-    with pytest.raises(siren.errors.ConfigurationError,
-                       match="stopping_condition"):
-        injector.engine
+def test_stopping_condition_cannot_continue_what_expand_ends():
+    injector = _declared_chain(
+        terminal_rules=(), stopping_condition=lambda tree, parent, i: False)
+    trees = list(injector.generate(on_shortfall="raise"))
+    assert [len(tree.tree) for tree in trees] == [2, 2, 2]
+
+    injector = _declared_chain(
+        terminal_rules=(), stopping_condition=lambda tree, parent, i: True)
+    trees = list(injector.generate(on_shortfall="raise"))
+    assert [len(tree.tree) for tree in trees] == [1, 1, 1]
 
 
 def test_empty_expansion_on_the_primary_leaves_the_secondary_unreachable():
@@ -85,8 +93,8 @@ def test_empty_expansion_on_the_primary_leaves_the_secondary_unreachable():
 def test_named_expansion_requires_an_advertised_daughter():
     pt = siren.particles
     vertices = [
-        VertexSpec(pt.NuMu, (child(pt.N4),), None, [pt.NuMu, pt.Nucleon]),
-        VertexSpec(pt.N4, (depth_below(0),), None, [pt.NuLight, pt.Gamma]),
+        VertexSpec(pt.NuMu, (child(pt.N4),), [pt.NuMu, pt.Nucleon]),
+        VertexSpec(pt.N4, (), [pt.NuLight, pt.Gamma]),
     ]
     with pytest.raises(siren.errors.ConfigurationError, match="daughter|produce"):
         validate_expansion_wiring(vertices)
@@ -95,46 +103,42 @@ def test_named_expansion_requires_an_advertised_daughter():
 def test_secondary_cycle_must_be_reachable_from_primary():
     pt = siren.particles
     vertices = [
-        VertexSpec(pt.N4, (depth_below(0),), None, [pt.NuLight, pt.Gamma]),
-        VertexSpec(pt.NuLight, (child(pt.Gamma),), None, [pt.Gamma]),
-        VertexSpec(pt.Gamma, (child(pt.NuLight),), None, [pt.NuLight]),
+        VertexSpec(pt.N4, (), [pt.NuLight, pt.Gamma]),
+        VertexSpec(pt.NuLight, (child(pt.Gamma),), [pt.Gamma]),
+        VertexSpec(pt.Gamma, (child(pt.NuLight),), [pt.NuLight]),
     ]
     with pytest.raises(siren.errors.ConfigurationError, match="unreachable"):
         validate_expansion_wiring(vertices)
 
 
-def _veto(*args):
-    return False
-
-
-def test_picklable_continue_if_survives_injector_pickle():
-    injector = _declared_chain(terminal_rules=(depth_below(2),), terminal_predicate=_veto)
+def test_picklable_stopping_condition_with_expand_survives_injector_pickle():
+    injector = _declared_chain(
+        terminal_rules=(depth_below(2),), stopping_condition=_end_below_the_primary)
     restored = pickle.loads(pickle.dumps(injector))
     assert [len(tree.tree) for tree in list(restored.generate(on_shortfall="raise"))] == [2, 2, 2]
 
 
 @pytest.mark.parametrize("bad", ["NuMu", object()])
 def test_invalid_rule_is_rejected(bad):
-    vertex = VertexSpec(siren.particles.NuMu, (bad,), None)
+    vertex = VertexSpec(siren.particles.NuMu, (bad,))
     with pytest.raises(siren.errors.ConfigurationError, match="rules"):
         validate_expansion_wiring([vertex])
     with pytest.raises(siren.errors.ConfigurationError, match="rules"):
         siren.expand.compile_expansion([vertex])
 
 
-@pytest.mark.parametrize("rules,predicate", [
-    ((child(siren.particles.NuMu),), None),
-    ((depth_below(1),), None),
-    ((), _veto),
+@pytest.mark.parametrize("rules", [
+    (child(siren.particles.NuMu),),
+    (depth_below(1),),
 ])
-def test_orphaned_primary_expansion_is_rejected(rules, predicate):
+def test_orphaned_primary_expansion_is_rejected(rules):
     injector = _declared_chain(terminal_rules=())
     with pytest.raises(siren.errors.ConfigurationError, match="registered"):
         siren.injection.Injector(
             events=1, detector=injector.detector_model,
             primary=siren.Vertex(
                 siren.particles.NuMu, siren.interactions.DummyCrossSection(),
-                distributions=_distributions(25.0), expand=rules, continue_if=predicate),
+                distributions=_distributions(25.0), expand=rules),
         ).engine
 
 
@@ -142,9 +146,9 @@ def test_orphaned_primary_expansion_is_rejected(rules, predicate):
 def test_child_index_must_reach_the_declared_secondary(index):
     pt = siren.particles
     vertices = [
-        VertexSpec(pt.N4, (child(pt.NuLight, index=index),), None,
+        VertexSpec(pt.N4, (child(pt.NuLight, index=index),),
                    [pt.NuLight, pt.Gamma], ((pt.NuLight, pt.Gamma),)),
-        VertexSpec(pt.NuLight, (), None, [pt.Gamma]),
+        VertexSpec(pt.NuLight, (), [pt.Gamma]),
     ]
     with pytest.raises(siren.errors.ConfigurationError, match="unreachable"):
         validate_expansion_wiring(vertices)

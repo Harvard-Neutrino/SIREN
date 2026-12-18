@@ -9,12 +9,16 @@ given to the Weighter.
     primary = siren.Vertex(
         "N4", decay,
         distributions=[siren.dist.External("source.csv"),
-                       siren.dist.BoundedPrimaryVertex(volume, 100)])
+                       siren.dist.BoundedPrimaryVertex(volume, 100)],
+        expand=[])
 
 ``Vertex.compile`` builds the C++ injection process of a Vertex.
 """
 
+import warnings
+
 from . import dataclasses as _dataclasses
+from . import distributions as _distributions
 from . import expand as _expand
 from . import injection as _injection
 from . import interactions as _interactions
@@ -58,12 +62,16 @@ class Vertex:
         The models used to generate the interaction. The Weighter uses the
         same models for the weight unless it is given others.
     distributions : list, optional
-        The injection distributions, in the order they are sampled.
-    position : optional
-        A position distribution, added at the end of `distributions`.
-    final_state : proposals.Proposal or proposals.Mixture, optional
-        How the final state is sampled, for every signature of
-        `interactions`. None means the sampler of the model itself.
+        The injection distributions, in the order they are sampled. For the
+        primary of a particle with a known mass, PrimaryMass is added at the
+        start if no distribution gives the mass.
+    final_state : proposal, mixture, or dict, optional
+        How the final state is sampled. A proposals.Proposal or
+        proposals.Mixture applies to every generated signature of
+        `interactions`. A dictionary {model or signature: proposal} applies
+        to the channels it names; a model stands for all its signatures. A
+        channel that is not named, and every channel for None, uses the
+        sampler of its model.
     generated_decays : Decay, InteractionSignature, or a list of them, optional
         Generate only these decays. Keep all decay models of the particle in
         `interactions`: the lifetime and the weight use all of them. None
@@ -79,9 +87,6 @@ class Vertex:
         Which daughters continue to a Vertex of their own: rules from
         expand.child() and expand.depth_below(). None means every daughter
         that has a secondary Vertex. An empty list means none.
-    continue_if : callable, optional
-        continue_if(tree, parent, i) returns False to end daughter i in one
-        event.
 
     All arguments after `interactions` are given by keyword. A Vertex accepts
     no other attributes, so a misspelled field name raises AttributeError.
@@ -96,12 +101,10 @@ class Vertex:
         "final_state",
         "weighting",
         "expand",
-        "continue_if",
     )
 
     def __init__(self, particle, interactions, *, distributions=None,
-                 position=None, final_state=None, weighting=None,
-                 expand=None, continue_if=None, generated_decays=None):
+                 final_state=None, weighting=None, expand=None, generated_decays=None):
         self.particle = particle
         self._resolved_particle = _particles.resolve(particle)
         self.interactions = _as_list(interactions)
@@ -112,13 +115,9 @@ class Vertex:
         self.generated_decays = generated_decays
 
         self.distributions = list(distributions) if distributions is not None else []
-        if position is not None:
-            self.distributions.append(position)
-
         self.final_state = final_state
         self.weighting = weighting
         self.expand = None if expand is None else tuple(expand)
-        self.continue_if = continue_if
 
     @property
     def generated_decays(self):
@@ -194,7 +193,6 @@ class Vertex:
         return _expand.VertexSpec(
             particle=self._resolved_particle,
             expand=expand,
-            continue_if=self.continue_if,
             secondary_types=daughters,
             secondary_signatures=tuple(
                 tuple(signature.secondary_types) for signature in signatures),
@@ -210,9 +208,29 @@ class Vertex:
         particle = self._resolved_particle
         Process = (_injection.PrimaryInjectionProcess if is_primary
                    else _injection.SecondaryInjectionProcess)
+        # The mass of the primary, if no distribution gives it. A mass from
+        # particles.define is the user's number, so its use is stated.
+        distributions = list(self.distributions)
+        if is_primary and not any(
+                _distributions.DistributionVariable.PrimaryMass in d.ProvidedVariables()
+                for d in distributions if hasattr(d, "ProvidedVariables")):
+            defined = [mass for name, mass in _particles._name_to_mass.items()
+                       if _particles.resolve(name) == particle]
+            try:
+                mass = _particles.mass(particle)
+            except ConfigurationError:
+                mass = None
+            if mass is not None:
+                distributions.insert(0, _distributions.PrimaryMass(mass))
+                if defined:
+                    warnings.warn(
+                        "Vertex({!r}): the primary mass {} GeV is taken from "
+                        "particles.define; give PrimaryMass in distributions to "
+                        "state it".format(self.particle, mass), UserWarning, stacklevel=3)
+
         process = Process(
             particle, _interactions.InteractionCollection(particle, self.interactions))
-        process.distributions = self.distributions
+        process.distributions = distributions
 
         # The process stores the selection as the decays that are not generated.
         if self.generated_decays is not None:
@@ -220,16 +238,9 @@ class Vertex:
                 signature for signature in _decay_signatures(particle, self.interactions)
                 if signature not in self.generated_decays])
 
-        # One C++ proposal for each generated signature. proposals.physical()
-        # needs the one model of the signature, so two models may not share one.
+        # One C++ proposal for each generated signature that has one.
+        # proposals.physical() needs the one model of the signature.
         if self.final_state is not None:
-            final_state = self.final_state
-            if isinstance(final_state, _proposals.Proposal):
-                final_state = _proposals.Mixture([(final_state.weight, final_state)])
-            if not isinstance(final_state, _proposals.Mixture):
-                raise ConfigurationError(
-                    "Vertex(final_state=...): expected a proposals.Proposal or a "
-                    "proposals.Mixture, got {!r}".format(type(final_state).__name__))
             model_of = {}
             for model, signature in self._generated_signatures():
                 if signature in model_of:
@@ -240,9 +251,44 @@ class Vertex:
                             self.particle, type(model_of[signature]).__name__,
                             type(model).__name__, signature))
                 model_of[signature] = model
-            for signature, model in model_of.items():
-                process.SetFinalStateProposal(signature, final_state.compile(
-                    signature, detector=detector, models=[model]))
+
+            if isinstance(self.final_state, dict):
+                proposal_of = {}
+                for key, proposal in self.final_state.items():
+                    if isinstance(key, _dataclasses.InteractionSignature):
+                        if key not in model_of:
+                            raise ConfigurationError(
+                                "Vertex(particle={!r}): final_state names signature {}, "
+                                "which is not a generated channel of this Vertex"
+                                .format(self.particle, key))
+                        signatures = [key]
+                    else:
+                        signatures = [signature for signature, model in model_of.items()
+                                      if model is key]
+                        if not signatures:
+                            raise ConfigurationError(
+                                "Vertex(particle={!r}): final_state names the model {!r}, "
+                                "which has no generated channel of this Vertex"
+                                .format(self.particle, type(key).__name__))
+                    for signature in signatures:
+                        if signature in proposal_of:
+                            raise ConfigurationError(
+                                "Vertex(particle={!r}): final_state names signature {} "
+                                "twice".format(self.particle, signature))
+                        proposal_of[signature] = proposal
+            else:
+                proposal_of = {signature: self.final_state for signature in model_of}
+
+            for signature, proposal in proposal_of.items():
+                if isinstance(proposal, _proposals.Proposal):
+                    proposal = _proposals.Mixture([(proposal.weight, proposal)])
+                if not isinstance(proposal, _proposals.Mixture):
+                    raise TypeError(
+                        "Vertex(final_state=...): expected a proposals.Proposal, a "
+                        "proposals.Mixture or a dictionary of them, got {!r}"
+                        .format(type(proposal).__name__))
+                process.SetFinalStateProposal(signature, proposal.compile(
+                    signature, detector=detector, models=[model_of[signature]]))
 
         process.weighting_mode = (
             _injection.VertexWeightingMode.PropagatedFromCreation()

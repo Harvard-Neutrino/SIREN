@@ -36,7 +36,7 @@ def test_listed_daughter_expands_unlisted_terminates():
     """A daughter named in expand continues; an unlisted daughter prunes."""
     tree, parent = _tree_with_root(PT.N4, [PT.NuLight, PT.Gamma])
     vertices = [
-        VertexSpec(particle=PT.N4, expand=(child("NuLight"),), continue_if=None),
+        VertexSpec(particle=PT.N4, expand=(child("NuLight"),)),
     ]
     stopping_condition = compile_expansion(vertices)
 
@@ -55,7 +55,6 @@ def test_child_index_restricts_match():
         VertexSpec(
             particle=PT.NuLight,
             expand=(child("NuLight", index=0),),
-            continue_if=None,
         ),
     ]
     stopping_condition = compile_expansion(vertices)
@@ -74,8 +73,8 @@ def test_depth_below_expands_while_shallow():
     assert deep_parent.depth(tree) == 1
 
     vertices = [
-        VertexSpec(particle=PT.N4, expand=(depth_below(1),), continue_if=None),
-        VertexSpec(particle=PT.NuLight, expand=(depth_below(1),), continue_if=None),
+        VertexSpec(particle=PT.N4, expand=(depth_below(1),)),
+        VertexSpec(particle=PT.NuLight, expand=(depth_below(1),)),
     ]
     stopping_condition = compile_expansion(vertices)
 
@@ -83,26 +82,24 @@ def test_depth_below_expands_while_shallow():
     assert stopping_condition(tree, deep_parent, 0) is True
 
 
-def test_continue_if_can_veto_a_matched_child():
-    """A matched child rule still prunes when continue_if returns False."""
+def test_stopping_condition_can_end_a_matched_child():
+    """With expand, a stopping condition still ends a daughter that a rule continues."""
+    from siren.expand import ExpansionWithStoppingCondition
     tree, parent = _tree_with_root(PT.N4, [PT.NuLight])
-    vertices = [
-        VertexSpec(
-            particle=PT.N4,
-            expand=(child("NuLight"),),
-            continue_if=lambda tree, parent, i: False,
-        ),
-    ]
-    stopping_condition = compile_expansion(vertices)
-
-    assert stopping_condition(tree, parent, 0) is True
+    vertices = [VertexSpec(particle=PT.N4, expand=(child("NuLight"),))]
+    rules = compile_expansion(vertices)
+    assert rules(tree, parent, 0) is False
+    combined = ExpansionWithStoppingCondition(rules, lambda tree, parent, i: True)
+    assert combined(tree, parent, 0) is True
+    combined = ExpansionWithStoppingCondition(rules, lambda tree, parent, i: False)
+    assert combined(tree, parent, 0) is False
 
 
 def test_unregistered_parent_type_prunes():
     """A parent whose primary_type has no registered vertex always prunes."""
     tree, parent = _tree_with_root(PT.MuMinus, [PT.NuLight])
     vertices = [
-        VertexSpec(particle=PT.N4, expand=(child("NuLight"),), continue_if=None),
+        VertexSpec(particle=PT.N4, expand=(child("NuLight"),)),
     ]
     stopping_condition = compile_expansion(vertices)
 
@@ -112,7 +109,7 @@ def test_unregistered_parent_type_prunes():
 def test_wiring_error_unregistered_child_target():
     """expand names a particle with no registered Vertex -> ConfigurationError."""
     vertices = [
-        VertexSpec(particle=PT.N4, expand=(child("NuLight"),), continue_if=None),
+        VertexSpec(particle=PT.N4, expand=(child("NuLight"),)),
     ]
     with pytest.raises(ConfigurationError):
         validate_expansion_wiring(vertices)
@@ -121,8 +118,8 @@ def test_wiring_error_unregistered_child_target():
 def test_wiring_error_unreachable_vertex():
     """A registered Vertex named by no expand list -> ConfigurationError."""
     vertices = [
-        VertexSpec(particle=PT.N4, expand=(), continue_if=None),
-        VertexSpec(particle=PT.NuLight, expand=(), continue_if=None),
+        VertexSpec(particle=PT.N4, expand=()),
+        VertexSpec(particle=PT.NuLight, expand=()),
     ]
     with pytest.raises(ConfigurationError):
         validate_expansion_wiring(vertices)
@@ -133,7 +130,6 @@ def test_empty_expansion_terminates_daughters():
         VertexSpec(
             particle=PT.N4,
             expand=(),
-            continue_if=None,
             secondary_types=[PT.NuLight, PT.Gamma],
         ),
     ]
@@ -148,7 +144,7 @@ def test_empty_expansion_terminates_daughters():
     child('EMinus', 0.5), child('EMinus', float('inf'))])
 def test_archivable_rules_match_the_python_callback(rule):
     tree, parent = _tree_with_root(PT.N4, [PT.EMinus, PT.unknown])
-    archivable = compile_expansion([VertexSpec(PT.N4, (rule,), None)])
+    archivable = compile_expansion([VertexSpec(PT.N4, (rule,))])
     callback = compile_expansion([VertexSpec(PT.N4, (rule,), lambda *args: True)])
     assert archivable == pickle.loads(pickle.dumps(archivable))
     for depth in range(5):

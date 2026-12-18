@@ -271,7 +271,6 @@ class Injector:
         else:
             self._read_vertices(primary, secondaries, _validation, _expand)
 
-        _validation.validate_injection_distributions(primary.distributions)
         # A Python model that leaves a required method to the abstract C++ base
         # would abort inside C++ without a message.
         for vertex in [primary] + secondaries:
@@ -279,6 +278,7 @@ class Injector:
 
         # 2. One process per Vertex, then the C++ injector.
         primary_process = primary.compile(is_primary=True, detector=self.__detector_model)
+        _validation.validate_injection_distributions(list(primary_process.distributions))
         secondary_processes = [
             vertex.compile(is_primary=False, detector=self.__detector_model)
             for vertex in secondaries]
@@ -298,13 +298,6 @@ class Injector:
         """Take the expansion rules and the read-only properties from the Vertices."""
         from .errors import ConfigurationError
         all_vertices = [primary] + secondaries
-        if self.__stopping_condition is not None and any(
-                vertex.expand or vertex.continue_if is not None for vertex in all_vertices):
-            raise ConfigurationError(
-                "Both stopping_condition and Vertex expand/continue_if are set. "
-                "Use one of them: drop stopping_condition and state the chain "
-                "with Vertex(expand=[...], continue_if=...).")
-
         self.__primary_type = primary._resolved_particle
         self.__primary_interactions = list(primary.interactions)
         self.__primary_injection_distributions = list(primary.distributions)
@@ -317,7 +310,11 @@ class Injector:
             self.__secondary_interactions[ptype] = list(vertex.interactions)
             self.__secondary_injection_distributions[ptype] = list(vertex.distributions)
 
-        if self.__stopping_condition is not None:
+        # A stopping condition without any `expand` decides alone, as in the
+        # keyword form. With `expand` it can also end daughters that the rules
+        # continue.
+        condition = self.__stopping_condition
+        if condition is not None and all(vertex.expand is None for vertex in all_vertices):
             return
         # A Vertex without `expand` continues every daughter that has a Vertex.
         specs = [vertex.as_vertex_spec(self.__secondary_interactions.keys())
@@ -325,8 +322,12 @@ class Injector:
         _validation.validate_expansion_wiring(specs)
         _validation.check_default_expansion_ends(
             specs, [vertex.expand is None for vertex in all_vertices])
-        if any(spec.expand or spec.continue_if is not None for spec in specs):
+        self.__stopping_condition = None
+        if any(spec.expand for spec in specs):
             self.__stopping_condition = _expand.compile_expansion(specs)
+            if condition is not None:
+                self.__stopping_condition = _expand.ExpansionWithStoppingCondition(
+                    self.__stopping_condition, condition)
 
     # ------------------------------------------------------------------ #
     #  Generation                                                          #
@@ -478,7 +479,7 @@ class Injector:
         The file holds the processes with their weighting modes and final-state
         proposals, the `expand` rules and the state of the random number
         generator. It cannot hold a model or distribution written in Python,
-        or a stopping_condition or continue_if function. Each of these raises
+        or a stopping_condition function. Each of these raises
         NotSerializableError. Use pickle to keep a stopping function. The
         physical side of the weight is saved with the Weighter.
         """

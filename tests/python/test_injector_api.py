@@ -96,7 +96,7 @@ def test_failed_vertex_build_can_be_retried_after_correction():
     )
     secondary = siren.Vertex(
         _NuMu, interactions.DummyCrossSection(),
-        position=distributions.SecondaryPhysicalVertexDistribution(),
+        distributions=[distributions.SecondaryPhysicalVertexDistribution()],
         expand=(siren.expand.depth_below(1),),
     )
     generator = injection.Injector(
