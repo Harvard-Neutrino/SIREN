@@ -94,6 +94,7 @@ def run(events=EVENTS):
                 siren.dist.External(str(source)),
                 siren.dist.BoundedPrimaryVertex(volume, 100),
             ],
+            expand=[],
         )
 
         # 4. Generate and weight.

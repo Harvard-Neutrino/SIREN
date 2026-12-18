@@ -173,18 +173,70 @@ class TestVertexCompileParity:
                            match="produce signature"):
             v.compile(is_primary=True)
 
-    def test_position_appended_to_distributions(self):
-        """position= is appended to the distributions list, not silently dropped."""
+    def test_position_is_not_an_argument(self):
+        """distributions is the only list of a Vertex."""
         xs = _dummy_xs()
         sig = xs.GetPossibleSignatures()[0]
-        mass = siren.distributions.PrimaryMass(0)
         pos = siren.distributions.PointSourcePositionDistribution(
             siren.math.Vector3D(0, 0, 0), 25.0)
+        with pytest.raises(TypeError):
+            Vertex(sig.primary_type, xs, distributions=[], position=pos)
 
-        v = Vertex(sig.primary_type, xs, distributions=[mass], position=pos)
-        assert v.distributions == [mass, pos]
+    def test_known_mass_of_the_primary_is_added(self):
+        """PrimaryMass is added at the start when no distribution gives the mass."""
+        xs = _dummy_xs()
+        sig = xs.GetPossibleSignatures()[0]
+        rest = [siren.distributions.PowerLaw(2.0, 0.5, 5.0),
+                siren.distributions.PrimaryNeutrinoHelicityDistribution(),
+                siren.distributions.IsotropicDirection(),
+                siren.distributions.PointSourcePositionDistribution(
+                    siren.math.Vector3D(0, 0, 0), 25.0)]
+        v = Vertex(sig.primary_type, xs, distributions=rest)
         proc = v.compile(is_primary=True)
-        assert list(proc.distributions) == [mass, pos]
+        first = list(proc.distributions)[0]
+        assert isinstance(first, siren.distributions.PrimaryMass)
+        assert list(proc.distributions)[1:] == rest
+        assert v.distributions == rest
+
+    def test_mass_from_particles_define_gives_a_warning(self):
+        siren.particles.define("VertexSpecHeavy", 9900015, 0.5)
+        rest = [siren.distributions.Monoenergetic(2.0),
+                siren.distributions.IsotropicDirection(),
+                siren.distributions.PointSourcePositionDistribution(
+                    siren.math.Vector3D(0, 0, 0), 10.0)]
+        v = Vertex("VertexSpecHeavy", _dummy_xs(), distributions=rest)
+        with pytest.warns(UserWarning, match="0.5 GeV is taken from particles.define"):
+            proc = v.compile(is_primary=True)
+        assert list(proc.distributions)[0] == siren.distributions.PrimaryMass(0.5)
+
+    def test_final_state_dictionary_names_channels(self):
+        """A key is a model (all its signatures) or one signature; others use the model."""
+        decay = siren.interactions.HNLDipoleDecay(
+            1.0, 1e-6, siren.interactions.HNLDipoleDecay.ChiralNature.Dirac)
+        n4 = siren.particles.N4
+        signatures = list(decay.GetPossibleSignaturesFromParent(n4))
+        assert len(signatures) == 3
+
+        by_model = Vertex(n4, decay, final_state={decay: proposals.isotropic()})
+        assert set(by_model.compile(is_primary=False).GetFinalStateProposals()) == set(signatures)
+
+        by_signature = Vertex(n4, decay, final_state={signatures[0]: proposals.isotropic()})
+        assert list(by_signature.compile(is_primary=False).GetFinalStateProposals()) == [
+            signatures[0]]
+
+        twice = Vertex(n4, decay, final_state={
+            decay: proposals.isotropic(), signatures[1]: proposals.isotropic()})
+        with pytest.raises(siren.errors.ConfigurationError, match="twice"):
+            twice.compile(is_primary=False)
+
+        other = _dummy_xs()
+        foreign = Vertex(n4, decay, final_state={other: proposals.isotropic()})
+        with pytest.raises(siren.errors.ConfigurationError, match="no generated channel"):
+            foreign.compile(is_primary=False)
+        foreign = Vertex(n4, decay, final_state={
+            other.GetPossibleSignatures()[0]: proposals.isotropic()})
+        with pytest.raises(siren.errors.ConfigurationError, match="not a generated channel"):
+            foreign.compile(is_primary=False)
 
     def test_unknown_kwarg_raises_type_error(self):
         """A typo'd keyword argument is rejected, not silently ignored."""
@@ -278,21 +330,18 @@ class TestStrongRefs:
 
 class TestVertexSpec:
 
-    def test_as_vertex_spec_carries_particle_expand_continue_if(self):
-        """as_vertex_spec() exposes particle/expand/continue_if for compile_expansion."""
+    def test_as_vertex_spec_carries_particle_and_expand(self):
+        """as_vertex_spec() exposes particle and expand for compile_expansion."""
         from siren import expand as expand_mod
 
         xs = _dummy_xs()
         sig = xs.GetPossibleSignatures()[0]
         rule = expand_mod.child("Nucleon")
-        cont = lambda tree, parent, i: True
 
-        v = Vertex(sig.primary_type, xs, distributions=[],
-                   expand=(rule,), continue_if=cont)
+        v = Vertex(sig.primary_type, xs, distributions=[], expand=(rule,))
         spec = v.as_vertex_spec()
 
         assert spec.particle == sig.primary_type
         assert spec.expand == (rule,)
-        assert spec.continue_if is cont
         assert sig.primary_type in spec.secondary_types
         assert siren.particles.Nucleon in spec.secondary_types

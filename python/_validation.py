@@ -260,8 +260,8 @@ def validate_reweighting_compatibility(
 def validate_expansion_wiring(vertices):
     """Validate declarations and reachability from the primary vertex.
 
-    Empty expansion terminates a vertex. Predicates can veto a reachable
-    daughter at runtime; they cannot make an undeclared daughter reachable.
+    Empty expansion terminates a vertex. A stopping condition can end a
+    reachable daughter at runtime; it cannot make an undeclared daughter reachable.
     """
     from .expand import _ChildRule, _DepthBelowRule
     vertices = list(vertices)
@@ -275,8 +275,6 @@ def validate_expansion_wiring(vertices):
         secondary[particle] = index
 
     for vertex in vertices:
-        if vertex.continue_if is not None and not callable(vertex.continue_if):
-            raise ConfigurationError("continue_if must be callable or None")
         daughters = getattr(vertex, "secondary_types", None)
         if daughters is not None:
             daughters = {_particles.resolve(t) for t in daughters}
@@ -293,8 +291,8 @@ def validate_expansion_wiring(vertices):
                             vertex.particle, rule.name))
             elif not isinstance(rule, _DepthBelowRule):
                 raise ConfigurationError("expand entries must be child() or depth_below() rules")
-        if len(vertices) == 1 and (vertex.continue_if is not None or any(
-                isinstance(rule, _DepthBelowRule) and rule.n > 0 for rule in vertex.expand)):
+        if len(vertices) == 1 and any(
+                isinstance(rule, _DepthBelowRule) and rule.n > 0 for rule in vertex.expand):
             raise ConfigurationError("Expansion requires a registered secondary Vertex")
 
     pending = [(0, 0)]

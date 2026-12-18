@@ -6,14 +6,16 @@
 ``child(name)`` continues the daughters of that particle type.
 ``depth_below(n)`` continues every daughter while the depth of the parent is
 below ``n``; the primary interaction has depth 0. A daughter continues if one
-rule of its parent matches it and, where the Vertex has ``continue_if``, that
-function returns True for it.
+rule of its parent matches it. ``expand=[]`` continues no daughter.
 
 ``compile_expansion`` turns the rules of all Vertices into the stopping
-condition of the injector: called as ``(tree, parent, i)``, it returns True if
-daughter ``i`` of ``parent`` ends. Without ``continue_if`` functions the result
-is a ``siren.injection.SecondaryExpansion``, which an injector file can hold.
-With them it is a Python object, which only pickle can store.
+condition of the injector, a ``siren.injection.SecondaryExpansion``: called as
+``(tree, parent, i)``, it returns True if daughter ``i`` of ``parent`` ends. An
+injector file can hold it.
+
+A ``stopping_condition(tree, parent, i)`` given to the Injector together with
+``expand`` can end a daughter that the rules continue. It cannot continue a
+daughter that the rules end.
 
 The functions here read a ``VertexSpec`` for each Vertex, the primary first.
 ``Vertex.as_vertex_spec`` builds it.
@@ -33,8 +35,7 @@ __all__ = [
 
 
 _VertexSpecBase = namedtuple(
-    "VertexSpec", ["particle", "expand", "continue_if", "secondary_types",
-                   "secondary_signatures"]
+    "VertexSpec", ["particle", "expand", "secondary_types", "secondary_signatures"]
 )
 _VertexSpecBase.__new__.__defaults__ = (None, None)
 
@@ -44,8 +45,6 @@ class VertexSpec(_VertexSpecBase):
 
     particle: the particle type of the Vertex.
     expand: its rules, made by child() and depth_below().
-    continue_if: None, or a function (tree, parent, i) -> bool that returns
-        False to end daughter i in one event.
     secondary_types: the daughter types of all its signatures (optional).
     secondary_signatures: the daughter types of each signature, in order
         (optional). The last two are used only to check the rules.
@@ -128,14 +127,6 @@ def _index_vertices_by_particle(vertices):
     return by_particle, primary
 
 
-def _rule_permits(rule, ptype, i, depth):
-    if isinstance(rule, _ChildRule):
-        return rule._matches(ptype, i)
-    if isinstance(rule, _DepthBelowRule):
-        return rule._matches_depth(depth)
-    return False
-
-
 def compile_expansion(vertices):
     """The stopping condition of the injector for the rules of `vertices`.
 
@@ -148,12 +139,8 @@ def compile_expansion(vertices):
     for vertex in vertices:
         if any(not isinstance(rule, (_ChildRule, _DepthBelowRule)) for rule in vertex.expand):
             raise ConfigurationError("expand entries must be child() or depth_below() rules")
-        if vertex.continue_if is not None and not callable(vertex.continue_if):
-            raise ConfigurationError("continue_if must be callable or None")
     by_particle, primary = _index_vertices_by_particle(vertices)
 
-    if any(vertex.continue_if is not None for vertex in vertices):
-        return _ExpansionCallback(by_particle, primary)
     from . import injection
     rules = _archivable_rules(by_particle)
     if primary is None:
@@ -184,34 +171,15 @@ def _archivable_rules(by_particle):
     return rules
 
 
-class _ExpansionCallback:
-    """The stopping condition when a Vertex has continue_if.
+class ExpansionWithStoppingCondition:
+    """The rules of the Vertices together with a stopping condition.
 
-    It can be pickled if the continue_if functions can.
+    A daughter ends if the rules end it or the stopping condition returns
+    True for it. It can be pickled if the stopping condition can.
     """
-    def __init__(self, by_particle, primary):
-        self.by_particle = by_particle
-        self.primary = primary
+    def __init__(self, expansion, stopping_condition):
+        self.expansion = expansion
+        self.stopping_condition = stopping_condition
 
     def __call__(self, tree, parent, i):
-        primary_type = parent.record.signature.primary_type
-        depth = parent.depth(tree)
-        vertex = (self.primary if self.primary is not None and depth == 0
-                  else self.by_particle.get(primary_type))
-        if vertex is None or _particles.resolve(vertex.particle) != primary_type:
-            return True
-
-        secondary_types = parent.record.signature.secondary_types
-        ptype = secondary_types[i]
-
-        matched = any(
-            _rule_permits(rule, ptype, i, depth) for rule in vertex.expand
-        )
-        if not matched:
-            return True
-
-        if vertex.continue_if is not None:
-            if not vertex.continue_if(tree, parent, i):
-                return True
-
-        return False
+        return self.expansion(tree, parent, i) or bool(self.stopping_condition(tree, parent, i))
