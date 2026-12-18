@@ -17,7 +17,7 @@ def vertex_injector(tmp_path, *, volume=False, selected=True):
         list(process.interactions.GetDecays()),
         generated_decays=process.GetGeneratedSignatures(),
         distributions=list(process.distributions),
-        weighting=siren.PropagatedFromCreation(),
+        weighting=siren.injection.VertexWeightingMode.PropagatedFromCreation(),
     )
     return inj.Injector(
         events=8, detector=raw.GetDetectorModel(), primary=vertex, seed=31

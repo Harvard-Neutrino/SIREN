@@ -57,23 +57,19 @@ del _name, _val, _alias, _canonical, _sentinel
 
 
 def resolve(name_or_type):
-    """Resolve a string name or ParticleType enum to a ParticleType.
+    """Resolve a particle name, a ParticleType or a PDG code to a ParticleType.
 
     Parameters
     ----------
-    name_or_type : str or ParticleType
-        Either a string like ``"NuMu"`` or a ``ParticleType`` enum value.
-
-    Returns
-    -------
-    ParticleType
+    name_or_type : str, ParticleType or int
+        A name such as ``"NuMu"``, a ``ParticleType``, or a PDG code such as 14.
 
     Raises
     ------
     ValueError
-        If the string does not match any known particle type.
+        If the name or the PDG code is not a known particle.
     TypeError
-        If the argument is neither a string nor a ParticleType.
+        If the argument is none of these types.
     """
     if isinstance(name_or_type, type(_PT.NuMu)):
         return name_or_type
@@ -84,8 +80,13 @@ def resolve(name_or_type):
             f"Unknown particle type: {name_or_type!r}. "
             f"Available: {', '.join(sorted(_name_to_type.keys()))}"
         )
+    if isinstance(name_or_type, int) and not isinstance(name_or_type, bool):
+        ptype = _PT(name_or_type)
+        if ptype.name == "???" and name_or_type not in _name_to_pdg.values():
+            raise ValueError(f"Unknown PDG code: {name_or_type}")
+        return ptype
     raise TypeError(
-        f"Expected a ParticleType enum or string name, got {type(name_or_type).__name__}"
+        f"Expected a particle name, a ParticleType or a PDG code, got {type(name_or_type).__name__}"
     )
 
 
@@ -143,13 +144,15 @@ def define(name, pdg, mass):
         The resolved (constructed-from-pdg) ParticleType, also stored at
         ``siren.particles.<name>``.
     """
-    if (not isinstance(name, str) or not name.isidentifier() or name.startswith("_")
+    if not isinstance(name, str):
+        raise TypeError("particle name must be a string, got {}".format(type(name).__name__))
+    if (not name.isidentifier() or name.startswith("_")
             or (name in globals() and name not in _name_to_type)):
-        raise ConfigurationError("particle name must be an unreserved public identifier")
+        raise ValueError("particle name must be an unreserved public identifier")
     pdg = int(pdg)
     mass = float(mass)
     if not math.isfinite(mass) or mass < 0:
-        raise ConfigurationError("particle mass must be finite and non-negative")
+        raise ValueError("particle mass must be finite and non-negative")
     ptype = _PT(pdg)
 
     for other_name, other_mass in _name_to_mass.items():

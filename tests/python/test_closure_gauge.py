@@ -20,8 +20,8 @@ from siren.errors import ClosureError
 # ------------------------------------------------------------------ #
 
 class GoodIsoDecay(siren.DecayModel):
-    parent = "N4"
-    daughters = ("NuLight", "Gamma")
+    primary = "N4"
+    secondaries = ("NuLight", "Gamma")
     measure = siren.Measure.SolidAngleRest()
 
     def sample(self, record, random):
@@ -66,8 +66,8 @@ class SkewedDensityDecay(siren.DecayModel):
     """Samples isotropically but reports a density that rises with cos(theta),
     so the sampler and the stated density are different distributions."""
 
-    parent = "N4"
-    daughters = ("NuLight", "Gamma")
+    primary = "N4"
+    secondaries = ("NuLight", "Gamma")
     measure = siren.Measure.SolidAngleRest()
 
     def sample(self, record, random):
@@ -111,8 +111,8 @@ class ScaledDensityDecay(siren.DecayModel):
     flatness check passes; only the absolute normalization (which fixes the
     scale) sees that the density integrates to 2.0 instead of 1.0."""
 
-    parent = "N4"
-    daughters = ("NuLight", "Gamma")
+    primary = "N4"
+    secondaries = ("NuLight", "Gamma")
     measure = siren.Measure.SolidAngleRest()
 
     def sample(self, record, random):
@@ -170,8 +170,8 @@ class ScaleParamDecay(siren.DecayModel):
     """A model whose density scale is per-instance state, so two objects of the
     same class with the same call parameters must not share a cached report."""
 
-    parent = "N4"
-    daughters = ("NuLight", "Gamma")
+    primary = "N4"
+    secondaries = ("NuLight", "Gamma")
     measure = siren.Measure.SolidAngleRest()
 
     def __init__(self, scale, *args, **kwargs):

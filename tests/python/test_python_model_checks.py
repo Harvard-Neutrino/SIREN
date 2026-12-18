@@ -20,9 +20,9 @@ from test_vertex_spec import _KeepAliveCrossSection
 ])
 def test_selected_signature_preserves_declared_measure(base, measure):
     class Model(base):
-        parent = primary = "N4"
+        primary = "N4"
         target = "PPlus"
-        daughters = finals = ("NuLight", "EMinus", "EPlus")
+        secondaries = ("NuLight", "EMinus", "EPlus")
 
     model = Model()
     model.measure = measure
@@ -33,7 +33,7 @@ def test_selected_signature_preserves_declared_measure(base, measure):
     # Unrelated signatures must not inherit this model's coordinate convention.
     signature.primary_type = siren.dataclasses.Particle.ParticleType.Gamma
     assert model.MeasureForSignature(signature) == siren.Measure.Unspecified()
-    assert model.TopologyForSignature(signature) == siren.Topology.Unspecified
+    assert model.TopologyForSignature(signature) == siren.dataclasses.PhaseSpaceTopology.Unspecified
 
 
 @pytest.mark.parametrize("base", [
@@ -46,9 +46,9 @@ def test_advertised_additional_signatures_keep_declared_measure(base):
     is_decay = issubclass(base, siren.interactions.Decay)
 
     class Model(base):
-        parent = primary = "N4"
+        primary = "N4"
         target = "PPlus"
-        daughters = finals = ("NuLight", "EMinus", "EPlus")
+        secondaries = ("NuLight", "EMinus", "EPlus")
         measure = siren.Measure.Recursive2Body(2, 0, 1)
 
         def GetPossibleSignatures(self):
@@ -70,22 +70,29 @@ def test_advertised_additional_signatures_keep_declared_measure(base):
         assert model.MeasureForSignature(signature) == model.measure
     assert model.TopologyForSignature(first) == model.Topology()
     if is_decay:
-        assert model.TopologyForSignature(second) == siren.Topology.Decay2Body
+        assert model.TopologyForSignature(second) == siren.dataclasses.PhaseSpaceTopology.Decay2Body
     else:
-        assert model.TopologyForSignature(second) == siren.Topology.Scatter2to3
+        assert model.TopologyForSignature(second) == siren.dataclasses.PhaseSpaceTopology.Scatter2to3
     second.primary_type = P.Gamma
     assert model.MeasureForSignature(second) == siren.Measure.Unspecified()
-    assert model.TopologyForSignature(second) == siren.Topology.Unspecified
+    assert model.TopologyForSignature(second) == siren.dataclasses.PhaseSpaceTopology.Unspecified
 
 
 @pytest.mark.parametrize("base,root", [
     (siren.DecayModel, siren.interactions.Decay),
     (siren.CrossSectionModel, siren.interactions.CrossSection),
 ])
-def test_equality_defaults_and_explicit_overrides_through_cpp(base, root):
+def test_equality_by_value_and_explicit_overrides_through_cpp(base, root):
+    # The default compares the class and the instance attributes.
     a, b = base(), base()
-    assert a.equal(a) and not a.equal(b)
-    assert root.__eq__(a, a) and not root.__eq__(a, b)
+    assert a.equal(b) and root.__eq__(a, b)
+    a.mass = 0.1
+    b.mass = 0.2
+    assert not a.equal(b) and not root.__eq__(a, b)
+
+    class Other(base):
+        pass
+    assert not base().equal(Other())
 
     class ByValue(base):
         def equal(self, other):
@@ -111,9 +118,9 @@ def test_direct_decay_without_equal_is_rejected():
 @pytest.mark.parametrize("base", [siren.DecayModel, siren.CrossSectionModel])
 def test_a_measure_does_not_supply_a_sampler(base, skew):
     class MissingSampler(base):
-        parent = primary = "N4"
+        primary = "N4"
         target = "PPlus"
-        daughters = finals = ("NuLight", "Gamma")
+        secondaries = ("NuLight", "Gamma")
         measure = siren.Measure.SolidAngleRest()
 
         def partial_width(self):
@@ -140,8 +147,8 @@ def test_a_measure_does_not_supply_a_sampler(base, skew):
 
 def test_sample_final_state_override_is_accepted():
     class CppNameSampler(siren.DecayModel):
-        parent = "N4"
-        daughters = ("NuLight", "Gamma")
+        primary = "N4"
+        secondaries = ("NuLight", "Gamma")
         measure = siren.Measure.SolidAngleRest()
 
         def partial_width(self):
@@ -200,9 +207,9 @@ def test_darknews_default_equality_is_symmetric_from_python_and_cpp(cpp_base):
 @pytest.mark.parametrize('entry', ['default', 'class', 'bound', 'lambda', 'cpp_name', 'noncallable'])
 def test_sampler_audit_matches_runtime_method_resolution(base, entry):
     class Model(base):
-        parent = primary = 'N4'
+        primary = 'N4'
         target = 'PPlus'
-        daughters = finals = ('NuLight', 'Gamma')
+        secondaries = ('NuLight', 'Gamma')
         measure = siren.Measure.SolidAngleRest()
 
         def partial_width(self):
@@ -257,8 +264,8 @@ def test_sampler_audit_matches_runtime_method_resolution(base, entry):
 ])
 def test_isotropic_mass_errors_name_the_model_and_hook(masses, message):
     class InvalidMasses(siren.DecayModel):
-        parent = 'N4'
-        daughters = ('NuLight', 'Gamma')
+        primary = 'N4'
+        secondaries = ('NuLight', 'Gamma')
         measure = siren.Measure.SolidAngleRest()
 
         def SecondaryMasses(self, types):
@@ -274,8 +281,8 @@ def test_isotropic_mass_errors_name_the_model_and_hook(masses, message):
 
 def test_isotropic_mass_hook_retains_float_conversion():
     class ConvertibleMasses(siren.DecayModel):
-        parent = 'N4'
-        daughters = ('NuLight', 'Gamma')
+        primary = 'N4'
+        secondaries = ('NuLight', 'Gamma')
         measure = siren.Measure.SolidAngleRest()
 
         def SecondaryMasses(self, types):

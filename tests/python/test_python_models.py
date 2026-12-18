@@ -35,8 +35,8 @@ def _template_csdr(signature, energy=0.05, primary_mass=0.02):
 # ------------------------------------------------------------------ #
 
 class IsoDecay(siren.DecayModel):
-    parent = "N4"
-    daughters = ("NuLight", "Gamma")
+    primary = "N4"
+    secondaries = ("NuLight", "Gamma")
     measure = siren.Measure.SolidAngleRest()
 
     def sample(self, record, random):
@@ -60,7 +60,7 @@ def test_derived_signature_and_topology():
     assert sig.primary_type == P.N4
     assert sig.target_type == P.Decay
     assert list(sig.secondary_types) == [P.NuLight, P.Gamma]
-    assert m.Topology() == siren.Topology.Decay2Body
+    assert m.Topology() == siren.dataclasses.PhaseSpaceTopology.Decay2Body
     assert m.GetPossibleSignaturesFromParent(P.N4)
     assert m.GetPossibleSignaturesFromParent(P.EMinus) == []
 
@@ -108,8 +108,8 @@ def test_recursion_canary_completes():
 # ------------------------------------------------------------------ #
 
 class LabDecayNoSampler(siren.DecayModel):
-    parent = "N4"
-    daughters = ("NuLight", "Gamma")
+    primary = "N4"
+    secondaries = ("NuLight", "Gamma")
     measure = siren.Measure.SolidAngleLab()
 
     def partial_width(self):
@@ -131,8 +131,8 @@ class LabDecayWithSampler(siren.DecayModel):
     """A non-default measure with an explicit sample() override; the engine
     entry point SampleFinalState must reach the override."""
 
-    parent = "N4"
-    daughters = ("NuLight", "Gamma")
+    primary = "N4"
+    secondaries = ("NuLight", "Gamma")
     measure = siren.Measure.SolidAngleLab()
 
     def partial_width(self):
@@ -176,8 +176,8 @@ class OverrideMassDecay(siren.DecayModel):
     BSM daughters absent from the C++ mass map take (VectorPortal models);
     the sampler bridge must consult the override, not the map."""
 
-    parent = "N4"
-    daughters = ("NuLight", "Gamma")
+    primary = "N4"
+    secondaries = ("NuLight", "Gamma")
     measure = siren.Measure.SolidAngleRest()
 
     def sample(self, record, random):
@@ -247,8 +247,8 @@ def test_keyword_form_uses_secondary_masses_override():
 
 def test_misspelt_hook_is_reported_when_the_model_is_checked():
     class Typo(siren.DecayModel):
-        parent = "N4"
-        daughters = ("NuLight", "Gamma")
+        primary = "N4"
+        secondaries = ("NuLight", "Gamma")
         measure = siren.Measure.SolidAngleRest()
 
         def partial_width(self):
@@ -272,7 +272,7 @@ def test_misspelt_hook_is_reported_when_the_model_is_checked():
 class ElasticXS(siren.CrossSectionModel):
     primary = "NuMu"
     target = "PPlus"
-    finals = ("NuMu", "PPlus")
+    secondaries = ("NuMu", "PPlus")
     measure = siren.Measure.SolidAngleRest()
 
     def sample(self, record, random):
@@ -294,7 +294,7 @@ def test_cross_section_signature_and_targets():
     assert m.GetPossibleTargets() == [P.PPlus]
     assert m.GetPossibleTargetsFromPrimary(P.NuMu) == [P.PPlus]
     assert m.GetPossibleTargetsFromPrimary(P.NuE) == []
-    assert m.Topology() == siren.Topology.Scatter2to2
+    assert m.Topology() == siren.dataclasses.PhaseSpaceTopology.Scatter2to2
     sig = m.GetPossibleSignatures()[0]
     assert list(sig.secondary_types) == [P.NuMu, P.PPlus]
 
@@ -363,8 +363,8 @@ class _MissingTotalWidthDecay(siren.DecayModel):
     NotImplementedError when the engine actually calls it, so audit_overrides
     must catch the omission earlier, at Injector build time."""
 
-    parent = "N4"
-    daughters = ("NuLight", "Gamma")
+    primary = "N4"
+    secondaries = ("NuLight", "Gamma")
     measure = siren.Measure.SolidAngleRest()
 
     def differential_width(self, record):

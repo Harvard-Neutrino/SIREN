@@ -121,9 +121,9 @@ def test_picklable_stopping_condition_with_expand_survives_injector_pickle():
 @pytest.mark.parametrize("bad", ["NuMu", object()])
 def test_invalid_rule_is_rejected(bad):
     vertex = VertexSpec(siren.particles.NuMu, (bad,))
-    with pytest.raises(siren.errors.ConfigurationError, match="rules"):
+    with pytest.raises(TypeError, match="rules"):
         validate_expansion_wiring([vertex])
-    with pytest.raises(siren.errors.ConfigurationError, match="rules"):
+    with pytest.raises(TypeError, match="rules"):
         siren.expand.compile_expansion([vertex])
 
 

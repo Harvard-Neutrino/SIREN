@@ -10,7 +10,8 @@ spread of the weights.
                             + 0.7 * siren.proposals.physical())
 
 A weighted sum is a mixture: each final state is drawn from one term, chosen
-with a probability proportional to its coefficient.
+with a probability equal to its coefficient. The coefficients of the
+proposal given to a Vertex must sum to 1.
 
 The objects of this module are descriptions. The C++ proposal
 (siren.injection.FinalStateProposal) needs the interaction signature and, for
@@ -59,36 +60,36 @@ class Proposal:
             return Mixture([(self.weight, self)] + other._scaled_entries())
         return NotImplemented
 
-    def describe(self):
-        return self.label
+    def __repr__(self):
+        if self.weight == 1.0:
+            return self.label
+        return "{:g} * {}".format(self.weight, self.label)
 
 
 class Mixture:
     """A weighted sum of proposals.
 
-    The stored weights are normalized to sum to 1. The sum of the coefficients
-    as written is kept as well, so that products and sums follow ordinary
-    algebra: `0.3 * (0.5 * a + 0.5 * b) + 0.7 * c` gives a and b 0.15 each.
-    An empty list, a negative weight and a weight that is not finite raise a
-    ConfigurationError.
+    The coefficients as written are kept, so that products and sums follow
+    ordinary algebra: `0.3 * (0.5 * a + 0.5 * b) + 0.7 * c` gives a and b 0.15
+    each. When the mixture is given to a Vertex, its coefficients must sum
+    to 1. An empty list, a negative weight and a weight that is not finite
+    raise a ValueError.
     """
 
     def __init__(self, entries):
         entries = list(entries)
         if not entries:
-            raise ConfigurationError("Mixture: cannot construct from an empty list of proposals")
+            raise ValueError("Mixture: cannot construct from an empty list of proposals")
         for weight, proposal in entries:
             if not math.isfinite(weight):
-                raise ConfigurationError(
-                    "Mixture: non-finite weight {!r} for proposal {!r}".format(
-                        weight, proposal.describe()))
+                raise ValueError(
+                    "Mixture: non-finite weight {!r} for proposal {!r}".format(weight, proposal))
             if weight < 0.0:
-                raise ConfigurationError(
-                    "Mixture: negative weight {!r} for proposal {!r}".format(
-                        weight, proposal.describe()))
+                raise ValueError(
+                    "Mixture: negative weight {!r} for proposal {!r}".format(weight, proposal))
         total = sum(weight for weight, _ in entries)
         if not (math.isfinite(total) and total > 0.0):
-            raise ConfigurationError(
+            raise ValueError(
                 "Mixture: weights sum to {!r}, must be finite and positive".format(total))
         self._entries = [(weight / total, proposal) for weight, proposal in entries]
         self._scale = total
@@ -113,37 +114,36 @@ class Mixture:
 
     __mul__ = __rmul__
 
-    def describe(self):
+    def __repr__(self):
         return " + ".join(
-            "{:.2f} * {}".format(weight, proposal.describe())
-            for weight, proposal in self._entries)
+            "{:g} * {}".format(weight, proposal.label)
+            for weight, proposal in self._scaled_entries())
 
-    def compile(self, signature, *, detector=None, models=None):
+    def _compile(self, signature, *, detector=None, models=None):
         """Build the siren.injection.MixtureProposal for one signature.
 
-        Raises MeasureCompatibilityError if the densities of the terms cannot
-        be expressed in one common measure.
+        Raises ValueError if the coefficients do not sum to 1, and
+        MeasureCompatibilityError if the densities of the terms cannot be
+        expressed in one common measure.
         """
+        if not math.isclose(self._scale, 1.0, rel_tol=1e-9):
+            raise ValueError(
+                "the coefficients of the final-state proposal {!r} sum to {:g}; "
+                "they must sum to 1".format(self, self._scale))
         built = [proposal.build(signature, detector=detector, models=models)
                  for _, proposal in self._entries]
         weights = [weight for weight, _ in self._entries]
         return _injection.MixtureProposal(built, weights)
 
-    def validate(self, signature=None, *, models=None):
-        """Check the mixture without a detector and return the compiled mixture.
+    def _validate(self, signature, *, models=None):
+        """Check the mixture for one signature without a detector.
 
         Compiles the mixture, then converts a unit density from the measure of
-        each term to the common measure at one made-up kinematic point. This
-        finds measures that cannot be converted before any event is generated.
-        Without a signature, a two-body decay N4 -> NuLight Gamma is used.
+        each term to the common measure at one made-up kinematic point of the
+        signature. This finds measures that cannot be converted before any
+        event is generated. Returns the compiled mixture.
         """
-        if signature is None:
-            signature = _dataclasses.InteractionSignature()
-            signature.primary_type = _dataclasses.ParticleType.N4
-            signature.target_type = _dataclasses.ParticleType.Decay
-            signature.secondary_types = [
-                _dataclasses.ParticleType.NuLight, _dataclasses.ParticleType.Gamma]
-        compiled = self.compile(signature, models=models)
+        compiled = self._compile(signature, models=models)
 
         record = build_template_record(signature)
         topology = compiled.Topology()
@@ -190,7 +190,7 @@ def physical():
             return _injection.PhysicalDecayProposal(model, signature)
         if isinstance(model, _interactions.CrossSection):
             return _injection.PhysicalCrossSectionProposal(model, signature)
-        raise ConfigurationError(
+        raise TypeError(
             "physical(): model {!r} is neither a Decay nor a CrossSection".format(model))
 
     return Proposal(build, label="physical")

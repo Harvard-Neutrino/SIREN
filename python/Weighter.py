@@ -76,7 +76,7 @@ def replace_models(physical_interactions, primary_type, primary_models, secondar
         ptype = _particles.resolve(particle)
         models = list(models) if isinstance(models, (list, tuple)) else [models]
         if not models or not all(isinstance(model, (CrossSection, Decay)) for model in models):
-            raise ConfigurationError(
+            raise TypeError(
                 "physical_interactions[{!r}] must be a Decay, a CrossSection or a "
                 "list of them that is not empty".format(particle))
         if ptype != primary_type and ptype not in secondary_models:

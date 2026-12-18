@@ -25,10 +25,8 @@ PhaseSpaceTopology = _dataclasses.PhaseSpaceTopology
 PhaseSpaceMeasure = _dataclasses.PhaseSpaceMeasure
 PhaseSpaceMeasureType = _dataclasses.PhaseSpaceMeasureType
 
-# Re-exported so authors spell measures as siren.Measure.SolidAngleRest() and
-# topologies as siren.Topology.Decay2Body without reaching into siren.injection.
+# Re-exported so that authors write measures as siren.Measure.SolidAngleRest().
 Measure = PhaseSpaceMeasure
-Topology = PhaseSpaceTopology
 
 
 def _resolve_type(name_or_type):
@@ -64,8 +62,8 @@ class DecayModel(_interactions.Decay):
     """A decay written in Python.
 
     Class attributes:
-        parent: the decaying particle (name or ParticleType).
-        daughters: the final-state particles, in the order of the signature.
+        primary: the decaying particle (name, ParticleType or PDG code).
+        secondaries: the final-state particles, in the order of the signature.
         measure: the coordinates of differential_width, for example
             Measure.SolidAngleRest().
 
@@ -77,16 +75,16 @@ class DecayModel(_interactions.Decay):
             write it to the CrossSectionDistributionRecord. An isotropic
             two-body decay can call self.sample_isotropic(record, random).
 
-    Two instances are equal only if they are the same object. Override
-    ``equal`` to compare by value.
+    Two instances are equal if they have the same class and the same
+    instance attributes. Override ``equal`` to compare otherwise.
     """
 
-    parent = None
-    daughters = ()
+    primary = None
+    secondaries = ()
     measure = None
 
     def equal(self, other):
-        return self is other
+        return type(self) is type(other) and vars(self) == vars(other)
 
     def SecondaryMasses(self, secondary_types):
         """Registered or built-in daughter masses; override for model parameters."""
@@ -96,21 +94,21 @@ class DecayModel(_interactions.Decay):
 
     def _signature(self):
         sig = InteractionSignature()
-        sig.primary_type = _resolve_type(self.parent)
+        sig.primary_type = _resolve_type(self.primary)
         sig.target_type = Particle.ParticleType.Decay
-        sig.secondary_types = [_resolve_type(d) for d in self.daughters]
+        sig.secondary_types = [_resolve_type(t) for t in self.secondaries]
         return sig
 
     def GetPossibleSignatures(self):
         return [self._signature()]
 
     def GetPossibleSignaturesFromParent(self, primary_type):
-        if _resolve_type(self.parent) == primary_type:
+        if _resolve_type(self.primary) == primary_type:
             return [self._signature()]
         return []
 
     def Topology(self):
-        return _topology_from_arity(len(self.daughters))
+        return _topology_from_arity(len(self.secondaries))
 
     def Measure(self):
         if self.measure is None:
@@ -147,7 +145,7 @@ class DecayModel(_interactions.Decay):
                     or list(rsig.secondary_types) != list(sig.secondary_types)):
                 return 0.0
             return self._partial_width_value()
-        if _resolve_type(self.parent) != arg:
+        if _resolve_type(self.primary) != arg:
             return 0.0
         return self._partial_width_value()
 
@@ -156,7 +154,7 @@ class DecayModel(_interactions.Decay):
             primary = arg.signature.primary_type
         else:
             primary = arg
-        if _resolve_type(self.parent) != primary:
+        if _resolve_type(self.primary) != primary:
             return 0.0
         return self._partial_width_value()
 
@@ -174,7 +172,7 @@ class DecayModel(_interactions.Decay):
 
     def sample_isotropic(self, record, random):
         """Sample a two-body decay uniformly in rest-frame solid angle."""
-        if (len(self.daughters) != 2
+        if (len(self.secondaries) != 2
                 or self.Measure().type != PhaseSpaceMeasureType.SolidAngleRest):
             raise ConfigurationError(
                 "sample_isotropic requires a two-body SolidAngleRest decay")
@@ -220,7 +218,7 @@ class CrossSectionModel(_interactions.CrossSection):
 
     Class attributes:
         primary, target: the incoming particle and the target.
-        finals: the final-state particles, in the order of the signature.
+        secondaries: the final-state particles, in the order of the signature.
         measure: the coordinates of differential_cross_section.
         threshold: the interaction threshold [GeV], zero if not set.
 
@@ -232,18 +230,18 @@ class CrossSectionModel(_interactions.CrossSection):
         sample(record, random): draw a final state with that density and
             write it to the CrossSectionDistributionRecord.
 
-    Two instances are equal only if they are the same object. Override
-    ``equal`` to compare by value.
+    Two instances are equal if they have the same class and the same
+    instance attributes. Override ``equal`` to compare otherwise.
     """
 
     primary = None
     target = None
-    finals = ()
+    secondaries = ()
     measure = None
     threshold = 0.0
 
     def equal(self, other):
-        return self is other
+        return type(self) is type(other) and vars(self) == vars(other)
 
     def SecondaryMasses(self, secondary_types):
         """Registered or built-in daughter masses; override for model parameters."""
@@ -255,7 +253,7 @@ class CrossSectionModel(_interactions.CrossSection):
         sig = InteractionSignature()
         sig.primary_type = _resolve_type(self.primary)
         sig.target_type = _resolve_type(self.target)
-        sig.secondary_types = [_resolve_type(f) for f in self.finals]
+        sig.secondary_types = [_resolve_type(t) for t in self.secondaries]
         return sig
 
     def GetPossiblePrimaries(self):
@@ -279,7 +277,7 @@ class CrossSectionModel(_interactions.CrossSection):
         return []
 
     def Topology(self):
-        return (PhaseSpaceTopology.Scatter2to2 if len(self.finals) == 2
+        return (PhaseSpaceTopology.Scatter2to2 if len(self.secondaries) == 2
                 else PhaseSpaceTopology.Scatter2to3)
 
     def Measure(self):

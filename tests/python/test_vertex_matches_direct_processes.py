@@ -35,13 +35,13 @@ def test_stationary_decay_keeps_the_direction_marginalization(record_state):
     mass = 0.1349768
     raw, raw_weights = fixed_decay_setup(
         model, siren.particles.Pi0, mass, 8, energy=mass,
-        direction=siren.dist.IsotropicDirection(),
+        direction=siren.distributions.IsotropicDirection(),
     )
     process = raw.GetPrimaryProcess()
     vertex = siren.Vertex(
         siren.particles.Pi0, model,
         distributions=list(process.distributions),
-        weighting=siren.Fixed(),
+        weighting=siren.injection.VertexWeightingMode.Fixed(),
     )
     generator = siren.injection.Injector(
         detector=raw.GetDetectorModel(), primary=vertex, seed=6217, events=8,
