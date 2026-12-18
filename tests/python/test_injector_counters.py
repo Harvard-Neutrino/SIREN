@@ -1,4 +1,4 @@
-"""Counters of the injector: attempts = events + failures."""
+"""The progress of a run of the C++ injector: attempts = events + failures."""
 import pytest
 
 from siren import dataclasses, detector, distributions, geometry, injection, interactions, utilities
@@ -49,33 +49,38 @@ def test_attempts_are_events_plus_failures():
     while injector:
         trees.append(injector.GenerateEvent())
 
-    # The loop stops at the attempt limit, whatever the number of failures.
-    assert injector.Attempts() == injector.AttemptLimit() == len(trees) == ATTEMPT_LIMIT
-    assert injector.Events() == sum(len(tree.tree) > 0 for tree in trees)
-    assert injector.Failures() == sum(len(tree.tree) == 0 for tree in trees)
-    assert injector.Attempts() == injector.Events() + injector.Failures()
+    # The loop stops at the planned attempts, whatever the number of failures.
+    progress = injector.Progress()
+    assert progress.attempts == injector.Plan().AttemptLimit() == len(trees) == ATTEMPT_LIMIT
+    assert progress.events == sum(len(tree.tree) > 0 for tree in trees)
+    assert progress.failures == sum(len(tree.tree) == 0 for tree in trees)
+    assert progress.attempts == progress.events + progress.failures
     # Expected acceptance 0.1: 20 events, standard deviation 4.2.
-    assert 5 <= injector.Events() <= 40
+    assert 5 <= progress.events <= 40
 
-    with pytest.raises(RuntimeError, match="maximum number of injection attempts"):
+    with pytest.raises(RuntimeError, match="the run is complete"):
         injector.GenerateEvent()
 
 
-def test_reset_counters_allows_new_attempts():
+def test_reset_allows_new_attempts():
     injector = isotropic_injector()
     while injector:
         injector.GenerateEvent()
-    injector.ResetCounters()
-    assert (injector.Attempts(), injector.Events(), injector.Failures()) == (0, 0, 0)
-    assert injector.AttemptLimit() == ATTEMPT_LIMIT
+    with pytest.warns(RuntimeWarning, match="neither saved nor weighted"):
+        injector.Reset(injection.RunPlan.Attempts(ATTEMPT_LIMIT))
+    progress = injector.Progress()
+    assert (progress.attempts, progress.events, progress.failures) == (0, 0, 0)
+    assert injector.Plan().AttemptLimit() == ATTEMPT_LIMIT
+    assert injector.RunIndex() == 1
     assert injector
 
 
-def test_deprecated_names_return_the_same_counters():
+def test_names_of_main_return_the_progress():
     injector = isotropic_injector()
     for _ in range(50):
         injector.GenerateEvent()
-    assert injector.InjectionAttempts() == injector.Attempts()
-    assert injector.InjectedEvents() == injector.Events()
-    assert injector.FailedEvents() == injector.Failures()
-    assert injector.EventsToInject() == injector.AttemptLimit()
+    progress = injector.Progress()
+    assert injector.InjectionAttempts() == progress.attempts
+    assert injector.InjectedEvents() == progress.events
+    assert injector.FailedEvents() == progress.failures
+    assert injector.EventsToInject() == injector.Plan().AttemptLimit()

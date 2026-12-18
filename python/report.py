@@ -25,8 +25,8 @@ def _pdg_name(pdg: int) -> str:
         return str(pdg)
 
 
-# One-line remedy per FailureReason. Keyed by the enum member name so a new
-# reason without a hint still renders (its name plus a generic line).
+# One-line remedy for each FailureReason of the C++ library, by the name of
+# the enum member. A reason without a hint gives a generic line.
 _REASON_HINTS: Dict[str, str] = {
     "NoTargetsOnPath":
         "the sampled path crosses no interaction target; widen the vertex "
@@ -40,22 +40,13 @@ _REASON_HINTS: Dict[str, str] = {
     "KinematicallyForbidden":
         "the sampled kinematics are below threshold; check masses and the "
         "primary energy range",
-    "UnregisteredSecondaryType":
-        "a produced secondary has no registered Vertex; add a secondary "
-        "Vertex for it or prune it in the expand list",
-    "PrimaryVertexFailure":
-        "the primary vertex could not be sampled; inspect the primary "
-        "position/energy distributions",
-    "TopLevelCatch":
-        "an unclassified failure escaped to the top level; inspect the "
-        "exemplar message",
     "Unspecified":
         "failure reason not tagged; inspect the exemplar message",
 }
 
 
-class VertexAttrition:
-    """One (depth, particle, reason) bucket of injection failures."""
+class FailureCount:
+    """The failed attempts of one depth in the tree, particle and cause."""
 
     __slots__ = ("depth", "pdg", "reason", "count", "exemplar")
 
@@ -79,7 +70,7 @@ class VertexAttrition:
         return _REASON_HINTS.get(self.reason_name, "inspect the exemplar message")
 
     def __repr__(self):
-        return ("VertexAttrition(depth={} particle={} reason={} count={})"
+        return ("FailureCount(depth={} particle={} reason={} count={})"
                 .format(self.depth, self.particle, self.reason_name, self.count))
 
 
@@ -95,7 +86,7 @@ class InjectionReport:
     __slots__ = ("attempts", "successes", "by_vertex", "last_failed_tree")
 
     def __init__(self, attempts: int, successes: int,
-                 by_vertex: List[VertexAttrition],
+                 by_vertex: List[FailureCount],
                  last_failed_tree=None):
         self.attempts = attempts
         self.successes = successes
@@ -112,23 +103,9 @@ class InjectionReport:
         """
         buckets = []
         for (depth, pdg, reason), (count, exemplar) in ledger.entries().items():
-            buckets.append(VertexAttrition(depth, pdg, reason, count, exemplar))
+            buckets.append(FailureCount(depth, pdg, reason, count, exemplar))
         buckets.sort(key=lambda b: b.count, reverse=True)
         return cls(attempts, successes, buckets, last_failed_tree)
-
-    def _raise_for_failure(self):
-        """Apply the strict policy after a failed generation attempt."""
-        from .utilities import FailureReason
-        from .errors import GenerationFailure
-        allowed = (FailureReason.NoPathThroughVolume, FailureReason.NoTargetsOnPath)
-        failures = [bucket for bucket in self.by_vertex if bucket.reason not in allowed]
-        if failures or not self.by_vertex:
-            details = "\n".join(
-                "{} at depth {}, parent {}: {}".format(
-                    bucket.reason_name, bucket.depth, bucket.pdg, bucket.exemplar)
-                for bucket in failures)
-            raise GenerationFailure(
-                "injection failed: " + (details or "no failure diagnosis"), report=self)
 
     @property
     def failures(self) -> int:
@@ -140,7 +117,7 @@ class InjectionReport:
             return float("nan")
         return self.successes / self.attempts
 
-    def dominant(self) -> Optional[VertexAttrition]:
+    def dominant(self) -> Optional[FailureCount]:
         """The attrition bucket that lost the most attempts, or None."""
         if not self.by_vertex:
             return None

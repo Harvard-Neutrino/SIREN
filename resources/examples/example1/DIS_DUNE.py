@@ -28,8 +28,7 @@ primary_processes, _ = siren.utilities.load_processes(
 primary_cross_sections = primary_processes[primary_type]
 
 # Set up the Injector
-injector = siren.injection.Injector()
-injector.number_of_events = events_to_inject
+injector = siren.injection.Injector(attempts=events_to_inject)
 injector.detector_model = detector_model
 injector.primary_type = primary_type
 injector.primary_interactions = primary_cross_sections

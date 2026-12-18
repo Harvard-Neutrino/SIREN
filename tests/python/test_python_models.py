@@ -200,7 +200,7 @@ def _keyword_decay_injector(model, events=4, seed=101):
     registered, GenerateEvent routes through SampleFinalStateFromModel, whose
     record arrives at SampleFinalState with unsized secondary storage."""
     return siren.injection.Injector(
-        number_of_events=events,
+        events=events,
         detector_model=siren.detector.DetectorModel(),
         seed=seed,
         primary_type=P.N4,
@@ -220,8 +220,8 @@ def test_keyword_form_reaches_sample_isotropic():
     Injector, whose SampleFinalState call arrives with unsized
     secondary storage; the sampler must size the record itself from the
     model's SecondaryMasses for the engine channel to accept it."""
-    inj = _keyword_decay_injector(IsoDecay())
-    trees = inj.generate(events=3, on_shortfall="raise")
+    inj = _keyword_decay_injector(IsoDecay(), events=3)
+    trees = list(inj.generate(on_shortfall="raise"))
     assert len(trees) == 3
     for tree in trees:
         (datum,) = list(tree.tree)
@@ -235,8 +235,8 @@ def test_keyword_form_reaches_sample_isotropic():
 def test_keyword_form_uses_secondary_masses_override():
     """Daughter masses flow from the model's SecondaryMasses override through
     the sampler bridge into the finalized record (not from the mass map)."""
-    inj = _keyword_decay_injector(OverrideMassDecay())
-    (tree,) = inj.generate(events=1, on_shortfall="raise")
+    inj = _keyword_decay_injector(OverrideMassDecay(), events=1)
+    (tree,) = list(inj.generate(on_shortfall="raise"))
     (datum,) = list(tree.tree)
     rec = datum.record
     assert list(rec.secondary_masses) == pytest.approx([0.004, 0.002])

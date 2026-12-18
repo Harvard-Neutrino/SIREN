@@ -75,8 +75,7 @@ def _build_darknews_ccm(primary_type, events_to_inject=2):
         for st in secondary_processes.keys()
     }
 
-    injector = siren.injection.Injector()
-    injector.number_of_events = events_to_inject
+    injector = siren.injection.Injector(events=events_to_inject)
     injector.detector_model = detector_model
     injector.primary_type = primary_type
     injector.primary_interactions = primary_processes[primary_type]
@@ -90,7 +89,7 @@ def _build_darknews_ccm(primary_type, events_to_inject=2):
 
     # An HNL whose ray misses the fiducial volume fails the attempt (about 99.5%
     # of attempts here), so generate() retries until the events are made.
-    events = injector.generate(events=events_to_inject, on_shortfall="raise")
+    events = list(injector.generate(on_shortfall="raise"))
 
     weighter = siren.injection.Weighter()
     weighter.injectors = [injector]

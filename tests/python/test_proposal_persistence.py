@@ -73,7 +73,7 @@ def _primary_injector(events=10, seed=13, detector_model=None,
     signature = _signature_for(xs, phase_space_primary)
     injector = injection.Injector(
         detector=dm,
-        number_of_events=events,
+        attempts=events,
         seed=seed,
         primary_type=_NuMu,
         primary_interactions=[xs],
@@ -172,7 +172,7 @@ def test_forced_failure_resume_preserves_rng_and_phase_space_map(tmp_path):
     source, signature, _mixture = _primary_injector(events=10, seed=13)
     for _ in range(3):
         assert len(source.generate_event().tree) == 0
-    assert source.injection_attempts == 3
+    assert source.progress.attempts == 3
 
     engine = source.engine.GetRandom()
     for _ in range(20):
@@ -186,11 +186,8 @@ def test_forced_failure_resume_preserves_rng_and_phase_space_map(tmp_path):
         loaded.engine.GetRandom().Uniform(0.0, 1.0) for _ in range(8)]
     assert resumed == continuation
     assert loaded.seed == 13
-    assert loaded.injection_attempts == 3
-    assert loaded.injected_events == 0
-    assert loaded.engine.FailedEvents() == 3
-    assert loaded.injection_attempts == (
-        loaded.injected_events + loaded.engine.FailedEvents())
+    assert (loaded.progress.attempts, loaded.progress.events) == (3, 0)
+    assert loaded.engine.Progress().failures == 3
     _assert_same_proposals(loaded, signature)
 
 

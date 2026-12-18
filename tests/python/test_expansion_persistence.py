@@ -12,10 +12,10 @@ def _rules():
 
 def test_none_resets_built_injector_to_primary_only():
     inj = _chain_injector()
-    assert all(len(t.tree) == 2 for t in inj.generate(events=3, on_shortfall="raise"))
+    assert all(len(t.tree) == 2 for t in list(inj.generate(on_shortfall="raise")))
     inj.stopping_condition = None
     assert inj.stopping_condition is None
-    assert all(len(t.tree) == 1 for t in inj.generate(events=3, on_shortfall="raise"))
+    assert all(len(t.tree) == 1 for t in list(inj.generate(on_shortfall="raise")))
 
 
 def test_expansion_rules_discard_previous_callback_and_injector_tracks_clear():
@@ -25,10 +25,10 @@ def test_expansion_rules_discard_previous_callback_and_injector_tracks_clear():
     inj.stopping_condition = lambda *args: calls.append(args) or False
     inj.engine.SetSecondaryExpansion(_rules())
     assert inj.stopping_condition == _rules()
-    assert all(len(t.tree) == 2 for t in inj.generate(events=3, on_shortfall="raise"))
+    assert all(len(t.tree) == 2 for t in list(inj.generate(on_shortfall="raise")))
     inj.engine.SetSecondaryExpansion(None)
     assert inj.stopping_condition is None
-    assert all(len(t.tree) == 1 for t in inj.generate(events=3, on_shortfall="raise"))
+    assert all(len(t.tree) == 1 for t in list(inj.generate(on_shortfall="raise")))
     assert not calls
     assert pickle.loads(pickle.dumps(inj)).stopping_condition is None
 
@@ -47,7 +47,7 @@ def test_raw_v2_load_replaces_control_policy(tmp_path, archived_rules):
     inj.engine.LoadInjector(path)
     assert inj.stopping_condition == (_rules() if archived_rules else None)
     assert all(len(t.tree) == (2 if archived_rules else 1)
-               for t in inj.generate(events=3, on_shortfall="raise"))
+               for t in list(inj.generate(on_shortfall="raise")))
     assert not calls
 
 
@@ -59,4 +59,4 @@ def test_callback_set_on_the_cpp_injector_is_visible_and_blocks_save(tmp_path):
     assert not isinstance(inj.stopping_condition, siren.injection.SecondaryExpansion)
     with pytest.raises(siren.errors.NotSerializableError):
         inj.save(str(tmp_path / "callback"))
-    assert all(len(t.tree) == 2 for t in inj.generate(events=3, on_shortfall="raise"))
+    assert all(len(t.tree) == 2 for t in list(inj.generate(on_shortfall="raise")))

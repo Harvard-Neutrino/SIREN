@@ -639,7 +639,7 @@ def test_event_loops_stop_at_the_attempt_limit_when_attempts_fail(tmp_path):
                 distributions.PrimaryBoundedVertexDistribution(fiducial, 100.0)]
 
     injector = injection.Injector(
-        number_of_events=3, detector_model=detector.DetectorModel(), seed=7,
+        attempts=3, detector_model=detector.DetectorModel(), seed=7,
         primary_type=NuMu, primary_interactions=[interactions.DummyCrossSection()],
         primary_injection_distributions=failing_distributions())
     trees, _ = _util.GenerateEvents(injector, N=5)

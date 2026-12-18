@@ -26,7 +26,7 @@ def vertex_injector(tmp_path, *, volume=False, selected=True):
 
 def test_selected_external_source_survives_archive_and_pickle(tmp_path):
     generator = vertex_injector(tmp_path)
-    events = generator.generate(on_failure="raise")
+    events = list(generator.generate(on_failure="raise"))
     weights = inj.Weighter(generator)
     expected = 0.2 * -math.expm1(-1.0) * math.exp(-5.0) / 8
     for event in events:
@@ -42,9 +42,9 @@ def test_selected_external_source_survives_archive_and_pickle(tmp_path):
         weighter = inj.Weighter(restored)
         for event in events:
             assert weighter(event) == pytest.approx(expected, rel=2e-12, abs=0)
-    next_original = generator.generate(events=3, on_failure="raise")
+    next_original = list(generator.generate(on_failure="raise"))
     for restored in (loaded, copied):
-        next_restored = restored.generate(events=3, on_failure="raise")
+        next_restored = list(restored.generate(on_failure="raise"))
         assert [list(e.tree[0].record.interaction_vertex) for e in next_restored] == [
             list(e.tree[0].record.interaction_vertex) for e in next_original
         ]
@@ -121,6 +121,6 @@ def test_creation_survival_uses_the_recorded_origin_before_vertex(tmp_path, sour
             generator.engine
     else:
         # The bounded sampler keeps the origin of the CSV or of the custom sampler.
-        row = generator.generate(events=1, on_failure="raise")[0].tree[0].record
+        row = list(generator.generate(on_failure="raise"))[0].tree[0].record
         expected = [0., 0., 9.] if source_kind == "custom" else [0., 0., 0.]
         assert row.primary_initial_position == expected

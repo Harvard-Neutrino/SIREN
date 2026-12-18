@@ -9,6 +9,7 @@ from . import injection as _injection
 
 import operator
 import warnings
+from dataclasses import dataclass
 from functools import wraps
 
 from typing import Tuple, List, Dict, Optional, Union, Callable
@@ -54,31 +55,68 @@ def _positive_integer(value, name):
     return value
 
 
+@dataclass(frozen=True)
+class Plan:
+    """The plan of a run: what the user requests. It does not change during a run.
+
+    Either ``attempts`` or ``events`` is set and the other is None.
+    ``max_attempts`` is the limit of attempts of a plan of events, else None.
+    """
+    attempts: Optional[int]
+    events: Optional[int]
+    max_attempts: Optional[int]
+
+
+@dataclass(frozen=True)
+class Progress:
+    """What the present run has made. ``finished`` is true once the run is complete."""
+    attempts: int
+    events: int
+    finished: bool
+
+
+def _run_plan(attempts, events, max_attempts):
+    """The C++ plan of a run from the keywords; raises TypeError or ValueError."""
+    if attempts is not None and events is not None:
+        raise TypeError("give attempts=N or events=N, not both")
+    if attempts is None and events is None:
+        raise TypeError("give attempts=N or events=N")
+    if attempts is not None:
+        if max_attempts is not None:
+            raise TypeError("max_attempts applies only with events=N")
+        return _injection.RunPlan.Attempts(_positive_integer(attempts, "attempts"))
+    events = _positive_integer(events, "events")
+    if max_attempts is None:
+        max_attempts = min(1000 * events, 2**32 - 1)
+    max_attempts = _positive_integer(max_attempts, "max_attempts")
+    if max_attempts < events:
+        raise ValueError("max_attempts must be at least events")
+    return _injection.RunPlan.Events(events, max_attempts)
+
+
 class Injector:
     """Generates interaction trees from proposal distributions.
 
-    Configure it with one Vertex per particle::
+    Configure it with one Vertex per particle and the plan of the run::
 
-        Injector(detector=..., primary=Vertex(...), secondaries=[Vertex(...)])
+        Injector(detector=..., primary=Vertex(...), secondaries=[Vertex(...)],
+                 attempts=N)
+
+    The plan is ``attempts=N`` (exactly N attempts) or ``events=N`` (attempts
+    until N events exist, at most ``max_attempts``, default 1000 N). An attempt
+    is one draw from the injector; an event is an attempt that returned a tree.
+    The weight of an event divides by the total attempts of its run.
 
     The older keyword form (``primary_type``, ``primary_interactions``,
     ``primary_injection_distributions``, the two ``secondary_*`` dictionaries
     and ``stopping_condition``) still works. It offers no proposal for the
     final state, no choice of weighting mode and no selection of decays;
-    those are arguments of Vertex.
+    those are arguments of Vertex. ``number_of_events`` is the older name of
+    ``attempts`` and gives a warning.
 
-    Counting. An attempt is one draw from the injector. An event is an attempt
-    that returned a tree. A failure is an attempt that returned an empty tree.
-    So ``attempts = events + failures``.
-
-    ``generate(attempts=N)`` makes exactly N attempts. ``generate(events=N)``
-    retries failures until N events exist. A count given to the constructor
-    as ``attempts=N`` or ``events=N`` is the default for ``generate()``. With
-    Vertex objects the constructor needs no count. The older
-    ``number_of_events`` is the attempt limit of the loops that call
-    ``generate_event`` and sets no default; the keyword form requires it.
-
-    ``report()`` lists the failures by cause; ``engine`` is the C++ injector.
+    ``generate()`` gives the events of the run. ``plan`` and ``progress`` are
+    the request and the state of the run, ``reset`` starts a new run,
+    ``report()`` lists the failures by cause, and ``engine`` is the C++ injector.
     """
 
     def __init__(
@@ -113,15 +151,20 @@ class Injector:
                                 + ", ".join(supplied))
         elif secondaries:
             raise TypeError("secondaries requires a primary Vertex")
-        if sum(count is not None for count in (number_of_events, attempts, events)) > 1:
-            raise TypeError("Supply only one of attempts, events or number_of_events")
+        if number_of_events is not None:
+            if attempts is not None or events is not None:
+                raise TypeError("give attempts=N or events=N, not number_of_events as well")
+            warnings.warn("number_of_events is the older name of attempts; "
+                          "write Injector(attempts=N)", DeprecationWarning, stacklevel=2)
+            attempts = number_of_events
         if detector is not None and detector_model is not None:
             raise TypeError("Supply detector or detector_model, not both")
         self.__seed = None
-        self.__number_of_events = 0
-        # Which count generate() uses when it is given none: "attempts",
-        # "events", or None when only number_of_events was given.
-        self.__default_count = None
+        # The plan of the first run (a C++ RunPlan), until the C++ injector
+        # holds it. None when the assignment form gives it later.
+        self.__plan = None
+        if attempts is not None or events is not None or max_attempts is not None:
+            self.__plan = _run_plan(attempts, events, max_attempts)
         self.__detector_model = None
 
         self.__primary_type = None
@@ -138,18 +181,10 @@ class Injector:
         # The Vertex form. The keyword form leaves these empty.
         self.__primary_vertex = None
         self.__secondary_vertices = []
-        self.__max_attempts = max_attempts
 
         detector_model = detector_model if detector_model is not None else detector
-        if attempts is not None:
-            number_of_events, self.__default_count = attempts, "attempts"
-        if events is not None:
-            number_of_events, self.__default_count = events, "events"
-
         if seed is not None:
             self.__seed = seed
-        if number_of_events is not None:
-            self.__number_of_events = number_of_events
         if detector_model is not None:
             self.__detector_model = detector_model
         if primary_type is not None:
@@ -196,18 +231,9 @@ class Injector:
         else:
             random = _utilities.SIREN_random(self.__seed)
 
-        # The keyword form needs its count here, as on main. With Vertex
-        # objects the count may be left to generate(attempts=N) or
-        # generate(events=N); the C++ attempt limit is then 0, and generate
-        # sets the limit of each run.
-        count_name = self.__default_count or "number_of_events"
-        count_left_to_generate = (self.__primary_vertex is not None
-                                  and self.__default_count is None
-                                  and self.__number_of_events == 0)
-        if self.__number_of_events is None:
-            raise ValueError("number_of_events must be provided")
-        elif self.__number_of_events <= 0 and not count_left_to_generate:
-            raise ValueError("{} must be positive".format(count_name))
+        if self.__plan is None:
+            raise TypeError("the injector needs the plan of its run: "
+                            "Injector(..., attempts=N) or Injector(..., events=N)")
 
         if self.__detector_model is None:
             raise ValueError("detector_model must be provided")
@@ -258,7 +284,7 @@ class Injector:
             for vertex in secondaries]
 
         self.__injector = _Injector(
-            self.__number_of_events,
+            self.__plan,
             self.__detector_model,
             primary_process,
             secondary_processes,
@@ -306,163 +332,134 @@ class Injector:
     #  Generation                                                          #
     # ------------------------------------------------------------------ #
 
-    def generate(self, *, attempts=None, events=None, max_attempts=None,
-                 on_shortfall="warn", progress=None, min_efficiency=None,
-                 on_failure="retry"):
-        """Generate events and return their trees. Failed attempts return nothing.
+    def generate(self, *, on_failure="count", on_shortfall="warn"):
+        """Give the events of the run, one at a time, until the run is complete.
 
-        Give one count by keyword. A count without a keyword is refused, so
-        that a script states which of the two it means:
+        A generator: ``for tree in injector.generate(): ...`` or
+        ``trees = list(injector.generate())``. It makes no attempt until a
+        loop asks for the first event, so ``injector.generate()`` alone does
+        nothing. A failed attempt gives no event and is counted in the run.
+        After a loop that stopped early, a second call continues the same run.
 
-        * ``attempts=N`` makes exactly N attempts and returns the events among
-          them. The number of events is binomial.
-        * ``events=N`` retries failed attempts until N events exist, or until
-          ``max_attempts`` attempts were made (default ``1000 * N``).
+        ``on_failure`` is ``'count'`` (default) or ``'raise'``. With ``'raise'``
+        a failed attempt raises GenerationFailure, except a primary that
+        misses the geometry (NoPathThroughVolume, NoTargetsOnPath).
 
-        The weights divide by the number of attempts in both cases.
+        ``on_shortfall`` applies to a plan of events that reaches
+        ``max_attempts`` with fewer events: ``'warn'`` (default) gives an
+        InjectionShortfallWarning when the loop ends, ``'raise'`` raises
+        InjectionShortfall, ``'ignore'`` does nothing. The run is complete in
+        each case and its weights are correct.
 
-        With no count, ``generate`` uses the one given to the constructor as
-        ``attempts=`` or ``events=``.
-
-        ``on_shortfall`` says what happens when ``events=N`` ends with fewer
-        than N events: ``'warn'`` (default), ``'raise'`` or ``'ignore'``. Each
-        carries an InjectionReport. ``min_efficiency`` ends the run early when
-        events / attempts falls below it. ``on_failure='raise'`` raises
-        GenerationFailure at a failed attempt, except for NoPathThroughVolume
-        and NoTargetsOnPath, which are ordinary misses of the geometry.
-
-        ``progress(done, total)`` is called after each attempt with
-        ``attempts=`` and after each event with ``events=``.
-
-        The counters keep growing over several calls until ``reset()``.
-        Weight the trees of all calls together after the last call.
+        Neither option changes a weight.
         """
-        from . import errors as _errors
-
-        if on_failure not in ("retry", "raise"):
-            raise ValueError("on_failure must be 'retry' or 'raise'")
+        if on_failure not in ("count", "raise"):
+            raise ValueError("on_failure must be 'count' or 'raise', got {!r}".format(on_failure))
         if on_shortfall not in ("warn", "raise", "ignore"):
-            raise ValueError("on_shortfall must be 'warn', 'raise', or 'ignore'")
-        if min_efficiency is not None and not 0 <= min_efficiency <= 1:
-            raise ValueError("min_efficiency must be between zero and one")
+            raise ValueError("on_shortfall must be 'warn', 'raise' or 'ignore', got {!r}"
+                             .format(on_shortfall))
         if self.__injector is None:
             self._build()
+        return self._generate(on_failure, on_shortfall)
 
-        # 1. Which count ends the run.
-        if attempts is not None and events is not None:
-            raise TypeError("Supply attempts or events, not both")
-        if attempts is None and events is None:
-            if self.__default_count == "attempts":
-                attempts = self.__number_of_events
-            elif self.__default_count == "events":
-                events = self.__number_of_events
-            else:
-                raise TypeError(
-                    "generate() needs attempts=N (exactly N attempts) or "
-                    "events=N (retry until N events)")
-        fixed_attempts = attempts is not None
+    def _generate(self, on_failure, on_shortfall):
+        """The loop of generate(), after its arguments are checked."""
+        from . import errors as _errors
+        from .utilities import FailureReason
+        engine = self.__injector
+        geometry_misses = (FailureReason.NoPathThroughVolume, FailureReason.NoTargetsOnPath)
 
-        # 2. How many attempts the run may make.
-        previous_attempts = self.__injector.Attempts()
-        remaining_in_counter = 2**32 - 1 - previous_attempts
-        if fixed_attempts:
-            if max_attempts is not None:
-                raise TypeError("max_attempts applies only with events=")
-            attempt_budget = _positive_integer(attempts, "attempts")
-            if attempt_budget > remaining_in_counter:
-                raise ValueError("The attempt counter of the C++ injector is full; call reset() before a new run")
-        else:
-            events = _positive_integer(events, "events")
-            if max_attempts is None:
-                max_attempts = self.__max_attempts
-            if max_attempts is None:
-                max_attempts = events * 1000
-            attempt_budget = min(_positive_integer(max_attempts, "max_attempts"),
-                                 remaining_in_counter)
-            if attempt_budget == 0:
-                raise ValueError("The attempt counter of the C++ injector is full; call reset() before a new run")
+        def count_misses(report):
+            return sum(row.count for row in report.by_vertex if row.reason in geometry_misses)
 
-        # Give the efficiency estimate a minimum sample before it can end the
-        # run, so that an unlucky start does not.
-        min_efficiency_warmup = 50
+        # The failure record counts each failed attempt by cause. A failed
+        # attempt that adds no geometry miss had another cause.
+        misses = count_misses(self.report()) if on_failure == "raise" else 0
+        while not engine.Finished():
+            tree = engine.GenerateEvent()
+            if len(tree.tree) > 0:
+                yield tree
+                continue
+            if on_failure == "count":
+                continue
+            report = self.report()
+            if count_misses(report) > misses:
+                misses += 1
+                continue
+            details = "\n".join(
+                "{} at depth {}, particle {}: {}".format(
+                    row.reason_name, row.depth, row.particle, row.exemplar)
+                for row in report.by_vertex if row.reason not in geometry_misses)
+            raise _errors.GenerationFailure(
+                "injection failed: " + (details or "no failure diagnosis"), report=report)
 
-        # 3. Attempt until the count is reached. The engine refuses attempts
-        # beyond its limit, so the limit is raised for the length of this run.
-        self.__injector._set_run_attempt_limit(previous_attempts + attempt_budget)
-        trees = []
-        made = 0
-        try:
-            while made < attempt_budget and (fixed_attempts or len(trees) < events):
-                made += 1
-                tree = self.__injector.GenerateEvent()
-                if len(tree.tree) == 0:
-                    if on_failure == "raise":
-                        self.report()._raise_for_failure()
-                else:
-                    trees.append(tree)
-                if progress is not None:
-                    if fixed_attempts:
-                        progress(made, attempt_budget)
-                    elif len(tree.tree) > 0:
-                        progress(len(trees), events)
-                if (min_efficiency is not None and made >= min_efficiency_warmup
-                        and (len(trees) / made) < min_efficiency):
-                    message = (
-                        "injection efficiency {:.2%} fell below min_efficiency "
-                        "{:.2%} after {} attempts ({} succeeded)".format(
-                            len(trees) / made, min_efficiency, made, len(trees)))
-                    self._handle_shortfall(on_shortfall, message, self.report(), _errors)
-                    return trees
+        plan = engine.Plan()
+        progress = engine.Progress()
+        if plan.CountsEvents() and progress.events < plan.events and on_shortfall != "ignore":
+            message = "requested {} events but only {} succeeded in {} attempts".format(
+                plan.events, progress.events, progress.attempts)
+            if on_shortfall == "raise":
+                raise _errors.InjectionShortfall(message, report=self.report())
+            warnings.warn(_errors.InjectionShortfallWarning(message, report=self.report()),
+                          stacklevel=2)
 
-            if not fixed_attempts and len(trees) < events:
-                message = (
-                    "requested {} events but only {} succeeded in {} attempts"
-                    .format(events, len(trees), made))
-                self._handle_shortfall(on_shortfall, message, self.report(), _errors)
-            return trees
-        finally:
-            self.__injector._set_run_attempt_limit(None)
+    def reset(self, *, attempts=None, events=None, max_attempts=None):
+        """Start a new run with a new plan: ``reset(attempts=N)`` or ``reset(events=N)``.
 
-    def _handle_shortfall(self, on_shortfall, message, report, _errors):
-        if on_shortfall == "ignore":
-            return
-        if on_shortfall == "raise":
-            raise _errors.InjectionShortfall(message, report=report)
-        if on_shortfall == "warn":
-            warnings.warn(_errors.InjectionShortfall(message, report=report))
-            return
-        raise ValueError(
-            "on_shortfall must be 'warn', 'raise', or 'ignore', got {!r}"
-            .format(on_shortfall))
-
-    def reset(self, count=None):
-        """Set the counters and the failure record to zero.
-
-        With ``count`` given, it replaces the count given to the constructor.
+        The progress and the failure record return to zero, the run index
+        increases by one, and the random number stream continues. The trees
+        of the earlier run keep their weights only if the run was weighted or
+        saved before the reset; otherwise a RuntimeWarning says so.
         """
+        plan = _run_plan(attempts, events, max_attempts)
         if self.__injector is None:
-            if count is not None:
-                self.__number_of_events = count
-            return
-        if count is not None:
-            self.__injector.ResetCounters(count)
-            self.__number_of_events = count
+            self.__plan = plan
         else:
-            self.__injector.ResetCounters()
+            self.__injector.Reset(plan)
 
     def report(self):
-        """Render the engine failure ledger as an InjectionReport."""
+        """The failures of the present run by cause, as an InjectionReport."""
         from .report import InjectionReport
         if self.__injector is None:
             return InjectionReport(0, 0, [], None)
-        ledger = self.__injector.GetFailureLedger()
-        attempts = self.__injector.Attempts()
-        successes = self.__injector.Events()
-        last_tree = self.__injector.GetLastFailedTree()
+        progress = self.__injector.Progress()
         return InjectionReport.from_ledger(
-            ledger, attempts=attempts, successes=successes,
-            last_failed_tree=last_tree)
+            self.__injector.GetFailureLedger(),
+            attempts=progress.attempts, successes=progress.events,
+            last_failed_tree=self.__injector.GetLastFailedTree())
 
+    # ------------------------------------------------------------------ #
+    #  The plan and the state of the run                                   #
+    # ------------------------------------------------------------------ #
+
+    @property
+    def plan(self):
+        """The plan of the present run, a read-only Plan; None before one is given."""
+        plan = self.__injector.Plan() if self.__injector is not None else self.__plan
+        if plan is None:
+            return None
+        if plan.CountsEvents():
+            return Plan(attempts=None, events=plan.events, max_attempts=plan.max_attempts)
+        return Plan(attempts=plan.attempts, events=None, max_attempts=None)
+
+    @property
+    def progress(self):
+        """What the present run has made, a read-only Progress."""
+        if self.__injector is None:
+            return Progress(attempts=0, events=0, finished=False)
+        progress = self.__injector.Progress()
+        return Progress(attempts=progress.attempts, events=progress.events,
+                        finished=self.__injector.Finished())
+
+    @property
+    def total_attempts(self):
+        """The number that divides the weight of each event of the present run.
+
+        For a plan of attempts it is the planned number at any time. For a plan
+        of events it is the attempts made, and it raises RuntimeError until the
+        run is complete.
+        """
+        return self.engine.TotalAttempts()
 
     # ------------------------------------------------------------------ #
     #  Introspection                                                       #
@@ -474,15 +471,6 @@ class Injector:
         if self.__injector is None:
             self._build()
         return self.__injector
-
-    def describe(self):
-        """A short human-readable description of the configuration."""
-        lines = ["Injector(events={}, primary={})".format(
-            self.__number_of_events, self.__primary_type)]
-        if self.__secondary_interactions:
-            lines.append("  secondaries: {}".format(
-                sorted(str(k) for k in self.__secondary_interactions)))
-        return "\n".join(lines)
 
     def save(self, filename):
         """Write the injector to a file.
@@ -552,6 +540,7 @@ class Injector:
         if self.__injector is None:
             random = (_utilities.SIREN_random() if self.__seed is None
                       else _utilities.SIREN_random(self.__seed))
+            # The archive holds the plan; the one given here is not used.
             self.__injector = _Injector(1, filename, random)
         else:
             self.__injector.LoadInjector(filename)
@@ -586,29 +575,24 @@ class Injector:
                     "with a picklable function, or use Vertex(expand=[...])."
                     .format(type(error).__name__, error),
                     offenders=["stopping condition is not picklable"]) from error
-        return (self.__seed, condition, self.__injector._getstate_without_callback(),
-                self.__max_attempts, self.__default_count)
+        return (self.__seed, condition, self.__injector._getstate_without_callback())
 
     def __setstate__(self, state):
-        # Three fields is the earlier layout, without the last two.
-        if len(state) not in (3, 5):
+        if len(state) != 3:
             raise ValueError("Unsupported Injector pickle state")
-        self.__seed, self.__stopping_condition, injector_state = state[:3]
+        self.__seed, self.__stopping_condition, injector_state = state
         self.__injector = _Injector.__new__(_Injector)
         if self.__injector is None:
             raise TypeError("Failed to create C++ Injector object")
         self.__injector.__setstate__(injector_state)
         self._restore_engine_configuration()
-        if len(state) == 5:
-            self.__max_attempts, self.__default_count = state[3:]
         if self.__stopping_condition is not None:
             self.stopping_condition = self.__stopping_condition
 
     def _restore_engine_configuration(self):
         """Read the configuration back from the C++ injector after a load."""
         self.__stopping_revision = self.__injector.GetStoppingConditionRevision()
-        self.__number_of_events = self.__injector.AttemptLimit()
-        self.__default_count = None
+        self.__plan = None
         self.__detector_model = self.__injector.GetDetectorModel()
         primary_process = self.__injector.GetPrimaryProcess()
         self.__primary_type = primary_process.primary_type
@@ -618,7 +602,6 @@ class Injector:
         self.__secondary_injection_distributions = {}
         self.__primary_vertex = None
         self.__secondary_vertices = []
-        self.__max_attempts = None
         for secondary_type, secondary_process in self.__injector.GetSecondaryProcessMap().items():
             self.__secondary_interactions[secondary_type] = list(secondary_process.interactions.GetCrossSections()) + list(secondary_process.interactions.GetDecays())
             self.__secondary_injection_distributions[secondary_type] = list(secondary_process.distributions)
@@ -649,17 +632,43 @@ class Injector:
             # seeded from the new value (streams restart, not resume).
             self.__injector.SetRandom(_utilities.SIREN_random(seed))
 
+    # The names of main. Each works and gives a DeprecationWarning.
     @property
     def number_of_events(self):
-        if self.__injector is not None:
-            return self.__injector.AttemptLimit()
-        return self.__number_of_events
+        """The older name of the limit of attempts of the plan."""
+        warnings.warn("number_of_events is the older name of attempts; read injector.plan",
+                      DeprecationWarning, stacklevel=2)
+        plan = self.__injector.Plan() if self.__injector is not None else self.__plan
+        return plan.AttemptLimit() if plan is not None else 0
 
     @number_of_events.setter
     def number_of_events(self, number_of_events):
+        warnings.warn("number_of_events is the older name of attempts; "
+                      "write Injector(attempts=N)", DeprecationWarning, stacklevel=2)
         if self.__injector is not None:
             raise ValueError("Cannot change the number of events after initialization")
-        self.__number_of_events = number_of_events
+        self.__plan = _run_plan(number_of_events, None, None)
+
+    @property
+    def attempts(self):
+        """The older name of progress.attempts."""
+        warnings.warn("injector.attempts is the older name of injector.progress.attempts",
+                      DeprecationWarning, stacklevel=2)
+        return self.progress.attempts
+
+    @property
+    def injected_events(self):
+        """The older name of progress.events."""
+        warnings.warn("injector.injected_events is the older name of injector.progress.events",
+                      DeprecationWarning, stacklevel=2)
+        return self.progress.events
+
+    def reset_injected_events(self):
+        """The older form of reset: a new run with the same plan."""
+        warnings.warn("reset_injected_events() is the older form of "
+                      "reset(attempts=N) or reset(events=N)", DeprecationWarning, stacklevel=2)
+        if self.__injector is not None:
+            self.__injector.Reset(self.__injector.Plan())
 
     @property
     def detector_model(self):
@@ -794,44 +803,6 @@ class Injector:
         if self.__injector is not None:
             return self.__injector.DensityVariables()
         return None
-
-    # Counters since the last reset: attempts = events + failures.
-    @property
-    def attempts(self):
-        return self.__injector.Attempts() if self.__injector is not None else 0
-
-    @property
-    def events(self):
-        return self.__injector.Events() if self.__injector is not None else 0
-
-    @property
-    def failures(self):
-        return self.__injector.Failures() if self.__injector is not None else 0
-
-    # Deprecated names of attempts, events and reset.
-    injection_attempts = attempts
-    injected_events = events
-
-    def reset_injected_events(self):
-        self.reset()
-
-    def __iter__(self):
-        """Iterate raw generation attempts (yields empty trees on failure).
-
-        Deprecated: kept for backward compatibility. Prefer generate(), which
-        never returns an empty tree.
-        """
-        warnings.warn(
-            "iterating an Injector yields raw attempts including empty trees; "
-            "use generate(attempts=N) or generate(events=N)",
-            DeprecationWarning, stacklevel=2)
-        if self.__injector is None:
-            self._build()
-        for _ in range(self.number_of_events):
-            yield self.__injector.GenerateEvent()
-
-    def __len__(self):
-        return self.number_of_events
 
 
 def _set_stopping_condition(engine, condition):
