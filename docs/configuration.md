@@ -143,7 +143,9 @@ Each class of `siren.distributions` has a short name: the long name without
 `PositionDistribution` or `Distribution`. For example,
 `siren.distributions.ColumnDepth` is
 `siren.distributions.ColumnDepthPositionDistribution`. Both names work in both
-forms.
+forms. One class has no short name:
+`VertexPositionDistribution`, whose short name would be `Vertex`, the name of
+`siren.Vertex`.
 
 ## Adding the physical flux
 
