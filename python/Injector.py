@@ -97,6 +97,26 @@ def _run_plan(attempts, events, max_attempts):
     return _injection.RunPlan.Events(events, max_attempts)
 
 
+def _describe_vertex(vertex):
+    """The content of one Vertex as text. An object whose repr shows only a
+    memory address is named by its class, so equal injectors give equal text."""
+    def text(value):
+        if isinstance(value, (list, tuple)):
+            return [text(item) for item in value]
+        if isinstance(value, dict):
+            return {str(key): text(item) for key, item in value.items()}
+        shown = repr(value)
+        if " at 0x" in shown or " object at " in shown:
+            return "%s.%s" % (type(value).__module__, type(value).__qualname__)
+        return shown
+    return {"particle": str(vertex.particle),
+            "interactions": text(vertex.interactions),
+            "distributions": text(vertex.distributions),
+            "final_state": text(vertex.final_state),
+            "weighting": text(vertex.weighting),
+            "expand": text(vertex.expand)}
+
+
 class Injector:
     """Generates interaction trees from proposal distributions.
 
@@ -184,6 +204,7 @@ class Injector:
         # The Vertex form. The keyword form leaves these empty.
         self.__primary_vertex = None
         self.__secondary_vertices = []
+        self.__built_from = None
 
         detector_model = detector_model if detector_model is not None else detector
         if seed is not None:
@@ -278,6 +299,7 @@ class Injector:
         # would abort inside C++ without a message.
         for vertex in [primary] + secondaries:
             _validation.audit_overrides(vertex.interactions)
+        self.__built_from = [_describe_vertex(v) for v in [primary] + secondaries]
 
         # 2. One process per Vertex, then the C++ injector.
         primary_process = primary.compile(is_primary=True, detector=self.__detector_model)
@@ -582,12 +604,14 @@ class Injector:
                     "with a picklable function, or use Vertex(expand=[...])."
                     .format(type(error).__name__, error),
                     offenders=["stopping condition is not picklable"]) from error
-        return (self.__seed, condition, self.__injector._getstate_without_callback())
+        return (self.__seed, condition, self.__injector._getstate_without_callback(),
+                self.__built_from)
 
     def __setstate__(self, state):
-        if len(state) != 3:
+        if len(state) not in (3, 4):
             raise ValueError("Unsupported Injector pickle state")
-        self.__seed, self.__stopping_condition, injector_state = state
+        self.__seed, self.__stopping_condition, injector_state = state[:3]
+        self.__built_from = state[3] if len(state) == 4 else None
         self.__injector = _Injector.__new__(_Injector)
         if self.__injector is None:
             raise TypeError("Failed to create C++ Injector object")
@@ -621,6 +645,14 @@ class Injector:
     def primary(self):
         """The primary Vertex. None for the keyword form and for a loaded injector."""
         return self.__primary_vertex
+
+    @property
+    def built_from(self):
+        """A description of the Vertex objects this injector was built from,
+        one dictionary per Vertex, primary first. It is kept through a save
+        and a load, for reading only; nothing is rebuilt from it. None before
+        the injector is built."""
+        return self.__built_from
 
     @property
     def secondaries(self):

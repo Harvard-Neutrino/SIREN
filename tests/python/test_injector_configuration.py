@@ -149,10 +149,10 @@ def test_injector_pickle_retains_the_plan():
 
 def test_injector_accepts_the_three_field_pickle_state_of_main():
     generator = _working_injector(events=3)
-    state = generator.__getstate__()
-    assert len(state) == 3
+    state = generator.__getstate__()[:3]
     restored = inj.Injector.__new__(inj.Injector)
     restored.__setstate__(state)
+    assert restored.built_from is None
     assert restored.plan.events == 3
     assert len(list(restored.generate(on_shortfall="raise"))) == 3
 

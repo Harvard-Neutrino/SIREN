@@ -178,3 +178,17 @@ def test_a_damaged_file_is_refused_before_unpickling(tmp_path, run, damage):
     assert siren.load(path, header_only=True)["pickle_bytes"] > 0
     with pytest.raises(ValueError, match="damaged"):
         siren.load(path)
+
+
+def test_the_header_describes_the_vertex_objects_of_each_injector(tmp_path, run):
+    injector, weighter, _ = run
+    [description] = injector.built_from
+    assert description["particle"].endswith("NuMu")
+    assert description["interactions"] == ["siren.interactions.DummyCrossSection"]
+    siren.save(tmp_path / "w.siren", weighter)
+    [record] = siren.load(tmp_path / "w.siren", header_only=True)["runs"]
+    assert record["built_from"] == injector.built_from
+    # It is kept through a load, and written again by the next save.
+    siren.save(tmp_path / "again.siren", siren.load(tmp_path / "w.siren"))
+    [record] = siren.load(tmp_path / "again.siren", header_only=True)["runs"]
+    assert record["built_from"] == injector.built_from

@@ -443,6 +443,10 @@ source text is a record only. It is never executed.
   `run_index`, the `plan`, the `progress`, and `total_attempts`, the number
   that divides the weights of the run. `total_attempts` is null for a plan
   of events that is not complete.
+- `built_from` in each entry of `runs` describes the Vertex objects the
+  injector was built from: particle, models, distributions, final_state,
+  weighting and expand. An object without a readable form is named by its
+  class. The description is for reading only; nothing is rebuilt from it.
 - A file that does not start with the line `SIREN-SAVE 1` is refused before
   anything is unpickled. So is a file whose object does not match the length
   and the SHA-256 recorded in the header, for example a truncated copy.

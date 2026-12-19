@@ -346,6 +346,16 @@ class Weighter:
         self.__injectors = injectors
 
     @property
+    def built_from(self):
+        """For each injector, the description of the Vertex objects it was
+        built from (Injector.built_from), kept through a save and a load.
+        None for an injector given as a C++ object."""
+        if self.__injectors and any(isinstance(i, _PyInjector) for i in self.__injectors):
+            return [i.built_from if isinstance(i, _PyInjector) else None
+                    for i in self.__injectors]
+        return getattr(self, "_Weighter__built_from", None)
+
+    @property
     def detector_model(self) -> DetectorModel:
         """
         Get the detector model.
@@ -603,6 +613,7 @@ class Weighter:
                        if engine is None or not key.startswith("_Weighter__")},
             "slots": slots,
             "event_factor": self.__event_factor,
+            "built_from": self.built_from,
         })
 
     def __setstate__(self, state):
@@ -628,6 +639,7 @@ class Weighter:
         for base, name, value in state.get("slots", []):
             vars(base)[name].__set__(self, value)
         self.event_factor = state.get("event_factor")
+        self.__built_from = state.get("built_from")
 
     def __copy__(self):
         return self._copy_state()
