@@ -444,7 +444,8 @@ source text is a record only. It is never executed.
   that divides the weights of the run. `total_attempts` is null for a plan
   of events that is not complete.
 - A file that does not start with the line `SIREN-SAVE 1` is refused before
-  anything is read from it.
+  anything is unpickled. So is a file whose object does not match the length
+  and the SHA-256 recorded in the header, for example a truncated copy.
 
 Loading the object unpickles it, which can run code that the file names.
 Load only files that you or a trusted colleague wrote.

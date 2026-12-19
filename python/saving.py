@@ -15,7 +15,8 @@ Python and NumPy, and for each interaction model and each event_factor
 written in Python: its module and name, its source file, the text of its
 source and the SHA-256 of both, the version of its package, the git commit
 of its source file, and the values of its parameters. The source text is a
-record only; it is never executed. `head -2 file` shows the header, and
+record only; it is never executed. The header ends with the length and the
+SHA-256 of the pickle, which siren.load checks before it unpickles. `head -2 file` shows the header, and
 siren.load(path, header_only=True) returns it without reading the object.
 
 Loading the object unpickles it, which can run any code that the file names.
@@ -136,6 +137,8 @@ def save(path, obj, *, overwrite=False):
         "python": platform.python_version(),
         "numpy": numpy.__version__,
         "python_code": records,
+        "pickle_bytes": len(body.getvalue()),
+        "pickle_sha256": hashlib.sha256(body.getvalue()).hexdigest(),
     }
 
     # 4. Write header and body to a temporary file, then rename it.
@@ -156,7 +159,8 @@ def load(path, *, header_only=False):
     """Read an object written by siren.save. Returns the object, or with
     header_only=True the header as a dictionary, without reading the object.
 
-    A file that does not start with the line "SIREN-SAVE 1" is refused before
+    A file that does not start with the line "SIREN-SAVE 1", or whose object
+    does not match the length and SHA-256 in the header, is refused before
     anything is unpickled. Warns if the file was written by another version
     of SIREN, or if the source of a model or an event_factor differs now from
     the source recorded in the file. Read only files from a trusted source:
@@ -170,7 +174,14 @@ def load(path, *, header_only=False):
         header = json.loads(stream.readline())
         if header_only:
             return header
-        obj = pickle.load(stream)
+        # Check the pickle against the header before anything is unpickled.
+        body = stream.read()
+    if (len(body) != header["pickle_bytes"]
+            or hashlib.sha256(body).hexdigest() != header["pickle_sha256"]):
+        raise ValueError("%s is damaged: its object has %d bytes and does not match the "
+                         "SHA-256 of the %d bytes that were written"
+                         % (path, len(body), header["pickle_bytes"]))
+    obj = pickle.loads(body)
 
     if header["siren"] != _package_version("siren"):
         warnings.warn("%s was written by SIREN %s; this is SIREN %s"

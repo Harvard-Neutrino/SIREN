@@ -162,3 +162,19 @@ def test_the_header_holds_the_run_of_each_injector(tmp_path, run):
     siren.save(tmp_path / "fresh.siren", fresh)
     [record] = siren.load(tmp_path / "fresh.siren", header_only=True)["runs"]
     assert record["where"] == "object" and record["total_attempts"] is None
+
+
+@pytest.mark.parametrize("damage", ["truncate", "flip"])
+def test_a_damaged_file_is_refused_before_unpickling(tmp_path, run, damage):
+    _, weighter, _ = run
+    path = tmp_path / "run.siren"
+    siren.save(path, weighter)
+    data = bytearray(path.read_bytes())
+    if damage == "truncate":
+        del data[-100:]
+    else:
+        data[-100] ^= 0x01
+    path.write_bytes(bytes(data))
+    assert siren.load(path, header_only=True)["pickle_bytes"] > 0
+    with pytest.raises(ValueError, match="damaged"):
+        siren.load(path)
