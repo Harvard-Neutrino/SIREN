@@ -98,17 +98,30 @@ centre-of-mass frame (scattering). The density of the model is converted to
 that measure. Then the function compares the integral of the density with 1,
 and the direction of the first daughter in the two samples.
 
-A reference exists for every measure that converts to `SolidAngleRest`:
+A reference exists for these measures:
 
 | Process | Measures |
 |---|---|
 | decay into two particles | `SolidAngleRest`, `CosThetaRest`, `SolidAngleLab` |
 | scattering into two particles of fixed mass | `SolidAngleRest`, `Q2`, `Q2Phi`, `FixedMassY`, `FixedMassYPhi` |
+| decay into three particles, scattering into three particles | `Recursive2Body`, `DalitzPair` |
 
-For other models, including three-body final states and models without a
-measure, the report states that the check is incomplete and why, and
-`raise_if_failed()` raises. A check that passes holds for the momentum, the
-model parameters and the bin size that were tested.
+For three particles the reference draws the invariant mass squared of a
+pair uniformly, and the direction of the pair and the direction of one pair
+member in the pair rest frame isotropically. It pairs other particles than
+the model does, so the conversion between the two choices of pair is tested
+as well. The shape is compared in three projections of the five coordinates:
+the Dalitz plane, the direction of the pair, and the azimuth within the pair.
+Mixed moments, such as the mean of cos(theta) of the pair times the pair
+mass, test correlations between them. Five coordinates need more draws than
+two; use 20000 or more for three particles.
+
+For other models, including models without a measure, the report states that
+the check is incomplete and why, and `raise_if_failed()` raises. So does a
+density so peaked that few reference draws carry its weight. A check that
+passes holds for the momentum, the model parameters and the bin size that
+were tested. It shows that the sampler and the density agree, not that
+either is the correct physics.
 
 The differential rate must be computed from the momenta in the record. A
 rate that reads a value stored by the sampler in `interaction_parameters`

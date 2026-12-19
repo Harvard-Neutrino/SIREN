@@ -19,8 +19,17 @@ measure with ConvertPhaseSpaceDensity. Then
 This works for every measure that converts to the solid angle in the rest
 frame: SolidAngleRest, CosThetaRest and SolidAngleLab for a two-body decay,
 and SolidAngleRest, Q2, Q2Phi, FixedMassY and FixedMassYPhi for scattering
-into two bodies of fixed mass. For any other model the report says
-"incomplete" and gives the reason; this is not a pass.
+into two bodies of fixed mass.
+
+For three bodies (a decay, or scattering into three bodies) in Recursive2Body
+or DalitzPair, the reference draws the invariant mass squared s_pair of a
+pair uniformly, and the direction of the pair and the direction of one pair
+member in the pair rest frame isotropically, so
+g = 1 / (Delta s (4 pi)^2) per GeV^2 sr^2 in Recursive2Body. The shape is
+compared in three projections of the five coordinates, and in mixed moments.
+
+For any other model the report says "incomplete" and gives the reason; this
+is not a pass.
 """
 
 import math
@@ -56,8 +65,9 @@ class ClosureReport:
         overall scale of the density. (nan, nan) if not measured.
     moment_z: for each measured coordinate, the deviation of its mean in
         standard errors.
-    joint_shape: chi-square, degrees of freedom and p-value of the histogram
-        in (cos(theta), phi); None if not tested.
+    joint_shape: chi-square, degrees of freedom and p-value of the joint
+        histogram test; for three bodies, of the projection with the smallest
+        p-value. None if not tested.
     worst_region, notes: text for the printed report.
     """
 
@@ -147,11 +157,23 @@ def check_closure(model, record, *, samples=2000, seed=0, tol_sigma=4.0):
     signature = record.signature
     topology = model.TopologyForSignature(signature)
     measure = model.MeasureForSignature(signature)
-    scattering = topology == _Topology.Scatter2to2
-    has_reference = (topology in (_Topology.Decay2Body, _Topology.Scatter2to2)
-                     and len(signature.secondary_types) == 2
+    scattering = topology in (_Topology.Scatter2to2, _Topology.Scatter2to3)
+    three_body = topology in (_Topology.Decay3Body, _Topology.Scatter2to3)
+    _Type = _dataclasses.PhaseSpaceMeasureType
+    in_three_body_family = measure.type in (_Type.Recursive2Body, _Type.DalitzPair)
+    if three_body and in_three_body_family:
+        # The reference pairs other daughters than the model, so the C++
+        # Jacobian between the two choices of pair enters the comparison.
+        reference_measure = _dataclasses.PhaseSpaceMeasure.Recursive2Body(
+            measure.pair_first, measure.pair_second, measure.spectator)
+    else:
+        reference_measure = _REFERENCE_MEASURE
+    has_reference = (topology in (_Topology.Decay2Body, _Topology.Scatter2to2,
+                                  _Topology.Decay3Body, _Topology.Scatter2to3)
+                     and len(signature.secondary_types) == (3 if three_body else 2)
+                     and in_three_body_family == three_body
                      and _injection.PhaseSpaceDensityConvertible(
-                         topology, measure, _REFERENCE_MEASURE))
+                         topology, measure, reference_measure))
 
     # 2. Draw final states from the model, and evaluate its density on each.
     random = _utilities.SIREN_random(int(seed) & 0x7fffffff)
@@ -180,7 +202,8 @@ def check_closure(model, record, *, samples=2000, seed=0, tol_sigma=4.0):
         reason = ('the model states no measure, so its density has no known coordinates'
                   if measure.type == _dataclasses.PhaseSpaceMeasureType.Unspecified
                   else 'a reference exists for two-body final states whose measure '
-                       'converts to SolidAngleRest')
+                       'converts to SolidAngleRest, and for three-body final states '
+                       'in Recursive2Body or DalitzPair')
         report.notes.append(
             'No reference sampler for the topology %s with the measure %s: %s. '
             'Normalization and shape were not checked.'
@@ -197,8 +220,11 @@ def check_closure(model, record, *, samples=2000, seed=0, tol_sigma=4.0):
     # f / g, with f converted to the measure of the reference.
     reference_record = _dataclasses.InteractionRecord(record)
     reference_record.secondary_masses = (
-        list(record.secondary_masses) if len(record.secondary_masses) == 2
+        list(record.secondary_masses)
+        if len(record.secondary_masses) == len(signature.secondary_types)
         else _validation.model_secondary_masses(model, signature.secondary_types))
+    masses = list(reference_record.secondary_masses)  # GeV
+    # The four-momentum of the parent, or of beam plus target at rest (GeV).
     rest_frame_momentum = list(record.primary_momentum)
     if scattering:
         rest_frame_momentum[0] += record.target_mass
@@ -206,14 +232,40 @@ def check_closure(model, record, *, samples=2000, seed=0, tol_sigma=4.0):
     reference = []
     weights = []
     try:
+        if three_body:
+            spectator = reference_measure.spectator
+            first, second = reference_measure.pair_first, reference_measure.pair_second
+            total_mass_squared = (rest_frame_momentum[0]**2
+                                  - sum(p * p for p in rest_frame_momentum[1:]))
+            total_mass = math.sqrt(max(total_mass_squared, 0.0))
+            # The range of s_pair in GeV^2, and the reference density in
+            # Recursive2Body (per GeV^2 sr^2).
+            s_low = (masses[first] + masses[second])**2
+            s_high = (total_mass - masses[spectator])**2
+            if not (total_mass > sum(masses) and s_high > s_low):
+                raise ClosureError('The final state is closed: invariant mass %.6g GeV, '
+                                   'daughter masses %s GeV' % (total_mass, masses))
+            reference_density = 1.0 / ((s_high - s_low) * (4.0 * math.pi)**2)
+        else:
+            reference_density = _REFERENCE_DENSITY
         for i in range(n):
             out = _dataclasses.InteractionRecord(reference_record)
-            out.secondary_momenta = _isotropic_two_body(
-                rest_frame_momentum, reference_record.secondary_masses, random)
+            if three_body:
+                # P -> spectator + pair, then pair -> first + second, each
+                # isotropic in its own rest frame.
+                s_pair = random.Uniform(s_low, s_high)
+                momenta = [None] * 3
+                momenta[spectator], pair = _isotropic_two_body(
+                    rest_frame_momentum, [masses[spectator], math.sqrt(s_pair)], random)
+                momenta[first], momenta[second] = _isotropic_two_body(
+                    pair, [masses[first], masses[second]], random)
+                out.secondary_momenta = momenta
+            else:
+                out.secondary_momenta = _isotropic_two_body(rest_frame_momentum, masses, random)
             density = _density(model, out, 'reference sample %d' % i)
             converted = _injection.ConvertPhaseSpaceDensity(
-                density, measure, _REFERENCE_MEASURE, topology, out)
-            weights.append(converted / _REFERENCE_DENSITY)
+                density, measure, reference_measure, topology, out)
+            weights.append(converted / reference_density)
             reference.append(out)
     except (ClosureError, MeasureCompatibilityError) as exc:
         report.checks['normalization'] = 'failed'
@@ -229,25 +281,75 @@ def check_closure(model, record, *, samples=2000, seed=0, tol_sigma=4.0):
         report.checks['normalization'] = 'failed'
         report.notes.append('The reference density integral is invalid or zero.')
         return report
+    # A density peaked where the reference rarely draws leaves few draws that
+    # carry the weight. The standard error is then not reliable.
+    effective = float(weights.sum()**2 / np.sum(weights**2))
+    if effective < max(50.0, n / 100.0):
+        report.notes.append(
+            'Only %.0f of %d reference draws carry the weight; the density is too '
+            'peaked for the reference. Normalization and shape were not concluded.'
+            % (effective, n))
+        return report
     report.checks['normalization'] = (
         'passed' if abs(mean - 1.0) <= max(tol_sigma * stderr, 1e-9) else 'failed')
 
-    # 5. Shape: the direction of the first daughter in the rest frame (decay)
-    # or the centre-of-mass frame (scattering), for both samples.
+    # 5. Shape. Two bodies: the direction of the first daughter in the rest
+    # frame (decay) or the centre-of-mass frame (scattering), which fixes the
+    # final state. Three bodies: three projections of the five coordinates of
+    # the reference factorization, and mixed moments that couple them.
     frame = 'cm' if scattering else 'rest'
     boost = _boost_to_rest(rest_frame_momentum)
     try:
-        actual = [_angles(r, boost) for r in drawn]
-        expected = [_angles(r, boost) for r in reference]
+        if three_body:
+            coordinates = [_three_body_coordinates(r, boost, reference_measure, s_low, s_high)
+                           for r in drawn + reference]
+        else:
+            coordinates = [_angles(r, boost) for r in drawn + reference]
     except ClosureError as exc:
         report.checks['shape'] = 'failed'
         report.worst_region = str(exc)
         return report
-    if any(c is None for c in actual + expected):
+    if any(c is None for c in coordinates):
         report.notes.append('An angular coordinate is unresolved; shape was not checked.')
         return report
-    _compare_shape(report, np.asarray(actual), np.asarray(expected), weights,
-                   frame, 0, tol_sigma)
+    actual, expected = np.asarray(coordinates[:n]), np.asarray(coordinates[n:])
+    cos_theta = ('costheta', 'cos(theta)', -1.0, 1.0, False)
+    phi = ('phi', 'phi', -math.pi, math.pi, True)
+    if three_body:
+        # Columns: u = (s_pair - s_low) / (s_high - s_low); cos(theta_sub) of
+        # pair_first in the pair rest frame, which at fixed s_pair is linear in
+        # s_spectator_first, so (u, cos(theta_sub)) is the Dalitz plane; the
+        # direction (cos(theta), phi) of the pair in the rest frame; phi_sub.
+        u = ('u', 'u', 0.0, 1.0, False)
+        projections = [((0, 1), (u, ('costheta', 'cos(theta_sub)', -1.0, 1.0, False)), 'dalitz'),
+                       ((2, 3), (cos_theta, phi), 'pair_' + frame),
+                       ((0, 4), (u, ('phi', 'phi_sub', -math.pi, math.pi, True)), 'sub')]
+        mixed = {'u_costheta_pair': (0, 2), 'costheta_sub_costheta_pair': (1, 2),
+                 'u_costheta_sub': (0, 1)}
+    else:
+        projections = [((0, 1), (cos_theta, phi), 'secondary0_' + frame)]
+        mixed = {}
+    results = [_compare_shape(actual[:, list(columns)], expected[:, list(columns)],
+                              weights, axes, label, tol_sigma)
+               for columns, axes, label in projections]
+    for result in results:
+        report.moment_z.update(result['moments'])
+    for name, (i, j) in mixed.items():
+        report.moment_z[name] = _moment_z(actual[:, i] * actual[:, j],
+                                          expected[:, i] * expected[:, j], weights)
+    statuses = [result['status'] for result in results]
+    if n >= 200 and any(not math.isfinite(z) or abs(z) > tol_sigma
+                        for z in report.moment_z.values()):
+        statuses.append('failed')
+    report.checks['shape'] = ('failed' if 'failed' in statuses else
+                              'incomplete' if 'incomplete' in statuses else 'passed')
+    report.flatness = results[0]['flatness']
+    tested = [result['joint'] for result in results if result['joint'] is not None]
+    report.joint_shape = min(tested, key=lambda joint: joint[2]) if tested else None
+    worst = max(results, key=lambda result: result['worst'][0])
+    report.worst_region = worst['worst'][1]
+    for result in results:
+        report.notes.extend(result['notes'])
     return report
 
 
@@ -349,11 +451,73 @@ def _angles(record, boost):
     return (z / magnitude, math.atan2(y, x))
 
 
-def _compare_shape(report, actual, reference, weights, frame, index, tol_sigma):
-    """Compare joint angular bins and moments using independent reference weights."""
+def _three_body_coordinates(record, boost, measure, s_low, s_high):
+    """The coordinates of a three-body final state in the factorization of
+    `measure`: u = (s_pair - s_low) / (s_high - s_low), cos(theta_sub),
+    cos(theta) and phi of the pair direction in the rest frame, and phi_sub,
+    the azimuth of pair_first about the pair direction, measured from the
+    plane of the pair direction and the z axis. None if a direction is
+    undefined."""
+    momenta = [list(record.secondary_momenta[i])
+               for i in (measure.spectator, measure.pair_first, measure.pair_second)]
+    if not all(math.isfinite(x) for p4 in momenta for x in p4):
+        raise ClosureError('Sampled momentum is not finite')
+    spectator, first, second = [boost(p4) for p4 in momenta]
+    pair = [a + b for a, b in zip(first, second)]
+    s_pair = pair[0]**2 - sum(x * x for x in pair[1:])
+    size = math.hypot(*pair[1:])
+    if size == 0 or not s_pair > 0:
+        return None
+    axis = [x / size for x in pair[1:]]
+    _, x, y, z = _boost_to_rest(pair)(first)
+    magnitude = math.hypot(x, y, z)
+    if magnitude == 0:
+        return None
+    sub = [x / magnitude, y / magnitude, z / magnitude]
+    cos_sub = sum(a * b for a, b in zip(sub, axis))
+    # Transverse axes about the pair direction; x' lies in the plane of the
+    # pair direction and z (or x, if the pair moves along z).
+    reference = [0.0, 0.0, 1.0] if abs(axis[2]) < 0.9 else [1.0, 0.0, 0.0]
+    along = sum(a * b for a, b in zip(reference, axis))
+    x_axis = [r - along * a for r, a in zip(reference, axis)]
+    norm = math.hypot(*x_axis)
+    x_axis = [v / norm for v in x_axis]
+    y_axis = [axis[1] * x_axis[2] - axis[2] * x_axis[1],
+              axis[2] * x_axis[0] - axis[0] * x_axis[2],
+              axis[0] * x_axis[1] - axis[1] * x_axis[0]]
+    phi_sub = math.atan2(sum(a * b for a, b in zip(sub, y_axis)),
+                         sum(a * b for a, b in zip(sub, x_axis)))
+    u = min(max((s_pair - s_low) / (s_high - s_low), 0.0), 1.0)
+    return (u, cos_sub, axis[2], math.atan2(axis[1], axis[0]), phi_sub)
+
+
+def _moment_z(observed, reference, weights):
+    """Deviation in standard errors of the mean of a coordinate in the model
+    sample from its weighted mean in the reference sample."""
+    n = len(observed)
+    ref_mean = float(np.average(reference, weights=weights))
+    ref_variance = float(np.sum((weights * (reference - ref_mean))**2)
+                         / (n * (n - 1) * weights.mean()**2))
+    variance = float(observed.var(ddof=1) / n) + ref_variance
+    difference = float(observed.mean()) - ref_mean
+    if variance > 0:
+        return difference / math.sqrt(variance)
+    return 0.0 if difference == 0 else float('inf')
+
+
+def _compare_shape(actual, reference, weights, axes, label, tol_sigma):
+    """Compare the model sample with the weighted reference sample in joint
+    bins of two coordinates, and in their means.
+
+    axes: for each coordinate (name, printed name, low, high, periodic). A
+    periodic coordinate is an angle; its moments are its cosine and sine.
+    Returns status ("passed", "failed" or "incomplete"), flatness, the joint
+    test (chi-square, degrees of freedom, p-value) or None, the worst bin as
+    (|z|, text), the moments as z values (stored in moment_z), and notes.
+    """
     n = len(actual)
     side = max(2, min(8, int(math.sqrt(n / 20))))
-    bounds = [[-1, 1], [-math.pi, math.pi]]
+    bounds = [[low, high] for _, _, low, high, _ in axes]
     observed, edges = np.histogramdd(actual, bins=(side, side), range=bounds)
     target, _ = np.histogramdd(reference, bins=(side, side), range=bounds, weights=weights)
     squared, _ = np.histogramdd(reference, bins=(side, side), range=bounds, weights=weights**2)
@@ -374,46 +538,45 @@ def _compare_shape(report, actual, reference, weights, frame, index, tol_sigma):
     # A bin absent from the finite reference sample is unmeasured, not evidence
     # that its physical probability is zero.
     failed = bool(np.any((np.abs(z) > tol_sigma) & adequate))
-    report.checks['shape'] = 'failed' if failed else ('passed' if adequate.all() else 'incomplete')
+    result = {'status': 'failed' if failed else ('passed' if adequate.all() else 'incomplete'),
+              'joint': None, 'worst': (-1.0, ''), 'notes': []}
+    names = ', '.join(axis[1] for axis in axes)
     if not adequate.all():
-        report.notes.append('Some angular bins have insufficient reference coverage; '
-                            'increase samples to resolve them.')
-    report.notes.append('Joint angular shape tested in %d x %d (cos(theta), phi) bins.'
-                        % (side, side))
+        result['notes'].append('Some bins of (%s) have insufficient reference coverage; '
+                               'increase samples to resolve them.' % names)
+    result['notes'].append('Joint shape tested in %d x %d bins of (%s), %s.'
+                           % (side, side, names, label))
     ratios = np.divide(observed/n, probability, out=np.zeros_like(probability), where=probability > 0)
     mean_ratio = float(np.sum(ratios * probability))
     error = math.sqrt(float(np.sum(probability * (ratios-mean_ratio)**2)) / (side*side))
-    report.flatness = (mean_ratio, error)
+    result['flatness'] = (mean_ratio, error)
     if adequate.any():
         i, j = np.unravel_index(np.argmax(np.where(adequate, np.abs(z), -1)), z.shape)
-        report.worst_region = ('secondary%d_%s: cos(theta) in [%.3g, %.3g], '
-                               'phi in [%.3g, %.3g], z=%.2f'
-                               % (index, frame, edges[0][i], edges[0][i+1],
-                                  edges[1][j], edges[1][j+1], z[i, j]))
+        result['worst'] = (float(abs(z[i, j])), '%s: %s in [%.3g, %.3g], %s in [%.3g, %.3g], z=%.2f'
+                           % (label, axes[0][1], edges[0][i], edges[0][i+1],
+                              axes[1][1], edges[1][j], edges[1][j+1], z[i, j]))
     if adequate.all():
         try:
-            report.joint_shape = _joint_shape_test(
+            result['joint'] = _joint_shape_test(
                 observed_probability.ravel(), probability.ravel(), squared.ravel(),
                 n, float(weights.mean()))
         except np.linalg.LinAlgError:
-            if report.checks['shape'] != 'failed':
-                report.checks['shape'] = 'incomplete'
-            report.notes.append('Joint angular covariance could not be resolved.')
+            if result['status'] != 'failed':
+                result['status'] = 'incomplete'
+            result['notes'].append('Joint covariance of (%s) could not be resolved.' % names)
         else:
-            if report.joint_shape[2] < math.erfc(tol_sigma / math.sqrt(2)):
-                report.checks['shape'] = 'failed'
-    observed_moments = [actual[:, 0], np.cos(actual[:, 1]), np.sin(actual[:, 1])]
-    reference_moments = [reference[:, 0], np.cos(reference[:, 1]), np.sin(reference[:, 1])]
-    for name, obs, ref in zip(('costheta', 'cosphi', 'sinphi'), observed_moments, reference_moments):
-        ref_mean = float(np.average(ref, weights=weights))
-        ref_variance = float(np.sum((weights * (ref-ref_mean))**2)
-                             / (n*(n-1)*weights.mean()**2))
-        variance = float(obs.var(ddof=1)/n) + ref_variance
-        difference = float(obs.mean()) - ref_mean
-        z_value = difference/math.sqrt(variance) if variance > 0 else (0.0 if difference == 0 else float('inf'))
-        report.moment_z['%s_secondary%d_%s' % (name, index, frame)] = z_value
-        if n >= 200 and (not math.isfinite(z_value) or abs(z_value) > tol_sigma):
-            report.checks['shape'] = 'failed'
+            if result['joint'][2] < math.erfc(tol_sigma / math.sqrt(2)):
+                result['status'] = 'failed'
+    moments = {}
+    for column, (name, _, _, _, periodic) in enumerate(axes):
+        if periodic:
+            moments['cos' + name] = (np.cos(actual[:, column]), np.cos(reference[:, column]))
+            moments['sin' + name] = (np.sin(actual[:, column]), np.sin(reference[:, column]))
+        else:
+            moments[name] = (actual[:, column], reference[:, column])
+    result['moments'] = {'%s_%s' % (name, label): _moment_z(obs, ref, weights)
+                         for name, (obs, ref) in moments.items()}
+    return result
 
 
 def _joint_shape_test(observed, reference, squared_weights, n, mean_weight):

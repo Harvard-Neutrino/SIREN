@@ -182,10 +182,12 @@ def test_unresolved_angular_coordinate_is_incomplete():
 
 
 @pytest.mark.parametrize('scatter', [False, True])
-def test_three_body_coverage_is_incomplete(scatter):
+def test_three_body_coverage_outside_the_three_body_measures_is_incomplete(scatter):
+    # The three-body reference is stated in Recursive2Body; SolidAngleRest
+    # does not convert to it.
     class ThreeBody(AngularDecay):
         secondaries = ("NuLight", "Gamma", "NuMu")
-        measure = siren.Measure.Recursive2Body(2, 0, 1)
+        measure = siren.Measure.SolidAngleRest()
 
         def TopologyForSignature(self, signature):
             return siren.dataclasses.PhaseSpaceTopology.Scatter2to3 if scatter else siren.dataclasses.PhaseSpaceTopology.Decay3Body
@@ -201,7 +203,7 @@ def test_three_body_coverage_is_incomplete(scatter):
 
     model = ThreeBody()
     report = siren.closure.check_closure(model, template(model), samples=200)
-    assert report.status == 'incomplete'
+    assert report.status == 'incomplete', str(report)
     assert report.checks['sampling'] == 'passed'
     assert report.checks['normalization'] == report.checks['shape'] == 'incomplete'
     assert any('No reference sampler' in note for note in report.notes)
@@ -403,29 +405,32 @@ def test_initial_record_needs_no_secondary_output_storage(supplied_masses):
     assert list(source.secondary_masses) == ([0.005, 0.006] if supplied_masses else [])
 
 
+# The axes of the two-body shape comparison: cos(theta) and phi of secondary 0.
+ANGLES = (('costheta', 'cos(theta)', -1.0, 1.0, False), ('phi', 'phi', -math.pi, math.pi, True))
+
+
 def test_uniform_shape_comparison_is_symmetric_under_sample_exchange(monkeypatch):
     compare = closure._compare_shape
     captured = {}
 
-    def capture(report, actual, reference, weights, frame, index, tol_sigma):
+    def capture(actual, reference, weights, axes, label, tol_sigma):
         captured.update(actual=actual, reference=reference, weights=weights)
-        compare(report, actual, reference, weights, frame, index, tol_sigma)
+        return compare(actual, reference, weights, axes, label, tol_sigma)
 
     monkeypatch.setattr(closure, '_compare_shape', capture)
     from test_closure_gauge import GoodIsoDecay, record_of
     forward = siren.closure.check_closure(GoodIsoDecay(), record_of(GoodIsoDecay()), samples=2000, seed=6)
-    backward = siren.closure.ClosureReport(checks={'shape': 'incomplete'})
-    compare(backward, captured['reference'], captured['actual'], captured['weights'],
-            'rest', 0, 4.0)
+    backward = compare(captured['reference'], captured['actual'], captured['weights'],
+                       ANGLES, 'secondary0_rest', 4.0)
     assert forward.ok, str(forward)
-    assert backward.ok, str(backward)
+    assert backward['status'] == 'passed'
     forward_region, forward_z = forward.worst_region.rsplit('z=', 1)
-    backward_region, backward_z = backward.worst_region.rsplit('z=', 1)
+    backward_region, backward_z = backward['worst'][1].rsplit('z=', 1)
     assert forward_region == backward_region
     assert float(forward_z) == -float(backward_z)
-    assert forward.joint_shape == pytest.approx(backward.joint_shape)
+    assert forward.joint_shape == pytest.approx(backward['joint'])
     for name, value in forward.moment_z.items():
-        assert value == pytest.approx(-backward.moment_z[name])
+        assert value == pytest.approx(-backward['moments'][name])
 
 
 @pytest.mark.parametrize('correlation', [0.0, 0.8])
@@ -450,12 +455,13 @@ def test_shape_statistics_have_a_calibrated_false_rejection_rate(correlation):
             actual = np.concatenate(accepted)[:2000]
         reference = random.uniform([-1, -math.pi], [1, math.pi], size=(2000, 2))
         weights = 1 + correlation * reference[:, 0] * np.cos(reference[:, 1])
-        report = siren.closure.ClosureReport(checks={'shape': 'incomplete'})
-        closure._compare_shape(report, actual, reference, weights, 'rest', 0, 4.0)
-        if not report.complete:
+        result = closure._compare_shape(actual, reference, weights, ANGLES,
+                                        'secondary0_rest', 4.0)
+        if result['status'] == 'incomplete':
             # A low-density bin can lack reference coverage even in a correct
             # model. Keep it incomplete and count it against this bound too.
-            assert report.joint_shape is None
-            assert any('insufficient reference coverage' in note for note in report.notes)
-        failures += not report.ok
+            assert result['joint'] is None
+            assert any('insufficient reference coverage' in note for note in result['notes'])
+        failures += (result['status'] != 'passed'
+                     or any(abs(z) > 4.0 for z in result['moments'].values()))
     assert failures <= 10
