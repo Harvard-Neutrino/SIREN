@@ -143,3 +143,22 @@ def test_cpp_state_is_raw_bytes_and_hex_text_still_loads(run):
     restored = _Weighter.__new__(_Weighter)
     restored.__setstate__((state.hex(),))
     assert restored.EventWeight(trees[0]) == weighter.engine.EventWeight(trees[0])
+
+
+def test_the_header_holds_the_run_of_each_injector(tmp_path, run):
+    injector, weighter, _ = run
+    path = tmp_path / "run.siren"
+    siren.save(path, {"weighter": weighter})
+    [record] = siren.load(path, header_only=True)["runs"]
+    assert record["where"] == "weighter.injectors[0]"
+    assert int(record["run_id"], 16) == injector.engine.RunID()
+    assert record["run_index"] == injector.engine.RunIndex()
+    assert record["plan"] == {"events": injector.plan.events,
+                              "max_attempts": injector.plan.max_attempts}
+    assert record["progress"]["finished"] is True
+    assert record["total_attempts"] == injector.total_attempts
+    # A plan of events that has not started has no divisor yet.
+    fresh = _injector(chain=False)
+    siren.save(tmp_path / "fresh.siren", fresh)
+    [record] = siren.load(tmp_path / "fresh.siren", header_only=True)["runs"]
+    assert record["where"] == "object" and record["total_attempts"] is None

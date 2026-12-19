@@ -9,7 +9,8 @@ The file has three parts:
     {"format_version": 1, ...}   the header, one line of JSON text
     <pickle of the object>
 
-The header records the class of the saved object, the versions of SIREN,
+The header records the class of the saved object, the run of each injector
+(also those inside a Weighter), the versions of SIREN,
 Python and NumPy, and for each interaction model and each event_factor
 written in Python: its module and name, its source file, the text of its
 source and the SHA-256 of both, the version of its package, the git commit
@@ -115,9 +116,22 @@ def save(path, obj, *, overwrite=False):
         contents = [class_name(value) for value in obj]
     else:
         contents = class_name(obj)
+    # The run of each injector: its weights divide by total_attempts.
+    named = (list(obj.items()) if isinstance(obj, dict)
+             else [("[%d]" % i, value) for i, value in enumerate(obj)]
+             if isinstance(obj, (list, tuple)) else [("object", obj)])
+    runs = []
+    for name, item in named:
+        if isinstance(item, _injection.Injector):
+            runs.append(_run_record(name, item.engine))
+        elif isinstance(item, _injection.Weighter):
+            for i, injector in enumerate(item.injectors or []):
+                runs.append(_run_record("%s.injectors[%d]" % (name, i),
+                                        getattr(injector, "engine", injector)))
     header = {
         "format_version": _FORMAT_VERSION,
         "object": contents,
+        "runs": runs,
         "siren": _package_version("siren"),
         "python": platform.python_version(),
         "numpy": numpy.__version__,
@@ -168,6 +182,26 @@ def load(path, *, header_only=False):
             warnings.warn("the source of %s differs from the source recorded in %s"
                           % (record["name"], path), UserWarning, stacklevel=2)
     return obj
+
+
+def _run_record(where, engine):
+    """The run of one C++ injector. The 64-bit run_id is a hexadecimal string,
+    because JSON readers keep only 53 bits of an integer exactly."""
+    plan, progress = engine.Plan(), engine.Progress()
+    try:
+        total = engine.TotalAttempts()
+    except RuntimeError:
+        total = None
+    return {
+        "where": where,
+        "run_id": "%016x" % engine.RunID(),
+        "run_index": engine.RunIndex(),
+        "plan": ({"events": plan.events, "max_attempts": plan.max_attempts}
+                 if plan.CountsEvents() else {"attempts": plan.attempts}),
+        "progress": {"attempts": progress.attempts, "events": progress.events,
+                     "finished": engine.Finished()},
+        "total_attempts": total,
+    }
 
 
 def _provenance(thing):

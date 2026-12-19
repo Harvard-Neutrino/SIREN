@@ -419,8 +419,8 @@ saved = siren.load("run.siren")
 `siren.save(path, obj, overwrite=False)` writes one object, or a list, tuple
 or dictionary of objects. The file has three parts: the line
 `SIREN-SAVE 1`, a header of one line of JSON text, and the pickle of the
-object. The header records the class of the object and the versions of
-SIREN, Python and NumPy. For each interaction model and each `event_factor`
+object. The header records the class of the object, the run of each
+injector, and the versions of SIREN, Python and NumPy. For each interaction model and each `event_factor`
 written in Python, it also records the module, the source file and its git
 commit, the source text with its SHA-256, and the parameter values. The
 source text is a record only. It is never executed.
@@ -436,6 +436,13 @@ source text is a record only. It is never executed.
   SIREN, or when the source of a model or a factor has changed since.
 - `siren.load(path, header_only=True)` returns the header as a dictionary
   and does not read the object. `head -2 run.siren` shows it as well.
+- The entry `runs` of the header lists each injector of the saved object,
+  also those inside a Weighter. For each it gives `where` (for example
+  `weighter.injectors[0]`), the run identifier `run_id` as a hexadecimal
+  string (a JSON reader keeps only 53 bits of an integer exactly), the
+  `run_index`, the `plan`, the `progress`, and `total_attempts`, the number
+  that divides the weights of the run. `total_attempts` is null for a plan
+  of events that is not complete.
 - A file that does not start with the line `SIREN-SAVE 1` is refused before
   anything is read from it.
 
