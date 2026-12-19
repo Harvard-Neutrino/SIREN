@@ -12,8 +12,15 @@ def test_top_level_holds_the_script_names_only():
         assert hasattr(siren, name), name
     assert siren.Injector is siren.injection.Injector
     assert siren.Weighter is siren.injection.Weighter
-    for name in ("dist", "Topology", "Fixed", "Propagated", "PropagatedFromCreation"):
+    for name in ("dist", "Topology"):
         assert not hasattr(siren, name), name
+
+
+def test_the_weighting_modes_have_short_names():
+    modes = siren.injection.VertexWeightingMode
+    assert siren.Fixed is modes.Fixed
+    assert siren.Propagated is modes.Propagated
+    assert siren.PropagatedFromCreation is modes.PropagatedFromCreation
 
 
 def test_short_names_of_distributions():

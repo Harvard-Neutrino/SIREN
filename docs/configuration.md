@@ -303,15 +303,15 @@ Each of these changes one default. None is required.
 |---|---|---|
 | `distributions` of the primary | `PrimaryMass` of the particle | give another mass. If no distribution gives the mass, SIREN adds `PrimaryMass` with the mass that it knows for the particle. It warns when that mass comes from `siren.particles.define`. |
 | `generated_decays` | every decay mode is generated | generate only some decay modes. Keep all decay models of the particle in `interactions`: the lifetime follows from the total width, and each event keeps the physical probability of its decay mode. See [decay accounting](decay_accounting.md). |
-| `weighting` | `siren.injection.VertexWeightingMode.PropagatedFromCreation()` | state how the source relates to the generated region. See the table below. |
+| `weighting` | `siren.PropagatedFromCreation()` | state how the source relates to the generated region. See the table below. |
 
 The weighting mode decides which position factors the weight contains:
 
 | Mode | The flux describes | The weight contains |
 |---|---|---|
-| `siren.injection.VertexWeightingMode.PropagatedFromCreation()` | particles at the point where they are created | the survival up to the region where the vertex is generated, and the probability to interact or decay inside it |
-| `siren.injection.VertexWeightingMode.Propagated()` | particles that arrive at that region, for example a flux at the detector | the probability to interact or decay inside it |
-| `siren.injection.VertexWeightingMode.Fixed()` | the positions themselves, for example decay points read from a table | no position factor |
+| `siren.PropagatedFromCreation()` | particles at the point where they are created | the survival up to the region where the vertex is generated, and the probability to interact or decay inside it |
+| `siren.Propagated()` | particles that arrive at that region, for example a flux at the detector | the probability to interact or decay inside it |
+| `siren.Fixed()` | the positions themselves, for example decay points read from a table | no position factor |
 
 The first two modes differ only if the creation point lies before the region.
 [The position of a vertex](weighting.md#the-position-of-a-vertex) gives the
