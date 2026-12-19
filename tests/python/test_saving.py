@@ -192,3 +192,17 @@ def test_the_header_describes_the_vertex_objects_of_each_injector(tmp_path, run)
     siren.save(tmp_path / "again.siren", siren.load(tmp_path / "w.siren"))
     [record] = siren.load(tmp_path / "again.siren", header_only=True)["runs"]
     assert record["built_from"] == injector.built_from
+
+
+@pytest.mark.xfail(strict=True, raises=NotSerializableError,
+                   reason="the C++ trampoline classes of Python models are not registered "
+                          "with cereal (https://github.com/Harvard-Neutrino/SIREN/issues/278)")
+def test_an_injector_with_a_python_model_survives_save_and_load(tmp_path):
+    from test_python_models import ElasticXS
+    injector = _injector(chain=False, model=ElasticXS())
+    path = tmp_path / "python-model.siren"
+    siren.save(path, injector)
+    loaded = siren.load(path)
+    [model] = loaded.engine.GetPrimaryProcess().interactions.GetCrossSections()
+    assert isinstance(model, ElasticXS)
+    assert model.differential_cross_section(None) == ElasticXS().differential_cross_section(None)
