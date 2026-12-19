@@ -36,16 +36,10 @@ def _resolve_type(name_or_type):
     return _particles.resolve(name_or_type)
 
 
-_RENAMED = {"parent": "primary", "daughters": "secondaries", "finals": "secondaries"}
-
-
 def _check_declared(model):
-    """Raise TypeError for a model that uses an old attribute name or leaves
-    primary or secondaries empty. Attributes may be set in __init__, so the
-    check runs once, before a model is used (_validation.audit_overrides)."""
-    for old, new in _RENAMED.items():
-        if hasattr(model, old):
-            raise TypeError("%s: %s is now %s" % (type(model).__name__, old, new))
+    """Raise TypeError for a model that leaves primary or secondaries empty.
+    Attributes may be set in __init__, so the check runs once, before a model
+    is used (_validation.audit_overrides)."""
     if model.primary is None or not model.secondaries:
         raise TypeError("%s must state primary and secondaries" % type(model).__name__)
 
