@@ -132,3 +132,14 @@ def test_the_older_methods_are_deprecated(tmp_path, run):
         injector.save(str(tmp_path / "injector"))
     with pytest.warns(DeprecationWarning, match="siren.load"):
         siren.Injector.load(str(tmp_path / "injector"))
+
+
+def test_cpp_state_is_raw_bytes_and_hex_text_still_loads(run):
+    injector, weighter, trees = run
+    [state] = weighter.engine.__getstate__()
+    assert isinstance(state, bytes)
+    # Pickles of released versions hold the same archive as hexadecimal text.
+    from siren.injection import _Weighter
+    restored = _Weighter.__new__(_Weighter)
+    restored.__setstate__((state.hex(),))
+    assert restored.EventWeight(trees[0]) == weighter.engine.EventWeight(trees[0])
