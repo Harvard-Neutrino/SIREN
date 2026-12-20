@@ -367,8 +367,10 @@ class Injector:
         After a loop that stopped early, a second call continues the same run.
 
         ``on_failure`` is ``'count'`` (default) or ``'raise'``. With ``'raise'``
-        a failed attempt raises GenerationFailure, except a primary that
-        misses the geometry (NoPathThroughVolume, NoTargetsOnPath).
+        a failed attempt raises GenerationFailure, except a miss of the
+        geometry (NoPathThroughVolume, NoTargetsOnPath) at any depth: a
+        secondary that leaves the detector without a target is an ordinary
+        outcome of a run, as a primary that misses is.
 
         ``on_shortfall`` applies to a plan of events that reaches
         ``max_attempts`` with fewer events: ``'warn'`` (default) gives an

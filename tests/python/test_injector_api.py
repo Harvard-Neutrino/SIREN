@@ -637,3 +637,40 @@ def test_the_names_of_main_work_with_a_warning():
         assert inj.number_of_events == 3
     with pytest.raises(TypeError, match="not number_of_events as well"):
         build(number_of_events=4, attempts=4)
+
+
+def test_on_failure_raise_counts_a_secondary_that_finds_no_target():
+    # In CCM a secondary NuMu leaves the detector without a target in a few
+    # attempts of a hundred. Like a primary that misses, it is counted.
+    primary = siren.Vertex(
+        _NuMu, interactions.DummyCrossSection(), distributions=_distributions(25.0),
+        expand=(siren.expand.depth_below(1),))
+    secondary = siren.Vertex(
+        _NuMu, interactions.DummyCrossSection(),
+        distributions=[distributions.SecondaryPhysicalVertexDistribution()], expand=())
+    inj = injection.Injector(
+        events=50, detector=_load_ccm_detector(), seed=7,
+        primary=primary, secondaries=[secondary], max_attempts=8000)
+    trees = list(inj.generate(on_failure="raise"))
+    assert len(trees) == 50
+    rows = [(row.reason_name, row.depth) for row in inj.report().by_vertex]
+    assert inj.engine.Progress().failures > 0
+    assert set(rows) == {("NoTargetsOnPath", 1)}
+
+
+def test_on_failure_raise_stops_at_a_failure_that_is_not_a_miss(monkeypatch):
+    # Every attempt of this run misses; the report is replaced so that the
+    # failure reads as KinematicallyForbidden, which no simple model gives.
+    from types import SimpleNamespace
+    inj = _forced_failure_injector(events=3, max_attempts=10)
+    row = SimpleNamespace(
+        reason=utilities.FailureReason.KinematicallyForbidden,
+        reason_name="KinematicallyForbidden", depth=0, particle="NuMu",
+        exemplar="no channel is open", count=1)
+    report = SimpleNamespace(by_vertex=[row])
+    monkeypatch.setattr(inj, "report", lambda: report)
+    with pytest.raises(siren.errors.GenerationFailure,
+                       match="KinematicallyForbidden at depth 0, particle NuMu") as failure:
+        list(inj.generate(on_failure="raise"))
+    assert failure.value.report is report
+    assert inj.engine.Progress().attempts == 1
