@@ -249,7 +249,7 @@ VertexWeightFactors Weighter::ComputeVertexFactors(unsigned int idx,
     auto evaluate_physical = [&](auto const & weighter) {
         return weighter.PhysicalProbability(
             bounds, datum->record, weighter.WeightingConvention(datum->record),
-            with_diagnostics ? &factors : nullptr);
+            with_diagnostics ? &factors : nullptr, &factors.survival_underflow);
     };
     if(datum->is_root()) {
         factors.depth = 0;
@@ -302,6 +302,7 @@ EventWeightBreakdown Weighter::PoolEventWeight(
 
     double inv_weight = 0.0;
     bool zero_weight = false;
+    bool survival_underflow = false;
     bool any_generating = false;
     // First injector that could produce the tree but whose run has no attempts.
     std::string idle_injector;
@@ -389,6 +390,9 @@ EventWeightBreakdown Weighter::PoolEventWeight(
                     ? "physical density negative" : "physical density non-finite";
                 factors.flags.push_back(flag);
                 reject(flag + " for " + where(factors) + ": " + std::to_string(vertex_physical));
+            } else if(factors.survival_underflow) {
+                factors.flags.push_back("survival from the creation point below the smallest double (weight 0)");
+                survival_underflow = true;
             } else if(vertex_physical == 0.0) {
                 factors.flags.push_back("outside physical support (weight 0)");
             }
@@ -433,6 +437,14 @@ EventWeightBreakdown Weighter::PoolEventWeight(
     }
     breakdown.total = first_problem.empty()
         ? weight : std::numeric_limits<double>::quiet_NaN();
+    if(survival_underflow && survival_underflow_warned.Claim()) {
+        std::string const text = SurvivalUnderflowWarning();
+        if(WarningSink * sink = ThreadWarningSink())
+            (*sink)(text);
+        else
+            std::cerr << "SIREN Weighter: " << text << std::endl;
+    }
+    // The runs of the injectors are now recorded by this weight.
     if(first_problem.empty()) {
         for(auto const & injector : injectors)
             injector->MarkWeighted();
@@ -515,6 +527,18 @@ std::string EventWeightBreakdown::Print() const {
     for(VertexWeightFactors const & vertex : vertices)
         out << vertex.Print();
     return out.str();
+}
+
+Weighter::WarningSink * & Weighter::ThreadWarningSink() {
+    static thread_local WarningSink * sink = nullptr;
+    return sink;
+}
+
+std::string Weighter::SurvivalUnderflowWarning() {
+    return "the survival from the creation point to the vertex is below the smallest"
+           " double, so the weight of this event is zero. This is expected when the"
+           " creation point lies many decay lengths before the vertex. Later events"
+           " of this weighter are not reported.";
 }
 
 double Weighter::EventWeight(siren::dataclasses::InteractionTree const & tree) const {

@@ -324,6 +324,30 @@ PYBIND11_MODULE(injection,m) {
           throw pybind11::error_already_set();
   };
 
+  // Given once per weighter when the survival from the creation point of an
+  // event underflows and its weight is set to zero.
+  static PyObject * const survival_underflow_warning = PyErr_NewExceptionWithDoc(
+      "siren.injection.SurvivalUnderflowWarning",
+      "The survival from the creation point to a vertex is below the smallest"
+      " double; the weight of the event is zero.",
+      PyExc_RuntimeWarning, nullptr);
+  m.attr("SurvivalUnderflowWarning") = pybind11::reinterpret_borrow<pybind11::object>(survival_underflow_warning);
+  // Runs a call of the Weighter and gives its warnings as Python warnings.
+  auto with_weighter_warnings = [](auto && call) {
+      std::vector<std::string> texts;
+      Weighter::WarningSink sink = [&texts](std::string const & text) { texts.push_back(text); };
+      struct Restore {
+          Weighter::WarningSink * previous;
+          ~Restore() { Weighter::ThreadWarningSink() = previous; }
+      } restore{Weighter::ThreadWarningSink()};
+      Weighter::ThreadWarningSink() = &sink;
+      auto result = call();
+      for(auto const & text : texts)
+          if(PyErr_WarnEx(survival_underflow_warning, text.c_str(), 1) == -1)
+              throw pybind11::error_already_set();
+      return result;
+  };
+
   class_<RunPlan>(m, "RunPlan",
       "The plan of a run: attempts=N, or events=N with max_attempts. A bare number is a plan of attempts.")
     .def(init<unsigned int>(), arg("attempts"))
@@ -500,6 +524,7 @@ PYBIND11_MODULE(injection,m) {
     .def_readonly("interaction_prob", &VertexWeightFactors::interaction_prob)
     .def_readonly("position_prob", &VertexWeightFactors::position_prob)
     .def_readonly("survival_from_creation", &VertexWeightFactors::survival_from_creation)
+    .def_readonly("survival_underflow", &VertexWeightFactors::survival_underflow)
     .def_readonly("weighting_convention", &VertexWeightFactors::weighting_convention)
     .def_readonly("generation_terms", &VertexWeightFactors::generation_terms)
     .def_readonly("physical_terms", &VertexWeightFactors::physical_terms)
@@ -548,15 +573,15 @@ PYBIND11_MODULE(injection,m) {
     .def(init<std::vector<std::shared_ptr<Injector>>, std::shared_ptr<siren::detector::DetectorModel>, std::shared_ptr<PhysicalProcess>, std::vector<std::shared_ptr<PhysicalProcess>>>(), keep_alive<1, 2>(), keep_alive<1, 4>(), keep_alive<1, 5>())
     .def(init<std::vector<std::shared_ptr<Injector>>, std::shared_ptr<siren::detector::DetectorModel>, std::shared_ptr<PhysicalProcess>>(), keep_alive<1, 2>(), keep_alive<1, 4>())
     .def(init<std::vector<std::shared_ptr<Injector>>, std::string>(), keep_alive<1, 2>())
-    .def("EventWeight", [warn_if_unfinished](Weighter const & weighter, siren::dataclasses::InteractionTree const & tree) {
+    .def("EventWeight", [warn_if_unfinished, with_weighter_warnings](Weighter const & weighter, siren::dataclasses::InteractionTree const & tree) {
         for(auto const & injector : weighter.GetInjectors())
             warn_if_unfinished(*injector, false);
-        return weighter.EventWeight(tree);
+        return with_weighter_warnings([&]() { return weighter.EventWeight(tree); });
     }, arg("tree"))
-    .def("EventWeightWithBreakdown", [warn_if_unfinished](Weighter const & weighter, siren::dataclasses::InteractionTree const & tree) {
+    .def("EventWeightWithBreakdown", [warn_if_unfinished, with_weighter_warnings](Weighter const & weighter, siren::dataclasses::InteractionTree const & tree) {
         for(auto const & injector : weighter.GetInjectors())
             warn_if_unfinished(*injector, false);
-        return weighter.EventWeightWithBreakdown(tree);
+        return with_weighter_warnings([&]() { return weighter.EventWeightWithBreakdown(tree); });
     }, arg("tree"))
     .def("GetInjectors",&Weighter::GetInjectors)
     .def("GetDetectorModel",&Weighter::GetDetectorModel)

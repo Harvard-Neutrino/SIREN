@@ -2,6 +2,7 @@
 
 import math
 import pickle
+import warnings
 
 import pytest
 import siren
@@ -143,18 +144,43 @@ def test_disabled_creation_survival_skips_underflowing_upstream_path(tmp_path):
     generator.GetPrimaryProcess().weighting_mode = (
         inj.VertexWeightingMode.PropagatedFromCreation()
     )
-    with pytest.raises(utilities.WeightCalculationError, match="survival from the creation point"):
-        weighter.EventWeight(event)
+    with pytest.warns(inj.SurvivalUnderflowWarning, match="survival from the creation point"):
+        assert weighter.EventWeight(event) == 0.0
 
 
-def test_survival_underflow_remains_a_visible_weight_error(tmp_path):
+def test_survival_underflow_gives_weight_zero_and_one_warning(tmp_path):
     generator, weighter = make_injector_and_weighter(tmp_path, 800.0, True, n=1)
     event = generator.GenerateEvent()
     assert len(event.tree) == 1
-    with pytest.raises(RuntimeError, match="survival from the creation point"):
-        weighter.EventWeight(event)
-    with pytest.raises(RuntimeError, match="survival from the creation point"):
-        weighter.EventWeightWithBreakdown(event)
+    # exp(-800) is below the smallest double.
+    with pytest.warns(inj.SurvivalUnderflowWarning, match="survival from the creation point") as record:
+        assert weighter.EventWeight(event) == 0.0
+    assert len(record) == 1
+    # The breakdown shows survival 0 and weight 0; the other factors stay finite.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        breakdown = weighter.EventWeightWithBreakdown(event)
+        assert weighter.EventWeight(event) == 0.0
+    assert breakdown.total == 0.0
+    vertex = breakdown.vertices[0]
+    assert vertex.survival_from_creation == 0.0
+    assert vertex.survival_underflow
+    assert vertex.physical == 0.0
+    assert math.isfinite(vertex.generation) and vertex.generation > 0
+    assert math.isfinite(vertex.interaction_prob) and math.isfinite(vertex.position_prob)
+    assert any("smallest double" in flag for flag in vertex.flags)
+
+
+def test_each_weighter_warns_once_about_a_survival_underflow(tmp_path):
+    generator, weighter = make_injector_and_weighter(tmp_path, 800.0, True, n=1)
+    event = generator.GenerateEvent()
+    second = inj._Weighter([generator], weighter.GetDetectorModel(),
+                           weighter.GetPrimaryPhysicalProcess())
+    for w in (weighter, second):
+        with pytest.warns(inj.SurvivalUnderflowWarning) as record:
+            w.EventWeight(event)
+            w.EventWeight(event)
+        assert len(record) == 1
 
 
 def test_mode_fields_are_read_only():

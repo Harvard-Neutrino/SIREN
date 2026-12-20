@@ -311,7 +311,8 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
         std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds,
         siren::dataclasses::InteractionRecord const & record,
         PhaseSpaceConvention const & convention,
-        VertexWeightFactors * factors) const {
+        VertexWeightFactors * factors,
+        bool * survival_underflow) const {
     RequireInitialInteractions();
 
     double physical_probability = 1.0;
@@ -342,12 +343,16 @@ double ProcessWeighter<ProcessType>::PhysicalProbability(
             if (!inputs) inputs = BuildTransportInputs(record);
             survival = SurvivalFromCreation(bounds, record, *inputs);
             if (!(survival >= std::numeric_limits<double>::min())) {
-                std::ostringstream message;
-                message.precision(17);
-                message << "The survival from the creation point to the injection bounds ("
-                        << survival << ") is below the smallest normal double; the weight "
-                        << "cannot be represented";
-                throw siren::utilities::WeightCalculationError(message.str());
+                if (std::isnan(survival)) {
+                    throw siren::utilities::WeightCalculationError(
+                        "The survival from the creation point to the injection bounds is NaN");
+                }
+                // The creation point lies hundreds of decay or interaction
+                // lengths before the bounds: the survival, and so the
+                // weight, is 0 in double precision.
+                survival = 0.0;
+                if (survival_underflow) *survival_underflow = true;
+                if (factors) factors->survival_underflow = true;
             }
         }
         if (factors) factors->survival_from_creation = survival;

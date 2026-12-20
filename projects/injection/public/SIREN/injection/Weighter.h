@@ -2,6 +2,8 @@
 #ifndef SIREN_Weighter_H
 #define SIREN_Weighter_H
 
+#include <atomic>
+#include <functional>
 #include <map>                                           // for map
 #include <optional>
 #include <string>                                        // for string
@@ -84,7 +86,8 @@ private:
         std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds,
         siren::dataclasses::InteractionRecord const & record,
         siren::dataclasses::PhaseSpaceConvention const & convention,
-        VertexWeightFactors * factors = nullptr) const;
+        VertexWeightFactors * factors = nullptr,
+        bool * survival_underflow = nullptr) const;
     double GenerationProbability(
         siren::dataclasses::InteractionTreeDatum const & datum,
         siren::dataclasses::PhaseSpaceConvention const & convention) const;
@@ -153,6 +156,9 @@ struct VertexWeightFactors {
     std::optional<double> interaction_prob;  // 1 - exp(-tau) between the bounds
     std::optional<double> position_prob;     // vertex density along the path, m^-1
     std::optional<double> survival_from_creation;  // exp(-tau) from the creation point to the first bound
+    // True when that survival is below the smallest normal double; the
+    // survival is then 0, and so is the weight.
+    bool survival_underflow = false;
     // Factors of generation and physical, in the order they are multiplied.
     std::vector<WeightTerm> generation_terms;
     std::vector<WeightTerm> physical_terms;
@@ -182,8 +188,27 @@ struct EventWeightBreakdown {
 // Parent class for calculating event weights
 // Assumes there is a unique secondary physical process for each particle type
 class Weighter {
+public:
+    // Receives the text of a warning of the Weighter. The Python module sets
+    // one for the duration of each call, so that the text becomes a Python
+    // warning; without one the text goes to std::cerr.
+    using WarningSink = std::function<void(std::string const &)>;
+    static WarningSink * & ThreadWarningSink();
+    static std::string SurvivalUnderflowWarning();
 private:
     Weighter() = default;
+
+    // Records that this weighter has warned about an underflow of the
+    // survival from the creation point. A copy is a new weighter and warns
+    // again.
+    struct OnceFlag {
+        std::atomic<bool> done{false};
+        OnceFlag() = default;
+        OnceFlag(OnceFlag const &) {}
+        OnceFlag & operator=(OnceFlag const &) { return *this; }
+        bool Claim() { return !done.load(std::memory_order_relaxed) && !done.exchange(true); }
+    };
+    mutable OnceFlag survival_underflow_warned;
 
     // Supplied by constructor
     std::vector<std::shared_ptr<Injector>> injectors;
