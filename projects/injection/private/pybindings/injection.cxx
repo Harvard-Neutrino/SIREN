@@ -267,8 +267,7 @@ PYBIND11_MODULE(injection,m) {
         return out;
     });
 
-  // Given when an unfinished plan of attempts is weighted or saved. A script
-  // that weights during its run on purpose can filter this class.
+  // Given when an unfinished plan of attempts is weighted or saved.
   static PyObject * const unfinished_run_warning = PyErr_NewExceptionWithDoc(
       "siren.injection.UnfinishedRunWarning",
       "A plan of attempts that is not complete was weighted or saved; its events"
@@ -362,7 +361,6 @@ PYBIND11_MODULE(injection,m) {
     .def("RunIndex", &Injector::RunIndex)
     .def("RunRecorded", &Injector::RunRecorded)
     .def("RenewRunID", &Injector::RenewRunID)
-    // The warning of Reset becomes a Python RuntimeWarning, which a script can filter.
     .def("Reset", [](Injector & injector, RunPlan const & plan) {
         if(not injector.RunRecorded()) {
             std::string const message = "the run that ends made "
@@ -392,9 +390,7 @@ PYBIND11_MODULE(injection,m) {
         },
         &(siren::serialization::pickle_load<Injector>)
     ))
-    // A copy is a new injector with a run number of its own (see RunNumber).
-    // copy.copy shares the models and the random stream; copy.deepcopy copies
-    // them through the archive, without counting as a save.
+    // copy.copy shares the models and the random stream; copy.deepcopy does not.
     .def("__copy__", [](Injector const & injector) {
         return std::make_shared<Injector>(injector);
     })

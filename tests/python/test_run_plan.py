@@ -1,11 +1,4 @@
-"""The plan of a run in the C++ injector, and the divisor of the weight.
-
-An injector runs either a fixed number of attempts, or attempts until a number
-of events exists. The weight of an event divides by the total attempts of its
-run: the planned number for a plan of attempts, and the number made by a
-complete plan of events. Each tree carries the run number of the injector, so
-that a weighter refuses a tree of a run that was reset.
-"""
+"""The plan of a run in the C++ injector, and the divisor of the weight."""
 
 import copy
 import math
@@ -174,8 +167,7 @@ def test_a_copy_is_a_new_injector_and_a_load_the_same(tmp_path):
     loaded = inj._Injector(1, path, utilities.SIREN_random(1))
     assert loaded.RunID() == injector.RunID()
 
-    # The weighter of the loaded injector weights the trees of its run, and
-    # refuses them after a reset; a copy is a separate run.
+    # A reset or a copy starts a separate run.
     detector = injector.GetDetectorModel()
     physical = weighter.GetPrimaryPhysicalProcess()
     loaded_weighter = inj._Weighter([loaded], detector, physical)
@@ -198,11 +190,9 @@ def test_a_copy_of_the_python_injector_is_a_new_injector():
 
 
 def test_a_plan_of_events_overestimates_the_rate_by_about_one_over_n(tmp_path):
-    """Half of the attempts fail: the source sits on the surface of a sphere.
-
-    A plan of n events stops at the n-th event, so the number of attempts N is
-    random and n/N overestimates the probability p of an event per attempt.
-    (n-1)/(N-1) has no bias. To first order the excess of n/N is (1-p)/n.
+    """A plan of n events stops at the n-th event, so n/N overestimates the
+    event probability p per attempt by (1-p)/n to first order; (n-1)/(N-1)
+    has no bias. Half of the attempts fail here.
     """
     materials = tmp_path / "materials.dat"
     densities = tmp_path / "densities.dat"

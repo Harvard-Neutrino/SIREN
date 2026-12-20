@@ -289,8 +289,7 @@ EventWeightBreakdown Weighter::PoolEventWeight(
     if(tree.tree.empty())
         reject("cannot weight an empty or failed event");
 
-    // A tree from an earlier run of one of these injectors: the injector was
-    // reset since, so it no longer holds the number of attempts of that run.
+    // A tree from an earlier run, whose number of attempts is gone.
     for(unsigned int idx = 0; idx < injectors.size(); ++idx) {
         if(tree.header.run_id == injectors[idx]->RunID()
            && tree.header.run_index != injectors[idx]->RunIndex()) {
@@ -315,10 +314,7 @@ EventWeightBreakdown Weighter::PoolEventWeight(
                  << " (pdg " << factors.vertex_pdg << ")";
             return text.str();
         };
-        // The total attempts of the run, so that the weight does not change
-        // when the run continues. A plan of events has it only when complete;
-        // a plan of attempts has it from the start, so an unfinished one is
-        // weighted as if all its attempts had been made, with a warning.
+        // The total attempts, so the weight does not change as the run continues.
         if(injectors[idx]->Plan().CountsEvents() && !injectors[idx]->Finished()) {
             reject("the run of " + injector_name() + " is a plan of events that is not"
                    " complete, so the number of attempts that divides its weights is not known yet");
@@ -437,7 +433,6 @@ EventWeightBreakdown Weighter::PoolEventWeight(
     }
     breakdown.total = first_problem.empty()
         ? weight : std::numeric_limits<double>::quiet_NaN();
-    // The runs of the injectors are now recorded by this weight.
     if(first_problem.empty()) {
         for(auto const & injector : injectors)
             injector->MarkWeighted();

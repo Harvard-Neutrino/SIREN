@@ -104,9 +104,7 @@ struct InteractionTreeDatum {
 
 // Event-level metadata for a tree. Maps onto HepMC3 GenEvent (event_number,
 // weights) and GenRunInfo (provenance) at export time.
-// The run number names the run of the injector that made the tree: run_id is
-// the random identifier of the injector, and run_index counts its resets.
-// Both are zero for a tree that no injector made.
+// The run that made the tree (see RunNumber); zero when no injector made it.
 struct InteractionTreeHeader {
   std::uint64_t event_number = 0;
   std::uint64_t run_id = 0;
@@ -125,7 +123,7 @@ struct InteractionTreeHeader {
           archive(::cereal::make_nvp("Weights", weights));
           archive(::cereal::make_nvp("Provenance", provenance));
       } else {
-          // Version 0 has no run number. Trees of that version are not read.
+          // Version 0 has no run number and is not read.
           throw std::runtime_error("InteractionTreeHeader only supports version 1!");
       }
   }

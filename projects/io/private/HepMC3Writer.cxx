@@ -351,7 +351,6 @@ struct HepMC3Writer::Impl {
             evt.add_attribute("siren.event_number",
                 std::make_shared<HepMC3::ULongAttribute>(
                     static_cast<unsigned long>(event_number)));
-        // The run number lets a weighter recognize a tree of an earlier run.
         if(tree.header.run_id != 0) {
             evt.add_attribute("siren.run_id", std::make_shared<HepMC3::ULongAttribute>(
                 static_cast<unsigned long>(tree.header.run_id)));

@@ -1033,8 +1033,7 @@ TEST(CoreProbability, RecordOverloadUsesConfiguredProposal) {
     auto record = SelectionRecord();
     record.signature = SharedDecaySignature();
     EXPECT_DOUBLE_EQ(injector.GenerationProbability(record, process), 0.25);
-    // The primary density carries the total attempts of the run, which a
-    // plan of attempts fixes before the first attempt.
+    // The primary density carries the total attempts of the run.
     EXPECT_DOUBLE_EQ(injector.GenerationProbability(record), 5 * 0.25);
     injector.GenerateEvent();
     injector.GenerateEvent();

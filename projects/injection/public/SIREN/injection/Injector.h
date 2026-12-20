@@ -52,18 +52,15 @@ namespace siren { namespace utilities { class SIREN_random; } }
 namespace siren {
 namespace injection {
 
-// The plan of a run, fixed when the run starts. A plan of attempts makes
-// exactly attempt_limit attempts. A plan of events makes attempts until
-// `events` events exist, or until attempt_limit attempts were made. An attempt
-// is one call of GenerateEvent; an event is an attempt that returned a tree.
+// The plan of a run: attempt_limit attempts, or attempts until `events`
+// events exist (at most attempt_limit). An event is an attempt that made a tree.
 struct RunPlan {
     enum class Kind : std::uint32_t { Attempts = 0, Events = 1 };
     Kind kind = Kind::Attempts;
-    unsigned int attempt_limit = 0;  // the attempts after which the run is complete in any case
-    unsigned int events = 0;         // the events of a plan of events; 0 for a plan of attempts
+    unsigned int attempt_limit = 0;
+    unsigned int events = 0;  // 0 for a plan of attempts
 
     RunPlan() = default;
-    // A bare number is a plan of that many attempts.
     RunPlan(unsigned int attempts) : attempt_limit(attempts) {}
     static RunPlan Attempts(unsigned int attempts) { return RunPlan(attempts); }
     // Throws std::invalid_argument unless 0 < events <= max_attempts.
@@ -88,13 +85,9 @@ struct RunPlan {
     }
 };
 
-// The run number of an injector, written into the header of each tree. id is
-// drawn from the entropy source of the operating system, not from the seeded
-// stream, so that two injectors with the same seed differ; zero is kept for
-// trees that no injector made. index counts the resets of the injector.
-// A copy of an injector is a new injector: it draws a new id and starts at
-// index 0. An archive restores both numbers, because it restores the same
-// injector; a move keeps them.
+// The run number written into each tree. id comes from the operating system,
+// not the seeded stream, so injectors with one seed differ; 0 marks trees no
+// injector made. index counts resets. A copy draws a new id at index 0.
 struct RunNumber {
     std::uint64_t id = NewID();
     std::uint32_t index = 0;
@@ -107,12 +100,9 @@ struct RunNumber {
     static std::uint64_t NewID();
 };
 
-// What happened to the present run, cleared by each reset. saved and weighted
-// are set only when the number of attempts that divides the weights is known:
-// for a plan of attempts at any time, for a plan of events once it is complete.
-// unfinished_warned records that the warning about an unfinished plan of
-// attempts was given. The flags are atomic because a weighter may run in
-// several threads; a copy takes their values.
+// Whether the present run was saved or weighted once its divisor was known,
+// and whether its unfinished-run warning was given. Atomic for threaded
+// weighting.
 struct RunRecord {
     std::atomic<bool> saved{false};
     std::atomic<bool> weighted{false};
@@ -150,7 +140,6 @@ class Injector {
 friend cereal::access;
 public:
     virtual ~Injector() {};
-    // A copy draws a new run number (see RunNumber); a move keeps it.
     Injector(Injector const &) = default;
     Injector & operator=(Injector const &) = default;
     Injector(Injector &&) = default;
@@ -182,10 +171,8 @@ private:
     void SampleProcessFinalState(siren::dataclasses::InteractionRecord & record,
                                  siren::injection::InjectionProcess const & process) const;
 public:
-    // Constructors. The first argument is the plan of the first run; a bare
-    // number is a plan of that many attempts.
-    // Loads an injector archive, which holds its own plan; `plan` is unused.
-    // `random` is used only for a version-0 archive, which stores no RNG state.
+    // Loads an archive, which holds its own plan; `random` is used only for a
+    // version-0 archive.
     Injector(RunPlan plan, std::string filename, std::shared_ptr<siren::utilities::SIREN_random> random);
     Injector(RunPlan plan, std::shared_ptr<siren::detector::DetectorModel> detector_model, std::shared_ptr<siren::utilities::SIREN_random> random);
     Injector(RunPlan plan, std::shared_ptr<siren::detector::DetectorModel> detector_model, std::shared_ptr<injection::PrimaryInjectionProcess> primary_process, std::shared_ptr<siren::utilities::SIREN_random> random);
@@ -220,8 +207,7 @@ public:
         std::shared_ptr<siren::interactions::Interaction> selected_interaction) const;
 
     siren::dataclasses::InteractionRecord SampleSecondaryProcess(siren::dataclasses::SecondaryDistributionRecord & secondary_record) const;
-    // Makes one attempt and returns its tree, or an empty tree when the
-    // attempt failed. Throws when the run is complete.
+    // Returns an empty tree for a failed attempt.
     siren::dataclasses::InteractionTree GenerateEvent();
     virtual std::string Name() const;
     virtual double SecondaryGenerationProbability(std::shared_ptr<siren::dataclasses::InteractionTreeDatum> const & datum) const;
@@ -241,45 +227,30 @@ public:
     virtual void SetDetectorModel(std::shared_ptr<siren::detector::DetectorModel> detector_model);
     virtual std::shared_ptr<siren::interactions::InteractionCollection> GetInteractions() const;
 
-    // The run. The weight of an event divides by the total number of attempts
-    // of its run, so a weight never changes once it is computed.
     RunPlan const & Plan() const { return plan_; }
     RunProgress const & Progress() const { return progress_; }
     bool Finished() const;
-    // The divisor of the weight: the planned attempts of a plan of attempts,
-    // at any time, or the attempts made by a complete plan of events. Throws
-    // for a plan of events that is not complete.
+    // The divisor of the weight. Throws for an incomplete plan of events.
     unsigned int TotalAttempts() const;
     std::uint64_t RunID() const { return run_number_.id; }
     std::uint32_t RunIndex() const { return run_number_.index; }
-    // Draws a new run identifier and sets the run index to zero, as for a
-    // copy. For an injector restored from an archive whose sampling law is
-    // changed before its run starts, so that its trees never share an
-    // identifier with trees of the earlier law. Throws std::logic_error when
-    // the run has made attempts.
+    // Draws a new run id at index 0, for a loaded injector whose sampling
+    // changes before its run starts. Throws once the run has made attempts.
     void RenewRunID();
-    // Starts a new run with a new plan: the progress and the failure record
-    // return to zero, the run index increases by one, and the random stream
-    // continues. With warn, writes a warning to std::cerr when the run that
-    // ends made attempts and was neither saved nor used by a weighter.
+    // Starts a new run; the run index increases and the random stream
+    // continues. With warn, warns about a run that was neither saved nor weighted.
     void Reset(RunPlan const & plan, bool warn = true);
-    // True when the present run made no attempt, or was saved or weighted
-    // when its divisor was known.
     bool RunRecorded() const {
         return progress_.attempts == 0 or run_record_.saved or run_record_.weighted;
     }
-    // Called after a weight that divides by TotalAttempts(), and after a save.
     void MarkWeighted() const;
     void MarkSaved() const;
-    // A plan of attempts that is not complete is weighted as if all planned
-    // attempts had been made. Returns true once per run when the run is such
-    // a plan, so that the caller gives UnfinishedRunWarning(). A save of a run
-    // that made no attempt stores a configuration and is not warned about.
+    // True once per run for an unfinished plan of attempts, which is weighted
+    // as if complete; the caller then gives UnfinishedRunWarning().
     bool ClaimUnfinishedRunWarning(bool saving) const;
     std::string UnfinishedRunWarning() const;
 
-    // The older names of the counts, kept for existing scripts. The counts
-    // are those of the present run.
+    // Older names of the counts of the present run.
     unsigned int InjectedEvents() const { return progress_.events; }
     unsigned int InjectionAttempts() const { return progress_.attempts; }
     unsigned int FailedEvents() const { return progress_.failures; }
@@ -292,7 +263,6 @@ public:
     siren::dataclasses::InteractionTree const & GetLastFailedTree() const;
     FailureLedger const & GetFailureLedger() const;
 
-    // True while the run is not complete.
     operator bool() const { return not Finished(); }
     void SaveInjector(std::string const & filename) const;
     void LoadInjector(std::string const & filename);
@@ -330,8 +300,7 @@ public:
             archive(::cereal::make_nvp("DetectorModel", detector_model));
             archive(::cereal::make_nvp("SIRENRandom", random));
         } else if(version <= 1) {
-            // Versions 0 and 1 have a count of attempts as their plan and no
-            // run number, so the loaded injector has a new run number.
+            // A plan of attempts, with a new run number.
             unsigned int attempt_limit = 0;
             archive(::cereal::make_nvp("EventsToInject", attempt_limit));
             plan_ = RunPlan::Attempts(attempt_limit);
@@ -355,7 +324,6 @@ public:
         for(auto secondary_process : _secondary_processes) {
             AddSecondaryProcess(secondary_process);
         }
-        // The run read from a file is recorded in that file.
         run_record_.saved = true;
     }
 };

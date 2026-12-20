@@ -156,8 +156,7 @@ class Injector:
         self.__injector.__setstate__(injector_state)
         self.__read_engine()
 
-    # A copy is a new injector: its C++ injector draws a run identifier of its
-    # own. copy.copy shares the models with the original; copy.deepcopy does not.
+    # A copy draws a new run id; copy.copy shares the models, copy.deepcopy does not.
     def __copy__(self):
         return self.__copy_with(copy.copy)
 

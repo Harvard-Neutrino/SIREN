@@ -283,8 +283,7 @@ def test_save_events_skips_empty_trees(double_scatter, tmp_path):
 
 
 def test_weight_divides_by_the_planned_attempts(detector):
-    # The normalization is the planned attempt count of the run, known before
-    # the first attempt. A run of zero attempts gives no normalization.
+    # The normalization is the planned attempts; a run of zero attempts has none.
     sigma = cross_section_for_unit_depth(25.0)
     source = neutrino_source(sigma, 25.0)
     injector = inj._Injector(4, detector, source, utilities.SIREN_random(5))

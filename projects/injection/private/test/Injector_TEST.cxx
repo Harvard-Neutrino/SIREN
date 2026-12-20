@@ -296,7 +296,6 @@ TEST(InjectorRunPlan, ResetStartsANewRunOfTheSameInjector) {
     EXPECT_NE(id, 0u);
     EXPECT_EQ(injector.RunIndex(), 0u);
 
-    // A run is recorded when it made no attempt, or was saved or weighted.
     EXPECT_TRUE(injector.RunRecorded());
     injector.GenerateEvent();
     EXPECT_FALSE(injector.RunRecorded());
@@ -353,8 +352,7 @@ TEST(InjectorRunPlan, RenewRunIDOnlyBeforeTheFirstAttempt) {
     EXPECT_THROW(injector.RenewRunID(), std::logic_error);
 }
 
-// The warning about an unfinished plan of attempts is given once per run, and
-// a save before the first attempt stores a configuration without a warning.
+// One unfinished-run warning per run; a save before any attempt gives none.
 TEST(InjectorRunPlan, UnfinishedPlanOfAttemptsIsClaimedOncePerRun) {
     std::shared_ptr<DetectorModel> detector_model = std::make_shared<DetectorModel>();
     Injector injector(3, detector_model, MakeAlwaysFailingPrimaryProcess(), std::make_shared<SIREN_random>(9));
@@ -394,8 +392,7 @@ TEST(InjectorRunPlan, PlanOfEventsIsRecordedOnlyWhenComplete) {
     EXPECT_TRUE(injector.RunRecorded());
 }
 
-// An archive of version 1, as main wrote it: a count of attempts and no run
-// number. It loads as a plan of attempts with the progress it stored.
+// An archive of version 1 loads as a plan of attempts with its progress.
 TEST(InjectorArchive, VersionOneLoadsAsAPlanOfAttempts) {
     using siren::distributions::PointSourcePositionDistribution;
     std::shared_ptr<DetectorModel> detector_model = std::make_shared<DetectorModel>();

@@ -59,7 +59,6 @@ RunPlan RunPlan::Events(unsigned int events, unsigned int max_attempts) {
 Injector::Injector() {}
 
 std::uint64_t RunNumber::NewID() {
-    // std::random_device reads the entropy source of the operating system.
     // Zero is kept for trees that no injector made.
     std::random_device device;
     std::uint64_t id = 0;

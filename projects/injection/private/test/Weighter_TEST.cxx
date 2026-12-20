@@ -511,8 +511,7 @@ TEST(WeighterBreakdown, EmptyPoolHasNaNTotal) {
     EXPECT_TRUE(std::isnan(empty.EventWeightWithBreakdown(fixture.tree).total));
 }
 
-// A plan of attempts divides by the planned attempts at any time, so a weight
-// does not change while the run continues.
+// A plan of attempts divides by the planned attempts at any time.
 TEST(WeighterNormalization, PlanOfAttemptsDividesByThePlannedAttempts) {
     auto fixture = BuildWeighterGuardFixture(20);
     auto injector = std::dynamic_pointer_cast<AttemptCountInjector>(fixture.injector);
@@ -538,8 +537,7 @@ TEST(WeighterNormalization, PlanOfEventsIsWeightedOnlyWhenComplete) {
     EXPECT_TRUE(injector->RunRecorded());
 }
 
-// An unfinished plan of attempts is weighted with its planned attempts, and the
-// weighter writes one warning for the run.
+// An unfinished plan of attempts is weighted, with one warning per run.
 TEST(WeighterNormalization, UnfinishedPlanOfAttemptsWarnsOncePerRun) {
     auto fixture = BuildWeighterGuardFixture(20);
     auto injector = std::dynamic_pointer_cast<AttemptCountInjector>(fixture.injector);
