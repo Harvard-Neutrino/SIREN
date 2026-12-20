@@ -216,6 +216,27 @@ double TwoIntervalTargetIntegral(double lower, double upper,
     return result;
 }
 
+// Decay length proportional to the momentum, so the tests can read the momentum
+// the distribution gives its proxy daughter.
+class MomentumScaledDecay : public FixedLengthDecay {
+public:
+    explicit MomentumScaledDecay(double length_per_momentum)
+        : FixedLengthDecay(length_per_momentum), length_per_momentum_(length_per_momentum) {}
+    double TotalDecayLengthAllFinalStates(InteractionRecord const & record) const override {
+        return length_per_momentum_ * Momentum(record);
+    }
+    double TotalDecayLength(InteractionRecord const & record) const override {
+        return length_per_momentum_ * Momentum(record);
+    }
+
+private:
+    static double Momentum(InteractionRecord const & record) {
+        auto const & p = record.primary_momentum;
+        return std::sqrt(p[1] * p[1] + p[2] * p[2] + p[3] * p[3]);
+    }
+    double length_per_momentum_;
+};
+
 std::shared_ptr<siren::interactions::InteractionCollection> Decays(
     ParticleType type, double length) {
     std::vector<std::shared_ptr<siren::interactions::Decay>> decays{
@@ -813,7 +834,7 @@ TEST(SecondaryDecayRangePositionDistribution, CacheIsNotReusedAfterAnyInputChang
         {"parent decay length", {base, detector, parent(1e-27, 15.0), none}},
         {"daughter decay width", {SecondaryDecayRangePositionDistribution(FiducialBox(), daughter(5e-6), 0.1, 0.9, 20.0), detector, parent_base, none}},
         {"daughter mass", {SecondaryDecayRangePositionDistribution(FiducialBox(), daughter(2.5e-6), 0.2, 0.9, 20.0), detector, parent_base, none}},
-        {"energy fraction", {SecondaryDecayRangePositionDistribution(FiducialBox(), daughter(2.5e-6), 0.1, 0.5, 20.0), detector, parent_base, none}},
+        {"momentum fraction", {SecondaryDecayRangePositionDistribution(FiducialBox(), daughter(2.5e-6), 0.1, 0.5, 20.0), detector, parent_base, none}},
         {"max length", {SecondaryDecayRangePositionDistribution(FiducialBox(), daughter(2.5e-6), 0.1, 0.9, 7.0), detector, parent_base, none}},
         {"fiducial volume", {SecondaryDecayRangePositionDistribution(other_fiducial, daughter(2.5e-6), 0.1, 0.9, 20.0), detector, parent_base, none}},
         {"sector density", {base, LayeredDetector(20.0), parent_base, none}},
@@ -842,6 +863,68 @@ TEST(SecondaryDecayRangePositionDistribution, CacheIsNotReusedAfterAnyInputChang
         EXPECT_EQ(c.d.GenerationProbability(c.det, c.p, cached), expected) << name;
         EXPECT_NE(expected, unchanged) << name;
     }
+}
+
+// With daughter mass m_d = 1 and momentum fraction f = 0.5, a parent of 1.5 GeV
+// gives p_d = f sqrt(E_p^2 - m_d^2); its decay length must match a fixed length.
+TEST(SecondaryDecayRangePositionDistribution, ProxyMomentumIsAFractionOfTheLargestMomentum) {
+    using siren::distributions::SecondaryDecayRangePositionDistribution;
+    constexpr double length_per_momentum = 4.0; // m / GeV
+    constexpr double fraction = 0.5;
+    constexpr double parent_energy = 1.5;       // below m_d / f = 2 GeV
+    double momentum = fraction * std::sqrt(parent_energy * parent_energy - 1.0);
+    std::vector<std::shared_ptr<siren::interactions::Decay>> scaled{
+        std::make_shared<MomentumScaledDecay>(length_per_momentum)};
+    auto daughter = std::make_shared<siren::interactions::InteractionCollection>(
+        ParticleType::N4, scaled);
+    SecondaryDecayRangePositionDistribution distribution(
+        FiducialBox(), daughter, 1.0, fraction, 20.0);
+    SecondaryDecayRangePositionDistribution reference(
+        FiducialBox(), Decays(ParticleType::N4, length_per_momentum * momentum), 1.0, 1.0, 20.0);
+    auto detector = UniformDetector();
+    auto parent = Decays(ParticleType::NuMu, 12.0);
+
+    auto random = std::make_shared<siren::utilities::SIREN_random>(4321);
+    for(int i = 0; i < 20; ++i) {
+        InteractionRecord record = ParentRecord(parent_energy);
+        siren::dataclasses::SecondaryDistributionRecord secondary(record);
+        distribution.SampleVertex(random, detector, parent, secondary);
+        secondary.Finalize(record);
+        double density = distribution.GenerationProbability(detector, parent, record);
+        EXPECT_GT(density, 0.0);
+        EXPECT_NEAR(density, reference.GenerationProbability(detector, parent, record),
+                    1e-12 * density);
+    }
+}
+
+// A parent with E_p <= m_d cannot produce the daughter.
+TEST(SecondaryDecayRangePositionDistribution, ParentBelowTheDaughterMassIsKinematicallyForbidden) {
+    using siren::distributions::SecondaryDecayRangePositionDistribution;
+    SecondaryDecayRangePositionDistribution distribution(
+        FiducialBox(), Decays(ParticleType::N4, 2.0), 1.0, 0.5, 20.0);
+    auto detector = UniformDetector();
+    auto parent = Decays(ParticleType::NuMu, 12.0);
+    InteractionRecord record;
+    record.signature.primary_type = ParticleType::NuMu;
+    record.primary_initial_position = {0.0, 0.0, 0.0};
+    record.primary_mass = 0.0;
+    record.primary_momentum = {0.9, 0.9, 0.0, 0.0};
+    record.interaction_vertex = {5.0, 0.0, 0.0};
+
+    auto random = std::make_shared<siren::utilities::SIREN_random>(1);
+    siren::dataclasses::SecondaryDistributionRecord secondary(record);
+    try {
+        distribution.SampleVertex(random, detector, parent, secondary);
+        FAIL() << "SampleVertex should fail below the daughter mass";
+    } catch(siren::utilities::InjectionFailure const & failure) {
+        EXPECT_EQ(failure.reason(), siren::utilities::FailureReason::KinematicallyForbidden);
+        EXPECT_EQ(std::string(failure.what()),
+                  "The parent energy 0.9 GeV does not exceed the daughter mass 1 GeV, "
+                  "so the daughter cannot be produced");
+    }
+    EXPECT_EQ(distribution.GenerationProbability(detector, parent, record), 0.0);
+    auto bounds = distribution.InjectionBounds(detector, parent, record);
+    EXPECT_EQ((std::get<1>(bounds) - std::get<0>(bounds)).magnitude(), 0.0);
 }
 
 int main(int argc, char ** argv) {

@@ -316,7 +316,7 @@ siren::dataclasses::InteractionRecord MakeDaughterRecord(
     siren::dataclasses::InteractionRecord const & parent_record,
     std::shared_ptr<siren::interactions::InteractionCollection> const & daughter_interactions,
     double daughter_mass,
-    double daughter_energy_fraction,
+    double daughter_momentum_fraction,
     siren::math::Vector3D const & direction) {
     siren::dataclasses::InteractionRecord daughter_record;
     daughter_record.signature.primary_type = daughter_interactions->GetPrimaryType();
@@ -325,12 +325,11 @@ siren::dataclasses::InteractionRecord MakeDaughterRecord(
     daughter_record.primary_mass = daughter_mass;
     daughter_record.primary_helicity = parent_record.primary_helicity;
 
+    // A fraction of the largest daughter momentum, sqrt(E_p^2 - m_d^2).
     double parent_energy = parent_record.primary_momentum[0];
-    double daughter_energy = daughter_energy_fraction * parent_energy;
-    daughter_energy = std::max(daughter_energy, daughter_mass);
-    double momentum_squared = std::max(
-        0.0, daughter_energy * daughter_energy - daughter_mass * daughter_mass);
-    double momentum = std::sqrt(momentum_squared);
+    double momentum = daughter_momentum_fraction * std::sqrt(std::max(
+        0.0, parent_energy * parent_energy - daughter_mass * daughter_mass));
+    double daughter_energy = std::sqrt(momentum * momentum + daughter_mass * daughter_mass);
     daughter_record.primary_momentum = {
         daughter_energy,
         momentum * direction.GetX(),
@@ -372,12 +371,12 @@ SecondaryDecayRangePositionDistribution(
     std::shared_ptr<siren::geometry::Geometry> fiducial_volume,
     std::shared_ptr<siren::interactions::InteractionCollection> daughter_interactions,
     double daughter_mass,
-    double daughter_energy_fraction,
+    double daughter_momentum_fraction,
     double max_length)
     : fiducial_volume_(std::move(fiducial_volume)),
       daughter_interactions_(std::move(daughter_interactions)),
       daughter_mass_(daughter_mass),
-      daughter_energy_fraction_(daughter_energy_fraction),
+      daughter_momentum_fraction_(daughter_momentum_fraction),
       max_length_(max_length) {
     using siren::utilities::ConfigurationError;
     char const * name = "SecondaryDecayRangePositionDistribution: ";
@@ -395,8 +394,8 @@ SecondaryDecayRangePositionDistribution(
     if(!(daughter_mass_ > 0.0) || !std::isfinite(daughter_mass_)) {
         throw ConfigurationError(text("daughter_mass in GeV must be finite and positive, got ", daughter_mass_));
     }
-    if(!(daughter_energy_fraction_ > 0.0) || !(daughter_energy_fraction_ <= 1.0)) {
-        throw ConfigurationError(text("daughter_energy_fraction must be in (0, 1], got ", daughter_energy_fraction_));
+    if(!(daughter_momentum_fraction_ > 0.0) || !(daughter_momentum_fraction_ <= 1.0)) {
+        throw ConfigurationError(text("daughter_momentum_fraction must be in (0, 1], got ", daughter_momentum_fraction_));
     }
     if(!(max_length_ > 0.0)) {
         throw ConfigurationError(text("max_length in m must be positive, got ", max_length_));
@@ -443,7 +442,8 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
         record.primary_momentum[2],
         record.primary_momentum[3]);
     if(!detector_model || !interactions || !fiducial_volume_
-       || !daughter_interactions_ || context->direction.magnitude() == 0.0) {
+       || !daughter_interactions_ || context->direction.magnitude() == 0.0
+       || !(record.primary_momentum[0] > daughter_mass_)) {
         return context;
     }
     context->direction.normalize();
@@ -497,7 +497,7 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
         detector_model, interactions, record);
     auto daughter_record = MakeDaughterRecord(
         record, daughter_interactions_, daughter_mass_,
-        daughter_energy_fraction_, context->direction);
+        daughter_momentum_fraction_, context->direction);
     context->daughter_transport = MakeTransportParameters(
         detector_model, daughter_interactions_, daughter_record);
 
@@ -772,6 +772,15 @@ void SecondaryDecayRangePositionDistribution::SampleVertex(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::SecondaryDistributionRecord & record) const {
+    double parent_energy = record.record.primary_momentum[0];
+    if(!(parent_energy > daughter_mass_)) {
+        std::ostringstream message;
+        message << "The parent energy " << parent_energy
+                << " GeV does not exceed the daughter mass " << daughter_mass_
+                << " GeV, so the daughter cannot be produced";
+        throw siren::utilities::InjectionFailure(
+            siren::utilities::FailureReason::KinematicallyForbidden, message.str());
+    }
     auto context = BuildDensityContext(detector_model, interactions, record.record, true);
     if(context->segments.empty()) {
         throw siren::utilities::InjectionFailure(
@@ -899,9 +908,9 @@ bool SecondaryDecayRangePositionDistribution::equal(
     bool same_daughter =
         daughter_interactions_ == distribution->daughter_interactions_;
     return same_fiducial && same_daughter
-        && std::tie(daughter_mass_, daughter_energy_fraction_, max_length_)
+        && std::tie(daughter_mass_, daughter_momentum_fraction_, max_length_)
            == std::tie(distribution->daughter_mass_,
-                       distribution->daughter_energy_fraction_,
+                       distribution->daughter_momentum_fraction_,
                        distribution->max_length_);
 }
 
@@ -913,10 +922,10 @@ bool SecondaryDecayRangePositionDistribution::less(
         return false;
     }
     auto values = std::tie(
-        daughter_mass_, daughter_energy_fraction_, max_length_);
+        daughter_mass_, daughter_momentum_fraction_, max_length_);
     auto other_values = std::tie(
         distribution->daughter_mass_,
-        distribution->daughter_energy_fraction_,
+        distribution->daughter_momentum_fraction_,
         distribution->max_length_);
     if(values != other_values) {
         return values < other_values;

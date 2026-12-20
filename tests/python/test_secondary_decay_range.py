@@ -30,8 +30,8 @@ SECOND_LENGTH = 40.0      # m, interaction length of the second scatter
 FIDUCIAL_CENTRE = 30.0    # m, on the z axis
 FIDUCIAL_RADIUS = 10.0    # m, so the ray leaves the fiducial sphere at z = 40 m
 PROXY_MASS = 0.1          # GeV
-PROXY_ENERGY_FRACTION = 0.9
-PROXY_DECAY_LENGTH = 20.0  # m, at the proxy energy of 0.9 GeV
+PROXY_MOMENTUM_FRACTION = 0.9
+PROXY_DECAY_LENGTH = 20.0  # m, at the proxy momentum
 ATTEMPTS = 2000
 
 
@@ -64,7 +64,7 @@ def make_injector_and_weighter(fiducial_centre, seed):
     signature.primary_type = P.N4
     signature.target_type = P.Decay
     signature.secondary_types = [P.NuMu, P.Gamma]
-    momentum = math.sqrt(PROXY_ENERGY_FRACTION**2 - PROXY_MASS**2)  # GeV
+    momentum = PROXY_MOMENTUM_FRACTION * math.sqrt(1.0 - PROXY_MASS**2)  # GeV, parent energy 1 GeV
     width = momentum / PROXY_MASS * HBARC / PROXY_DECAY_LENGTH       # GeV
     proxy = xs.InteractionCollection(P.N4, [xs.IsotropicTwoBodyDecay(signature, width, width)])
     fiducial = siren.geometry.Sphere(
@@ -84,7 +84,7 @@ def make_injector_and_weighter(fiducial_centre, seed):
     second_injection.primary_type = P.NuMu
     second_injection.interactions = second
     second_injection.distributions = [dist.SecondaryDecayRangePositionDistribution(
-        fiducial, proxy, PROXY_MASS, PROXY_ENERGY_FRACTION)]
+        fiducial, proxy, PROXY_MASS, PROXY_MOMENTUM_FRACTION)]
 
     physical = inj.PhysicalProcess()
     physical.primary_type = P.NuMu

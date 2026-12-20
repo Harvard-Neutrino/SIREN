@@ -446,7 +446,7 @@ PYBIND11_MODULE(distributions,m) {
               std::shared_ptr<siren::interactions::InteractionCollection>,
               double, double, double>(),
          arg("fiducial_volume"), arg("daughter_interactions"),
-         arg("daughter_mass"), arg("daughter_energy_fraction") = 1.0,
+         arg("daughter_mass"), arg("daughter_momentum_fraction") = 1.0,
          arg("max_length") = std::numeric_limits<double>::infinity(),
          keep_alive<1, 2>(), keep_alive<1, 3>())
     .def("SampleVertex",overload_cast<std::shared_ptr<siren::utilities::SIREN_random>, std::shared_ptr<siren::detector::DetectorModel const>, std::shared_ptr<siren::interactions::InteractionCollection const>, siren::dataclasses::SecondaryDistributionRecord &>(&SecondaryDecayRangePositionDistribution::SampleVertex, const_))

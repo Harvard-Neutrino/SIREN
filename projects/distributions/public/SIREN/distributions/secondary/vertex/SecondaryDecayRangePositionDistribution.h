@@ -29,8 +29,9 @@ namespace distributions {
 
 /**
  * Places a secondary vertex on the parent ray, weighted toward positions from
- * which a collinear daughter with a fixed share of the parent energy interacts
- * or decays inside a fiducial volume. For fiducial intervals [a_i, b_i]:
+ * which a collinear daughter with a fixed fraction of its largest momentum,
+ * sqrt(E_p^2 - m_d^2), interacts or decays inside a fiducial volume. A parent
+ * with E_p <= m_d cannot produce the daughter. For fiducial intervals [a_i, b_i]:
  *
  *   q(s) = kappa_1(s) exp(-tau_1(0,s)) P_2(s),
  *   P_2(s) = sum_i exp(-(tau_2(max(s,a_i))-tau_2(s)))
@@ -48,7 +49,7 @@ private:
     std::shared_ptr<siren::geometry::Geometry> fiducial_volume_ = nullptr;
     std::shared_ptr<siren::interactions::InteractionCollection> daughter_interactions_ = nullptr;
     double daughter_mass_ = 0.0;
-    double daughter_energy_fraction_ = 1.0;
+    double daughter_momentum_fraction_ = 1.0;
     double max_length_ = std::numeric_limits<double>::infinity();
 
     std::shared_ptr<DensityContext> BuildDensityContext(
@@ -63,14 +64,14 @@ public:
     // fiducial_volume: the volume in which the daughter should interact or decay.
     // daughter_interactions: the cross sections and decays of the daughter.
     // daughter_mass: the daughter mass in GeV.
-    // daughter_energy_fraction: the share of the parent energy the daughter carries, in (0, 1].
+    // daughter_momentum_fraction: the fraction, in (0, 1], of the largest momentum the daughter can have.
     // max_length: in m from the parent initial position; infinite by default.
     // A wrong setting raises siren::utilities::ConfigurationError.
     SecondaryDecayRangePositionDistribution(
         std::shared_ptr<siren::geometry::Geometry> fiducial_volume,
         std::shared_ptr<siren::interactions::InteractionCollection> daughter_interactions,
         double daughter_mass,
-        double daughter_energy_fraction = 1.0,
+        double daughter_momentum_fraction = 1.0,
         double max_length = std::numeric_limits<double>::infinity());
     SecondaryDecayRangePositionDistribution(
         SecondaryDecayRangePositionDistribution const &) = default;
@@ -103,7 +104,7 @@ public:
         archive(::cereal::make_nvp("FiducialVolume", fiducial_volume_));
         archive(::cereal::make_nvp("DaughterInteractions", daughter_interactions_));
         archive(::cereal::make_nvp("DaughterMass", daughter_mass_));
-        archive(::cereal::make_nvp("DaughterEnergyFraction", daughter_energy_fraction_));
+        archive(::cereal::make_nvp("DaughterMomentumFraction", daughter_momentum_fraction_));
         archive(::cereal::make_nvp("MaxLength", max_length_));
         archive(cereal::virtual_base_class<SecondaryVertexPositionDistribution>(this));
     }
@@ -120,15 +121,15 @@ public:
         std::shared_ptr<siren::geometry::Geometry> fiducial_volume;
         std::shared_ptr<siren::interactions::InteractionCollection> daughter_interactions;
         double daughter_mass;
-        double daughter_energy_fraction;
+        double daughter_momentum_fraction;
         double max_length;
         archive(::cereal::make_nvp("FiducialVolume", fiducial_volume));
         archive(::cereal::make_nvp("DaughterInteractions", daughter_interactions));
         archive(::cereal::make_nvp("DaughterMass", daughter_mass));
-        archive(::cereal::make_nvp("DaughterEnergyFraction", daughter_energy_fraction));
+        archive(::cereal::make_nvp("DaughterMomentumFraction", daughter_momentum_fraction));
         archive(::cereal::make_nvp("MaxLength", max_length));
         construct(fiducial_volume, daughter_interactions, daughter_mass,
-                  daughter_energy_fraction, max_length);
+                  daughter_momentum_fraction, max_length);
         archive(cereal::virtual_base_class<SecondaryVertexPositionDistribution>(construct.ptr()));
     }
 
