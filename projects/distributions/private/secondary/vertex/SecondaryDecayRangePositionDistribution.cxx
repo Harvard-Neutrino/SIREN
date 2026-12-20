@@ -5,6 +5,7 @@
 #include <functional>
 #include <limits>
 #include <numeric>
+#include <sstream>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -379,26 +380,27 @@ SecondaryDecayRangePositionDistribution(
       daughter_mass_(daughter_mass),
       daughter_energy_fraction_(daughter_energy_fraction),
       max_length_(max_length) {
+    using siren::utilities::ConfigurationError;
+    char const * name = "SecondaryDecayRangePositionDistribution: ";
+    auto text = [name](char const * what, double value) {
+        std::ostringstream out;
+        out << name << what << value;
+        return out.str();
+    };
     if(!fiducial_volume_) {
-        throw std::invalid_argument(
-            "SecondaryDecayRangePositionDistribution requires a fiducial volume");
+        throw ConfigurationError(std::string(name) + "fiducial_volume is null");
     }
     if(!daughter_interactions_) {
-        throw std::invalid_argument(
-            "SecondaryDecayRangePositionDistribution requires daughter interactions");
+        throw ConfigurationError(std::string(name) + "daughter_interactions is null");
     }
     if(!(daughter_mass_ > 0.0) || !std::isfinite(daughter_mass_)) {
-        throw std::invalid_argument(
-            "SecondaryDecayRangePositionDistribution requires a finite positive daughter mass");
+        throw ConfigurationError(text("daughter_mass in GeV must be finite and positive, got ", daughter_mass_));
     }
-    if(!(daughter_energy_fraction_ > 0.0)
-       || !(daughter_energy_fraction_ <= 1.0)) {
-        throw std::invalid_argument(
-            "SecondaryDecayRangePositionDistribution requires a daughter energy fraction in (0, 1]");
+    if(!(daughter_energy_fraction_ > 0.0) || !(daughter_energy_fraction_ <= 1.0)) {
+        throw ConfigurationError(text("daughter_energy_fraction must be in (0, 1], got ", daughter_energy_fraction_));
     }
     if(!(max_length_ > 0.0)) {
-        throw std::invalid_argument(
-            "SecondaryDecayRangePositionDistribution requires a positive maximum length");
+        throw ConfigurationError(text("max_length in m must be positive, got ", max_length_));
     }
 }
 

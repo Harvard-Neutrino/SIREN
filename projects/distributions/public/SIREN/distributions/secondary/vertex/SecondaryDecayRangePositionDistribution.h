@@ -69,6 +69,13 @@ private:
 
 public:
     SecondaryDecayRangePositionDistribution();
+    // fiducial_volume: the volume in which the daughter should interact or decay.
+    // daughter_interactions: the cross sections and decays of the daughter.
+    // daughter_mass: the daughter mass in GeV.
+    // daughter_energy_fraction: the share of the parent energy the daughter carries, in (0, 1].
+    // max_length: the fiducial volume counts only up to this distance from the
+    //     parent initial position, in m; infinite by default.
+    // A wrong setting raises siren::utilities::ConfigurationError.
     SecondaryDecayRangePositionDistribution(
         std::shared_ptr<siren::geometry::Geometry> fiducial_volume,
         std::shared_ptr<siren::interactions::InteractionCollection> daughter_interactions,

@@ -30,6 +30,7 @@
 #include "SIREN/interactions/HNLDipoleDecay.h"
 #include "SIREN/interactions/DummyCrossSection.h"
 #include "SIREN/math/Vector3D.h"
+#include "SIREN/utilities/Errors.h"
 #include "SIREN/utilities/Random.h"
 
 namespace {
@@ -757,6 +758,23 @@ TEST(SecondaryDecayRangePositionDistribution, SerializationRoundTrip) {
     EXPECT_DOUBLE_EQ(
         original->GenerationProbability(detector, parent, record),
         restored_distribution->GenerationProbability(detector, parent, record));
+}
+
+TEST(SecondaryDecayRangePositionDistribution, WrongSettingsRaiseConfigurationError) {
+    using siren::distributions::SecondaryDecayRangePositionDistribution;
+    using siren::utilities::ConfigurationError;
+    auto daughter = Decays(ParticleType::N4, 1.0);
+    EXPECT_THROW(SecondaryDecayRangePositionDistribution(nullptr, daughter, 0.1), ConfigurationError);
+    EXPECT_THROW(SecondaryDecayRangePositionDistribution(FiducialBox(), nullptr, 0.1), ConfigurationError);
+    EXPECT_THROW(SecondaryDecayRangePositionDistribution(FiducialBox(), daughter, 0.0), ConfigurationError);
+    EXPECT_THROW(SecondaryDecayRangePositionDistribution(FiducialBox(), daughter, 0.1, 1.5), ConfigurationError);
+    EXPECT_THROW(SecondaryDecayRangePositionDistribution(FiducialBox(), daughter, 0.1, 1.0, -1.0), ConfigurationError);
+    try {
+        SecondaryDecayRangePositionDistribution(FiducialBox(), daughter, -0.25);
+        FAIL();
+    } catch(ConfigurationError const & e) {
+        EXPECT_NE(std::string(e.what()).find("daughter_mass in GeV must be finite and positive, got -0.25"), std::string::npos);
+    }
 }
 
 int main(int argc, char ** argv) {
