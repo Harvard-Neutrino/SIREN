@@ -156,8 +156,7 @@ struct VertexWeightFactors {
     std::optional<double> interaction_prob;  // 1 - exp(-tau) between the bounds
     std::optional<double> position_prob;     // vertex density along the path, m^-1
     std::optional<double> survival_from_creation;  // exp(-tau) from the creation point to the first bound
-    // True when that survival is below the smallest normal double; the
-    // survival is then 0, and so is the weight.
+    // That survival is below the smallest normal double, so it and the weight are 0.
     bool survival_underflow = false;
     // Factors of generation and physical, in the order they are multiplied.
     std::vector<WeightTerm> generation_terms;
@@ -189,17 +188,14 @@ struct EventWeightBreakdown {
 // Assumes there is a unique secondary physical process for each particle type
 class Weighter {
 public:
-    // Receives the text of a warning of the Weighter. The Python module sets
-    // one for the duration of each call, so that the text becomes a Python
-    // warning; without one the text goes to std::cerr.
+    // Receives the warning texts of the Weighter; without one they go to std::cerr.
     using WarningSink = std::function<void(std::string const &)>;
     static WarningSink * & ThreadWarningSink();
     static std::string WeightUnderflowWarning();
 private:
     Weighter() = default;
 
-    // Records that this weighter has warned about an event weight below the
-    // smallest double, set to zero. A copy is a new weighter and warns again.
+    // Set once this weighter has warned of a weight set to zero; a copy warns again.
     struct OnceFlag {
         std::atomic<bool> done{false};
         OnceFlag() = default;

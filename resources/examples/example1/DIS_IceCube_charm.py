@@ -1,18 +1,7 @@
 """Charm production by electron neutrinos in IceCube, with the decay of the D mesons.
 
-An electron neutrino scatters on an oxygen or hydrogen nucleus in the ice
-through charged- or neutral-current deep-inelastic scattering. The final
-state holds the lepton, the hadronic shower and a charmed meson (D0, D+ or
-Ds+ for a neutrino). Each D meson then loses energy in the ice and decays
-into leptons and kaons or pions. The script generates 10000 attempts inside
-the instrumented volume, weights them for an astrophysical E^-2.58 flux, and
-writes the events with their weights to output/charm_example.*. Energies are
-in GeV and lengths in meters.
-
-The cross sections come from spline tables of charm production that are not
-part of SIREN. Set SIREN_CHARM_SPLINE_DIR to the folder that holds the files
-dsdxidy_nu-N-{cc,nc}-charm-<PDF>.fits and sigma_nu-N-{cc,nc}-charm-<PDF>.fits.
-
+CC and NC deep-inelastic scattering on oxygen and hydrogen makes a D meson,
+which loses energy in the ice and decays; weighted for an E^-2.58 flux.
 Run: SIREN_CHARM_SPLINE_DIR=/path/to/splines python DIS_IceCube_charm.py
 """
 
@@ -64,18 +53,14 @@ def main():
         charm_cross_section(splines, HYDROGEN_PDF, "HNucleus", "nc"),
     ]
 
-    # 2. The instrumented volume as a cylinder in detector coordinates. Its
-    #    sector stores the shape in the coordinates of the geometry file.
+    # 2. The instrumented volume as a cylinder in detector coordinates.
     geo = next(s.geo for s in detector.Sectors if s.name == FIDUCIAL_SECTOR)
     position = detector.GeoPositionToDetPosition(
         siren.detector.GeometryPosition(geo.placement.Position))
     placement = siren.geometry.Placement(position.get(), geo.placement.Quaternion)
     volume = siren.geometry.Cylinder(placement, geo.Radius, geo.InnerRadius, geo.Z)
 
-    # 3. The neutrino: E^-1 from all directions, interacting uniformly in the
-    #    volume. Each D meson loses energy and decays where the physics puts
-    #    it. A Vertex for each D meson makes it continue; the other daughters
-    #    end.
+    # 3. The neutrino: E^-1, isotropic, uniform in the volume. Only D mesons continue.
     primary = siren.Vertex(
         "NuE",
         cross_sections,
@@ -104,8 +89,7 @@ def main():
     trees = list(injector.generate())
     print("%d events from %d attempts" % (len(trees), ATTEMPTS))
 
-    # 5. Weight for the astrophysical flux, normalized at 100 TeV. The factor
-    #    1e4 converts cm^-2 to m^-2, and 4 pi integrates over the directions.
+    # 5. Weight for the astrophysical flux at 100 TeV; 1e4 is cm^-2 to m^-2, 4 pi the sky.
     spectrum = siren.distributions.PowerLaw(FLUX_INDEX, *GENERATION_ENERGY)
     spectrum.SetNormalizationAtEnergy(FLUX_AT_100_TEV * 1e4 * 4 * math.pi, 1e5)
     weighter = siren.Weighter(

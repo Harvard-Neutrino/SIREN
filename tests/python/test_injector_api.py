@@ -670,8 +670,7 @@ def test_the_older_names_work_with_a_warning():
 
 
 def test_on_failure_raise_counts_a_secondary_that_finds_no_target():
-    # In CCM a secondary NuMu leaves the detector without a target in a few
-    # attempts of a hundred. Like a primary that misses, it is counted.
+    # In CCM a few percent of secondary NuMu leave without a target; they are counted.
     primary = siren.Vertex(
         _NuMu, interactions.DummyCrossSection(), distributions=_distributions(25.0),
         expand=(siren.expand.depth_below(1),))
@@ -690,9 +689,8 @@ def test_on_failure_raise_counts_a_secondary_that_finds_no_target():
 
 
 def test_on_failure_raise_stops_at_a_failure_that_is_not_a_miss(monkeypatch):
-    # Every attempt of this run misses; the count of misses and the report
-    # are replaced so that the failure reads as KinematicallyForbidden, which
-    # no simple model gives.
+    # Every attempt misses; the miss count and report are replaced to give a
+    # KinematicallyForbidden failure, which no simple model gives.
     from types import SimpleNamespace
     inj = _forced_failure_injector(events=3, max_attempts=10)
     row = SimpleNamespace(

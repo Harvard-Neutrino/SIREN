@@ -81,8 +81,7 @@ def test_explicit_expansion_that_never_ends_is_rejected():
 
 def test_cycle_of_two_secondary_vertices_is_rejected():
     # The secondary NuE continues NuMu and the secondary NuMu continues NuE.
-    # A Vertex without expand reaches this check with child() rules for each
-    # daughter that has a Vertex, so the same check covers mixed cycles.
+    # A Vertex without expand gets child() rules, so this covers mixed cycles.
     from siren._validation import check_expansion_ends
     numu, nue = siren.particles.NuMu, siren.particles.NuE
     specs = [VertexSpec(particle=numu, expand=(child("NuE"),)),

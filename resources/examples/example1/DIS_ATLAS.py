@@ -1,12 +1,7 @@
 """Charged-current deep-inelastic scattering of muon neutrinos in ATLAS.
 
-The neutrinos come from below, along +z, with the spectrum of the high-energy
-supernova flux of the ATLAS study (resource "HE_SN"), from 100 GeV to 1 PeV.
-The interaction point is drawn uniformly inside the tile calorimeter. The
-script weights each event for the same spectrum and writes the events with their
-weights to output/ATLAS.*. Energies are in GeV and lengths in meters.
-
-Run: python DIS_ATLAS.py
+Neutrinos along +z with the high-energy supernova spectrum (resource "HE_SN"),
+100 GeV to 1 PeV, interact uniformly in the tile calorimeter.
 """
 
 import os
@@ -23,8 +18,7 @@ OUTPUT = "output/ATLAS"
 
 
 def main():
-    # 1. The detector and the cross sections, read from spline tables of the
-    #    charged-current cross section on an isoscalar nucleon.
+    # 1. The detector and the CC cross section on an isoscalar nucleon, from splines.
     detector = siren.load_detector("ATLAS")
     processes, _ = siren.load_processes(
         "CSMSDISSplines",
@@ -35,16 +29,14 @@ def main():
     )
     numu = siren.particles.resolve("NuMu")
 
-    # 2. The tile calorimeter as a cylinder in detector coordinates. Its
-    #    sector stores the shape in the coordinates of the geometry file.
+    # 2. The tile calorimeter as a cylinder in detector coordinates.
     geo = next(s.geo for s in detector.Sectors if s.name == FIDUCIAL_SECTOR)
     position = detector.GeoPositionToDetPosition(
         siren.detector.GeometryPosition(geo.placement.Position))
     placement = siren.geometry.Placement(position.get(), geo.placement.Quaternion)
     calorimeter = siren.geometry.Cylinder(placement, geo.Radius, geo.InnerRadius, geo.Z)
 
-    # 3. How the interactions are generated: the flux spectrum, one direction,
-    #    and a point uniform in the volume of the calorimeter.
+    # 3. Generation: the flux spectrum, one direction, a point uniform in the volume.
     direction = siren.math.Vector3D(*DIRECTION)
     direction.normalize()
     primary = siren.Vertex(
@@ -65,9 +57,8 @@ def main():
     trees = list(injector.generate())
     print("%d events from %d attempts" % (len(trees), ATTEMPTS))
 
-    # 5. Weight for the flux spectrum, in the same direction. The spectrum is
-    #    normalized to one, so a summed weight is a number of interactions per
-    #    neutrino of the flux, not a number of events.
+    # 5. Weight for the same flux. The spectrum is normalized to one, so a
+    #    summed weight is interactions per neutrino, not a number of events.
     weighter = siren.Weighter(
         injector,
         physical_distributions=[

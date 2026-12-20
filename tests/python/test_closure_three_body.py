@@ -28,8 +28,8 @@ def two_body_momentum(s, m1, m2):
 
 def isotropic_two_body(total, masses, random):
     """Two daughters of the four-momentum `total` (GeV), the first uniform in
-    solid angle in its rest frame, boosted to the laboratory. Written apart
-    from siren.closure, whose reference sampler this test checks."""
+    solid angle in its rest frame, boosted to the laboratory. Independent of
+    siren.closure, whose reference sampler it checks."""
     energy, momentum = total[0], total[1:]
     mass = math.sqrt(energy**2 - sum(x * x for x in momentum))
     p = two_body_momentum(mass**2, *masses)
@@ -243,8 +243,7 @@ def test_scattering_into_three_bodies_passes():
 
 
 def test_a_correct_three_body_model_passes_for_every_seed():
-    # About 80 tests per check; with the threshold of all tests a correct
-    # model fails with probability of order 1e-4, so none of these may fail.
+    # A correct model fails with probability of order 1e-4, so no seed may fail.
     model = decay("Recursive2Body")
     record = decay_record(model)
     for seed in range(10):

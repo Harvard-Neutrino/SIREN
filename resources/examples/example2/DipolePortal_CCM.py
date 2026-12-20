@@ -1,15 +1,7 @@
 """Heavy neutral leptons of the dipole portal in the CCM detector.
 
-Muon neutrinos of 29.65 MeV from pion decay at rest leave the lower tungsten
-target of the Lujan source. A neutrino can scatter in the material between
-the target and the detector into a heavy neutral lepton N4 through a
-transition magnetic moment. The N4 then decays into a light neutrino and a
-photon inside the fiducial volume. The cross sections and the decay come from
-DarkNews. The script generates the events, weights them, writes them to
-output/CCM_Dipole.* (also in the HepMC3 format), and stores the tables of the
-cross sections for later runs. Energies are in GeV and lengths in meters.
-
-Run: python DipolePortal_CCM.py
+Muon neutrinos of 29.65 MeV from pion decay at rest scatter into N4 through a
+transition magnetic moment (DarkNews); N4 decays into a neutrino and a photon.
 """
 
 import math
@@ -40,9 +32,7 @@ OUTPUT = "output/CCM_Dipole"
 
 
 def main():
-    # 1. The detector and the DarkNews model. The tables of the cross sections
-    #    are kept below the DarkNewsTables resource folder, one folder per mass
-    #    and moment, so that a later run reads them instead of computing them.
+    # 1. The detector and the DarkNews model; its tables are kept for later runs.
     detector = siren.load_detector("CCM")
     table_name = "DarkNewsTables-v%s/Dipole_M%2.2e_mu%2.2e" % (
         siren.darknews_version(), DARKNEWS_MODEL["m4"], DARKNEWS_MODEL["mu_tr_mu4"])
@@ -58,10 +48,8 @@ def main():
         **DARKNEWS_MODEL,
     )
 
-    # 2. The neutrino. Its direction is drawn in a cone around the line from
-    #    the target to the detector; the flux itself is isotropic. The
-    #    scattering point is drawn along the ray from the target, at most
-    #    MAX_DISTANCE away. Positions are relative to the detector center.
+    # 2. The neutrino: an isotropic flux, generated in a cone toward the detector,
+    #    scattering along the ray from the target. Positions are from the detector center.
     target = siren.math.Vector3D(*TARGET)
     center = siren.math.Vector3D(*DETECTOR_CENTER)
     axis = center - target
@@ -78,9 +66,7 @@ def main():
         ],
     )
 
-    # 3. The heavy neutral lepton, and its antiparticle if the model makes
-    #    one. Each decays inside the fiducial volume. A Vertex for N4 makes it
-    #    continue; the photon and the light neutrino end.
+    # 3. N4, and its antiparticle if the model makes one, decays in the fiducial volume.
     fiducial_volume = siren.utilities.get_fiducial_volume("CCM")
     heavy = [
         siren.Vertex(
@@ -92,8 +78,7 @@ def main():
         for particle in decays
     ]
 
-    # 4. Generate. A failed attempt gives no event but counts in the weight.
-    #    Most attempts fail, because the N4 misses the fiducial volume.
+    # 4. Generate. A failed attempt counts in the weight; most miss the fiducial volume.
     injector = siren.Injector(
         detector=detector, primary=primary, secondaries=heavy,
         attempts=ATTEMPTS, seed=SEED)

@@ -324,14 +324,13 @@ PYBIND11_MODULE(injection,m) {
           throw pybind11::error_already_set();
   };
 
-  // Given once per weighter when the weight of an event is below the smallest
-  // double and is set to zero.
+  // Given once per weighter when an event weight underflows to zero.
   static PyObject * const weight_underflow_warning = PyErr_NewExceptionWithDoc(
       "siren.injection.WeightUnderflowWarning",
       "The weight of an event is below the smallest double and is set to zero.",
       PyExc_RuntimeWarning, nullptr);
   m.attr("WeightUnderflowWarning") = pybind11::reinterpret_borrow<pybind11::object>(weight_underflow_warning);
-  // Runs a call of the Weighter and gives its warnings as Python warnings.
+  // Runs a Weighter call and gives its warnings as Python warnings.
   auto with_weighter_warnings = [](auto && call) {
       std::vector<std::string> texts;
       Weighter::WarningSink sink = [&texts](std::string const & text) { texts.push_back(text); };
@@ -398,8 +397,7 @@ PYBIND11_MODULE(injection,m) {
     .def("HasStoppingCondition", &Injector::HasStoppingCondition)
     .def("GetStoppingConditionRevision", &Injector::GetStoppingConditionRevision)
     .def("SetSecondaryProcesses", &Injector::SetSecondaryProcesses, keep_alive<1, 2>())
-    // The pickle of the Python Injector, which keeps the callback itself. Like
-    // the pickle below, it keeps the run number and counts as a save.
+    // For the Python Injector pickle, which keeps the callback itself. Counts as a save.
     .def("_getstate_without_callback", [warn_if_unfinished](std::shared_ptr<Injector> injector) {
         warn_if_unfinished(*injector, true);
         auto callback = injector->TakeStoppingCallback();

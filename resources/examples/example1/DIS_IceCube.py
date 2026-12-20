@@ -1,11 +1,7 @@
 """Charged-current deep-inelastic scattering of muon neutrinos in IceCube.
 
-The neutrinos arrive from all directions with energies from 1 TeV to 1 PeV.
-The script generates their interactions in the ice, weights each event for an
-E^-2 flux, and writes the events with their weights to output/IceCube.*.
-Energies are in GeV and lengths in meters.
-
-Run: python DIS_IceCube.py
+Isotropic neutrinos from 1 TeV to 1 PeV interact in the ice; each event is
+weighted for an E^-2 flux.
 """
 
 import os
@@ -23,8 +19,7 @@ OUTPUT = "output/IceCube"
 
 
 def main():
-    # 1. The detector and the cross sections, read from spline tables of the
-    #    charged-current cross section on an isoscalar nucleon.
+    # 1. The detector and the CC cross section on an isoscalar nucleon, from splines.
     detector = siren.load_detector("IceCube")
     processes, _ = siren.load_processes(
         "CSMSDISSplines",
@@ -35,9 +30,7 @@ def main():
     )
     numu = siren.particles.resolve("NuMu")
 
-    # 2. How the interactions are generated. The interaction point is drawn
-    #    along the path in units of column depth. The muon range sets the
-    #    length of the path in front of the detector.
+    # 2. Generation: the point is drawn in column depth; the muon range sets the path.
     primary = siren.Vertex(
         "NuMu",
         processes[numu],

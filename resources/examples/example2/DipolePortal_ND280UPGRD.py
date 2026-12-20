@@ -1,15 +1,7 @@
 """Heavy neutral leptons of the dipole portal in the upgraded ND280 detector.
 
-Muon neutrinos of the T2K (near detector, neutrino mode) beam travel along +z.
-A neutrino can scatter in the detector into a heavy neutral lepton N4 through
-a transition magnetic moment, and the N4 decays into a light neutrino and a
-photon. The cross sections and the decay come from DarkNews. The scattering
-point is drawn along the beam, within a few decay lengths of the detector. The
-script generates the events, weights them for the flux of the beam, writes
-them to output/ND280UPGRD_Dipole.*, and stores the tables of the cross
-sections for later runs. Energies are in GeV and lengths in meters.
-
-Run: python DipolePortal_ND280UPGRD.py
+T2K beam muon neutrinos scatter into N4 through a transition magnetic moment
+(DarkNews), and N4 decays into a neutrino and a photon.
 """
 
 import os
@@ -40,9 +32,7 @@ OUTPUT = "output/ND280UPGRD_Dipole"
 
 
 def main():
-    # 1. The detector and the DarkNews model. The tables of the cross sections
-    #    are kept below the DarkNewsTables resource folder, one folder per mass
-    #    and moment, so that a later run reads them instead of computing them.
+    # 1. The detector and the DarkNews model; its tables are kept for later runs.
     detector = siren.load_detector(EXPERIMENT)
     table_name = "DarkNewsTables-v%s/Dipole_M%2.2e_mu%2.2e" % (
         siren.darknews_version(), DARKNEWS_MODEL["m4"], DARKNEWS_MODEL["mu_tr_mu4"])
@@ -58,10 +48,8 @@ def main():
         **DARKNEWS_MODEL,
     )
 
-    # 2. The scattering point is drawn along the beam, over DECAY_LENGTHS decay
-    #    lengths of the N4 in front of the detector, at most MAX_DISTANCE. The
-    #    smallest total width of the heavy leptons gives the longest decay
-    #    length. Only the targets of the cross sections count in the path.
+    # 2. The scattering point: along the beam, over DECAY_LENGTHS of the longest
+    #    N4 decay length, at most MAX_DISTANCE before the detector.
     width = min(decay.HelicityStateWidth() for particle in decays for decay in decays[particle])
     decay_range = siren.distributions.DecayRangeFunction(
         DARKNEWS_MODEL["m4"], width, DECAY_LENGTHS, MAX_DISTANCE)
@@ -70,8 +58,7 @@ def main():
 
     # 3. The neutrino: the flux spectrum above the mass of N4, along +z.
     direction = siren.distributions.FixedDirection(siren.math.Vector3D(0, 0, 1))
-    # The T2K loader writes the spectrum as a table of energy and flux, and
-    # returns the path of that table.
+    # The T2K loader returns the path of a table of energy and flux.
     flux_file = siren.load_flux("T2K_NEAR", tag="PLUS_numu")
     generated_spectrum = siren.distributions.TabulatedFluxDistribution(
         DARKNEWS_MODEL["m4"], MAX_ENERGY, flux_file, False)
@@ -81,9 +68,7 @@ def main():
         distributions=[siren.distributions.PrimaryMass(0), generated_spectrum, direction, position],
     )
 
-    # 4. The heavy neutral lepton, and its antiparticle if the model makes
-    #    one. Each decays inside the fiducial volume. A Vertex for N4 makes it
-    #    continue; the photon and the light neutrino end.
+    # 4. N4, and its antiparticle if the model makes one, decays in the fiducial volume.
     fiducial_volume = siren.utilities.get_fiducial_volume(EXPERIMENT)
     heavy = [
         siren.Vertex(

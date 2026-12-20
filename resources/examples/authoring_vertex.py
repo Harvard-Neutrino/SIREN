@@ -5,10 +5,8 @@ the rest frame of N4 the photon direction follows (1 + a cos(theta)) / (4 pi),
 where theta is the angle to the flight direction of N4. SIREN has no built-in
 model with this distribution, so the model is a Python class.
 
-The script generates decays in a sphere 10 to 12 m from the creation point
-and prints the summed weight. It is the probability that N4 survives to the
-sphere and decays inside it, exp(-10/L) (1 - exp(-2/L)) for the decay length
-L = 10 m, and does not depend on the asymmetry.
+The summed weight of decays 10 to 12 m from the creation point is
+exp(-10/L) (1 - exp(-2/L)) for the decay length L = 10 m, for any asymmetry.
 
 Run: python authoring_vertex.py
 """

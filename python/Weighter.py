@@ -110,8 +110,7 @@ class Weighter:
     interaction datum.
     """
 
-    # Defaults for pickles written before event_factor existed, and for a
-    # weighter that was not loaded.
+    # Defaults for pickles without event_factor and for a weighter not loaded.
     __event_factor = None
     __event_factors = ()
     __built_from = None
@@ -635,8 +634,7 @@ class Weighter:
         self.event_factor = state.get("event_factor")
         self.__built_from = state.get("built_from")
 
-    # A copy does not go through the pickle, so it needs no check that the
-    # weighter can be saved.
+    # A copy does not pickle, so it skips the save check.
     def __copy__(self):
         return copy_state(self)
 

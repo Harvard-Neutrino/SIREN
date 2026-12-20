@@ -330,10 +330,8 @@ def check_expansion_ends(vertices):
     """Raise if secondary Vertices would continue each other without end.
 
     `vertices` are the expand.VertexSpec records, the primary first, with the
-    default rules already filled in. A child() rule of a secondary Vertex
-    continues the Vertex of that daughter at every depth, so a chain of such
-    rules that returns to its start never ends. depth_below(n) ends by itself
-    and is not followed.
+    default rules filled in. A chain of child() rules that returns to its
+    start never ends; depth_below(n) ends by itself.
     """
     from .expand import _ChildRule
     children = {}
@@ -490,8 +488,7 @@ def audit_overrides(interactions):
         else:
             continue
         name = type(model).__name__
-        # The attributes may be set in __init__, so they are checked here,
-        # before the model is used, and not when the class is defined.
+        # Checked here and not at class definition, since __init__ may set them.
         if isinstance(model, (_models.DecayModel, _models.CrossSectionModel)):
             stated = ["primary", "secondaries"] + (
                 ["target"] if isinstance(model, _models.CrossSectionModel) else [])

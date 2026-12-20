@@ -192,9 +192,8 @@ public:
         ++stopping_condition_revision_;
     }
     bool HasStoppingCondition() const { return bool(stopping_condition); }
-    // No archive can hold the callback of a stopping condition. A caller that
-    // keeps it elsewhere takes it out before an archive and puts it back after.
-    // The rules of a SecondaryExpansion are archived and stay in place.
+    // An archive cannot hold the stopping callback: take it out before and put
+    // it back after. SecondaryExpansion rules are archived and stay in place.
     std::function<bool(siren::dataclasses::InteractionTree const &, std::shared_ptr<siren::dataclasses::InteractionTreeDatum>, size_t)> TakeStoppingCallback() {
         auto callback = std::move(stopping_condition);
         stopping_condition = {};
@@ -365,7 +364,6 @@ public:
         ++stopping_condition_revision_;
         SetPrimaryProcess(_primary_process);
         SetSecondaryProcesses(_secondary_processes);
-        // The run read from a file is recorded in that file.
         run_record_.saved = true;
     }
 };

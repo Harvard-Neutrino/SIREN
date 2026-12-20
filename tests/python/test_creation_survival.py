@@ -186,9 +186,8 @@ def test_each_weighter_warns_once_about_a_survival_underflow(tmp_path):
 
 
 def test_weight_below_the_smallest_double_gives_weight_zero(tmp_path):
-    # exp(-700) is about 1e-304, a normal double, but with a branching
-    # fraction of 1e-5 the physical density is about 4e-309. The inverse weight
-    # attempts * generation / physical is then above the largest double.
+    # exp(-700) ~ 1e-304 is a normal double, but with a branching fraction of
+    # 1e-5 the physical density is ~4e-309 and the inverse weight overflows.
     generator, weighter = make_injector_and_weighter(tmp_path, 700.0, True, n=1, branch=1e-5)
     event = generator.GenerateEvent()
     with pytest.warns(inj.WeightUnderflowWarning) as record:

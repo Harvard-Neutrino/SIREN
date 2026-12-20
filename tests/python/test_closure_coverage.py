@@ -131,8 +131,7 @@ def test_a_correct_forward_peaked_model_passes_and_a_wrong_sampler_fails():
 
 @pytest.mark.parametrize('skew,correlation', [(0.8, 0), (0, 0.8)])
 def test_correct_models_pass_for_every_seed(skew, correlation):
-    # With the threshold of all tests, a correct model fails with probability
-    # of order 1e-4, so none of these seeds may fail.
+    # A correct model fails with probability of order 1e-4, so no seed may fail.
     model = AngularDecay()
     model.skew, model.correlation = skew, correlation
     for seed in range(40):
@@ -477,11 +476,8 @@ def test_uniform_shape_comparison_is_symmetric_under_sample_exchange(monkeypatch
 
 @pytest.mark.parametrize('correlation', [0.0, 0.8])
 def test_shape_statistics_have_a_calibrated_false_rejection_rate(correlation):
-    # Independent draws separate the statistics of the check from the sampler
-    # of the model. The verdict below is the rule of check_closure at
-    # tol_sigma = 4: each of the m tests at the threshold whose two-sided tail
-    # is erfc(4 / sqrt 2) / m. A correct model then fails with a probability
-    # of about 6e-5, so 10 failures in 500 is a loose bound.
+    # The rule of check_closure at tol_sigma = 4, on independent draws. A correct
+    # model fails with probability about 6e-5, so 10 failures in 500 is loose.
     from scipy.special import erfcinv
     random = np.random.default_rng(20260913)
     failures = 0
@@ -505,8 +501,7 @@ def test_shape_statistics_have_a_calibrated_false_rejection_rate(correlation):
         tail = math.erfc(4.0 / math.sqrt(2)) / tests
         threshold = math.sqrt(2) * float(erfcinv(tail))
         if result['unresolved']:
-            # A low-density region can lack reference draws even in a correct
-            # model. It counts against this bound too.
+            # A low-density region without reference draws counts as a failure too.
             assert any('too few reference draws' in note for note in result['notes'])
         failures += (result['unresolved']
                      or np.any(np.abs(result['z']) > threshold)

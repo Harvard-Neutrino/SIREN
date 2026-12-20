@@ -1,16 +1,8 @@
 """Charged-current scattering of electron neutrinos on argon in the CCM detector.
 
-Electron neutrinos from muon decay at rest leave one of the two tungsten
-targets of the Lujan source, with the Michel spectrum. MARLEY gives the
-charged-current cross section on argon-40 and the low-energy final state.
-The neutrino is created at a point inside the target and aims at the
-detector; the flux itself is isotropic. The script generates the events,
-weights them, and writes the events with their weights to output/CCM_MARLEY.*.
-Energies are in GeV and lengths in meters.
-
-MARLEY must be installed and SIREN built with it.
-
-Run: python CC_MARLEY_CCM.py
+Electron neutrinos from muon decay at rest (Michel spectrum) leave a tungsten
+target of the Lujan source and scatter on argon-40 through MARLEY, which SIREN
+must be built with.
 """
 
 import math
@@ -38,9 +30,8 @@ def main():
     processes, _ = siren.load_processes(
         "MarleyCrossSection", primary_types=[nue], process_types=["CC"])
 
-    # 2. The neutrino. Its creation point is uniform in the target cylinder,
-    #    and its interaction point lies on the way to the fiducial volume.
-    #    Positions are relative to the detector center.
+    # 2. The neutrino: created uniformly in the target, interacting on the way to
+    #    the fiducial volume. Positions are from the detector center.
     target = siren.math.Vector3D(*TARGET_CENTER[TARGET])
     center = siren.math.Vector3D(*DETECTOR_CENTER)
     axis = center - target

@@ -18,8 +18,7 @@ def _example():
 
 
 def test_summed_weight_is_the_analytic_decay_probability():
-    # The source holds one N4, so every event has the same weight: the sum is
-    # exact up to rounding, for any number of events.
+    # One N4 source, so every event has the same weight and the sum is exact.
     example = _example()
     probability = example.main(events=20)
     length = example.DECAY_LENGTH

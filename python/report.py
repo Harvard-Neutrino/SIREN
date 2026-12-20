@@ -48,9 +48,7 @@ _REASON_HINTS: Dict[str, str] = {
 class FailureCount:
     """The failed attempts of one depth in the tree, particle and cause.
 
-    ``pdg`` is that of the primary at depth 0. Deeper it is that of the parent
-    whose daughter failed, as the C++ FailureLedger records it; ``particle``
-    then reads "daughter of <parent>".
+    ``pdg`` is the primary at depth 0, and deeper the parent of the failed daughter.
     """
 
     __slots__ = ("depth", "pdg", "reason", "count", "exemplar")
@@ -85,9 +83,8 @@ class InjectionReport:
     """Readable view of an injection run's outcome.
 
     attempts/successes are the realized counts; by_vertex is the attrition
-    breakdown; last_failed_tree is the tree of the most recent failed
-    attempt as far as it got, for a primary or a secondary failure (may be
-    empty). dominant() names the reason that lost the most
+    breakdown; last_failed_tree is the partial tree of the most recent failed
+    attempt (may be empty). dominant() names the reason that lost the most
     attempts.
     """
 

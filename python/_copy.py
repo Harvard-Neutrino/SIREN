@@ -17,8 +17,7 @@ def slot_values(obj):
 
 
 def copy_state(source, memo=None):
-    """A new object of the class of source with its attributes and slots;
-    deep copies of them when memo, the memo of copy.deepcopy, is given."""
+    """A copy of source with its attributes and slots; deep when memo is given."""
     result = object.__new__(type(source))
     if memo is not None:
         memo[id(source)] = result

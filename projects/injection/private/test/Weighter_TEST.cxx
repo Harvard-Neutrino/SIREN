@@ -276,8 +276,7 @@ TEST(WeighterGuards, FinitePositiveProbabilitiesGiveExpectedWeight) {
     EXPECT_DOUBLE_EQ(fixture.weighter->EventWeight(fixture.tree), 2.0 / 25.0);
 }
 
-// With positive finite factors, an inverse weight above the largest double
-// means a weight below the smallest double: the weight is zero.
+// Positive finite factors whose inverse weight overflows give a weight of zero.
 TEST(WeighterGuards, InverseWeightOverflowOfPositiveFactorsGivesZero) {
     auto fixture = BuildWeighterGuardFixture(1, 1e-308, 1e100);
     double weight = -1.0;
@@ -287,8 +286,7 @@ TEST(WeighterGuards, InverseWeightOverflowOfPositiveFactorsGivesZero) {
     EXPECT_EQ(breakdown.total, 0.0);
 }
 
-// The same overflow with a NaN physical density or a zero generation density
-// stays an error.
+// The same overflow with a NaN physical or zero generation density is an error.
 TEST(WeighterGuards, InverseWeightOverflowWithAnInvalidFactorThrows) {
     auto nan_physical = BuildWeighterGuardFixture(
         1, std::numeric_limits<double>::quiet_NaN(), 1e100);
@@ -309,8 +307,7 @@ TEST(WeighterGuards, WeightOverflowThrows) {
     }
 }
 
-// Two injectors whose inverse weights sum above the largest double: the
-// pooled weight is below the smallest double and is zero.
+// A pooled inverse weight above the largest double gives a weight of zero.
 TEST(WeighterGuards, PooledInverseWeightOverflowGivesZero) {
     auto first = BuildWeighterGuardFixture(1, 1.0, 1e308);
     auto second = BuildWeighterGuardFixture(1, 1.0, 1e308);
@@ -486,8 +483,7 @@ TEST(WeighterBreakdown, OverflowProducesNaNWithDiagnosticFlag) {
     }
 }
 
-// A weight below the smallest double, alone or pooled, is zero with a flag,
-// and the factors stay as computed.
+// A weight below the smallest double, alone or pooled, is zero with a flag.
 TEST(WeighterBreakdown, InverseWeightOverflowGivesZeroWithFlag) {
     auto fixture = BuildWeighterGuardFixture(1, 1e-308, 1e100);
     auto breakdown = fixture.weighter->EventWeightWithBreakdown(fixture.tree);

@@ -121,7 +121,7 @@ def define(name, pdg, mass):
     represented by constructing ``ParticleType(pdg)`` from its PDG code --
     no new enum member is created. ``mass`` (GeV) supplies the default
     daughter mass in Python authoring models. The C++ mass table is unchanged,
-    so a built-in particle keeps its built-in mass: define() refuses another.
+    so define() refuses a new mass for a built-in particle.
 
     Registering ``name``/``pdg`` with the values already on file (the exact
     same pdg and mass) is a no-op.  Registering ``name`` or ``pdg`` with a
@@ -180,8 +180,7 @@ def define(name, pdg, mass):
                 f"pdg={existing_pdg}, mass={_name_to_mass.get(name)} "
                 f"(requested pdg={pdg}, mass={mass})")
         if name not in _name_to_mass:
-            # The C++ processes keep their own mass of a built-in particle, so
-            # a different mass here would hold in Python models only.
+            # C++ processes use the built-in mass; another would hold in Python only.
             try:
                 builtin_mass = _dc.GetParticleMass(existing)
             except ValueError:

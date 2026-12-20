@@ -1,11 +1,7 @@
 """Plot the events of CC_MARLEY_CCM.py: the interaction points and the neutrino energies.
 
-The script reads output/CCM_MARLEY.parquet, which CC_MARLEY_CCM.py writes, and
-saves two figures to output/: the interaction points in three dimensions and
-the weighted spectrum of the neutrino energy. Lengths are in meters relative
-to the detector center, and energies in GeV.
-
-Run: python plot_energy_and_vertex.py
+Reads output/CCM_MARLEY.parquet and saves to output/ the interaction points in
+3D (m, from the detector center) and the weighted neutrino spectrum (GeV).
 """
 
 import awkward as ak

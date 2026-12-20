@@ -22,8 +22,7 @@ from typing import Callable, Dict, List, Optional, Union
 
 _Injector = _injection._Injector
 
-# The failures that an ordinary run has: a ray that misses the detector, or a
-# path without a target.
+# Ordinary failures: a ray that misses the detector, or a path without a target.
 _GEOMETRY_MISSES = (_utilities.FailureReason.NoPathThroughVolume,
                     _utilities.FailureReason.NoTargetsOnPath)
 
@@ -52,8 +51,7 @@ class _ArchiveLoader:
 
 
 def _positive_integer(value, name):
-    """value as an int. A value that is not an integer, such as "10" or 10.0,
-    raises TypeError; an integer that is not positive raises ValueError."""
+    """value as an int: TypeError if not an integer, ValueError if not positive."""
     try:
         value = operator.index(value)
     except TypeError as error:
@@ -105,9 +103,8 @@ def _run_plan(attempts, events, max_attempts):
 
 def _describe_vertex(vertex):
     """The content of one Vertex as text. An object whose repr shows only a
-    memory address is named by its class, so equal injectors give equal text.
-    The parameters of such an object are not recorded: two PowerLaw
-    distributions with different indices give the same text."""
+    memory address is named by its class, without its parameters, so equal
+    injectors give equal text."""
     def text(value):
         if isinstance(value, (list, tuple)):
             return [text(item) for item in value]
@@ -300,8 +297,7 @@ class Injector:
     def _read_vertices(self, primary, secondaries):
         """Take the expansion rules and the read-only properties from the Vertices.
 
-        The dictionaries of the secondaries are new, so a failed build leaves
-        those of the injector as they were.
+        New secondary dictionaries let a failed build leave the injector as it was.
         """
         all_vertices = [primary] + secondaries
         self.__primary_type = primary._resolved_particle
@@ -351,9 +347,7 @@ class Injector:
 
         ``on_failure`` is ``'count'`` (default) or ``'raise'``. With ``'raise'``
         a failed attempt raises GenerationFailure, except a miss of the
-        geometry (NoPathThroughVolume, NoTargetsOnPath) at any depth: a
-        secondary that leaves the detector without a target is an ordinary
-        outcome of a run, as a primary that misses is.
+        geometry (NoPathThroughVolume, NoTargetsOnPath) at any depth.
 
         ``on_shortfall`` applies to a plan of events that reaches
         ``max_attempts`` with fewer events: ``'warn'`` (default) gives an
@@ -549,8 +543,7 @@ class Injector:
     #  Copies                                                              #
     # ------------------------------------------------------------------ #
 
-    # A copy is a new injector: its C++ injector draws a run number of its
-    # own. copy.copy shares the models with the original; copy.deepcopy does not.
+    # A copy draws its own run number. copy.copy shares the models; copy.deepcopy does not.
     def __copy__(self):
         result = copy_state(self)
         if self.__injector is not None:
@@ -558,14 +551,12 @@ class Injector:
         return result
 
     def __deepcopy__(self, memo):
-        # The models are copied through the archive of the C++ injector, as a
-        # pickle copies them, so the injector is built first.
+        # The models are copied through the C++ archive, so the injector is built first.
         self._build()
         result = copy_state(self)
         memo[id(self)] = result
         result.__injector = copy.deepcopy(self.__injector, memo)
-        # The wrapper reads the copied models from the copied C++ injector. The
-        # plan and the Vertex objects it was built from are kept.
+        # Read the copied models back; keep the plan and the Vertex objects.
         kept = (self.__plan, self.__primary_vertex, self.__secondary_vertices)
         result._restore_engine_configuration()
         result.__plan, result.__primary_vertex, result.__secondary_vertices = kept
@@ -640,9 +631,8 @@ class Injector:
     def built_from(self):
         """A description of the Vertex objects this injector was built from,
         one dictionary per Vertex, primary first. It is kept through a save
-        and a load, for reading only; nothing is rebuilt from it. An object
-        without a readable form is named by its class, without its parameters.
-        None before the injector is built."""
+        and a load, for reading only; nothing is rebuilt from it. None before
+        the injector is built."""
         return self.__built_from
 
     @property
@@ -662,8 +652,7 @@ class Injector:
             # seeded from the new value (streams restart, not resume).
             self.__injector.SetRandom(_utilities.SIREN_random(seed))
 
-    # The older names of the plan and the progress. Each works and gives a
-    # DeprecationWarning.
+    # Deprecated names of the plan and the progress. Each gives a DeprecationWarning.
     @property
     def number_of_events(self):
         """The older name of the limit of attempts of the plan."""

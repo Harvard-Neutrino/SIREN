@@ -417,9 +417,7 @@ EventWeightBreakdown Weighter::PoolEventWeight(
         if(!std::isfinite(inv_weight)) {
             if(std::isinf(inv_weight) && physical > 0.0 && generation > 0.0
                && std::isfinite(generation) && attempts > 0.0) {
-                // All factors are positive and finite, so the inverse weight
-                // is above the largest double and the weight below about
-                // 5.6e-309: zero in double precision.
+                // Positive finite factors: the weight is below about 5.6e-309, zero as a double.
                 breakdown.vertices.back().flags.push_back("weight below the smallest double (weight 0)");
                 weight_underflow = true;
                 zero_weight = true;
@@ -454,7 +452,6 @@ EventWeightBreakdown Weighter::PoolEventWeight(
         else
             std::cerr << "SIREN Weighter: " << text << std::endl;
     }
-    // The runs of the injectors are now recorded by this weight.
     if(first_problem.empty()) {
         for(auto const & injector : injectors)
             injector->MarkWeighted();

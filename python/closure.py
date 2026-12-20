@@ -127,12 +127,9 @@ def check_closure(model, record, *, samples=20000, seed=0, tol_sigma=4.0):
     samples: the number of final states drawn from the model, and again from
         the reference sampler.
     seed: seed of the random numbers.
-    tol_sigma: sets the probability that a correct model fails, the
-        two-sided Gaussian tail beyond tol_sigma (6e-5 at 4). The check makes
-        m tests, one per bin, joint histogram, moment and the normalization;
-        each fails beyond the threshold whose tail is that probability over
-        m, so the whole check fails a correct model with at most about that
-        probability. The errors include those of the reference sample.
+    tol_sigma: a correct model fails with at most the two-sided Gaussian
+        tail beyond tol_sigma (6e-5 at 4); each of the m tests uses that tail
+        over m. The errors include those of the reference sample.
 
     Returns a ClosureReport. The test resolves the angular distribution at the
     bin size it reports, not finer structure.
@@ -161,9 +158,7 @@ def check_closure(model, record, *, samples=20000, seed=0, tol_sigma=4.0):
     _Type = _dataclasses.PhaseSpaceMeasureType
     in_three_body_family = measure.type in (_Type.Recursive2Body, _Type.DalitzPair)
     if three_body and in_three_body_family:
-        # The reference factorizes with the pair of the model. A DalitzPair
-        # density is converted to this Recursive2Body measure by the C++
-        # Jacobian.
+        # The C++ Jacobian converts a DalitzPair density to this Recursive2Body measure.
         reference_measure = _dataclasses.PhaseSpaceMeasure.Recursive2Body(
             measure.pair_first, measure.pair_second, measure.spectator)
     else:
@@ -291,8 +286,7 @@ def check_closure(model, record, *, samples=20000, seed=0, tol_sigma=4.0):
             % (effective, n))
         return report
     normalization_z = (mean - 1.0) / stderr if stderr > 0 else (0.0 if mean == 1.0 else math.inf)
-    # Provisional, for the early returns below. Step 6 decides it again with
-    # the threshold of all tests of the check.
+    # Provisional, for the early returns; step 6 gives the final verdict.
     report.checks['normalization'] = (
         'passed' if abs(mean - 1.0) <= max(tol_sigma * stderr, 1e-9) else 'failed')
 
@@ -341,8 +335,7 @@ def check_closure(model, record, *, samples=20000, seed=0, tol_sigma=4.0):
         report.moment_z[name] = _moment_z(actual[:, i] * actual[:, j],
                                           expected[:, i] * expected[:, j], weights)
 
-    # 6. The verdicts. Each of the m tests uses the threshold whose two-sided
-    # tail is the probability of tol_sigma divided by m.
+    # 6. The verdicts. Each of the m tests uses the tail of tol_sigma over m.
     tests = (1 + sum(len(result['z']) for result in results)
              + sum(result['joint'] is not None for result in results) + len(report.moment_z))
     tail = float(erfc(tol_sigma / math.sqrt(2))) / tests
@@ -374,8 +367,7 @@ def check_closure(model, record, *, samples=20000, seed=0, tol_sigma=4.0):
 
 
 def _density(model, record, label, index=None):
-    """The density of the model at the record. The label, with the index of
-    the draw if given, names the record in an error."""
+    """The physical density of the model at the record."""
     value = float(model.FinalStateProbability(record))
     if not math.isfinite(value) or value < 0:
         where = label if index is None else '%s %d' % (label, index)
@@ -384,9 +376,7 @@ def _density(model, record, label, index=None):
     return value
 
 
-# One coordinate of a shape comparison: its name in the report, its printed
-# name, its range, and whether it is an angle (its moments are then its
-# cosine and sine).
+# A periodic coordinate is an angle; its moments are its cosine and sine.
 Axis = namedtuple('Axis', 'name label low high periodic')
 
 
@@ -540,16 +530,11 @@ def _compare_shape(actual, reference, weights, axes, label):
 
     axes: the two Axis of the coordinates.
 
-    A bin is resolved when it expects at least 5 model draws and holds at
-    least 5 effective reference draws, (sum w)^2 / sum w^2. The other bins
-    are pooled into one, so a peaked density is tested where it is small
-    instead of leaving those bins out.
+    A bin is resolved with at least 5 expected model draws and 5 effective
+    reference draws, (sum w)^2 / sum w^2; the other bins are pooled into one.
 
-    Returns a dictionary: z, the deviation of each tested bin in standard
-    errors; joint, the Wald test (chi-square, degrees of freedom, p-value)
-    or None; unresolved, True if the pooled bin holds 5 or more model draws
-    but cannot itself be resolved; worst, the largest |z| and its bin as
-    text; moments, the z of the mean of each coordinate; notes.
+    Returns a dict: z of each tested bin, joint Wald test (chi2, df, p) or
+    None, unresolved, worst (|z|, text), moments (z of each mean), notes.
     """
     n = len(actual)
     side = max(2, min(8, int(math.sqrt(n / 20))))
@@ -575,14 +560,10 @@ def _compare_shape(actual, reference, weights, axes, label):
     ref_var = (squared_t * (1-probability)**2 + (w2-squared_t) * probability**2)
     ref_var /= n * (n-1) * float(weights.mean())**2
     observed_probability = observed_t / n
-    # Both samples are given the binomial variance of the larger of the two
-    # estimates of the bin probability. The observed estimate alone vanishes
-    # in a bin that drew no model event, and the reference estimate alone
-    # understates the error when its bin fluctuates low. The reference term
-    # keeps its weights through the design factor: its variance divided by
-    # the binomial variance of its own estimate, or the Kish factor of all
-    # weights for an empty bin. The variance is then symmetric under the
-    # exchange of the two samples when the weights are equal.
+    # Binomial variance of the larger of the two bin-probability estimates,
+    # times 1 + the design factor of the weighted reference (the Kish factor
+    # for an empty bin). The larger estimate keeps the variance positive in a
+    # bin that drew no model event.
     larger = np.maximum(observed_probability, probability)
     binomial = larger * (1-larger) / (n-1)
     own = probability * (1-probability) / (n-1)
