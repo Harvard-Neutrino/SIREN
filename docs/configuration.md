@@ -369,7 +369,10 @@ how the loop reacts. Neither changes a weight.
   fewer than N events: `"warn"` (the default) gives an
   `InjectionShortfallWarning` when the loop ends, `"raise"` raises
   `InjectionShortfall`, and `"ignore"` does nothing. The run is complete and
-  its weights are correct in each case.
+  its weights are correct in each case. Only the call that completes the run
+  reports the shortfall. With `"raise"`, `list(injector.generate(...))` loses
+  the trees made before the exception; a `for` loop keeps them.
+  `generate_event()` reports no shortfall; `injector.progress` shows it.
 
 `injector.plan` is the request (`attempts`, `events`, `max_attempts`).
 `injector.progress` is what the run has made (`attempts`, `events`,

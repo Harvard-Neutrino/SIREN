@@ -404,6 +404,8 @@ class Injector:
         # The failure record counts each failed attempt by cause. A failed
         # attempt that adds no geometry miss had another cause.
         misses = count_misses(self.report()) if on_failure == "raise" else 0
+        # The call that completes the run reports a shortfall; a later call does not.
+        finished_before = engine.Finished()
         while not engine.Finished():
             tree = engine.GenerateEvent()
             if len(tree.tree) > 0:
@@ -424,7 +426,8 @@ class Injector:
 
         plan = engine.Plan()
         progress = engine.Progress()
-        if plan.CountsEvents() and progress.events < plan.events and on_shortfall != "ignore":
+        shortfall = plan.CountsEvents() and progress.events < plan.events
+        if shortfall and not finished_before and on_shortfall != "ignore":
             message = "requested {} events but only {} succeeded in {} attempts".format(
                 plan.events, progress.events, progress.attempts)
             if on_shortfall == "raise":

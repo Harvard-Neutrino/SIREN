@@ -656,6 +656,7 @@ def test_on_failure_raise_counts_a_secondary_that_finds_no_target():
     rows = [(row.reason_name, row.depth) for row in inj.report().by_vertex]
     assert inj.engine.Progress().failures > 0
     assert set(rows) == {("NoTargetsOnPath", 1)}
+    assert inj.report().by_vertex[0].particle == "daughter of NuMu"
 
 
 def test_on_failure_raise_stops_at_a_failure_that_is_not_a_miss(monkeypatch):
@@ -686,3 +687,12 @@ def test_weighter_refuses_injectors_with_different_detectors():
     other = _working_injector(seed=12)
     assert other.engine.GetDetectorModel() is not ccm.engine.GetDetectorModel()
     injection.Weighter([ccm, other])
+
+
+def test_a_shortfall_is_reported_once():
+    inj = _forced_failure_injector(events=3, max_attempts=10)
+    with pytest.warns(siren.errors.InjectionShortfallWarning):
+        assert list(inj.generate()) == []
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert list(inj.generate()) == []
