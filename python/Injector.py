@@ -7,6 +7,7 @@ from . import interactions as _interactions
 from . import distributions as _distributions
 from . import injection as _injection
 
+import copy
 import operator
 import warnings
 from dataclasses import dataclass
@@ -578,6 +579,34 @@ class Injector:
         if self.__injector.HasStoppingCondition():
             self.__stopping_condition = condition
         self._restore_engine_configuration()
+
+    # ------------------------------------------------------------------ #
+    #  Copies                                                              #
+    # ------------------------------------------------------------------ #
+
+    # A copy is a new injector: its C++ injector draws a run number of its
+    # own. copy.copy shares the models with the original; copy.deepcopy does not.
+    def __copy__(self):
+        from ._copy import copy_state
+        result = copy_state(self)
+        if self.__injector is not None:
+            result.__injector = copy.copy(self.__injector)
+        return result
+
+    def __deepcopy__(self, memo):
+        # The models are copied through the archive of the C++ injector, as a
+        # pickle copies them, so the injector is built first.
+        from ._copy import copy_state
+        self._build()
+        result = copy_state(self)
+        memo[id(self)] = result
+        result.__injector = copy.deepcopy(self.__injector, memo)
+        # The wrapper reads the copied models from the copied C++ injector. The
+        # plan and the Vertex objects it was built from are kept.
+        kept = (self.__plan, self.__primary_vertex, self.__secondary_vertices)
+        result._restore_engine_configuration()
+        result.__plan, result.__primary_vertex, result.__secondary_vertices = kept
+        return result
 
     # ------------------------------------------------------------------ #
     #  Pickling                                                            #

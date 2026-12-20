@@ -259,3 +259,21 @@ def test_workers_are_weighted_by_one_weighter_of_all_their_injectors():
     assert sum(pooled.EventWeight(tree) for tree in trees) == pytest.approx(expected, rel=1e-12)
     one = inj._Weighter([workers[0]], detector, physical)
     assert sum(one.EventWeight(tree) for tree in trees) == pytest.approx(2 * expected, rel=1e-12)
+
+
+def test_copies_and_pickles_keep_the_secondary_expansion():
+    from siren.expand import child, compile_expansion, VertexSpec
+    injector, _ = make_injector(4)
+    rules = compile_expansion([VertexSpec(particle=P.N4, expand=(child("NuLight"),))])
+    injector.SetSecondaryExpansion(rules)
+    wrapper = inj.Injector.__new__(inj.Injector)
+    wrapper.__setstate__((3, None, injector.__getstate__()))
+    copies = [copy.copy(injector), copy.deepcopy(injector),
+              copy.copy(wrapper)._Injector__injector, copy.deepcopy(wrapper)._Injector__injector]
+    for copied in copies:
+        assert copied.GetSecondaryExpansion() is not None
+        assert not copied.HasStoppingCondition()
+        assert copied.RunID() != injector.RunID()
+    restored = pickle.loads(pickle.dumps(wrapper))
+    assert restored._Injector__injector.RunID() == injector.RunID()
+    assert restored._Injector__injector.GetSecondaryExpansion() is not None

@@ -368,11 +368,22 @@ PYBIND11_MODULE(injection,m) {
     .def("HasStoppingCondition", &Injector::HasStoppingCondition)
     .def("GetStoppingConditionRevision", &Injector::GetStoppingConditionRevision)
     .def("SetSecondaryProcesses", &Injector::SetSecondaryProcesses, keep_alive<1, 2>())
-    .def("_getstate_without_callback", [](Injector const & self) {
-        auto snapshot = std::make_shared<Injector>(self);
-        if(snapshot->HasStoppingCondition()) snapshot->SetStoppingCondition({});
-        return siren::serialization::pickle_save<Injector>(snapshot);
-    }, "Internal facade pickle helper; the facade stores the callback separately.")
+    // The pickle of the Python Injector, which keeps the callback itself. Like
+    // the pickle below, it keeps the run number and counts as a save.
+    .def("_getstate_without_callback", [warn_if_unfinished](std::shared_ptr<Injector> injector) {
+        warn_if_unfinished(*injector, true);
+        auto callback = injector->TakeStoppingCallback();
+        pybind11::tuple state;
+        try {
+            state = siren::serialization::pickle_save<Injector>(injector);
+        } catch(...) {
+            injector->PutStoppingCallback(callback);
+            throw;
+        }
+        injector->PutStoppingCallback(callback);
+        injector->MarkSaved();
+        return state;
+    })
     .def("GetStoppingCondition",&Injector::GetStoppingCondition)
     .def("SetPrimaryProcess",&Injector::SetPrimaryProcess, keep_alive<1, 2>())
     .def("AddSecondaryProcess",&Injector::AddSecondaryProcess, keep_alive<1, 2>())
@@ -440,18 +451,17 @@ PYBIND11_MODULE(injection,m) {
         return std::make_shared<Injector>(injector);
     })
     .def("__deepcopy__", [](std::shared_ptr<Injector> injector, pybind11::dict) {
-        auto callback = injector->GetStoppingCondition();
-        injector->SetStoppingCondition({});
+        auto callback = injector->TakeStoppingCallback();
         std::vector<char> bytes;
         try {
             bytes = siren::serialization::to_byte_string<Injector>(injector);
         } catch(...) {
-            injector->SetStoppingCondition(callback);
+            injector->PutStoppingCallback(callback);
             throw;
         }
-        injector->SetStoppingCondition(callback);
+        injector->PutStoppingCallback(callback);
         auto copy = std::make_shared<Injector>(*siren::serialization::from_byte_string<Injector>(bytes));
-        copy->SetStoppingCondition(callback);
+        copy->PutStoppingCallback(callback);
         return copy;
     }, arg("memo"))
     ;

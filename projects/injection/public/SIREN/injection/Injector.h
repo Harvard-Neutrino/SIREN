@@ -192,6 +192,17 @@ public:
         ++stopping_condition_revision_;
     }
     bool HasStoppingCondition() const { return bool(stopping_condition); }
+    // No archive can hold the callback of a stopping condition. A caller that
+    // keeps it elsewhere takes it out before an archive and puts it back after.
+    // The rules of a SecondaryExpansion are archived and stay in place.
+    std::function<bool(siren::dataclasses::InteractionTree const &, std::shared_ptr<siren::dataclasses::InteractionTreeDatum>, size_t)> TakeStoppingCallback() {
+        auto callback = std::move(stopping_condition);
+        stopping_condition = {};
+        return callback;
+    }
+    void PutStoppingCallback(std::function<bool(siren::dataclasses::InteractionTree const &, std::shared_ptr<siren::dataclasses::InteractionTreeDatum>, size_t)> callback) {
+        stopping_condition = std::move(callback);
+    }
     std::size_t GetStoppingConditionRevision() const { return stopping_condition_revision_; }
     std::shared_ptr<SecondaryExpansion> GetSecondaryExpansion() const { return secondary_expansion_; }
     std::function<bool(siren::dataclasses::InteractionTree const &, std::shared_ptr<siren::dataclasses::InteractionTreeDatum>, size_t)> GetStoppingCondition() {
