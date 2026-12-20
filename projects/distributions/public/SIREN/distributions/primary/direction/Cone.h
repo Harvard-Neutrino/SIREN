@@ -34,7 +34,8 @@ private:
     siren::math::Quaternion rotation;
     double opening_angle;
 public:
-    Cone(siren::math::Vector3D dir, double opening_angle);
+    // axis: cone axis, any nonzero length. opening_angle: half angle in radians.
+    Cone(siren::math::Vector3D axis, double opening_angle);
     siren::math::Vector3D SampleDirection(std::shared_ptr<siren::utilities::SIREN_random> rand, std::shared_ptr<siren::detector::DetectorModel const> detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> interactions, siren::dataclasses::PrimaryDistributionRecord & record) const override;
     virtual double GenerationProbability(std::shared_ptr<siren::detector::DetectorModel const> detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> interactions, siren::dataclasses::InteractionRecord const & record) const override;
     virtual std::shared_ptr<PrimaryInjectionDistribution> clone() const override;

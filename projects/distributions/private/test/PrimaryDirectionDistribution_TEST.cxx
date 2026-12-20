@@ -261,6 +261,48 @@ TEST(Cone, GenerationProbability) {
     }
 }
 
+// The cone axis need not be a unit vector. Sampling and GenerationProbability
+// must agree on the same cone, the one around the normalized axis; otherwise
+// sampled events get zero generation probability and cannot be weighted.
+// The other Cone tests normalize the axis first, so they cannot see this.
+TEST(Cone, UnnormalizedAxis) {
+    size_t M = 10000;
+    // Narrow, beam-like cone: a small rotation error moves samples outside it.
+    double opening_angle = 0.02;
+    double expected_density = 1.0 / ((2.0 * M_PI) * (1.0 - cos(opening_angle)));
+    std::vector<Vector3D> axes = {
+        Vector3D(0, 0, 468),     // along z, long
+        Vector3D(0.3, 0, 468),   // slightly tilted, long
+        Vector3D(1, 0, 1),       // tilted by 45 degrees
+        Vector3D(3, -4, 12),     // general direction, long
+        Vector3D(0.02, 0.05, -0.07), // general direction, short, pointing backward
+    };
+    std::shared_ptr<siren::utilities::SIREN_random> rand = std::make_shared<siren::utilities::SIREN_random>(test_seed);
+    for(Vector3D const & axis : axes) {
+        Vector3D unit_axis = axis.normalized();
+        Cone A(axis, opening_angle);
+        size_t n_outside = 0;
+        size_t n_wrong_density = 0;
+        for(size_t j=0; j<M; ++j) {
+            siren::dataclasses::PrimaryDistributionRecord record(siren::dataclasses::ParticleType::NuMu);
+            record.SetEnergy(1);
+            record.SetMass(0);
+            A.Sample(rand, nullptr, nullptr, record);
+            Vector3D vec(record.GetDirection());
+            if(acos(std::min(scalar_product(vec, unit_axis), 1.0)) > opening_angle)
+                n_outside += 1;
+
+            siren::dataclasses::InteractionRecord interaction_record;
+            record.FinalizeAvailable(interaction_record);
+            double density = A.GenerationProbability(nullptr, nullptr, interaction_record);
+            if(std::abs(density - expected_density) > expected_density * 1e-8)
+                n_wrong_density += 1;
+        }
+        EXPECT_EQ(n_outside, 0u) << "axis " << axis.GetX() << " " << axis.GetY() << " " << axis.GetZ();
+        EXPECT_EQ(n_wrong_density, 0u) << "axis " << axis.GetX() << " " << axis.GetY() << " " << axis.GetZ();
+    }
+}
+
 TEST(FixedDirection, Constructor) {
     Vector3D direction(0,0,1);
     FixedDirection A(direction);
