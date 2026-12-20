@@ -370,8 +370,10 @@ stops early can continue the same run with a second call. Two arguments say
 how the loop reacts. Neither changes a weight.
 
 - `on_failure="raise"` stops at the first failed attempt that is not an
-  ordinary miss of the geometry, with `GenerationFailure`. The default
-  `"count"` counts the failed attempt and continues.
+  ordinary miss of the geometry, with `GenerationFailure`. A miss is ordinary
+  at any depth. A secondary whose path holds no target is such a miss: the
+  report lists it as `NoTargetsOnPath` at depth 1 for the "daughter of" its
+  parent. The default `"count"` counts the failed attempt and continues.
 - `on_shortfall` applies when an `events=N` run reaches `max_attempts` with
   fewer than N events: `"warn"` (the default) gives an
   `InjectionShortfallWarning` when the loop ends, `"raise"` raises
