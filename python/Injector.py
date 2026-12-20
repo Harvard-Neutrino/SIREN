@@ -100,7 +100,9 @@ def _run_plan(attempts, events, max_attempts):
 
 def _describe_vertex(vertex):
     """The content of one Vertex as text. An object whose repr shows only a
-    memory address is named by its class, so equal injectors give equal text."""
+    memory address is named by its class, so equal injectors give equal text.
+    The parameters of such an object are not recorded: two PowerLaw
+    distributions with different indices give the same text."""
     def text(value):
         if isinstance(value, (list, tuple)):
             return [text(item) for item in value]
@@ -680,8 +682,9 @@ class Injector:
     def built_from(self):
         """A description of the Vertex objects this injector was built from,
         one dictionary per Vertex, primary first. It is kept through a save
-        and a load, for reading only; nothing is rebuilt from it. None before
-        the injector is built."""
+        and a load, for reading only; nothing is rebuilt from it. An object
+        without a readable form is named by its class, without its parameters.
+        None before the injector is built."""
         return self.__built_from
 
     @property

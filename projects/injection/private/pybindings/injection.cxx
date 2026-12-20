@@ -74,6 +74,13 @@ PYBIND11_MODULE(injection,m) {
     .def_readonly("survival_from_creation", &VWM::survival_from_creation)
     .def("__eq__", &VWM::operator==)
     .def("__ne__", &VWM::operator!=)
+    .def("__repr__", [](VWM const & mode) {
+        auto flag = [](bool value) { return value ? std::string("True") : std::string("False"); };
+        return "VertexWeightingMode(compute_interaction_probability="
+            + flag(mode.compute_interaction_probability) + ", compute_position_probability="
+            + flag(mode.compute_position_probability) + ", survival_from_creation="
+            + flag(mode.survival_from_creation) + ")";
+    })
     .def_static("PropagatedFromCreation", &VWM::PropagatedFromCreation)
     .def_static("Propagated", &VWM::Propagated)
     .def_static("Fixed", &VWM::Fixed)

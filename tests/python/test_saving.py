@@ -206,3 +206,13 @@ def test_an_injector_with_a_python_model_survives_save_and_load(tmp_path):
     [model] = loaded.engine.GetPrimaryProcess().interactions.GetCrossSections()
     assert isinstance(model, ElasticXS)
     assert model.differential_cross_section(None) == ElasticXS().differential_cross_section(None)
+
+
+def test_the_description_tells_weighting_modes_apart():
+    from siren.Injector import _describe_vertex
+    mode = siren.injection.VertexWeightingMode
+    texts = [_describe_vertex(siren.Vertex(
+        siren.particles.NuMu, siren.interactions.DummyCrossSection(), weighting=weighting))["weighting"]
+        for weighting in (mode.Fixed(), mode.Propagated(), mode.PropagatedFromCreation())]
+    assert len(set(texts)) == 3
+    assert "survival_from_creation=True" in texts[2]
