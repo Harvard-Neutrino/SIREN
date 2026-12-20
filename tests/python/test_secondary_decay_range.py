@@ -4,7 +4,8 @@ A muon neutrino scatters twice along the z axis in a uniform argon sphere. The
 first vertex lies within FIRST_PATH of the source. The second vertex is placed
 by SecondaryDecayRangePositionDistribution, which favours positions from which
 a proxy heavy neutral lepton would decay inside a fiducial sphere. The proxy
-only shapes the generation density; the physics is the second scatter alone.
+only shapes the generation density; the physics is the second scatter alone,
+anywhere on the ray up to the edge of the argon sphere.
 """
 import math
 import pickle
@@ -27,12 +28,13 @@ NUCLEON_DENSITY = ARGON_DENSITY * AVOGADRO * 40 / ARGON40_MOLAR_MASS  # 1 / cm^3
 
 FIRST_PATH = 8.0          # m, the first vertex lies in [0, FIRST_PATH] on the z axis
 SECOND_LENGTH = 40.0      # m, interaction length of the second scatter
-FIDUCIAL_CENTRE = 30.0    # m, on the z axis
-FIDUCIAL_RADIUS = 10.0    # m, so the ray leaves the fiducial sphere at z = 40 m
+FIDUCIAL_CENTER = 30.0    # m, on the z axis
+FIDUCIAL_RADIUS = 10.0    # m
+DETECTOR_RADIUS = 100.0   # m, the argon sphere
 PROXY_MASS = 0.1          # GeV
 PROXY_MOMENTUM_FRACTION = 0.9
 PROXY_DECAY_LENGTH = 20.0  # m, at the proxy momentum
-ATTEMPTS = 2000
+ATTEMPTS = 40000          # five standard deviations of the summed weight stay below 4 %
 
 
 def cross_section_for_length(length):
@@ -40,8 +42,8 @@ def cross_section_for_length(length):
     return 1.0 / (NUCLEON_DENSITY * length * 100.0)
 
 
-def make_injector_and_weighter(fiducial_centre, seed):
-    """Injector and weighter of the two-scatter chain, fiducial sphere at (0, 0, fiducial_centre)."""
+def make_injector_and_weighter(fiducial_center, seed):
+    """Injector and weighter of the two-scatter chain, fiducial sphere at (0, 0, fiducial_center)."""
     detector = siren.detector.DetectorModel()
     materials = detector.Materials
     materials.AddMaterial("ARGON", {1000180400: 1.0})
@@ -50,7 +52,7 @@ def make_injector_and_weighter(fiducial_centre, seed):
     sector.name = "argon"
     sector.level = 0
     sector.material_id = materials.GetMaterialId("ARGON")
-    sector.geo = siren.geometry.Sphere(siren.geometry.Placement(Vector3D(0, 0, 0)), 100.0, 0.0)
+    sector.geo = siren.geometry.Sphere(siren.geometry.Placement(Vector3D(0, 0, 0)), DETECTOR_RADIUS, 0.0)
     sector.density = siren.detector.ConstantDensityDistribution(ARGON_DENSITY)
     detector.AddSector(sector)
 
@@ -68,7 +70,7 @@ def make_injector_and_weighter(fiducial_centre, seed):
     width = momentum / PROXY_MASS * HBARC / PROXY_DECAY_LENGTH       # GeV
     proxy = xs.InteractionCollection(P.N4, [xs.IsotropicTwoBodyDecay(signature, width, width)])
     fiducial = siren.geometry.Sphere(
-        siren.geometry.Placement(Vector3D(0, 0, fiducial_centre)), FIDUCIAL_RADIUS, 0.0)
+        siren.geometry.Placement(Vector3D(0, 0, fiducial_center)), FIDUCIAL_RADIUS, 0.0)
 
     source = inj.PrimaryInjectionProcess()
     source.primary_type = P.NuMu
@@ -105,30 +107,35 @@ def make_injector_and_weighter(fiducial_centre, seed):
 
 @pytest.fixture(scope="module")
 def chain():
-    injector, weighter = make_injector_and_weighter(FIDUCIAL_CENTRE, seed=7)
+    injector, weighter = make_injector_and_weighter(FIDUCIAL_CENTER, seed=7)
     events = [injector.GenerateEvent() for _ in range(ATTEMPTS)]
     return injector, weighter, events
 
 
-def test_summed_weight_matches_the_scatter_probability(chain):
-    # The distribution places the second vertex between its creation point x
-    # and the far edge S = 40 m of the fiducial sphere, so the weights sum to
-    # the probability that the second scatter happens there:
+def expected_summed_weight():
+    # The second vertex can lie anywhere between its creation point x and the
+    # edge S = 100 m of the argon sphere, so the weights sum to
     #   int_0^L k1 exp(-k1 x) (1 - exp(-k2 (S - x))) dx,  k1 = 1 / L, k2 = 1 / SECOND_LENGTH.
-    # A closed form is used because no distribution of main has this support.
-    _, weighter, events = chain
-    assert all(len(event.tree) == 2 for event in events)
-    weights = [weighter.EventWeight(event) for event in events]
-
-    k1, k2, far = 1.0 / FIRST_PATH, 1.0 / SECOND_LENGTH, FIDUCIAL_CENTRE + FIDUCIAL_RADIUS
-    expected = (1.0 - math.exp(-1.0)) - math.exp(-k2 * far) * k1 * (
+    k1, k2, far = 1.0 / FIRST_PATH, 1.0 / SECOND_LENGTH, DETECTOR_RADIUS
+    return (1.0 - math.exp(-1.0)) - math.exp(-k2 * far) * k1 * (
         1.0 - math.exp(-(k1 - k2) * FIRST_PATH)) / (k1 - k2)
+
+
+def assert_summed_weight(weighter, events):
     # Five standard deviations of the sum, estimated from the weights, plus
-    # 2e-3 of the expectation for the constants and the adaptive integral.
+    # 1e-6 of the expectation for the constants.
+    weights = [weighter.EventWeight(event) for event in events]
+    expected = expected_summed_weight()
     total = sum(weights)
     mean = total / ATTEMPTS
     spread = math.sqrt(max(sum(w * w for w in weights) / ATTEMPTS - mean * mean, 0.0) * ATTEMPTS)
-    assert abs(total - expected) <= 5.0 * spread + 2e-3 * expected
+    assert abs(total - expected) <= 5.0 * spread + 1e-6 * expected
+
+
+def test_summed_weight_matches_the_scatter_probability(chain):
+    _, weighter, events = chain
+    assert all(len(event.tree) == 2 for event in events)
+    assert_summed_weight(weighter, events)
 
 
 def test_weights_are_the_same_after_a_pickle_round_trip(chain):
@@ -139,24 +146,22 @@ def test_weights_are_the_same_after_a_pickle_round_trip(chain):
         assert weighter.EventWeight(restored) == weighter.EventWeight(event)
 
 
-def test_second_vertices_lie_where_the_proxy_can_reach_the_fiducial_sphere(chain):
+def test_second_vertices_lie_on_the_ray_in_the_detector(chain):
     _, _, events = chain
     for event in events:
         created = event.tree[1].record.primary_initial_position
         vertex = event.tree[1].record.interaction_vertex
         assert vertex[0] == pytest.approx(0.0, abs=1e-9)
         assert vertex[1] == pytest.approx(0.0, abs=1e-9)
-        assert created[2] <= vertex[2] <= FIDUCIAL_CENTRE + FIDUCIAL_RADIUS
+        assert created[2] <= vertex[2] <= DETECTOR_RADIUS
 
 
-def test_a_ray_that_misses_the_fiducial_sphere_is_a_failed_attempt():
-    # The fiducial sphere lies behind the source, so every second scatter fails.
-    injector, _ = make_injector_and_weighter(-FIDUCIAL_CENTRE, seed=8)
-    attempts = 20
-    trees = [injector.GenerateEvent() for _ in range(attempts)]
-    assert all(len(tree.tree) == 0 for tree in trees)
-    assert injector.InjectionAttempts() == attempts
-    assert injector.FailedEvents() == attempts
-    key = (1, int(P.NuMu), utilities.FailureReason.NoPathThroughVolume)
-    assert list(injector.GetFailureLedger().entries()) == [key]
-
+def test_a_fiducial_sphere_behind_the_source_still_gives_the_summed_weight():
+    # The fiducial sphere lies behind the source. The proxy cannot reach it from
+    # any vertex, but every vertex keeps a positive density, so no attempt fails
+    # and the weights still sum to the probability of the second scatter.
+    injector, weighter = make_injector_and_weighter(-FIDUCIAL_CENTER, seed=8)
+    events = [injector.GenerateEvent() for _ in range(ATTEMPTS)]
+    assert injector.FailedEvents() == 0
+    assert all(len(event.tree) == 2 for event in events)
+    assert_summed_weight(weighter, events)

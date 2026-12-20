@@ -438,16 +438,17 @@ PYBIND11_MODULE(distributions,m) {
     .def("Name",&SecondaryBoundedVertexDistribution::Name);
 
   class_<SecondaryDecayRangePositionDistribution, std::shared_ptr<SecondaryDecayRangePositionDistribution>, SecondaryVertexPositionDistribution>(m, "SecondaryDecayRangePositionDistribution",
-    "Bias a secondary interaction vertex by the probability that a collinear\n"
-    "proxy daughter subsequently interacts or decays inside a fiducial volume.\n"
-    "The current and daughter legs are evaluated in detector interaction depth,\n"
-    "including arbitrary material density profiles and decay lengths.")
+    "Place a secondary vertex on the parent ray, preferring positions from which\n"
+    "a daughter can reach the fiducial volume and decay or interact in it: the\n"
+    "physical vertex density times an acceptance from the impact parameter of\n"
+    "the ray, mixed with a share of the plain physical vertex density.")
     .def(init<std::shared_ptr<siren::geometry::Geometry>,
               std::shared_ptr<siren::interactions::InteractionCollection>,
-              double, double, double>(),
+              double, double, double, double, double>(),
          arg("fiducial_volume"), arg("daughter_interactions"),
          arg("daughter_mass"), arg("daughter_momentum_fraction") = 1.0,
          arg("max_length") = std::numeric_limits<double>::infinity(),
+         arg("daughter_angle_scale") = 1.0, arg("physical_share") = 0.05,
          keep_alive<1, 2>(), keep_alive<1, 3>())
     .def("SampleVertex",overload_cast<std::shared_ptr<siren::utilities::SIREN_random>, std::shared_ptr<siren::detector::DetectorModel const>, std::shared_ptr<siren::interactions::InteractionCollection const>, siren::dataclasses::SecondaryDistributionRecord &>(&SecondaryDecayRangePositionDistribution::SampleVertex, const_))
     .def("GenerationProbability",overload_cast<std::shared_ptr<siren::detector::DetectorModel const>, std::shared_ptr<siren::interactions::InteractionCollection const>, siren::dataclasses::InteractionRecord const &>(&SecondaryDecayRangePositionDistribution::GenerationProbability, const_))

@@ -2,6 +2,7 @@
 #ifndef SIREN_SecondaryDecayRangePositionDistribution_H
 #define SIREN_SecondaryDecayRangePositionDistribution_H
 
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -10,6 +11,7 @@
 #include <tuple>
 
 #include <cereal/access.hpp>
+#include <cereal/types/array.hpp>
 #include <cereal/types/base_class.hpp>
 #include <cereal/types/memory.hpp>
 #include <cereal/types/polymorphic.hpp>
@@ -28,16 +30,28 @@ namespace siren {
 namespace distributions {
 
 /**
- * Places a secondary vertex on the parent ray, weighted toward positions from
- * which a collinear daughter with a fixed fraction of its largest momentum,
- * sqrt(E_p^2 - m_d^2), interacts or decays inside a fiducial volume. A parent
- * with E_p <= m_d cannot produce the daughter. For fiducial intervals [a_i, b_i]:
+ * Places a secondary vertex on the parent ray, preferring positions from which
+ * a daughter of mass m_d can reach a fiducial volume and decay or interact in it.
+ * With t the parent interaction depth from the start of the ray in the detector,
+ * T its total and kappa the parent interaction density, the density per length is
  *
- *   q(s) = kappa_1(s) exp(-tau_1(0,s)) P_2(s),
- *   P_2(s) = sum_i exp(-(tau_2(max(s,a_i))-tau_2(s)))
- *                    (1-exp(-(tau_2(b_i)-tau_2(max(s,a_i))))).
+ *   q(s) = kappa(s) exp(-t) [ (1 - eps) P_K(t) / N_P + eps / (1 - exp(-T)) ],
  *
- * tau_1 and tau_2 are the interaction depths of parent and daughter.
+ * where eps = physical_share and N_P = int_0^T exp(-t) P_K(t) dt. P_K interpolates
+ * log P linearly in t between fixed points on the ray, and P = A D:
+ *
+ *   A = c exp(-b^2 / (2 w^2)),  c = sigma_V^2 / w^2,  w^2 = sigma_V^2 + d^2 tan^2(theta),
+ *   D = c P_2 + (1 - c) D_line.
+ *
+ * sigma_V^2 is the variance of the volume transverse to the parent direction,
+ * b the impact parameter of the parent ray and d the distance to the center of
+ * the volume.
+ * theta = daughter_angle_scale * atan(m_d / p_d), with daughter momentum
+ * p_d = daughter_momentum_fraction * sqrt(E_p^2 - m_d^2). P_2 is the probability
+ * that a daughter along the parent ray decays or interacts in the volume; D_line
+ * the same along the line to the center, for a sphere of the size of the volume
+ * in that direction. The proposal P only shapes the density, so weights are exact
+ * for any P. A parent with E_p <= m_d cannot produce the daughter.
  */
 class SecondaryDecayRangePositionDistribution
     : virtual public SecondaryVertexPositionDistribution {
@@ -51,13 +65,26 @@ private:
     double daughter_mass_ = 0.0;
     double daughter_momentum_fraction_ = 1.0;
     double max_length_ = std::numeric_limits<double>::infinity();
+    double daughter_angle_scale_ = 1.0;
+    double physical_share_ = 0.05;
+    // Center (m) and second moments S_ij (m^2, row by row) of the fiducial volume.
+    std::array<double, 3> fiducial_center_{};
+    std::array<double, 9> fiducial_moments_{};
+
+    // Restores an archived object without recomputing the moments.
+    SecondaryDecayRangePositionDistribution(
+        std::shared_ptr<siren::geometry::Geometry> fiducial_volume,
+        std::shared_ptr<siren::interactions::InteractionCollection> daughter_interactions,
+        double daughter_mass, double daughter_momentum_fraction, double max_length,
+        double daughter_angle_scale, double physical_share,
+        std::array<double, 3> const & fiducial_center,
+        std::array<double, 9> const & fiducial_moments);
+    void CheckSettings() const;
 
     std::shared_ptr<DensityContext> BuildDensityContext(
         std::shared_ptr<siren::detector::DetectorModel const> detector_model,
         std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
         siren::dataclasses::InteractionRecord const & record) const;
-    double LogDaughterSuccessProbability(
-        DensityContext const & context, double distance) const;
 
 public:
     SecondaryDecayRangePositionDistribution();
@@ -66,13 +93,17 @@ public:
     // daughter_mass: the daughter mass in GeV.
     // daughter_momentum_fraction: the fraction, in (0, 1], of the largest momentum the daughter can have.
     // max_length: in m from the parent initial position; infinite by default.
+    // daughter_angle_scale: theta in units of atan(m_d / p_d); positive.
+    // physical_share: the share eps, in (0, 1], of the plain physical vertex density.
     // A wrong setting raises siren::utilities::ConfigurationError.
     SecondaryDecayRangePositionDistribution(
         std::shared_ptr<siren::geometry::Geometry> fiducial_volume,
         std::shared_ptr<siren::interactions::InteractionCollection> daughter_interactions,
         double daughter_mass,
         double daughter_momentum_fraction = 1.0,
-        double max_length = std::numeric_limits<double>::infinity());
+        double max_length = std::numeric_limits<double>::infinity(),
+        double daughter_angle_scale = 1.0,
+        double physical_share = 0.05);
     SecondaryDecayRangePositionDistribution(
         SecondaryDecayRangePositionDistribution const &) = default;
 
@@ -86,6 +117,10 @@ public:
         std::shared_ptr<siren::detector::DetectorModel const> detector_model,
         std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
         siren::dataclasses::InteractionRecord const & record) const override;
+
+    // Center (m) and second moments S_ij (m^2, row by row) of the fiducial volume.
+    std::array<double, 3> const & FiducialCenter() const { return fiducial_center_; }
+    std::array<double, 9> const & FiducialMoments() const { return fiducial_moments_; }
 
     std::string Name() const override;
     std::shared_ptr<SecondaryInjectionDistribution> clone() const override;
@@ -106,6 +141,10 @@ public:
         archive(::cereal::make_nvp("DaughterMass", daughter_mass_));
         archive(::cereal::make_nvp("DaughterMomentumFraction", daughter_momentum_fraction_));
         archive(::cereal::make_nvp("MaxLength", max_length_));
+        archive(::cereal::make_nvp("DaughterAngleScale", daughter_angle_scale_));
+        archive(::cereal::make_nvp("PhysicalShare", physical_share_));
+        archive(::cereal::make_nvp("FiducialCenter", fiducial_center_));
+        archive(::cereal::make_nvp("FiducialMoments", fiducial_moments_));
         archive(cereal::virtual_base_class<SecondaryVertexPositionDistribution>(this));
     }
 
@@ -123,13 +162,22 @@ public:
         double daughter_mass;
         double daughter_momentum_fraction;
         double max_length;
+        double daughter_angle_scale;
+        double physical_share;
+        std::array<double, 3> fiducial_center;
+        std::array<double, 9> fiducial_moments;
         archive(::cereal::make_nvp("FiducialVolume", fiducial_volume));
         archive(::cereal::make_nvp("DaughterInteractions", daughter_interactions));
         archive(::cereal::make_nvp("DaughterMass", daughter_mass));
         archive(::cereal::make_nvp("DaughterMomentumFraction", daughter_momentum_fraction));
         archive(::cereal::make_nvp("MaxLength", max_length));
+        archive(::cereal::make_nvp("DaughterAngleScale", daughter_angle_scale));
+        archive(::cereal::make_nvp("PhysicalShare", physical_share));
+        archive(::cereal::make_nvp("FiducialCenter", fiducial_center));
+        archive(::cereal::make_nvp("FiducialMoments", fiducial_moments));
         construct(fiducial_volume, daughter_interactions, daughter_mass,
-                  daughter_momentum_fraction, max_length);
+                  daughter_momentum_fraction, max_length, daughter_angle_scale,
+                  physical_share, fiducial_center, fiducial_moments);
         archive(cereal::virtual_base_class<SecondaryVertexPositionDistribution>(construct.ptr()));
     }
 

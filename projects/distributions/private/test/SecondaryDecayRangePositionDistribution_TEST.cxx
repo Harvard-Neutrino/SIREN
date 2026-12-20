@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include <cereal/archives/binary.hpp>
 #include <cereal/archives/json.hpp>
 #include <gtest/gtest.h>
 
@@ -21,6 +22,7 @@
 #include "SIREN/detector/Path.h"
 #include "SIREN/detector/PolynomialDistribution1D.h"
 #include "SIREN/distributions/secondary/vertex/SecondaryDecayRangePositionDistribution.h"
+#include "SIREN/distributions/secondary/vertex/SecondaryPhysicalVertexDistribution.h"
 #include "SIREN/distributions/serializable.h"
 #include "SIREN/geometry/BooleanGeometry.h"
 #include "SIREN/geometry/Box.h"
@@ -165,56 +167,8 @@ std::shared_ptr<siren::geometry::Geometry> TwoBoxFiducial() {
         siren::geometry::BooleanOperation::UNION, near_box, far_box).create();
 }
 
-// Probability that the daughter's first decay falls in either interval, at unit density.
-double TwoIntervalDaughterSuccess(double position, double daughter_length) {
-    constexpr double first_lower = 4.0;
-    constexpr double first_upper = 8.0;
-    constexpr double second_lower = 12.0;
-    constexpr double second_upper = 16.0;
-    auto survive = [daughter_length](double from, double to) {
-        return std::exp(-std::max(0.0, to - from) / daughter_length);
-    };
-    double result = 0.0;
-    if(position < first_upper) {
-        double start = std::max(position, first_lower);
-        result += survive(position, start)
-            * (1.0 - survive(start, first_upper));
-    }
-    if(position < second_upper) {
-        double start = std::max(position, second_lower);
-        result += survive(position, start)
-            * (1.0 - survive(start, second_upper));
-    }
-    return result;
-}
-
-double TwoIntervalTarget(double position, double parent_length,
-                         double daughter_length) {
-    return std::exp(-position / parent_length) / parent_length
-        * TwoIntervalDaughterSuccess(position, daughter_length);
-}
-
 double SimpsonIntegral(std::function<double(double)> const & function,
                        double lower, double upper, std::size_t intervals);
-
-double TwoIntervalTargetIntegral(double lower, double upper,
-                                 double parent_length,
-                                 double daughter_length) {
-    // Piecewise Simpson between the analytic kinks at the interval edges.
-    constexpr double edges[] = {0.0, 4.0, 8.0, 12.0, 16.0};
-    auto target = [&](double position) {
-        return TwoIntervalTarget(position, parent_length, daughter_length);
-    };
-    double result = 0.0;
-    for(std::size_t i = 0; i + 1 < 5; ++i) {
-        double piece_lower = std::max(lower, edges[i]);
-        double piece_upper = std::min(upper, edges[i + 1]);
-        if(piece_upper > piece_lower) {
-            result += SimpsonIntegral(target, piece_lower, piece_upper, 128);
-        }
-    }
-    return result;
-}
 
 // Decay length proportional to the momentum, so the tests can read the momentum
 // the distribution gives its proxy daughter.
@@ -255,65 +209,6 @@ InteractionRecord ParentRecord(double energy = 2.0) {
     return record;
 }
 
-double ConditionalTarget(double position, double parent_length,
-                         double daughter_length) {
-    constexpr double lower = 4.0;
-    constexpr double upper = 8.0;
-    double daughter_probability;
-    if(position < lower) {
-        daughter_probability = std::exp(-(lower - position) / daughter_length)
-            - std::exp(-(upper - position) / daughter_length);
-    } else {
-        daughter_probability =
-            1.0 - std::exp(-(upper - position) / daughter_length);
-    }
-    return std::exp(-position / parent_length)
-        * daughter_probability / parent_length;
-}
-
-double ExpIntegral(double rate, double lower, double upper) {
-    if(!(upper > lower)) {
-        return 0.0;
-    }
-    if(std::abs(rate) < 1e-12) {
-        return upper - lower;
-    }
-    return std::exp(rate * lower)
-        * std::expm1(rate * (upper - lower)) / rate;
-}
-
-double ConditionalTargetIntegral(double lower, double upper,
-                                 double parent_length,
-                                 double daughter_length) {
-    constexpr double fiducial_lower = 4.0;
-    constexpr double fiducial_upper = 8.0;
-    lower = std::max(0.0, lower);
-    upper = std::min(fiducial_upper, upper);
-    if(!(upper > lower)) {
-        return 0.0;
-    }
-
-    double result = 0.0;
-    double mixed_rate = -1.0 / parent_length + 1.0 / daughter_length;
-    double outside_upper = std::min(upper, fiducial_lower);
-    if(outside_upper > lower) {
-        double coefficient = (
-            std::exp(-fiducial_lower / daughter_length)
-            - std::exp(-fiducial_upper / daughter_length)) / parent_length;
-        result += coefficient
-            * ExpIntegral(mixed_rate, lower, outside_upper);
-    }
-
-    double inside_lower = std::max(lower, fiducial_lower);
-    if(upper > inside_lower) {
-        result += ExpIntegral(
-            -1.0 / parent_length, inside_lower, upper) / parent_length;
-        result -= std::exp(-fiducial_upper / daughter_length)
-            * ExpIntegral(mixed_rate, inside_lower, upper) / parent_length;
-    }
-    return result;
-}
-
 double SimpsonIntegral(std::function<double(double)> const & function,
                        double lower, double upper, std::size_t intervals) {
     if(intervals % 2 != 0) {
@@ -328,387 +223,259 @@ double SimpsonIntegral(std::function<double(double)> const & function,
     return sum * step / 3.0;
 }
 
-double IndependentPhysicalTarget(
-    std::shared_ptr<siren::detector::DetectorModel> const & detector,
-    std::shared_ptr<siren::interactions::InteractionCollection> const & parent,
-    InteractionRecord const & record,
-    double position,
-    double daughter_length) {
-    siren::math::Vector3D origin(record.primary_initial_position);
-    siren::math::Vector3D direction(
-        record.primary_momentum[1],
-        record.primary_momentum[2],
-        record.primary_momentum[3]);
-    direction.normalize();
-    siren::detector::Path path(
-        detector,
-        siren::detector::DetectorPosition(origin),
-        siren::detector::DetectorDirection(direction),
-        8.0);
-    path.EnsureIntersections();
 
-    std::vector<ParticleType> targets(
-        parent->TargetTypes().begin(), parent->TargetTypes().end());
-    std::vector<double> cross_sections(targets.size(), 0.0);
-    InteractionRecord target_record = record;
-    for(std::size_t i = 0; i < targets.size(); ++i) {
-        target_record.signature.target_type = targets[i];
-        target_record.target_mass = detector->GetTargetMass(targets[i]);
-        for(auto const & cross_section : parent->GetCrossSectionsForTarget(targets[i])) {
-            cross_sections[i] +=
-                cross_section->TotalCrossSectionAllFinalStates(target_record);
-        }
-    }
-    double decay_length = parent->TotalDecayLengthAllFinalStates(record);
-    double depth = path.GetInteractionDepthFromStartInBounds(
-        position, targets, cross_sections, decay_length);
-    auto point = siren::detector::DetectorPosition(
-        origin + position * direction);
-    double hazard = detector->GetInteractionDensity(
-        path.GetIntersections(), point, targets, cross_sections, decay_length);
+using siren::distributions::SecondaryDecayRangePositionDistribution;
 
-    double daughter_success;
-    if(position < 4.0) {
-        daughter_success = std::exp(-(4.0 - position) / daughter_length)
-            - std::exp(-(8.0 - position) / daughter_length);
-    } else {
-        daughter_success = 1.0
-            - std::exp(-(8.0 - position) / daughter_length);
+// Parent along +x from (0, offset, 0).
+InteractionRecord ParentRecordAt(double offset, double energy = 2.0) {
+    InteractionRecord record = ParentRecord(energy);
+    record.primary_initial_position = {0.0, offset, 0.0};
+    return record;
+}
+
+// The density at distance s along the parent ray of record.
+double DensityAt(SecondaryDecayRangePositionDistribution const & distribution,
+                 std::shared_ptr<siren::detector::DetectorModel> const & detector,
+                 std::shared_ptr<siren::interactions::InteractionCollection> const & parent,
+                 InteractionRecord record, double s) {
+    record.interaction_vertex = {record.primary_initial_position[0] + s,
+        record.primary_initial_position[1], record.primary_initial_position[2]};
+    return distribution.GenerationProbability(detector, parent, record);
+}
+
+// Simpson integral of the density from 0 to the last break, split at the breaks,
+// where the density may jump (sector boundaries).
+double DensityIntegral(SecondaryDecayRangePositionDistribution const & distribution,
+                       std::shared_ptr<siren::detector::DetectorModel> const & detector,
+                       std::shared_ptr<siren::interactions::InteractionCollection> const & parent,
+                       InteractionRecord const & record, std::vector<double> const & breaks) {
+    double result = 0.0;
+    double lower = 0.0;
+    for(double upper : breaks) {
+        // just inside the piece, so that no end takes the value across a jump
+        double margin = 1e-9 * (upper - lower);
+        result += SimpsonIntegral([&](double s) { return DensityAt(distribution, detector, parent, record, s); },
+                                  lower + margin, upper - margin, 4000);
+        lower = upper;
     }
-    return hazard * std::exp(-depth) * daughter_success;
+    return result;
+}
+
+// Draws vertices with the given seed and checks the fraction below each threshold
+// against the integral of the density, within 5 standard errors.
+void ExpectSamplesFollowDensity(SecondaryDecayRangePositionDistribution const & distribution,
+                                std::shared_ptr<siren::detector::DetectorModel> const & detector,
+                                std::shared_ptr<siren::interactions::InteractionCollection> const & parent,
+                                InteractionRecord const & record, std::vector<double> const & breaks,
+                                std::vector<double> const & thresholds, unsigned seed) {
+    constexpr std::size_t samples = 20000;
+    auto random = std::make_shared<siren::utilities::SIREN_random>(seed);
+    std::vector<double> lengths;
+    for(std::size_t i = 0; i < samples; ++i) {
+        InteractionRecord copy = record;
+        siren::dataclasses::SecondaryDistributionRecord secondary(copy);
+        distribution.SampleVertex(random, detector, parent, secondary);
+        lengths.push_back(secondary.GetLength());
+    }
+    for(double threshold : thresholds) {
+        std::vector<double> below;
+        for(double b : breaks) if(b < threshold) below.push_back(b);
+        below.push_back(threshold);
+        double expected = DensityIntegral(distribution, detector, parent, record, below);
+        double observed = 0.0;
+        for(double length : lengths) observed += length < threshold ? 1.0 : 0.0;
+        observed /= samples;
+        double error = std::sqrt(expected * (1.0 - expected) / samples);
+        EXPECT_NEAR(observed, expected, 5.0 * error + 1e-4) << "threshold = " << threshold;
+    }
+}
+
+std::shared_ptr<siren::interactions::InteractionCollection> ScatteringParent() {
+    std::vector<std::shared_ptr<siren::interactions::CrossSection>> xs{
+        std::make_shared<siren::interactions::DummyCrossSection>()};
+    return std::make_shared<siren::interactions::InteractionCollection>(ParticleType::NuMu, xs);
 }
 
 } // namespace
 
-TEST(SecondaryDecayRangePositionDistribution,
-     UniformLimitMatchesContinuousConditionalDensity) {
-    constexpr double parent_length = 12.0;
-    constexpr double daughter_length = 2.5;
-    auto detector = UniformDetector();
-    auto parent = Decays(ParticleType::NuMu, parent_length);
-    auto daughter = Decays(ParticleType::N4, daughter_length);
-    siren::distributions::SecondaryDecayRangePositionDistribution distribution(
-        FiducialBox(), daughter, 1.0, 1.0, 20.0);
-
-    InteractionRecord record = ParentRecord();
-    double normalization = ConditionalTargetIntegral(
-        0.0, 8.0, parent_length, daughter_length);
-    // Positions off any regular grid.
-    for(double position : {0.371, 2.137, 3.913, 4.071, 5.319, 7.777}) {
-        record.interaction_vertex = {position, 0.0, 0.0};
-        double expected = ConditionalTarget(
-            position, parent_length, daughter_length) / normalization;
-        EXPECT_NEAR(
-            distribution.GenerationProbability(detector, parent, record),
-            expected,
-            2e-6 * std::max(1.0, expected))
-            << "position = " << position;
+// On rays through and beside the volume, in uniform, layered and polynomial
+// material, the density integrates to 1 over the support [0, 20] m.
+TEST(SecondaryDecayRangePositionDistribution, DensityIntegratesToOne) {
+    SecondaryDecayRangePositionDistribution distribution(FiducialBox(), Decays(ParticleType::N4, 2.5), 1.0, 1.0, 20.0);
+    auto decaying_parent = Decays(ParticleType::NuMu, 12.0);
+    for(double offset : {0.0, 3.0, 8.0, 30.0}) {
+        EXPECT_NEAR(DensityIntegral(distribution, UniformDetector(), decaying_parent, ParentRecordAt(offset), {20.0}),
+                    1.0, 1e-6) << "uniform, offset = " << offset;
+        EXPECT_NEAR(DensityIntegral(distribution, LayeredDetector(), ScatteringParent(), ParentRecordAt(offset, 1e11),
+                    {2.0, 4.0, 20.0}), 1.0, 1e-6) << "layered, offset = " << offset;
+        EXPECT_NEAR(DensityIntegral(distribution, PolynomialDensityDetector(), ScatteringParent(),
+                    ParentRecordAt(offset, 1e11), {20.0}), 1.0, 1e-6) << "polynomial, offset = " << offset;
     }
 }
 
-TEST(SecondaryDecayRangePositionDistribution, ContinuousDensityIsNormalized) {
-    auto detector = UniformDetector();
-    auto parent = Decays(ParticleType::NuMu, 12.0);
-    auto daughter = Decays(ParticleType::N4, 2.5);
-    siren::distributions::SecondaryDecayRangePositionDistribution distribution(
-        FiducialBox(), daughter, 1.0, 1.0, 20.0);
+TEST(SecondaryDecayRangePositionDistribution, SamplesFollowTheDensity) {
+    SecondaryDecayRangePositionDistribution distribution(FiducialBox(), Decays(ParticleType::N4, 2.5), 1.0, 1.0, 20.0);
+    ExpectSamplesFollowDensity(distribution, UniformDetector(), Decays(ParticleType::NuMu, 12.0),
+                               ParentRecord(), {20.0}, {2.0, 4.0, 6.0, 8.0, 12.0}, 101);
+    ExpectSamplesFollowDensity(distribution, LayeredDetector(), ScatteringParent(),
+                               ParentRecord(1e11), {2.0, 4.0, 20.0}, {1.0, 3.0, 5.0, 7.0, 12.0}, 102);
+    ExpectSamplesFollowDensity(distribution, PolynomialDensityDetector(), ScatteringParent(),
+                               ParentRecord(1e11), {20.0}, {1.0, 3.0, 5.0, 7.0, 12.0}, 103);
+}
 
-    InteractionRecord record = ParentRecord();
-    auto density = [&](double position) {
-        record.interaction_vertex = {position, 0.0, 0.0};
-        return distribution.GenerationProbability(detector, parent, record);
+// The density was zero on rays that miss the volume; now every ray has a positive
+// density, and its largest values are near the closest approach to the volume.
+TEST(SecondaryDecayRangePositionDistribution, RaysThatMissTheVolumeHaveAPositiveDensity) {
+    SecondaryDecayRangePositionDistribution distribution(FiducialBox(), Decays(ParticleType::N4, 2.5), 1.0, 1.0, 20.0);
+    auto detector = UniformDetector();
+    auto parent = Decays(ParticleType::NuMu, 1e6);
+    auto record = ParentRecordAt(8.0);
+    for(double s : {0.5, 6.0, 19.5}) {
+        EXPECT_GT(DensityAt(distribution, detector, parent, record, s), 0.0) << "s = " << s;
+    }
+    EXPECT_GT(DensityAt(distribution, detector, parent, record, 6.0),
+              DensityAt(distribution, detector, parent, record, 19.5));
+    ExpectSamplesFollowDensity(distribution, detector, parent, record, {20.0}, {3.0, 6.0, 9.0, 15.0}, 104);
+}
+
+// With physical_share = 1 the density is the plain physical vertex density.
+TEST(SecondaryDecayRangePositionDistribution, FullPhysicalShareIsThePhysicalDensity) {
+    SecondaryDecayRangePositionDistribution distribution(
+        FiducialBox(), Decays(ParticleType::N4, 2.5), 1.0, 1.0, std::numeric_limits<double>::infinity(), 1.0, 1.0);
+    siren::distributions::SecondaryPhysicalVertexDistribution physical;
+    struct Case { std::string name; std::shared_ptr<siren::detector::DetectorModel> detector;
+                  std::shared_ptr<siren::interactions::InteractionCollection> parent; double energy; };
+    std::vector<std::shared_ptr<siren::interactions::CrossSection>> xs{
+        std::make_shared<siren::interactions::DummyCrossSection>()};
+    std::vector<std::shared_ptr<siren::interactions::Decay>> decays{std::make_shared<FixedLengthDecay>(30.0)};
+    auto scattering_and_decaying = std::make_shared<siren::interactions::InteractionCollection>(ParticleType::NuMu, xs, decays);
+    std::vector<Case> cases{
+        {"uniform, decaying parent", UniformDetector(), Decays(ParticleType::NuMu, 12.0), 2.0},
+        {"layered, scattering parent", LayeredDetector(), ScatteringParent(), 1e11},
+        {"layered, scattering and decaying parent", LayeredDetector(), scattering_and_decaying, 1e11},
+        {"polynomial, scattering parent", PolynomialDensityDetector(), ScatteringParent(), 1e11},
     };
-    // Split at the fiducial entrance, where the analytic branch changes.
-    double integral = SimpsonIntegral(density, 0.0, 4.0, 24)
-        + SimpsonIntegral(density, 4.0, 8.0, 24);
-    EXPECT_NEAR(integral, 1.0, 2e-5);
-
-    record.interaction_vertex = {-1e-6, 0.0, 0.0};
-    EXPECT_DOUBLE_EQ(
-        distribution.GenerationProbability(detector, parent, record), 0.0);
-    record.interaction_vertex = {8.0 + 1e-6, 0.0, 0.0};
-    EXPECT_DOUBLE_EQ(
-        distribution.GenerationProbability(detector, parent, record), 0.0);
+    for(auto const & c : cases) {
+        InteractionRecord record = ParentRecordAt(3.0, c.energy);
+        for(double s : {0.37, 2.61, 3.3, 7.9, 15.3}) {
+            record.interaction_vertex = {s, 3.0, 0.0};
+            double expected = physical.GenerationProbability(c.detector, c.parent, record);
+            ASSERT_GT(expected, 0.0) << c.name;
+            EXPECT_NEAR(distribution.GenerationProbability(c.detector, c.parent, record), expected, 1e-9 * expected)
+                << c.name << ", s = " << s;
+        }
+    }
 }
 
-TEST(SecondaryDecayRangePositionDistribution,
-     NegligibleParentInteractionDepthMatchesUniformLimit) {
-    constexpr double parent_length = 1e12;
-    constexpr double daughter_length = 2.0;
-    auto detector = UniformDetector();
-    auto parent = Decays(ParticleType::NuMu, parent_length);
-    auto daughter = Decays(ParticleType::N4, daughter_length);
-    siren::distributions::SecondaryDecayRangePositionDistribution distribution(
-        FiducialBox(), daughter, 1.0, 1.0, 20.0);
-
-    double normalization = ConditionalTargetIntegral(
-        0.0, 8.0, parent_length, daughter_length);
-    InteractionRecord record = ParentRecord();
-    for(double position : {0.417, 3.271, 4.613, 7.319}) {
-        record.interaction_vertex = {position, 0.0, 0.0};
-        double expected = ConditionalTarget(
-            position, parent_length, daughter_length) / normalization;
-        EXPECT_NEAR(
-            distribution.GenerationProbability(detector, parent, record),
-            expected,
-            3e-6 * std::max(1.0, expected));
+// A daughter that scatters on hydrogen as well as decaying: the density changes
+// and is still normalized and sampled correctly.
+TEST(SecondaryDecayRangePositionDistribution, InteractingDaughter) {
+    std::vector<std::shared_ptr<siren::interactions::CrossSection>> xs{
+        std::make_shared<siren::interactions::TrivialCrossSection>(
+            1e-26, std::vector<ParticleType>{ParticleType::N4}, std::vector<ParticleType>{ParticleType::HNucleus})};
+    std::vector<std::shared_ptr<siren::interactions::Decay>> decays{std::make_shared<FixedLengthDecay>(2.5)};
+    auto scattering = std::make_shared<siren::interactions::InteractionCollection>(ParticleType::N4, xs, decays);
+    SecondaryDecayRangePositionDistribution distribution(FiducialBox(), scattering, 1.0, 1.0, 20.0);
+    SecondaryDecayRangePositionDistribution decay_only(FiducialBox(), Decays(ParticleType::N4, 2.5), 1.0, 1.0, 20.0);
+    auto detector = LayeredDetector();
+    auto parent = ScatteringParent();
+    for(double offset : {0.0, 8.0}) {
+        auto record = ParentRecordAt(offset, 1e11);
+        EXPECT_NEAR(DensityIntegral(distribution, detector, parent, record, {2.0, 4.0, 20.0}), 1.0, 1e-6);
+        EXPECT_NE(DensityAt(distribution, detector, parent, record, 1.0),
+                  DensityAt(decay_only, detector, parent, record, 1.0));
     }
+    ExpectSamplesFollowDensity(distribution, detector, parent, ParentRecord(1e11), {2.0, 4.0, 20.0}, {1.0, 3.0, 5.0, 9.0}, 105);
+}
+
+// A parent interaction depth of about 1e-10 over the whole ray: the pieces are
+// thin in depth and their slopes large, and the density must stay normalized.
+TEST(SecondaryDecayRangePositionDistribution, ThinParentDepthIsStable) {
+    std::vector<std::shared_ptr<siren::interactions::CrossSection>> xs{
+        std::make_shared<siren::interactions::TrivialCrossSection>(
+            1e-36, std::vector<ParticleType>{ParticleType::NuMu}, std::vector<ParticleType>{ParticleType::HNucleus})};
+    auto parent = std::make_shared<siren::interactions::InteractionCollection>(ParticleType::NuMu, xs);
+    SecondaryDecayRangePositionDistribution distribution(FiducialBox(), Decays(ParticleType::N4, 0.3), 1.0, 1.0, 20.0);
+    auto detector = LayeredDetector();
+    for(double offset : {0.0, 8.0}) {
+        EXPECT_NEAR(DensityIntegral(distribution, detector, parent, ParentRecordAt(offset), {2.0, 4.0, 20.0}),
+                    1.0, 1e-6) << "offset = " << offset;
+    }
+    ExpectSamplesFollowDensity(distribution, detector, parent, ParentRecord(), {2.0, 4.0, 20.0}, {3.0, 4.5, 6.0, 8.0}, 106);
 }
 
 TEST(SecondaryDecayRangePositionDistribution, FollowsLayeredMaterialDensity) {
     auto detector = LayeredDetector();
-    std::vector<std::shared_ptr<siren::interactions::CrossSection>> cross_sections{
-        std::make_shared<siren::interactions::DummyCrossSection>()};
-    auto parent = std::make_shared<siren::interactions::InteractionCollection>(
-        ParticleType::NuMu, cross_sections);
-    auto daughter = Decays(ParticleType::N4, 2.0);
-    siren::distributions::SecondaryDecayRangePositionDistribution distribution(
-        FiducialBox(), daughter, 1.0, 1.0, 20.0);
-
+    SecondaryDecayRangePositionDistribution distribution(FiducialBox(), Decays(ParticleType::N4, 2.0), 1.0, 1.0, 20.0);
     InteractionRecord record = ParentRecord();
-    record.interaction_vertex = {1.05, 0.0, 0.0};
-    double sparse_density = distribution.GenerationProbability(
-        detector, parent, record);
-    record.interaction_vertex = {3.05, 0.0, 0.0};
-    double dense_density = distribution.GenerationProbability(
-        detector, parent, record);
-
+    double sparse_density = DensityAt(distribution, detector, ScatteringParent(), record, 1.05);
+    double dense_density = DensityAt(distribution, detector, ScatteringParent(), record, 3.05);
     EXPECT_GT(sparse_density, 0.0);
     EXPECT_GT(dense_density, 5.0 * sparse_density);
 }
 
-TEST(SecondaryDecayRangePositionDistribution,
-     NonConstantDensityMatchesIndependentInteractionDepthCalculation) {
-    constexpr double daughter_length = 2.0;
-    auto detector = PolynomialDensityDetector();
-    std::vector<std::shared_ptr<siren::interactions::CrossSection>> cross_sections{
-        std::make_shared<siren::interactions::DummyCrossSection>()};
-    auto parent = std::make_shared<siren::interactions::InteractionCollection>(
-        ParticleType::NuMu, cross_sections);
-    auto daughter = Decays(ParticleType::N4, daughter_length);
-    siren::distributions::SecondaryDecayRangePositionDistribution distribution(
-        FiducialBox(), daughter, 1.0, 1.0, 20.0);
-
-    // DummyCrossSection gives an interaction length of about 1 m at this energy.
-    InteractionRecord record = ParentRecord(1e11);
-    constexpr double first_position = 0.731;
-    constexpr double second_position = 2.617;
-    double first_target = IndependentPhysicalTarget(
-        detector, parent, record, first_position, daughter_length);
-    double second_target = IndependentPhysicalTarget(
-        detector, parent, record, second_position, daughter_length);
-
-    record.interaction_vertex = {first_position, 0.0, 0.0};
-    double first_density = distribution.GenerationProbability(
-        detector, parent, record);
-    record.interaction_vertex = {second_position, 0.0, 0.0};
-    double second_density = distribution.GenerationProbability(
-        detector, parent, record);
-
-    ASSERT_GT(first_target, 0.0);
-    ASSERT_GT(second_target, 0.0);
-    ASSERT_GT(first_density, 0.0);
-    ASSERT_GT(second_density, 0.0);
-    EXPECT_NEAR(
-        first_density / second_density,
-        first_target / second_target,
-        2e-5 * std::max(1.0, first_target / second_target));
-}
-
-TEST(SecondaryDecayRangePositionDistribution, SamplingMatchesAnalyticCdf) {
-    constexpr double parent_length = 12.0;
-    constexpr double daughter_length = 2.5;
-    constexpr double threshold = 4.0;
-    constexpr std::size_t samples = 4000;
-    auto detector = UniformDetector();
-    auto parent = Decays(ParticleType::NuMu, parent_length);
-    auto daughter = Decays(ParticleType::N4, daughter_length);
-    siren::distributions::SecondaryDecayRangePositionDistribution distribution(
-        FiducialBox(), daughter, 1.0, 1.0, 20.0);
-
-    double total = ConditionalTargetIntegral(
-        0.0, 8.0, parent_length, daughter_length);
-    double expected_below = ConditionalTargetIntegral(
-        0.0, threshold, parent_length, daughter_length) / total;
-
-    auto random = std::make_shared<siren::utilities::SIREN_random>(12345);
-    std::size_t observed_below = 0;
-    for(std::size_t i = 0; i < samples; ++i) {
-        InteractionRecord sample_record = ParentRecord();
-        siren::dataclasses::SecondaryDistributionRecord secondary(sample_record);
-        distribution.SampleVertex(random, detector, parent, secondary);
-        if(secondary.GetLength() < threshold) {
-            ++observed_below;
-        }
-    }
-    double observed_fraction = static_cast<double>(observed_below)
-        / static_cast<double>(samples);
-    double standard_error = std::sqrt(
-        expected_below * (1.0 - expected_below) / static_cast<double>(samples));
-    EXPECT_NEAR(observed_fraction, expected_below, 6.0 * standard_error);
-}
-
-TEST(SecondaryDecayRangePositionDistribution,
-     MultiIntervalFiducialMatchesAnalyticDensity) {
-    constexpr double parent_length = 12.0;
-    constexpr double daughter_length = 2.5;
-    auto detector = UniformDetector();
-    auto parent = Decays(ParticleType::NuMu, parent_length);
-    auto daughter = Decays(ParticleType::N4, daughter_length);
-    siren::distributions::SecondaryDecayRangePositionDistribution distribution(
-        TwoBoxFiducial(), daughter, 1.0, 1.0, 20.0);
-
-    double normalization = TwoIntervalTargetIntegral(
-        0.0, 16.0, parent_length, daughter_length);
-
-    InteractionRecord record = ParentRecord();
-    // Before, in, between and in the second of the two boxes.
-    for(double position : {2.317, 5.129, 9.531, 13.717}) {
-        record.interaction_vertex = {position, 0.0, 0.0};
-        double expected = TwoIntervalTarget(
-            position, parent_length, daughter_length) / normalization;
-        ASSERT_GT(expected, 0.0);
-        EXPECT_NEAR(
-            distribution.GenerationProbability(detector, parent, record),
-            expected,
-            2e-6 * std::max(1.0, expected))
-            << "position = " << position;
-    }
-
-    auto density = [&](double position) {
-        record.interaction_vertex = {position, 0.0, 0.0};
-        return distribution.GenerationProbability(detector, parent, record);
-    };
-    double integral = SimpsonIntegral(density, 0.0, 4.0, 24)
-        + SimpsonIntegral(density, 4.0, 8.0, 24)
-        + SimpsonIntegral(density, 8.0, 12.0, 24)
-        + SimpsonIntegral(density, 12.0, 16.0, 24);
-    EXPECT_NEAR(integral, 1.0, 2e-5);
-
-    record.interaction_vertex = {16.0 + 1e-6, 0.0, 0.0};
-    EXPECT_DOUBLE_EQ(
-        distribution.GenerationProbability(detector, parent, record), 0.0);
-}
-
-TEST(SecondaryDecayRangePositionDistribution,
-     MultiIntervalSamplingMatchesAnalyticCdf) {
-    constexpr double parent_length = 12.0;
-    constexpr double daughter_length = 2.5;
-    constexpr double threshold = 10.0;
-    constexpr std::size_t samples = 4000;
-    auto detector = UniformDetector();
-    auto parent = Decays(ParticleType::NuMu, parent_length);
-    auto daughter = Decays(ParticleType::N4, daughter_length);
-    siren::distributions::SecondaryDecayRangePositionDistribution distribution(
-        TwoBoxFiducial(), daughter, 1.0, 1.0, 20.0);
-
-    double total = TwoIntervalTargetIntegral(
-        0.0, 16.0, parent_length, daughter_length);
-    double expected_below = TwoIntervalTargetIntegral(
-        0.0, threshold, parent_length, daughter_length) / total;
-
-    auto random = std::make_shared<siren::utilities::SIREN_random>(24680);
-    std::size_t observed_below = 0;
-    for(std::size_t i = 0; i < samples; ++i) {
-        InteractionRecord sample_record = ParentRecord();
-        siren::dataclasses::SecondaryDistributionRecord secondary(sample_record);
-        distribution.SampleVertex(random, detector, parent, secondary);
-        if(secondary.GetLength() < threshold) {
-            ++observed_below;
-        }
-    }
-    double observed_fraction = static_cast<double>(observed_below)
-        / static_cast<double>(samples);
-    double standard_error = std::sqrt(
-        expected_below * (1.0 - expected_below)
-        / static_cast<double>(samples));
-    EXPECT_NEAR(observed_fraction, expected_below, 6.0 * standard_error);
-}
-
-TEST(SecondaryDecayRangePositionDistribution,
-     OffAxisVertexHasZeroDensityAndBoundsSpanFiducialIntervals) {
+// The support is the parent ray inside the detector up to max_length, now also
+// past the volume; an off-ray vertex has no density.
+TEST(SecondaryDecayRangePositionDistribution, SupportIsTheRayInTheDetector) {
+    SecondaryDecayRangePositionDistribution distribution(TwoBoxFiducial(), Decays(ParticleType::N4, 2.5), 1.0, 1.0, 20.0);
     auto detector = UniformDetector();
     auto parent = Decays(ParticleType::NuMu, 12.0);
-    auto daughter = Decays(ParticleType::N4, 2.5);
-    siren::distributions::SecondaryDecayRangePositionDistribution distribution(
-        TwoBoxFiducial(), daughter, 1.0, 1.0, 20.0);
-
     InteractionRecord record = ParentRecord();
     record.interaction_vertex = {5.0, 0.5, 0.0};
-    EXPECT_DOUBLE_EQ(
-        distribution.GenerationProbability(detector, parent, record), 0.0);
+    EXPECT_EQ(distribution.GenerationProbability(detector, parent, record), 0.0);
+    EXPECT_EQ(DensityAt(distribution, detector, parent, record, -1e-6), 0.0);
+    EXPECT_GT(DensityAt(distribution, detector, parent, record, 18.0), 0.0);
+    EXPECT_EQ(DensityAt(distribution, detector, parent, record, 20.0 + 1e-6), 0.0);
 
     auto bounds = distribution.InjectionBounds(detector, parent, record);
-    siren::math::Vector3D lower = std::get<0>(bounds);
-    siren::math::Vector3D upper = std::get<1>(bounds);
-    EXPECT_NEAR(lower.GetX(), 0.0, 1e-9);
-    EXPECT_NEAR(lower.GetY(), 0.0, 1e-9);
-    EXPECT_NEAR(lower.GetZ(), 0.0, 1e-9);
-    EXPECT_NEAR(upper.GetX(), 16.0, 1e-9);
-    EXPECT_NEAR(upper.GetY(), 0.0, 1e-9);
-    EXPECT_NEAR(upper.GetZ(), 0.0, 1e-9);
+    EXPECT_NEAR((std::get<0>(bounds) - siren::math::Vector3D(0.0, 0.0, 0.0)).magnitude(), 0.0, 1e-9);
+    EXPECT_NEAR((std::get<1>(bounds) - siren::math::Vector3D(20.0, 0.0, 0.0)).magnitude(), 0.0, 1e-9);
+    EXPECT_NEAR(DensityIntegral(distribution, detector, parent, record, {20.0}), 1.0, 1e-6);
 }
 
-TEST(SecondaryDecayRangePositionDistribution,
-     ComparisonOperatorsAreMutuallyConsistent) {
+TEST(SecondaryDecayRangePositionDistribution, ComparisonOperatorsAreMutuallyConsistent) {
     auto shared_daughter = Decays(ParticleType::N4, 2.5);
-    siren::distributions::SecondaryDecayRangePositionDistribution first(
-        FiducialBox(), shared_daughter, 1.0, 1.0, 20.0);
-    siren::distributions::SecondaryDecayRangePositionDistribution second(
-        FiducialBox(), shared_daughter, 1.0, 1.0, 20.0);
+    SecondaryDecayRangePositionDistribution first(FiducialBox(), shared_daughter, 1.0, 1.0, 20.0);
+    SecondaryDecayRangePositionDistribution second(FiducialBox(), shared_daughter, 1.0, 1.0, 20.0);
     EXPECT_TRUE(first == second);
     EXPECT_FALSE(first < second);
     EXPECT_FALSE(second < first);
 
     // Equal but distinct daughter collections are unequal, with a definite order.
-    siren::distributions::SecondaryDecayRangePositionDistribution third(
-        FiducialBox(), Decays(ParticleType::N4, 2.5), 1.0, 1.0, 20.0);
+    SecondaryDecayRangePositionDistribution third(FiducialBox(), Decays(ParticleType::N4, 2.5), 1.0, 1.0, 20.0);
     EXPECT_FALSE(first == third);
     EXPECT_NE(first < third, third < first);
+
+    for(auto const & other : {SecondaryDecayRangePositionDistribution(FiducialBox(), shared_daughter, 1.0, 1.0, 20.0, 0.5),
+                              SecondaryDecayRangePositionDistribution(FiducialBox(), shared_daughter, 1.0, 1.0, 20.0, 1.0, 0.2)}) {
+        EXPECT_FALSE(first == other);
+        EXPECT_NE(first < other, other < first);
+    }
 }
 
-TEST(SecondaryDecayRangePositionDistribution,
-     SamplesWhenBothInteractionLengthsAreVeryShort) {
-    constexpr double parent_length = 0.005;
-    constexpr double daughter_length = 0.01;
+// Both short parent and daughter lengths: steep pieces, still normalized and sampled near the start.
+TEST(SecondaryDecayRangePositionDistribution, SamplesWhenBothInteractionLengthsAreVeryShort) {
     auto detector = UniformDetector();
-    auto parent = Decays(ParticleType::NuMu, parent_length);
-    auto daughter = Decays(ParticleType::N4, daughter_length);
-    siren::distributions::SecondaryDecayRangePositionDistribution distribution(
-        FiducialBox(), daughter, 1.0, 1.0, 20.0);
-
-    // Before the fiducial entrance the density falls as
-    // exp[-x(1/lambda_parent - 1/lambda_daughter)].
+    auto parent = Decays(ParticleType::NuMu, 0.005);
+    SecondaryDecayRangePositionDistribution distribution(FiducialBox(), Decays(ParticleType::N4, 0.01), 1.0, 1.0, 20.0);
     InteractionRecord record = ParentRecord();
-    record.interaction_vertex = {0.001, 0.0, 0.0};
-    double first = distribution.GenerationProbability(detector, parent, record);
-    record.interaction_vertex = {0.011, 0.0, 0.0};
-    double second = distribution.GenerationProbability(detector, parent, record);
-    ASSERT_GT(first, 0.0);
-    ASSERT_GT(second, 0.0);
-    EXPECT_NEAR(first / second, std::exp(1.0), 2e-4);
+    EXPECT_NEAR(DensityIntegral(distribution, detector, parent, record, {0.25}), 1.0, 1e-6);
 
     auto random = std::make_shared<siren::utilities::SIREN_random>(8675309);
     InteractionRecord sample_record = ParentRecord();
     siren::dataclasses::SecondaryDistributionRecord secondary(sample_record);
-    EXPECT_NO_THROW(distribution.SampleVertex(
-        random, detector, parent, secondary));
+    EXPECT_NO_THROW(distribution.SampleVertex(random, detector, parent, secondary));
     EXPECT_LT(secondary.GetLength(), 0.2);
 }
 
 // The density of a generated event is the same after a binary archive round trip.
 TEST(SecondaryDecayRangePositionDistribution, DensityIsEqualAfterArchiveRoundTrip) {
     auto detector = LayeredDetector();
-    std::vector<std::shared_ptr<siren::interactions::CrossSection>> xs{
-        std::make_shared<siren::interactions::DummyCrossSection>()};
-    auto parent = std::make_shared<siren::interactions::InteractionCollection>(ParticleType::NuMu, xs);
-    auto daughter = Decays(ParticleType::N4, 2.0);
-    siren::distributions::SecondaryDecayRangePositionDistribution distribution(
-        FiducialBox(), daughter, 1.0, 1.0, 20.0);
+    auto parent = ScatteringParent();
+    SecondaryDecayRangePositionDistribution distribution(FiducialBox(), Decays(ParticleType::N4, 2.0), 1.0, 1.0, 20.0);
     auto initial = ParentRecord();
     siren::dataclasses::SecondaryDistributionRecord secondary(initial);
-    distribution.SampleVertex(std::make_shared<siren::utilities::SIREN_random>(1234),
-                              detector, parent, secondary);
+    distribution.SampleVertex(std::make_shared<siren::utilities::SIREN_random>(1234), detector, parent, secondary);
     InteractionRecord event;
     secondary.Finalize(event);
     double density = distribution.GenerationProbability(detector, parent, event);
@@ -720,24 +487,21 @@ TEST(SecondaryDecayRangePositionDistribution, DensityIsEqualAfterArchiveRoundTri
     EXPECT_EQ(density, distribution.GenerationProbability(detector, parent, restored));
 }
 
+// The restored distribution, with its stored volume moments, gives exactly the same density.
 TEST(SecondaryDecayRangePositionDistribution, SerializationRoundTrip) {
     std::vector<std::shared_ptr<siren::interactions::Decay>> decays{
         std::make_shared<siren::interactions::HNLDipoleDecay>(
-            0.1, 2.5e-6,
-            siren::interactions::HNLDipoleDecay::ChiralNature::Dirac)};
-    auto daughter = std::make_shared<siren::interactions::InteractionCollection>(
-        ParticleType::N4, decays);
+            0.1, 2.5e-6, siren::interactions::HNLDipoleDecay::ChiralNature::Dirac)};
+    auto daughter = std::make_shared<siren::interactions::InteractionCollection>(ParticleType::N4, decays);
     std::shared_ptr<siren::distributions::SecondaryInjectionDistribution> original =
-        std::make_shared<
-            siren::distributions::SecondaryDecayRangePositionDistribution>(
-                FiducialBox(), daughter, 0.1, 0.9, 20.0);
+        std::make_shared<SecondaryDecayRangePositionDistribution>(FiducialBox(), daughter, 0.1, 0.9, 20.0, 0.7, 0.1);
 
     std::stringstream buffer;
     {
         cereal::JSONOutputArchive archive(buffer);
         archive(cereal::make_nvp("Distribution", original));
     }
-    EXPECT_EQ(buffer.str().find("IntegrationSteps"), std::string::npos);
+    EXPECT_NE(buffer.str().find("FiducialMoments"), std::string::npos);
 
     std::shared_ptr<siren::distributions::SecondaryInjectionDistribution> restored;
     {
@@ -746,21 +510,21 @@ TEST(SecondaryDecayRangePositionDistribution, SerializationRoundTrip) {
     }
     ASSERT_NE(restored, nullptr);
     EXPECT_EQ(restored->Name(), "SecondaryDecayRangePositionDistribution");
-    auto restored_distribution = std::dynamic_pointer_cast<
-        siren::distributions::SecondaryDecayRangePositionDistribution>(restored);
+    auto restored_distribution = std::dynamic_pointer_cast<SecondaryDecayRangePositionDistribution>(restored);
     ASSERT_NE(restored_distribution, nullptr);
 
     auto detector = UniformDetector();
     auto parent = Decays(ParticleType::NuMu, 12.0);
-    InteractionRecord record = ParentRecord();
-    record.interaction_vertex = {5.0, 0.0, 0.0};
-    EXPECT_DOUBLE_EQ(
-        original->GenerationProbability(detector, parent, record),
-        restored_distribution->GenerationProbability(detector, parent, record));
+    for(double offset : {0.0, 8.0}) {
+        InteractionRecord record = ParentRecordAt(offset);
+        record.interaction_vertex = {5.0, offset, 0.0};
+        double density = original->GenerationProbability(detector, parent, record);
+        ASSERT_GT(density, 0.0);
+        EXPECT_EQ(density, restored_distribution->GenerationProbability(detector, parent, record));
+    }
 }
 
 TEST(SecondaryDecayRangePositionDistribution, WrongSettingsRaiseConfigurationError) {
-    using siren::distributions::SecondaryDecayRangePositionDistribution;
     using siren::utilities::ConfigurationError;
     auto daughter = Decays(ParticleType::N4, 1.0);
     EXPECT_THROW(SecondaryDecayRangePositionDistribution(nullptr, daughter, 0.1), ConfigurationError);
@@ -768,6 +532,9 @@ TEST(SecondaryDecayRangePositionDistribution, WrongSettingsRaiseConfigurationErr
     EXPECT_THROW(SecondaryDecayRangePositionDistribution(FiducialBox(), daughter, 0.0), ConfigurationError);
     EXPECT_THROW(SecondaryDecayRangePositionDistribution(FiducialBox(), daughter, 0.1, 1.5), ConfigurationError);
     EXPECT_THROW(SecondaryDecayRangePositionDistribution(FiducialBox(), daughter, 0.1, 1.0, -1.0), ConfigurationError);
+    EXPECT_THROW(SecondaryDecayRangePositionDistribution(FiducialBox(), daughter, 0.1, 1.0, 20.0, 0.0), ConfigurationError);
+    EXPECT_THROW(SecondaryDecayRangePositionDistribution(FiducialBox(), daughter, 0.1, 1.0, 20.0, 1.0, 0.0), ConfigurationError);
+    EXPECT_THROW(SecondaryDecayRangePositionDistribution(FiducialBox(), daughter, 0.1, 1.0, 20.0, 1.0, 1.5), ConfigurationError);
     try {
         SecondaryDecayRangePositionDistribution(FiducialBox(), daughter, -0.25);
         FAIL();
@@ -779,19 +546,17 @@ TEST(SecondaryDecayRangePositionDistribution, WrongSettingsRaiseConfigurationErr
 // With daughter mass m_d = 1 and momentum fraction f = 0.5, a parent of 1.5 GeV
 // gives p_d = f sqrt(E_p^2 - m_d^2); its decay length must match a fixed length.
 TEST(SecondaryDecayRangePositionDistribution, ProxyMomentumIsAFractionOfTheLargestMomentum) {
-    using siren::distributions::SecondaryDecayRangePositionDistribution;
     constexpr double length_per_momentum = 4.0; // m / GeV
     constexpr double fraction = 0.5;
     constexpr double parent_energy = 1.5;       // below m_d / f = 2 GeV
     double momentum = fraction * std::sqrt(parent_energy * parent_energy - 1.0);
     std::vector<std::shared_ptr<siren::interactions::Decay>> scaled{
         std::make_shared<MomentumScaledDecay>(length_per_momentum)};
-    auto daughter = std::make_shared<siren::interactions::InteractionCollection>(
-        ParticleType::N4, scaled);
-    SecondaryDecayRangePositionDistribution distribution(
-        FiducialBox(), daughter, 1.0, fraction, 20.0);
+    auto daughter = std::make_shared<siren::interactions::InteractionCollection>(ParticleType::N4, scaled);
+    SecondaryDecayRangePositionDistribution distribution(FiducialBox(), daughter, 1.0, fraction, 20.0);
+    // The same momentum fraction, so the same angular width, with the decay length fixed.
     SecondaryDecayRangePositionDistribution reference(
-        FiducialBox(), Decays(ParticleType::N4, length_per_momentum * momentum), 1.0, 1.0, 20.0);
+        FiducialBox(), Decays(ParticleType::N4, length_per_momentum * momentum), 1.0, fraction, 20.0);
     auto detector = UniformDetector();
     auto parent = Decays(ParticleType::NuMu, 12.0);
 
@@ -803,14 +568,39 @@ TEST(SecondaryDecayRangePositionDistribution, ProxyMomentumIsAFractionOfTheLarge
         secondary.Finalize(record);
         double density = distribution.GenerationProbability(detector, parent, record);
         EXPECT_GT(density, 0.0);
-        EXPECT_NEAR(density, reference.GenerationProbability(detector, parent, record),
-                    1e-12 * density);
+        EXPECT_NEAR(density, reference.GenerationProbability(detector, parent, record), 1e-12 * density);
+    }
+}
+
+// The moments come from a grid over the volume's own bounding box: a small sphere
+// and a small box far from the origin give their analytic centers and variances.
+TEST(SecondaryDecayRangePositionDistribution, MomentsOfSmallVolumesFarFromTheOrigin) {
+    auto daughter = Decays(ParticleType::N4, 1.0);
+    struct Case { std::string name; std::shared_ptr<siren::geometry::Geometry> volume;
+                  std::array<double, 3> center; std::array<double, 3> variance; };
+    std::vector<Case> cases{
+        // a sphere of radius R has variance R^2 / 5 per axis
+        {"sphere", siren::geometry::Sphere(siren::geometry::Placement(siren::math::Vector3D(40.0, -7.0, 3.0)), 0.5, 0.0).create(),
+         {40.0, -7.0, 3.0}, {0.05, 0.05, 0.05}},
+        // a box of side a has variance a^2 / 12 along it
+        {"box", siren::geometry::Box(siren::geometry::Placement(siren::math::Vector3D(-30.0, 12.0, 5.0)), 0.4, 1.2, 2.0).create(),
+         {-30.0, 12.0, 5.0}, {0.4 * 0.4 / 12.0, 1.2 * 1.2 / 12.0, 2.0 * 2.0 / 12.0}},
+    };
+    for(auto const & c : cases) {
+        SecondaryDecayRangePositionDistribution distribution(c.volume, daughter, 0.1);
+        for(int a = 0; a < 3; ++a) {
+            EXPECT_NEAR(distribution.FiducialCenter()[a], c.center[a], 1e-6) << c.name << ", axis " << a;
+            for(int b = 0; b < 3; ++b) {
+                double expected = a == b ? c.variance[a] : 0.0;
+                EXPECT_NEAR(distribution.FiducialMoments()[3 * a + b], expected, 2e-3 * c.variance[a])
+                    << c.name << ", element " << a << b;
+            }
+        }
     }
 }
 
 // A parent with E_p <= m_d cannot produce the daughter.
 TEST(SecondaryDecayRangePositionDistribution, ParentBelowTheDaughterMassIsKinematicallyForbidden) {
-    using siren::distributions::SecondaryDecayRangePositionDistribution;
     SecondaryDecayRangePositionDistribution distribution(
         FiducialBox(), Decays(ParticleType::N4, 2.0), 1.0, 0.5, 20.0);
     auto detector = UniformDetector();
