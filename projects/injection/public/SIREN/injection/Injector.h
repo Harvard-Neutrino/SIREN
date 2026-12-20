@@ -52,38 +52,39 @@ namespace siren { namespace utilities { class SIREN_random; } }
 namespace siren {
 namespace injection {
 
-// The plan of a run, fixed when the run starts. Either the run makes exactly
-// `attempts` attempts, or it makes attempts until `events` events exist or
-// `max_attempts` attempts were made. An attempt is one call of GenerateEvent;
-// an event is an attempt that returned a tree.
+// The plan of a run, fixed when the run starts. A plan of attempts makes
+// exactly attempt_limit attempts. A plan of events makes attempts until
+// `events` events exist, or until attempt_limit attempts were made. An attempt
+// is one call of GenerateEvent; an event is an attempt that returned a tree.
 struct RunPlan {
-    unsigned int attempts = 0;      // the number of attempts; 0 for a plan of events
-    unsigned int events = 0;        // the number of events; 0 for a plan of attempts
-    unsigned int max_attempts = 0;  // the limit of attempts of a plan of events
+    enum class Kind : std::uint32_t { Attempts = 0, Events = 1 };
+    Kind kind = Kind::Attempts;
+    unsigned int attempt_limit = 0;  // the attempts after which the run is complete in any case
+    unsigned int events = 0;         // the events of a plan of events; 0 for a plan of attempts
 
     RunPlan() = default;
-    // A bare number is a plan of that many attempts, as the count of main.
-    RunPlan(unsigned int attempts) : attempts(attempts) {}
+    // A bare number is a plan of that many attempts.
+    RunPlan(unsigned int attempts) : attempt_limit(attempts) {}
     static RunPlan Attempts(unsigned int attempts) { return RunPlan(attempts); }
     // Throws std::invalid_argument unless 0 < events <= max_attempts.
     static RunPlan Events(unsigned int events, unsigned int max_attempts);
-    bool CountsEvents() const { return events > 0; }
-    // The number of attempts after which the run is complete in any case.
-    unsigned int AttemptLimit() const { return CountsEvents() ? max_attempts : attempts; }
+    bool CountsEvents() const { return kind == Kind::Events; }
+    unsigned int AttemptLimit() const { return attempt_limit; }
     bool operator==(RunPlan const & other) const {
-        return attempts == other.attempts and events == other.events
-            and max_attempts == other.max_attempts;
+        return kind == other.kind and attempt_limit == other.attempt_limit and events == other.events;
     }
 
     template<typename Archive>
     void serialize(Archive & archive, std::uint32_t const version) {
         if(version == 0) {
-            archive(::cereal::make_nvp("Attempts", attempts));
+            archive(::cereal::make_nvp("Kind", kind));
+            archive(::cereal::make_nvp("AttemptLimit", attempt_limit));
             archive(::cereal::make_nvp("Events", events));
-            archive(::cereal::make_nvp("MaxAttempts", max_attempts));
         } else {
             throw std::runtime_error("RunPlan only supports version 0!");
         }
+        if(CountsEvents() and (events == 0 or attempt_limit < events))
+            throw std::runtime_error("RunPlan: a plan of events needs 0 < events <= attempt_limit");
     }
 };
 

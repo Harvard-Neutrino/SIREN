@@ -46,9 +46,9 @@ RunPlan RunPlan::Events(unsigned int events, unsigned int max_attempts) {
     if(events == 0 or max_attempts < events)
         throw std::invalid_argument("RunPlan::Events: needs 0 < events <= max_attempts, got events="
             + std::to_string(events) + ", max_attempts=" + std::to_string(max_attempts));
-    RunPlan plan;
+    RunPlan plan(max_attempts);
+    plan.kind = RunPlan::Kind::Events;
     plan.events = events;
-    plan.max_attempts = max_attempts;
     return plan;
 }
 
@@ -75,14 +75,14 @@ void Injector::RenewRunID() {
 }
 
 bool Injector::Finished() const {
-    if(plan_.CountsEvents())
-        return progress_.events >= plan_.events or progress_.attempts >= plan_.max_attempts;
-    return progress_.attempts >= plan_.attempts;
+    if(progress_.attempts >= plan_.attempt_limit)
+        return true;
+    return plan_.CountsEvents() and progress_.events >= plan_.events;
 }
 
 unsigned int Injector::TotalAttempts() const {
     if(not plan_.CountsEvents())
-        return plan_.attempts;
+        return plan_.attempt_limit;
     if(not Finished())
         throw std::runtime_error("Injector::TotalAttempts: the run of " + std::to_string(plan_.events)
             + " events is not complete (" + std::to_string(progress_.events) + " events in "
@@ -112,10 +112,11 @@ bool Injector::ClaimUnfinishedRunWarning(bool saving) const {
 }
 
 std::string Injector::UnfinishedRunWarning() const {
-    return "the run is a plan of " + std::to_string(plan_.attempts) + " attempts and has made "
-        + std::to_string(progress_.attempts) + "; its weights divide by "
-        + std::to_string(plan_.attempts) + ", so events of a run that stops here are weighted"
-          " as if all " + std::to_string(plan_.attempts) + " attempts had been made";
+    std::string const planned = std::to_string(plan_.attempt_limit);
+    return "the run is a plan of " + planned + " attempts and has made "
+        + std::to_string(progress_.attempts) + "; its weights divide by " + planned
+        + ", so events of a run that stops here are weighted as if all " + planned
+        + " attempts had been made";
 }
 
 void Injector::Reset(RunPlan const & plan, bool warn) {

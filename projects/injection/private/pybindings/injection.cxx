@@ -288,26 +288,28 @@ PYBIND11_MODULE(injection,m) {
     .def(init<unsigned int>(), arg("attempts"))
     .def_static("Attempts", &RunPlan::Attempts, arg("attempts"))
     .def_static("Events", &RunPlan::Events, arg("events"), arg("max_attempts"))
-    .def_readonly("attempts", &RunPlan::attempts)
+    // attempts is 0 for a plan of events, max_attempts 0 for a plan of attempts.
+    .def_property_readonly("attempts", [](RunPlan const & plan) {
+        return plan.CountsEvents() ? 0u : plan.attempt_limit; })
     .def_readonly("events", &RunPlan::events)
-    .def_readonly("max_attempts", &RunPlan::max_attempts)
+    .def_property_readonly("max_attempts", [](RunPlan const & plan) {
+        return plan.CountsEvents() ? plan.attempt_limit : 0u; })
     .def("CountsEvents", &RunPlan::CountsEvents)
     .def("AttemptLimit", &RunPlan::AttemptLimit)
     .def("__eq__", &RunPlan::operator==, pybind11::is_operator())
     .def("__repr__", [](RunPlan const & plan) {
         if(plan.CountsEvents())
             return "RunPlan(events=" + std::to_string(plan.events)
-                + ", max_attempts=" + std::to_string(plan.max_attempts) + ")";
-        return "RunPlan(attempts=" + std::to_string(plan.attempts) + ")";
+                + ", max_attempts=" + std::to_string(plan.attempt_limit) + ")";
+        return "RunPlan(attempts=" + std::to_string(plan.attempt_limit) + ")";
     })
     .def(pybind11::pickle(
-        [](RunPlan const & plan) { return pybind11::make_tuple(plan.attempts, plan.events, plan.max_attempts); },
+        [](RunPlan const & plan) { return pybind11::make_tuple(plan.CountsEvents(), plan.attempt_limit, plan.events); },
         [](pybind11::tuple t) {
-            RunPlan plan;
-            plan.attempts = t[0].cast<unsigned int>();
-            plan.events = t[1].cast<unsigned int>();
-            plan.max_attempts = t[2].cast<unsigned int>();
-            return plan;
+            unsigned int const attempt_limit = t[1].cast<unsigned int>();
+            if(t[0].cast<bool>())
+                return RunPlan::Events(t[2].cast<unsigned int>(), attempt_limit);
+            return RunPlan::Attempts(attempt_limit);
         }));
   implicitly_convertible<unsigned int, RunPlan>();
 
