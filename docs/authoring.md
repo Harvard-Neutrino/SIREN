@@ -106,15 +106,24 @@ A reference exists for these measures:
 | scattering into two particles of fixed mass | `SolidAngleRest`, `Q2`, `Q2Phi`, `FixedMassY`, `FixedMassYPhi` |
 | decay into three particles, scattering into three particles | `Recursive2Body`, `DalitzPair` |
 
-For three particles the reference draws the invariant mass squared of a
-pair uniformly, and the direction of the pair and the direction of one pair
-member in the pair rest frame isotropically. It pairs other particles than
-the model does, so the conversion between the two choices of pair is tested
-as well. The shape is compared in three projections of the five coordinates:
-the Dalitz plane, the direction of the pair, and the azimuth within the pair.
-Mixed moments, such as the mean of cos(theta) of the pair times the pair
-mass, test correlations between them. Five coordinates need more draws than
-two; use 20000 or more for three particles.
+For three particles the reference draws the invariant mass squared of a pair
+uniformly, and the direction of the pair and the direction of one pair member
+in the pair rest frame isotropically. It uses the pair of the model. A density
+in `DalitzPair` is converted to `Recursive2Body` for the comparison, so that
+conversion is tested as well. The shape is compared in three projections of
+the five coordinates: the Dalitz plane, the direction of the pair, and the
+azimuth within the pair. Mixed moments, such as the mean of cos(theta) of the
+pair times the pair mass, test correlations between them.
+
+The default is 20000 draws. The shape is compared in bins. A bin is tested
+on its own when it expects at least 5 model draws and holds at least 5
+effective reference draws. The other bins are pooled into one bin, so a
+peaked density is also tested where it is small. A check makes some tens of
+tests: one per bin, one joint test per projection, one per moment, and the
+normalization. Each test uses a threshold that is stricter than `tol_sigma`,
+so that a correct model fails the whole check with a probability of at most
+about 6e-5 at the default `tol_sigma=4`. The report states the number of tests and
+the threshold.
 
 For other models, including models without a measure, the report states that
 the check is incomplete and why, and `raise_if_failed()` raises. So does a

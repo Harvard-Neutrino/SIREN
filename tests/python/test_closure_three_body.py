@@ -26,6 +26,30 @@ def two_body_momentum(s, m1, m2):
     return math.sqrt(max(value, 0.0)) / (2 * math.sqrt(s))
 
 
+def isotropic_two_body(total, masses, random):
+    """Two daughters of the four-momentum `total` (GeV), the first uniform in
+    solid angle in its rest frame, boosted to the laboratory. Written apart
+    from siren.closure, whose reference sampler this test checks."""
+    energy, momentum = total[0], total[1:]
+    mass = math.sqrt(energy**2 - sum(x * x for x in momentum))
+    p = two_body_momentum(mass**2, *masses)
+    cos_theta = random.Uniform(-1.0, 1.0)
+    phi = random.Uniform(-math.pi, math.pi)
+    sin_theta = math.sqrt(1.0 - cos_theta**2)
+    direction = [sin_theta * math.cos(phi), sin_theta * math.sin(phi), cos_theta]
+    beta = [x / energy for x in momentum]
+    beta2 = sum(b * b for b in beta)
+    gamma = energy / mass
+    daughters = []
+    for sign, m in zip((1.0, -1.0), masses):
+        e_rest = math.hypot(p, m)
+        p_rest = [sign * p * d for d in direction]
+        b_dot_p = sum(b * x for b, x in zip(beta, p_rest))
+        along = (gamma - 1.0) * b_dot_p / beta2 + gamma * e_rest if beta2 > 0 else 0.0
+        daughters.append([gamma * (e_rest + b_dot_p)] + [x + along * b for x, b in zip(p_rest, beta)])
+    return daughters
+
+
 class UniformPhaseSpace:
     """Uniform three-body phase space of total mass M (GeV) for the pair
     (first, second) and the spectator of `measure`."""
@@ -71,8 +95,8 @@ class UniformPhaseSpace:
         spectator, first, second = (self.measure.spectator, self.measure.pair_first,
                                     self.measure.pair_second)
         momenta = [None] * 3
-        momenta[spectator], pair = closure._isotropic_two_body(total, [m[spectator], math.sqrt(s)], random)
-        momenta[first], momenta[second] = closure._isotropic_two_body(pair, [m[first], m[second]], random)
+        momenta[spectator], pair = isotropic_two_body(total, [m[spectator], math.sqrt(s)], random)
+        momenta[first], momenta[second] = isotropic_two_body(pair, [m[first], m[second]], random)
         for secondary, momentum, mass in zip(record.get_secondary_particle_records(), momenta, m):
             secondary.four_momentum = momentum
             secondary.mass = mass
@@ -216,3 +240,13 @@ def test_scattering_into_three_bodies_passes():
     record.secondary_masses = [0.0, PROTON_MASS, 0.0]
     report = closure.check_closure(model, record, samples=20000, seed=8)
     assert report.ok, str(report)
+
+
+def test_a_correct_three_body_model_passes_for_every_seed():
+    # About 80 tests per check; with the threshold of all tests a correct
+    # model fails with probability of order 1e-4, so none of these may fail.
+    model = decay("Recursive2Body")
+    record = decay_record(model)
+    for seed in range(10):
+        report = closure.check_closure(model, record, seed=100 + seed)
+        assert report.status == "passed", "seed %d\n%s" % (seed, report)

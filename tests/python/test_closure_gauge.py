@@ -1,5 +1,5 @@
 """check_closure gauge: a correct model passes, a model whose density has the
-wrong SHAPE fails via the flatness profile and worst_region, a model whose
+wrong SHAPE fails in the binned shape test and worst_region, a model whose
 density is off by a uniform SCALE fails via the absolute normalization, and
 the result is deterministic under a fixed validation seed.
 """
@@ -51,9 +51,6 @@ def test_correct_model_passes_closure():
     # measure) must sit at 1.0 for a correctly normalized density.
     est, _err = report.normalization
     assert abs(est - 1.0) < 0.2
-    # The shape profile is flat, so the self-normalized flatness mean is ~1.0.
-    fmean, _ferr = report.flatness
-    assert abs(fmean - 1.0) < 0.2
 
 
 def test_closure_report_renders_and_raises():
@@ -114,8 +111,8 @@ def test_broken_density_raises():
 
 class ScaledDensityDecay(siren.DecayModel):
     """Samples isotropically and reports an isotropic density that is scaled by
-    a uniform factor 2.0 everywhere. The f/g SHAPE is still flat, so the
-    flatness check passes; only the absolute normalization (which fixes the
+    a uniform factor 2.0 everywhere. The shape of f/g is still flat, so the
+    shape comparison passes; only the absolute normalization (which fixes the
     scale) sees that the density integrates to 2.0 instead of 1.0."""
 
     primary = "N4"
@@ -143,10 +140,8 @@ def test_uniform_scale_error_fails_via_normalization():
     est, _err = report.normalization
     assert abs(est - 2.0) < 0.3
     assert not report.ok
-    # The flatness profile alone would NOT have caught this: its self-normalized
-    # mean sits at ~1.0 regardless of the uniform scale.
-    fmean, _ferr = report.flatness
-    assert abs(fmean - 1.0) < 0.2
+    assert report.checks['normalization'] == 'failed'
+    assert report.checks['shape'] == 'passed'
 
 
 def test_uniform_scale_error_raises():
@@ -165,7 +160,7 @@ def test_closure_deterministic_under_seed():
     r1 = siren.closure.check_closure(GoodIsoDecay(), record_of(GoodIsoDecay()), samples=2000, seed=42)
     r2 = siren.closure.check_closure(GoodIsoDecay(), record_of(GoodIsoDecay()), samples=2000, seed=42)
     assert r1.normalization[0] == pytest.approx(r2.normalization[0])
-    assert r1.flatness[0] == pytest.approx(r2.flatness[0])
+    assert r1.moment_z == pytest.approx(r2.moment_z)
     assert r1.worst_region == r2.worst_region
 
 

@@ -35,7 +35,7 @@ is not a pass.
 import math
 
 import numpy as np
-from scipy.special import gammaincc
+from scipy.special import erfc, erfcinv, gammaincc
 
 from . import dataclasses as _dataclasses
 from . import injection as _injection
@@ -60,9 +60,6 @@ class ClosureReport:
     status: "failed" if a check failed, else "passed" or "incomplete".
     normalization: the integral of the density and its standard error;
         1 is expected. (nan, nan) if not measured.
-    flatness: the ratio of sampled to expected bin content, averaged over the
-        bins, and its spread; 1 is expected. It does not depend on the
-        overall scale of the density. (nan, nan) if not measured.
     moment_z: for each measured coordinate, the deviation of its mean in
         standard errors.
     joint_shape: chi-square, degrees of freedom and p-value of the joint
@@ -72,11 +69,10 @@ class ClosureReport:
     """
 
     def __init__(self, *, checks, normalization=(float('nan'), float('nan')),
-                 flatness=(float('nan'), float('nan')), moment_z=None,
+                 moment_z=None,
                  worst_region='', notes=(), joint_shape=None):
         self.checks = dict(checks)
         self.normalization = tuple(normalization)
-        self.flatness = tuple(flatness)
         self.moment_z = dict(moment_z or {})
         self.worst_region = worst_region
         self.notes = list(notes)
@@ -107,8 +103,6 @@ class ClosureReport:
         if math.isfinite(self.normalization[0]):
             lines.append('  normalization E[f/g_ref] = %.4f +/- %.4f (expect 1.0)'
                          % self.normalization)
-        if math.isfinite(self.flatness[0]):
-            lines.append('  flatness (shape only) = %.4f +/- %.4f' % self.flatness)
         lines.extend('  %s: z=%.2f' % item for item in self.moment_z.items())
         if self.joint_shape is not None:
             lines.append('  joint angular test: chi2=%.2f, df=%d, p=%.3g'
@@ -122,7 +116,7 @@ class ClosureReport:
         return '<ClosureReport status=%r checks=%r>' % (self.status, self.checks)
 
 
-def check_closure(model, record, *, samples=2000, seed=0, tol_sigma=4.0):
+def check_closure(model, record, *, samples=20000, seed=0, tol_sigma=4.0):
     """Compare the sampler of a model with its differential rate.
 
     model: a Decay or a CrossSection, for example a siren.DecayModel.
@@ -132,8 +126,12 @@ def check_closure(model, record, *, samples=2000, seed=0, tol_sigma=4.0):
     samples: the number of final states drawn from the model, and again from
         the reference sampler.
     seed: seed of the random numbers.
-    tol_sigma: a deviation above this number of standard errors fails. The
-        errors include the statistical error of the reference sample.
+    tol_sigma: sets the probability that a correct model fails, the
+        two-sided Gaussian tail beyond tol_sigma (6e-5 at 4). The check makes
+        m tests, one per bin, joint histogram, moment and the normalization;
+        each fails beyond the threshold whose tail is that probability over
+        m, so the whole check fails a correct model with at most about that
+        probability. The errors include those of the reference sample.
 
     Returns a ClosureReport. The test resolves the angular distribution at the
     bin size it reports, not finer structure.
@@ -162,8 +160,9 @@ def check_closure(model, record, *, samples=2000, seed=0, tol_sigma=4.0):
     _Type = _dataclasses.PhaseSpaceMeasureType
     in_three_body_family = measure.type in (_Type.Recursive2Body, _Type.DalitzPair)
     if three_body and in_three_body_family:
-        # The reference pairs other daughters than the model, so the C++
-        # Jacobian between the two choices of pair enters the comparison.
+        # The reference factorizes with the pair of the model. A DalitzPair
+        # density is converted to this Recursive2Body measure by the C++
+        # Jacobian.
         reference_measure = _dataclasses.PhaseSpaceMeasure.Recursive2Body(
             measure.pair_first, measure.pair_second, measure.spectator)
     else:
@@ -290,6 +289,9 @@ def check_closure(model, record, *, samples=2000, seed=0, tol_sigma=4.0):
             'peaked for the reference. Normalization and shape were not concluded.'
             % (effective, n))
         return report
+    normalization_z = (mean - 1.0) / stderr if stderr > 0 else (0.0 if mean == 1.0 else math.inf)
+    # Provisional, for the early returns below. Step 6 decides it again with
+    # the threshold of all tests of the check.
     report.checks['normalization'] = (
         'passed' if abs(mean - 1.0) <= max(tol_sigma * stderr, 1e-9) else 'failed')
 
@@ -330,20 +332,37 @@ def check_closure(model, record, *, samples=2000, seed=0, tol_sigma=4.0):
         projections = [((0, 1), (cos_theta, phi), 'secondary0_' + frame)]
         mixed = {}
     results = [_compare_shape(actual[:, list(columns)], expected[:, list(columns)],
-                              weights, axes, label, tol_sigma)
+                              weights, axes, label)
                for columns, axes, label in projections]
     for result in results:
         report.moment_z.update(result['moments'])
     for name, (i, j) in mixed.items():
         report.moment_z[name] = _moment_z(actual[:, i] * actual[:, j],
                                           expected[:, i] * expected[:, j], weights)
-    statuses = [result['status'] for result in results]
-    if n >= 200 and any(not math.isfinite(z) or abs(z) > tol_sigma
+
+    # 6. The verdicts. Each of the m tests uses the threshold whose two-sided
+    # tail is the probability of tol_sigma divided by m.
+    tests = (1 + sum(len(result['z']) for result in results)
+             + sum(result['joint'] is not None for result in results) + len(report.moment_z))
+    tail = float(erfc(tol_sigma / math.sqrt(2))) / tests
+    threshold = math.sqrt(2) * float(erfcinv(tail))
+    report.notes.append('%d tests, each at %.2f standard errors (tail %.2g).'
+                        % (tests, threshold, tail))
+    report.checks['normalization'] = (
+        'passed' if abs(normalization_z) <= threshold or abs(mean - 1.0) <= 1e-9 else 'failed')
+    statuses = []
+    for result in results:
+        if np.any(np.abs(result['z']) > threshold):
+            statuses.append('failed')
+        elif result['joint'] is not None and result['joint'][2] < tail:
+            statuses.append('failed')
+        else:
+            statuses.append('incomplete' if result['unresolved'] else 'passed')
+    if n >= 200 and any(not math.isfinite(z) or abs(z) > threshold
                         for z in report.moment_z.values()):
         statuses.append('failed')
     report.checks['shape'] = ('failed' if 'failed' in statuses else
                               'incomplete' if 'incomplete' in statuses else 'passed')
-    report.flatness = results[0]['flatness']
     tested = [result['joint'] for result in results if result['joint'] is not None]
     report.joint_shape = min(tested, key=lambda joint: joint[2]) if tested else None
     worst = max(results, key=lambda result: result['worst'][0])
@@ -505,15 +524,23 @@ def _moment_z(observed, reference, weights):
     return 0.0 if difference == 0 else float('inf')
 
 
-def _compare_shape(actual, reference, weights, axes, label, tol_sigma):
+def _compare_shape(actual, reference, weights, axes, label):
     """Compare the model sample with the weighted reference sample in joint
     bins of two coordinates, and in their means.
 
     axes: for each coordinate (name, printed name, low, high, periodic). A
     periodic coordinate is an angle; its moments are its cosine and sine.
-    Returns status ("passed", "failed" or "incomplete"), flatness, the joint
-    test (chi-square, degrees of freedom, p-value) or None, the worst bin as
-    (|z|, text), the moments as z values (stored in moment_z), and notes.
+
+    A bin is resolved when it expects at least 5 model draws and holds at
+    least 5 effective reference draws, (sum w)^2 / sum w^2. The other bins
+    are pooled into one, so a peaked density is tested where it is small
+    instead of leaving those bins out.
+
+    Returns a dictionary: z, the deviation of each tested bin in standard
+    errors; joint, the Wald test (chi-square, degrees of freedom, p-value)
+    or None; unresolved, True if the pooled bin holds 5 or more model draws
+    but cannot itself be resolved; worst, the largest |z| and its bin as
+    text; moments, the z of the mean of each coordinate; notes.
     """
     n = len(actual)
     side = max(2, min(8, int(math.sqrt(n / 20))))
@@ -521,52 +548,71 @@ def _compare_shape(actual, reference, weights, axes, label, tol_sigma):
     observed, edges = np.histogramdd(actual, bins=(side, side), range=bounds)
     target, _ = np.histogramdd(reference, bins=(side, side), range=bounds, weights=weights)
     squared, _ = np.histogramdd(reference, bins=(side, side), range=bounds, weights=weights**2)
-    ref_count, _ = np.histogramdd(reference, bins=(side, side), range=bounds)
-    probability = target / weights.sum()
+    expected = n * target / weights.sum()
+    effective = np.divide(target**2, squared, out=np.zeros_like(target), where=squared > 0)
+    resolved = ((expected >= 5) & (effective >= 5)).ravel()
+
+    # The tested bins: each resolved bin, then the pool of the others.
+    def tested(histogram):
+        flat = histogram.ravel()
+        return np.append(flat[resolved], flat[~resolved].sum())
+    observed_t, target_t, squared_t = tested(observed), tested(target), tested(squared)
+    has_pool = observed_t[-1] + target_t[-1] > 0
+    if not has_pool:
+        observed_t, target_t, squared_t = observed_t[:-1], target_t[:-1], squared_t[:-1]
+
+    probability = target_t / weights.sum()
     w2 = float(np.sum(weights**2))
-    ref_var = (squared * (1-probability)**2 + (w2-squared) * probability**2)
+    ref_var = (squared_t * (1-probability)**2 + (w2-squared_t) * probability**2)
     ref_var /= n * (n-1) * float(weights.mean())**2
-    observed_probability = observed / n
-    # Each independent sample estimates its own variance. Using the reference
-    # probability twice understates the error when a reference bin fluctuates
-    # low. With constant weights this is symmetric under exchanging samples.
-    variance = observed_probability * (1-observed_probability) / (n-1) + ref_var
+    observed_probability = observed_t / n
+    # Both samples are given the binomial variance of the larger of the two
+    # estimates of the bin probability. The observed estimate alone vanishes
+    # in a bin that drew no model event, and the reference estimate alone
+    # understates the error when its bin fluctuates low. The reference term
+    # keeps its weights through the design factor: its variance divided by
+    # the binomial variance of its own estimate, or the Kish factor of all
+    # weights for an empty bin. The variance is then symmetric under the
+    # exchange of the two samples when the weights are equal.
+    larger = np.maximum(observed_probability, probability)
+    binomial = larger * (1-larger) / (n-1)
+    own = probability * (1-probability) / (n-1)
+    kish = n * w2 / float(weights.sum())**2
+    design = np.divide(ref_var, own, out=np.full_like(own, kish), where=own > 0)
+    variance = binomial * (1 + design)
     deviation = observed_probability - probability
     z = np.divide(deviation, np.sqrt(variance), out=np.zeros_like(deviation), where=variance > 0)
     z[(variance == 0) & (deviation != 0)] = float('inf')
-    adequate = (ref_count >= 5) & ((n * probability >= 5) | ((target == 0) & (observed == 0)))
-    # A bin absent from the finite reference sample is unmeasured, not evidence
-    # that its physical probability is zero.
-    failed = bool(np.any((np.abs(z) > tol_sigma) & adequate))
-    result = {'status': 'failed' if failed else ('passed' if adequate.all() else 'incomplete'),
-              'joint': None, 'worst': (-1.0, ''), 'notes': []}
+
+    pool_expected = n * probability[-1] if has_pool else 0.0
+    pool_effective = (target_t[-1]**2 / squared_t[-1]) if has_pool and squared_t[-1] > 0 else 0.0
+    unresolved = not resolved.any() or (
+        has_pool and observed_t[-1] >= 5 and (pool_expected < 5 or pool_effective < 5))
+    result = {'z': z, 'joint': None, 'unresolved': unresolved, 'worst': (-1.0, ''), 'notes': []}
     names = ', '.join(axis[1] for axis in axes)
-    if not adequate.all():
-        result['notes'].append('Some bins of (%s) have insufficient reference coverage; '
-                               'increase samples to resolve them.' % names)
-    result['notes'].append('Joint shape tested in %d x %d bins of (%s), %s.'
-                           % (side, side, names, label))
-    ratios = np.divide(observed/n, probability, out=np.zeros_like(probability), where=probability > 0)
-    mean_ratio = float(np.sum(ratios * probability))
-    error = math.sqrt(float(np.sum(probability * (ratios-mean_ratio)**2)) / (side*side))
-    result['flatness'] = (mean_ratio, error)
-    if adequate.any():
-        i, j = np.unravel_index(np.argmax(np.where(adequate, np.abs(z), -1)), z.shape)
-        result['worst'] = (float(abs(z[i, j])), '%s: %s in [%.3g, %.3g], %s in [%.3g, %.3g], z=%.2f'
-                           % (label, axes[0][1], edges[0][i], edges[0][i+1],
-                              axes[1][1], edges[1][j], edges[1][j+1], z[i, j]))
-    if adequate.all():
-        try:
-            result['joint'] = _joint_shape_test(
-                observed_probability.ravel(), probability.ravel(), squared.ravel(),
-                n, float(weights.mean()))
-        except np.linalg.LinAlgError:
-            if result['status'] != 'failed':
-                result['status'] = 'incomplete'
-            result['notes'].append('Joint covariance of (%s) could not be resolved.' % names)
-        else:
-            if result['joint'][2] < math.erfc(tol_sigma / math.sqrt(2)):
-                result['status'] = 'failed'
+    pooled = int((~resolved).sum())
+    result['notes'].append('Joint shape tested in %d x %d bins of (%s), %s%s.'
+                           % (side, side, names, label,
+                              '; %d bins with fewer than 5 expected or effective draws pooled' % pooled
+                              if pooled else ''))
+    if unresolved:
+        result['notes'].append('The pooled bins of (%s) hold %d model draws but too few '
+                               'reference draws; increase samples to resolve them.'
+                               % (names, observed_t[-1]))
+    worst = int(np.argmax(np.abs(z)))
+    if has_pool and worst == len(z) - 1:
+        where = 'the %d pooled bins' % pooled
+    else:
+        i, j = np.unravel_index(np.flatnonzero(resolved)[worst], (side, side))
+        where = '%s in [%.3g, %.3g], %s in [%.3g, %.3g]' % (
+            axes[0][1], edges[0][i], edges[0][i+1], axes[1][1], edges[1][j], edges[1][j+1])
+    result['worst'] = (float(abs(z[worst])), '%s: %s, z=%.2f' % (label, where, z[worst]))
+    try:
+        result['joint'] = _joint_shape_test(
+            observed_probability, probability, squared_t, n, float(weights.mean()))
+    except np.linalg.LinAlgError:
+        result['unresolved'] = True
+        result['notes'].append('Joint covariance of (%s) could not be resolved.' % names)
     moments = {}
     for column, (name, _, _, _, periodic) in enumerate(axes):
         if periodic:

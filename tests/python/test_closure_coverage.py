@@ -89,7 +89,7 @@ def test_joint_correlation_mismatch_is_detected_at_default_sample_count(seed):
             self.sample_isotropic(record, random)
 
     model = WrongSampler()
-    # Keep the public default: the per-bin-only test missed 25/60 seeds here.
+    # The public default number of samples.
     report = siren.closure.check_closure(model, template(model), seed=seed)
     assert report.checks['shape'] == 'failed', str(report)
     assert report.joint_shape is not None
@@ -97,6 +97,47 @@ def test_joint_correlation_mismatch_is_detected_at_default_sample_count(seed):
     assert statistic > 0 and degrees == 63
     assert pvalue < math.erfc(4.0 / math.sqrt(2))
     assert 'joint angular test:' in str(report)
+
+
+class ForwardPeaked(AngularDecay):
+    """(1 + cos)^4, normalized, sampled by acceptance: its backward bins
+    expect almost no draws, as for a polarized decay."""
+
+    def differential_width(self, record):
+        cost, _ = rest_angles(record.secondary_momenta[0], record.primary_momentum)
+        return 5 * (1 + cost)**4 / (32 * 2 * math.pi)
+
+    def sample(self, record, random):
+        while True:
+            self.sample_isotropic(record, random)
+            momentum = record.get_secondary_particle_records()[0].four_momentum
+            cost, _ = rest_angles(momentum, record.record.primary_momentum)
+            if random.Uniform(0, 16) <= (1 + cost)**4:
+                return
+
+
+def test_a_correct_forward_peaked_model_passes_and_a_wrong_sampler_fails():
+    model = ForwardPeaked()
+    report = siren.closure.check_closure(model, template(model), seed=5)
+    assert report.status == 'passed', str(report)
+    assert any('pooled' in note for note in report.notes)
+
+    class Isotropic(ForwardPeaked):
+        sample = AngularDecay.sample
+
+    wrong = Isotropic()
+    assert siren.closure.check_closure(wrong, template(wrong), seed=5).status == 'failed'
+
+
+@pytest.mark.parametrize('skew,correlation', [(0.8, 0), (0, 0.8)])
+def test_correct_models_pass_for_every_seed(skew, correlation):
+    # With the threshold of all tests, a correct model fails with probability
+    # of order 1e-4, so none of these seeds may fail.
+    model = AngularDecay()
+    model.skew, model.correlation = skew, correlation
+    for seed in range(40):
+        report = siren.closure.check_closure(model, template(model), samples=2000, seed=seed)
+        assert report.status == 'passed', 'seed %d\n%s' % (seed, report)
 
 
 def test_missing_sampling_support_is_not_removed_by_empirical_rebinning():
@@ -413,17 +454,17 @@ def test_uniform_shape_comparison_is_symmetric_under_sample_exchange(monkeypatch
     compare = closure._compare_shape
     captured = {}
 
-    def capture(actual, reference, weights, axes, label, tol_sigma):
+    def capture(actual, reference, weights, axes, label):
         captured.update(actual=actual, reference=reference, weights=weights)
-        return compare(actual, reference, weights, axes, label, tol_sigma)
+        return compare(actual, reference, weights, axes, label)
 
     monkeypatch.setattr(closure, '_compare_shape', capture)
     from test_closure_gauge import GoodIsoDecay, record_of
     forward = siren.closure.check_closure(GoodIsoDecay(), record_of(GoodIsoDecay()), samples=2000, seed=6)
     backward = compare(captured['reference'], captured['actual'], captured['weights'],
-                       ANGLES, 'secondary0_rest', 4.0)
+                       ANGLES, 'secondary0_rest')
     assert forward.ok, str(forward)
-    assert backward['status'] == 'passed'
+    assert not backward['unresolved']
     forward_region, forward_z = forward.worst_region.rsplit('z=', 1)
     backward_region, backward_z = backward['worst'][1].rsplit('z=', 1)
     assert forward_region == backward_region
@@ -435,9 +476,12 @@ def test_uniform_shape_comparison_is_symmetric_under_sample_exchange(monkeypatch
 
 @pytest.mark.parametrize('correlation', [0.0, 0.8])
 def test_shape_statistics_have_a_calibrated_false_rejection_rate(correlation):
-    # Independent draws separate the statistics of the check from the sampler of the model.
-    # At four sigma across 68 checks, 2% is a generous rejection bound; the old
-    # reference-only denominator exceeded it for the uniform RNG sequence.
+    # Independent draws separate the statistics of the check from the sampler
+    # of the model. The verdict below is the rule of check_closure at
+    # tol_sigma = 4: each of the m tests at the threshold whose two-sided tail
+    # is erfc(4 / sqrt 2) / m. A correct model then fails with a probability
+    # of about 6e-5, so 10 failures in 500 is a loose bound.
+    from scipy.special import erfcinv
     random = np.random.default_rng(20260913)
     failures = 0
     for _ in range(500):
@@ -455,13 +499,16 @@ def test_shape_statistics_have_a_calibrated_false_rejection_rate(correlation):
             actual = np.concatenate(accepted)[:2000]
         reference = random.uniform([-1, -math.pi], [1, math.pi], size=(2000, 2))
         weights = 1 + correlation * reference[:, 0] * np.cos(reference[:, 1])
-        result = closure._compare_shape(actual, reference, weights, ANGLES,
-                                        'secondary0_rest', 4.0)
-        if result['status'] == 'incomplete':
-            # A low-density bin can lack reference coverage even in a correct
-            # model. Keep it incomplete and count it against this bound too.
-            assert result['joint'] is None
-            assert any('insufficient reference coverage' in note for note in result['notes'])
-        failures += (result['status'] != 'passed'
-                     or any(abs(z) > 4.0 for z in result['moments'].values()))
+        result = closure._compare_shape(actual, reference, weights, ANGLES, 'secondary0_rest')
+        tests = len(result['z']) + (result['joint'] is not None) + len(result['moments'])
+        tail = math.erfc(4.0 / math.sqrt(2)) / tests
+        threshold = math.sqrt(2) * float(erfcinv(tail))
+        if result['unresolved']:
+            # A low-density region can lack reference draws even in a correct
+            # model. It counts against this bound too.
+            assert any('too few reference draws' in note for note in result['notes'])
+        failures += (result['unresolved']
+                     or np.any(np.abs(result['z']) > threshold)
+                     or (result['joint'] is not None and result['joint'][2] < tail)
+                     or any(abs(z) > threshold for z in result['moments'].values()))
     assert failures <= 10
