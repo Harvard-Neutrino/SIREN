@@ -54,7 +54,8 @@ class InjectionShortfall(RuntimeError):
     """A plan of events reached its limit of attempts with fewer events.
 
     Raised by ``generate(on_shortfall="raise")``. ``report`` is the
-    InjectionReport of the run. The run is complete and its weights are correct.
+    InjectionReport of the run. The run is complete and its weights divide by
+    the attempts made.
     """
 
     def __init__(self, message, report=None):

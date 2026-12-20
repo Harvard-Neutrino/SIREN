@@ -380,7 +380,7 @@ class Injector:
         ``max_attempts`` with fewer events: ``'warn'`` (default) gives an
         InjectionShortfallWarning when the loop ends, ``'raise'`` raises
         InjectionShortfall, ``'ignore'`` does nothing. The run is complete in
-        each case and its weights are correct.
+        each case and its weights divide by the attempts made.
 
         Neither option changes a weight.
         """

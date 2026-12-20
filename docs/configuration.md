@@ -61,7 +61,7 @@ Each part of a script states one of these quantities:
 | `expand` | which of the produced particles are followed |
 | one `InteractionTree` | one event: the primary interaction and the later ones, each with its position and its four-momenta |
 | `attempts` | `N` in the weight |
-| `siren.injection.Weighter` | evaluates the weight of an event |
+| `siren.Weighter` | evaluates the weight of an event |
 | `physical_distributions` | the flux: the physical spectrum and angular distribution of the primary, with the normalization |
 | `physical_interactions` | the cross sections and decay widths of nature, where they differ from the ones used to generate |
 
@@ -130,11 +130,12 @@ This is everything that a simulation requires:
 array with one weight per event.
 
 A particle is given by a name such as `"NuMu"`, a `ParticleType`, or a PDG
-code such as 14. The same holds for `siren.particles.resolve`,
-`siren.particles.mass` and the `primary_types` and `target_types` of the
-process loaders. The dictionaries that the loaders return use `ParticleType`
-as the key. The
-`distributions` are sampled in the order given. A distribution may need a
+(Particle Data Group) code such as 14. The same holds for
+`siren.particles.resolve`, `siren.particles.mass` and the `primary_types` and
+`target_types` of the process loaders. The dictionaries that the loaders return use `ParticleType`
+as the key.
+
+The `distributions` are sampled in the order given. A distribution may need a
 quantity that an earlier one sets: `ColumnDepth` needs the mass, the energy and
 the direction, so it comes last. SIREN names the missing quantity if the order
 is wrong.
@@ -172,11 +173,11 @@ primary = siren.Vertex(
         siren.distributions.ColumnDepth(600, 600.0, siren.distributions.LeptonDepthFunction()),
     ],
 )
-injector = siren.injection.Injector(
+injector = siren.Injector(
     detector=detector, primary=primary, attempts=1000, seed=1)
 trees = list(injector.generate())
 
-weighter = siren.injection.Weighter(
+weighter = siren.Weighter(
     injector, physical_distributions=[physical, direction])
 weights = weighter.weight_all(trees)
 ```
@@ -197,16 +198,17 @@ it. The same events can be weighted to another flux with another `Weighter`:
 
 ```python
 steeper = siren.distributions.PowerLaw(3, 1e3, 1e6)
-other_weights = siren.injection.Weighter(
+other_weights = siren.Weighter(
     injector, physical_distributions=[steeper, direction]).weight_all(trees)
 ```
 
 ## Adding secondary interactions
 
 A particle produced in the primary interaction can interact or decay as well.
-An example is a heavy neutral lepton that is produced in a neutrino scattering
-and decays some meters downstream. Describe each such particle type with its
-own Vertex, and give these to the injector as `secondaries`.
+An example is a heavy neutral lepton, the particle type `N4` in SIREN, that
+is produced in a neutrino scattering and decays some meters downstream.
+Describe each such particle type with its own Vertex, and give these to the
+injector as `secondaries`.
 
 ```python
 primary = siren.Vertex("NuMu", upscattering, distributions=[...])
@@ -216,11 +218,11 @@ heavy = siren.Vertex(
     distributions=[siren.distributions.SecondaryBoundedVertex(fiducial_volume, 25)],
     expand=[],
 )
-injector = siren.injection.Injector(
+injector = siren.Injector(
     detector=detector, primary=primary, secondaries=[heavy], attempts=1000, seed=1)
 ```
 
-The fragment leaves out the two models, the fiducial volume and the
+The fragment does not show the two models, the fiducial volume and the
 distributions of the primary.
 
 A secondary Vertex needs a position distribution only, because its energy and
@@ -231,10 +233,13 @@ the decay point of the N4 is drawn inside the fiducial volume, at most 25 m
 from where the N4 was produced.
 
 Each secondary vertex adds its own physical factors to the weight of the
-event. With the default weighting mode these are the probability that the
-particle survives from its production point to the region where the vertex is
-generated, the probability that it interacts or decays there, the probability
-of the decay mode or scattering process, and the density of the final state.
+event. With the default weighting mode there are four:
+
+- the probability that the particle survives from its production point to
+  the region where the vertex is generated;
+- the probability that it interacts or decays there;
+- the probability of the decay mode or scattering process;
+- the density of the final state.
 
 A daughter continues to its own interaction if a secondary Vertex exists for
 its particle type. All other daughters end. This rule needs no argument.
@@ -270,7 +275,7 @@ means from its differential cross section or decay distribution.
 physical result is the same, because the weight contains the ratio of the
 density of the model to the density of the proposal. A good proposal lowers
 the spread of the weights. A typical use is a decay whose daughters rarely
-point at the detector under the physical distribution.
+reach the detector under the physical distribution.
 
 ```python
 from siren import proposals
@@ -368,9 +373,11 @@ how the loop reacts. Neither changes a weight.
 - `on_shortfall` applies when an `events=N` run reaches `max_attempts` with
   fewer than N events: `"warn"` (the default) gives an
   `InjectionShortfallWarning` when the loop ends, `"raise"` raises
-  `InjectionShortfall`, and `"ignore"` does nothing. The run is complete and
-  its weights are correct in each case. Only the call that completes the run
-  reports the shortfall. With `"raise"`, `list(injector.generate(...))` loses
+  `InjectionShortfall`, and `"ignore"` does nothing. The run is complete in
+  each case, and its weights divide by the attempts made. A plan of events
+  has a small bias when N is small, described in
+  [weighting.md](weighting.md#the-plan-of-a-run). Only the call that
+  completes the run reports the shortfall. With `"raise"`, `list(injector.generate(...))` loses
   the trees made before the exception; a `for` loop keeps them.
   `generate_event()` reports no shortfall; `injector.progress` shows it.
 
@@ -391,8 +398,8 @@ interaction models from the injector, and takes the flux as
 `physical_distributions`.
 `weighter.weight_all(trees)` returns all weights, and `weighter(tree)` returns
 one. The sum of the weights of the events in a selection estimates the
-expected number of events in that selection, for the flux as it is
-normalized.
+expected number of events in that selection. The normalization of the flux
+sets the scale of that number.
 
 The injectors state how the events were generated. The `Weighter` states the
 physical side. Four additions are possible:
@@ -406,8 +413,8 @@ physical side. Four additions are possible:
   [several injectors in one weighter](weighting.md#several-injectors-in-one-weighter).
 - **Other physical models.** `physical_interactions={"N4": [other_decay]}`
   weights with models that differ from the generating ones. Name only the
-  particle types that differ. This is also the answer if two injectors were
-  generated with different models.
+  particle types that differ. Use it also when two injectors were generated
+  with different models.
 - **Another flux or parameter value.** Make another `Weighter` with the same
   injectors and another `physical_distributions` or `physical_interactions`.
   The events and the injectors do not change.
@@ -426,9 +433,10 @@ saved = siren.load("run.siren")
 or dictionary of objects. The file has three parts: the line
 `SIREN-SAVE 1`, a header of one line of JSON text, and the pickle of the
 object. The header records the class of the object, the run of each
-injector, and the versions of SIREN, Python and NumPy. For each interaction model and each `event_factor`
-written in Python, it also records the module, the source file and its git
-commit, the source text with its SHA-256, and the parameter values. The
+injector, and the versions of SIREN, Python and NumPy. It also describes each
+interaction model and each `event_factor` written in Python: the module, the
+source file and its git commit, the source text with its SHA-256, and the
+parameter values. The
 source text is a record only. It is never executed.
 
 - An existing file is replaced only with `overwrite=True`.
@@ -436,19 +444,19 @@ source text is a record only. It is never executed.
   leaves no partial file.
 - An `event_factor` must be a function or a callable object of an importable
   module. A lambda function is refused. A function defined in the run script
-  gives a warning, because only a script that defines the same name can read
-  the file.
+  gives a warning. Only a script that defines the same name can read such a
+  file.
 - `siren.load(path)` warns when the file was written by another version of
   SIREN, or when the source of a model or a factor has changed since.
 - `siren.load(path, header_only=True)` returns the header as a dictionary
   and does not read the object. `head -2 run.siren` shows it as well.
 - The entry `runs` of the header lists each injector of the saved object,
-  also those inside a Weighter. For each it gives `where` (for example
-  `weighter.injectors[0]`), the run identifier `run_id` as a hexadecimal
-  string (a JSON reader keeps only 53 bits of an integer exactly), the
-  `run_index`, the `plan`, the `progress`, and `total_attempts`, the number
-  that divides the weights of the run. `total_attempts` is null for a plan
-  of events that is not complete.
+  also those inside a Weighter. For each it gives `where`, for example
+  `weighter.injectors[0]`, and the run identifier `run_id` as a hexadecimal
+  string. A JSON reader keeps only 53 bits of an integer exactly. It also
+  gives the `run_index`, the `plan`, the `progress`, and `total_attempts`,
+  the number that divides the weights of the run. `total_attempts` is null
+  for a plan of events that is not complete.
 - `built_from` in each entry of `runs` describes the Vertex objects the
   injector was built from: particle, models, distributions, final_state,
   weighting and expand. An object without a readable form is named by its
@@ -466,7 +474,7 @@ The injector keeps the processes, the proposals, the `expand` rules, the plan
 and the progress of the run, and the state of the random number generator. A
 loaded injector continues where the saved one stopped, and has no Vertex
 objects. A model or distribution written in Python cannot yet be saved inside
-an injector or a weighter; SIREN then raises `NotSerializableError` and names
+an injector or a weighter. SIREN then raises `NotSerializableError` and names
 what could not be stored.
 
 The methods `injector.save(path)`, `Injector.load(path)`, `weighter.save(path)`
@@ -480,7 +488,7 @@ Earlier versions of SIREN describe the same simulation with arguments of the
 reads as follows.
 
 ```python
-injector = siren.injection.Injector(
+injector = siren.Injector(
     attempts=1000,
     detector_model=detector,
     seed=1,
@@ -495,7 +503,7 @@ injector = siren.injection.Injector(
 )
 trees = list(injector.generate())
 
-weighter = siren.injection.Weighter(
+weighter = siren.Weighter(
     injector,
     primary_physical_distributions=[
         siren.distributions.PowerLaw(2, 1e3, 1e6),
@@ -559,7 +567,7 @@ Required arguments are marked. All others are optional.
 | `weighting` | the weighting mode |
 | `expand` | which daughters continue |
 
-### `siren.injection.Injector`, Vertex form
+### `siren.Injector`, Vertex form
 
 | Argument | Meaning |
 |---|---|
@@ -571,7 +579,7 @@ Required arguments are marked. All others are optional.
 | `seed` | the seed of the random number generator; a random seed if not given |
 | `stopping_condition` | a function that ends daughters; with `expand`, of those that the rules continue |
 
-### `siren.injection.Injector`, keyword form
+### `siren.Injector`, keyword form
 
 | Argument | Meaning |
 |---|---|
@@ -592,7 +600,7 @@ Required arguments are marked. All others are optional.
 | `on_failure` | `"count"` or `"raise"` |
 | `on_shortfall` | `"warn"`, `"raise"` or `"ignore"` |
 
-### `siren.injection.Weighter`
+### `siren.Weighter`
 
 | Argument | Meaning | If not given |
 |---|---|---|

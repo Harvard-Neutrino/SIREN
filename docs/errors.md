@@ -21,11 +21,15 @@ The Python classes of SIREN follow one rule.
 ## Configuration errors
 
 `ConfigurationError` or `AddProcessFailure` means a process cannot be used as
-configured: for example, it has no vertex distribution, its primary and
-secondary processes do not match, it asks
-for a material interaction at zero momentum, its decay widths are not
-consistent, or its list of generated or skipped signatures cannot be used
-with its models. Correct the configuration before generating more events.
+configured. Examples:
+
+- it has no vertex distribution;
+- its primary and secondary processes do not match;
+- it asks for a material interaction at zero momentum;
+- its decay widths are not consistent;
+- its list of generated or skipped signatures cannot be used with its models.
+
+Correct the configuration before generating more events.
 
 <a id="measure-compat"></a>
 ## Measure compatibility errors
@@ -38,9 +42,9 @@ density.
 <a id="weight-calc"></a>
 ## Weight calculation errors
 
-`WeightCalculationError` is raised when no injector with attempts could have
-produced an event, when a probability is negative or nonfinite, when the event
-is an empty failed tree, or when the weight overflows. A zero physical density
+`WeightCalculationError` is raised in four cases: no injector with attempts
+could have produced the event; a probability is negative or not finite; the
+event is the empty tree of a failed attempt; or the weight overflows. A zero physical density
 is valid and gives weight zero. `EventWeightWithBreakdown` reports an unusable
 total as NaN.
 

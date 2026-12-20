@@ -77,8 +77,8 @@ class Vertex:
         `interactions`: the lifetime and the weight use all of them. None
         generates every decay.
     weighting : VertexWeightingMode, optional
-        siren.injection.VertexWeightingMode.PropagatedFromCreation() (the default), siren.injection.VertexWeightingMode.Propagated() or
-        siren.injection.VertexWeightingMode.Fixed(). It states how the source of the particles relates to
+        siren.PropagatedFromCreation() (the default), siren.Propagated() or
+        siren.Fixed(). It states how the source of the particles relates to
         the generated region, and so which position factors the weight
         contains. The default also includes the survival from the creation
         point to the entry of the injection bounds (see
