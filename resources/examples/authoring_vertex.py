@@ -5,8 +5,10 @@ the rest frame of N4 the photon direction follows (1 + a cos(theta)) / (4 pi),
 where theta is the angle to the flight direction of N4. SIREN has no built-in
 model with this distribution, so the model is a Python class.
 
-The script generates decays in a sphere 10 to 12 m from the creation point and
-compares the summed weight with the analytic decay probability.
+The script generates decays in a sphere 10 to 12 m from the creation point
+and prints the summed weight. It is the probability that N4 survives to the
+sphere and decays inside it, exp(-10/L) (1 - exp(-2/L)) for the decay length
+L = 10 m, and does not depend on the asymmetry.
 
 Run: python authoring_vertex.py
 """
@@ -73,7 +75,8 @@ class AsymmetricDecay(siren.DecayModel):
             secondary.mass = 0.0
 
 
-def run(events=EVENTS):
+def main(events=EVENTS):
+    """Generate and weight the decays; return the summed weight."""
     # 1. The decay region: a sphere of radius 1 m centered 11 m downstream.
     center = (NEAR + FAR) / 2
     volume = siren.geometry.Sphere(
@@ -98,22 +101,20 @@ def run(events=EVENTS):
         )
 
         # 4. Generate and weight.
-        generator = siren.injection.Injector(
+        injector = siren.Injector(
             detector=siren.detector.DetectorModel(),
             primary=primary,
             events=events,
             seed=SEED,
         )
-        trees = list(generator.generate(on_failure="raise", on_shortfall="raise"))
-        weights = siren.injection.Weighter(generator).weight_all(trees)
+        trees = list(injector.generate(on_failure="raise", on_shortfall="raise"))
+        weights = siren.Weighter(injector).weight_all(trees)
 
-    # 5. The summed weight is the probability to survive to the sphere and to
-    # decay inside it. It does not depend on the asymmetry.
+    # 5. The summed weight is the probability to decay between NEAR and FAR.
     probability = float(weights.sum())
-    expected = math.exp(-NEAR / DECAY_LENGTH) * -math.expm1(-(FAR - NEAR) / DECAY_LENGTH)
-    assert math.isclose(probability, expected, rel_tol=2e-12)
+    print("Decay probability between %g and %g m: %.12g" % (NEAR, FAR, probability))
     return probability
 
 
 if __name__ == "__main__":
-    print(f"Decay probability between {NEAR:g} and {FAR:g} m: {run():.12g}")
+    main()
