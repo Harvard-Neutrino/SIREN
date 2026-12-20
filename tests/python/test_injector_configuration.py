@@ -147,7 +147,7 @@ def test_injector_pickle_retains_the_plan():
     assert exc.value.report.attempts == 3
 
 
-def test_injector_accepts_the_three_field_pickle_state_of_main():
+def test_injector_accepts_the_three_field_pickle_state_of_earlier_versions():
     generator = _working_injector(events=3)
     state = generator.__getstate__()[:3]
     restored = inj.Injector.__new__(inj.Injector)

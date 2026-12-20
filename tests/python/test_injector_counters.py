@@ -75,7 +75,7 @@ def test_reset_allows_new_attempts():
     assert injector
 
 
-def test_names_of_main_return_the_progress():
+def test_older_names_return_the_progress():
     injector = isotropic_injector()
     for _ in range(50):
         injector.GenerateEvent()

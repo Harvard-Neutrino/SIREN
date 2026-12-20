@@ -6,6 +6,7 @@ Data-free where possible; anything needing detector data files skips cleanly.
 
 import os
 import pickle
+import itertools
 import warnings
 
 import pytest
@@ -184,6 +185,29 @@ def test_on_shortfall_warn():
     assert record[0].message.report.attempts == 20
 
 
+def test_a_partial_shortfall_warns_after_the_last_event():
+    """2 of 3 events in 4 attempts: both events arrive, then the warning."""
+    inj = _chain_injector(events=3, max_attempts=4, seed=4)
+    loop = inj.generate()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        events = [next(loop), next(loop)]
+    with pytest.warns(siren.errors.InjectionShortfallWarning) as record:
+        assert list(loop) == []
+    assert len(events) == 2
+    assert record[0].message.report.successes == 2
+    assert (inj.progress.attempts, inj.progress.events, inj.progress.finished) == (4, 2, True)
+
+
+def test_a_loop_that_stops_early_continues_with_a_second_call():
+    inj = _working_injector(events=5)
+    first = list(itertools.islice(inj.generate(), 2))
+    assert inj.progress.events == 2 and not inj.progress.finished
+    rest = list(inj.generate())
+    assert len(first) + len(rest) == 5
+    assert inj.progress.finished
+
+
 def test_on_shortfall_ignore():
     """A shortfall with on_shortfall='ignore' is silent."""
     inj = _forced_failure_injector(events=3, max_attempts=20)
@@ -227,7 +251,8 @@ def test_reset_starts_a_new_run_with_a_new_plan():
 # ------------------------------------------------------------------ #
 
 def test_removed_members_are_gone():
-    """The counters of U04, describe() and iteration over attempts are removed."""
+    """The injector counts only through plan and progress, has no describe(),
+    and is not a sequence of attempts."""
     inj = _forced_failure_injector(events=2, max_attempts=4)
     for name in ("events", "failures", "injection_attempts", "describe"):
         assert not hasattr(inj, name)
@@ -412,7 +437,8 @@ def test_duplicate_secondary_vertex_type_raises():
 # ------------------------------------------------------------------ #
 
 def test_keyword_secondaries_without_stopping_condition_continue_no_daughter(tmp_path):
-    """As on main, the daughters end at the primary vertex; a warning says so."""
+    """Without a stopping condition the daughters end at the primary vertex;
+    a warning says so."""
     from test_creation_survival import make_injector_and_weighter, P
     raw, _ = make_injector_and_weighter(tmp_path, 5., True)
     process = raw.GetPrimaryProcess()
@@ -617,7 +643,7 @@ def test_the_plan_is_checked_in_the_constructor():
         build().engine
 
 
-def test_the_names_of_main_work_with_a_warning():
+def test_the_older_names_work_with_a_warning():
     def build(**plan):
         return injection.Injector(
             detector=detector.DetectorModel(), seed=11, primary_type=_NuMu,
@@ -628,7 +654,7 @@ def test_the_names_of_main_work_with_a_warning():
         inj = build(number_of_events=4)
     assert inj.plan.attempts == 4
 
-    # The assignment form of main.
+    # The assignment form of older scripts.
     inj = build()
     with pytest.warns(DeprecationWarning, match="number_of_events"):
         inj.number_of_events = 3
@@ -664,8 +690,9 @@ def test_on_failure_raise_counts_a_secondary_that_finds_no_target():
 
 
 def test_on_failure_raise_stops_at_a_failure_that_is_not_a_miss(monkeypatch):
-    # Every attempt of this run misses; the report is replaced so that the
-    # failure reads as KinematicallyForbidden, which no simple model gives.
+    # Every attempt of this run misses; the count of misses and the report
+    # are replaced so that the failure reads as KinematicallyForbidden, which
+    # no simple model gives.
     from types import SimpleNamespace
     inj = _forced_failure_injector(events=3, max_attempts=10)
     row = SimpleNamespace(
@@ -674,6 +701,7 @@ def test_on_failure_raise_stops_at_a_failure_that_is_not_a_miss(monkeypatch):
         exemplar="no channel is open", count=1)
     report = SimpleNamespace(by_vertex=[row])
     monkeypatch.setattr(inj, "report", lambda: report)
+    monkeypatch.setattr(inj, "_geometry_misses", lambda: 0)
     with pytest.raises(siren.errors.GenerationFailure,
                        match="KinematicallyForbidden at depth 0, particle NuMu") as failure:
         list(inj.generate(on_failure="raise"))

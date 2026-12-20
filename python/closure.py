@@ -33,6 +33,7 @@ is not a pass.
 """
 
 import math
+from collections import namedtuple
 
 import numpy as np
 from scipy.special import erfc, erfcinv, gammaincc
@@ -186,7 +187,7 @@ def check_closure(model, record, *, samples=20000, seed=0, tol_sigma=4.0):
             model.SampleFinalState(csdr, random)
             out = _dataclasses.InteractionRecord(record)
             csdr.finalize(out)
-            density = _density(model, out, 'model sample %d' % i)
+            density = _density(model, out, 'model sample', i)
             if density == 0:
                 raise ClosureError('model sample %d has zero physical density' % i)
             drawn.append(out)
@@ -261,7 +262,7 @@ def check_closure(model, record, *, samples=20000, seed=0, tol_sigma=4.0):
                 out.secondary_momenta = momenta
             else:
                 out.secondary_momenta = _isotropic_two_body(rest_frame_momentum, masses, random)
-            density = _density(model, out, 'reference sample %d' % i)
+            density = _density(model, out, 'reference sample', i)
             converted = _injection.ConvertPhaseSpaceDensity(
                 density, measure, reference_measure, topology, out)
             weights.append(converted / reference_density)
@@ -315,17 +316,17 @@ def check_closure(model, record, *, samples=20000, seed=0, tol_sigma=4.0):
         report.notes.append('An angular coordinate is unresolved; shape was not checked.')
         return report
     actual, expected = np.asarray(coordinates[:n]), np.asarray(coordinates[n:])
-    cos_theta = ('costheta', 'cos(theta)', -1.0, 1.0, False)
-    phi = ('phi', 'phi', -math.pi, math.pi, True)
+    cos_theta = Axis('costheta', 'cos(theta)', -1.0, 1.0, False)
+    phi = Axis('phi', 'phi', -math.pi, math.pi, True)
     if three_body:
         # Columns: u = (s_pair - s_low) / (s_high - s_low); cos(theta_sub) of
         # pair_first in the pair rest frame, which at fixed s_pair is linear in
         # s_spectator_first, so (u, cos(theta_sub)) is the Dalitz plane; the
         # direction (cos(theta), phi) of the pair in the rest frame; phi_sub.
-        u = ('u', 'u', 0.0, 1.0, False)
-        projections = [((0, 1), (u, ('costheta', 'cos(theta_sub)', -1.0, 1.0, False)), 'dalitz'),
+        u = Axis('u', 'u', 0.0, 1.0, False)
+        projections = [((0, 1), (u, Axis('costheta', 'cos(theta_sub)', -1.0, 1.0, False)), 'dalitz'),
                        ((2, 3), (cos_theta, phi), 'pair_' + frame),
-                       ((0, 4), (u, ('phi', 'phi_sub', -math.pi, math.pi, True)), 'sub')]
+                       ((0, 4), (u, Axis('phi', 'phi_sub', -math.pi, math.pi, True)), 'sub')]
         mixed = {'u_costheta_pair': (0, 2), 'costheta_sub_costheta_pair': (1, 2),
                  'u_costheta_sub': (0, 1)}
     else:
@@ -372,12 +373,21 @@ def check_closure(model, record, *, samples=20000, seed=0, tol_sigma=4.0):
     return report
 
 
-def _density(model, record, label):
+def _density(model, record, label, index=None):
+    """The density of the model at the record. The label, with the index of
+    the draw if given, names the record in an error."""
     value = float(model.FinalStateProbability(record))
     if not math.isfinite(value) or value < 0:
+        where = label if index is None else '%s %d' % (label, index)
         raise ClosureError('%s: FinalStateProbability must be finite and '
-                           'nonnegative, got %r' % (label, value))
+                           'nonnegative, got %r' % (where, value))
     return value
+
+
+# One coordinate of a shape comparison: its name in the report, its printed
+# name, its range, and whether it is an angle (its moments are then its
+# cosine and sine).
+Axis = namedtuple('Axis', 'name label low high periodic')
 
 
 def _reference_context_issue(model, template, drawn, densities):
@@ -528,8 +538,7 @@ def _compare_shape(actual, reference, weights, axes, label):
     """Compare the model sample with the weighted reference sample in joint
     bins of two coordinates, and in their means.
 
-    axes: for each coordinate (name, printed name, low, high, periodic). A
-    periodic coordinate is an angle; its moments are its cosine and sine.
+    axes: the two Axis of the coordinates.
 
     A bin is resolved when it expects at least 5 model draws and holds at
     least 5 effective reference draws, (sum w)^2 / sum w^2. The other bins
@@ -544,7 +553,7 @@ def _compare_shape(actual, reference, weights, axes, label):
     """
     n = len(actual)
     side = max(2, min(8, int(math.sqrt(n / 20))))
-    bounds = [[low, high] for _, _, low, high, _ in axes]
+    bounds = [[axis.low, axis.high] for axis in axes]
     observed, edges = np.histogramdd(actual, bins=(side, side), range=bounds)
     target, _ = np.histogramdd(reference, bins=(side, side), range=bounds, weights=weights)
     squared, _ = np.histogramdd(reference, bins=(side, side), range=bounds, weights=weights**2)
@@ -589,7 +598,7 @@ def _compare_shape(actual, reference, weights, axes, label):
     unresolved = not resolved.any() or (
         has_pool and observed_t[-1] >= 5 and (pool_expected < 5 or pool_effective < 5))
     result = {'z': z, 'joint': None, 'unresolved': unresolved, 'worst': (-1.0, ''), 'notes': []}
-    names = ', '.join(axis[1] for axis in axes)
+    names = ', '.join(axis.label for axis in axes)
     pooled = int((~resolved).sum())
     result['notes'].append('Joint shape tested in %d x %d bins of (%s), %s%s.'
                            % (side, side, names, label,
@@ -605,7 +614,7 @@ def _compare_shape(actual, reference, weights, axes, label):
     else:
         i, j = np.unravel_index(np.flatnonzero(resolved)[worst], (side, side))
         where = '%s in [%.3g, %.3g], %s in [%.3g, %.3g]' % (
-            axes[0][1], edges[0][i], edges[0][i+1], axes[1][1], edges[1][j], edges[1][j+1])
+            axes[0].label, edges[0][i], edges[0][i+1], axes[1].label, edges[1][j], edges[1][j+1])
     result['worst'] = (float(abs(z[worst])), '%s: %s, z=%.2f' % (label, where, z[worst]))
     try:
         result['joint'] = _joint_shape_test(
@@ -614,12 +623,12 @@ def _compare_shape(actual, reference, weights, axes, label):
         result['unresolved'] = True
         result['notes'].append('Joint covariance of (%s) could not be resolved.' % names)
     moments = {}
-    for column, (name, _, _, _, periodic) in enumerate(axes):
-        if periodic:
-            moments['cos' + name] = (np.cos(actual[:, column]), np.cos(reference[:, column]))
-            moments['sin' + name] = (np.sin(actual[:, column]), np.sin(reference[:, column]))
+    for column, axis in enumerate(axes):
+        if axis.periodic:
+            moments['cos' + axis.name] = (np.cos(actual[:, column]), np.cos(reference[:, column]))
+            moments['sin' + axis.name] = (np.sin(actual[:, column]), np.sin(reference[:, column]))
         else:
-            moments[name] = (actual[:, column], reference[:, column])
+            moments[axis.name] = (actual[:, column], reference[:, column])
     result['moments'] = {'%s_%s' % (name, label): _moment_z(obs, ref, weights)
                          for name, (obs, ref) in moments.items()}
     return result

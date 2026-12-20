@@ -1,28 +1,25 @@
 from . import utilities as _utilities
-from . import math as _math
 from . import dataclasses as _dataclasses
-from . import geometry as _geometry
 from . import detector as _detector
 from . import interactions as _interactions
 from . import distributions as _distributions
 from . import injection as _injection
 from . import Injector as _Injector_module
 from . import particles as _particles
+from . import errors as _errors
+from ._copy import copy_state, slot_values
 from .errors import ConfigurationError
 from ._validation import (
-    audit_overrides, is_python_subclass, validate_reweighting_compatibility,
+    audit_overrides, python_subclass_offenders, validate_reweighting_compatibility,
     validate_creation_position)
 
-from typing import Tuple, List, Dict, Optional, Union, Callable
-from typing import TYPE_CHECKING
-import warnings
 import math
+import pickle
+import warnings
 from numbers import Real
+from typing import Callable, Dict, List, Optional, Union
 
 import numpy as np
-
-if TYPE_CHECKING:
-    import siren
 
 _Injector = _injection._Injector
 _Weighter = _injection._Weighter
@@ -113,9 +110,11 @@ class Weighter:
     interaction datum.
     """
 
-    # Defaults for pickles written before event_factor existed.
+    # Defaults for pickles written before event_factor existed, and for a
+    # weighter that was not loaded.
     __event_factor = None
     __event_factors = ()
+    __built_from = None
 
     def __init__(self, injectors=None, *,
                  physical_distributions=None, physical_interactions=None, event_factor=None,
@@ -360,7 +359,7 @@ class Weighter:
         if self.__injectors and any(isinstance(i, _PyInjector) for i in self.__injectors):
             return [i.built_from if isinstance(i, _PyInjector) else None
                     for i in self.__injectors]
-        return getattr(self, "_Weighter__built_from", None)
+        return self.__built_from
 
     @property
     def detector_model(self) -> DetectorModel:
@@ -571,49 +570,37 @@ class Weighter:
 
         Deprecated: use siren.save(path, weighter).
         """
-        from . import errors as _errors
         warnings.warn("Weighter.save is deprecated; use siren.save(path, weighter)",
                       DeprecationWarning, stacklevel=2)
         self._guard_event_factor_serializable()
         if self.__weighter is None:
             self.__initialize_weighter()
         # Building spec injectors resolves their models and expansion callbacks.
-        self._guard_serializable(_errors)
+        self._guard_serializable()
         self.__weighter.SaveWeighter(filename)
 
     def _guard_event_factor_serializable(self):
         if self.event_factor is not None:
-            from .errors import NotSerializableError
-            raise NotSerializableError(
+            raise _errors.NotSerializableError(
                 "Weighter serialization does not support event_factor.",
                 offenders=["event_factor"])
 
     def __getstate__(self):
-        from . import errors
-        from types import MemberDescriptorType
-        slots = []
-        for base in type(self).__mro__:
-            for name, member in vars(base).items():
-                if isinstance(member, MemberDescriptorType):
-                    try:
-                        slots.append((base, name, member.__get__(self, type(self))))
-                    except AttributeError:
-                        pass
+        slots = [(base, name, value) for base, name, _, value in slot_values(self)]
         # A pickle stores a function or a callable object of an importable
         # module. Check each factor here, so that the error names event_factor.
-        import pickle
         for factor in self.__event_factors:
             try:
                 pickle.dumps(factor)
             except Exception as error:
-                raise errors.NotSerializableError(
+                raise _errors.NotSerializableError(
                     "event_factor {!r} cannot be pickled ({}: {}). Define it with def "
                     "in an importable module.".format(factor, type(error).__name__, error),
                     offenders=["event_factor"]) from error
         engine = None
         if self.__weighter is not None or self.__injectors is not None:
             engine = self.engine
-            self._guard_serializable(errors, for_pickle=True)
+            self._guard_serializable(for_pickle=True)
         return ("siren.Weighter", 1, {
             "engine": engine.__getstate__() if engine is not None else None,
             "python": {key: value for key, value in self.__dict__.items()
@@ -648,18 +635,15 @@ class Weighter:
         self.event_factor = state.get("event_factor")
         self.__built_from = state.get("built_from")
 
+    # A copy does not go through the pickle, so it needs no check that the
+    # weighter can be saved.
     def __copy__(self):
-        return self._copy_state()
+        return copy_state(self)
 
     def __deepcopy__(self, memo):
-        return self._copy_state(memo)
-
-    def _copy_state(self, memo=None):
-        """Copy in-memory state without invoking the weighter's pickle guard."""
-        from ._copy import copy_state
         return copy_state(self, memo)
 
-    def _guard_serializable(self, _errors, for_pickle=False):
+    def _guard_serializable(self, for_pickle=False):
         """Raise NotSerializableError for what a weighter file cannot hold.
 
         A pickle holds the event factors; a weighter file does not.
@@ -670,33 +654,12 @@ class Weighter:
         for injector in (self.__injectors or []):
             if isinstance(injector, _PyInjector):
                 try:
-                    injector._guard_serializable(_errors)
+                    injector._guard_serializable()
                 except _errors.NotSerializableError as exc:
                     offenders.extend("injector: " + o for o in exc.offenders)
-        for interaction in self.primary_interactions:
-            if is_python_subclass(interaction):
-                offenders.append(
-                    "primary interaction {!r} is a Python subclass (not "
-                    "serializable)".format(type(interaction).__name__))
-        for dist in self.primary_physical_distributions:
-            if is_python_subclass(dist):
-                offenders.append(
-                    "primary distribution {!r} is a Python subclass (not "
-                    "serializable)".format(type(dist).__name__))
-        for stype, interactions in self.secondary_interactions.items():
-            for interaction in interactions:
-                if is_python_subclass(interaction):
-                    offenders.append(
-                        "secondary interaction {!r} for type {} is a Python "
-                        "subclass (not serializable)".format(
-                            type(interaction).__name__, str(stype)))
-        for stype, dists in self.secondary_physical_distributions.items():
-            for dist in dists:
-                if is_python_subclass(dist):
-                    offenders.append(
-                        "secondary distribution {!r} for type {} is a Python "
-                        "subclass (not serializable)".format(
-                            type(dist).__name__, str(stype)))
+        offenders.extend(python_subclass_offenders(
+            self.primary_interactions, self.primary_physical_distributions,
+            self.secondary_interactions, self.secondary_physical_distributions))
         if offenders:
             raise _errors.NotSerializableError(
                 "this weighter cannot be saved without silently changing "

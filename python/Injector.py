@@ -1,28 +1,31 @@
 from . import utilities as _utilities
-from . import math as _math
 from . import dataclasses as _dataclasses
-from . import geometry as _geometry
 from . import detector as _detector
 from . import interactions as _interactions
 from . import distributions as _distributions
 from . import injection as _injection
+from . import _validation
+from . import errors as _errors
+from . import expand as _expand
+from ._copy import copy_state
+from .errors import ConfigurationError
+from .report import InjectionReport
+from .vertex import Vertex
 
 import copy
 import operator
+import pickle
 import warnings
 from dataclasses import dataclass
 from functools import wraps
-
-from typing import Tuple, List, Dict, Optional, Union, Callable
-from typing import TYPE_CHECKING
-
-from ._validation import is_python_subclass
-from .errors import ConfigurationError
-
-if TYPE_CHECKING:
-    import siren
+from typing import Callable, Dict, List, Optional, Union
 
 _Injector = _injection._Injector
+
+# The failures that an ordinary run has: a ray that misses the detector, or a
+# path without a target.
+_GEOMETRY_MISSES = (_utilities.FailureReason.NoPathThroughVolume,
+                    _utilities.FailureReason.NoTargetsOnPath)
 
 ParticleType = _dataclasses.ParticleType
 CrossSection = _interactions.CrossSection
@@ -187,61 +190,35 @@ class Injector:
             attempts = number_of_events
         if detector is not None and detector_model is not None:
             raise TypeError("Supply detector or detector_model, not both")
-        self.__seed = None
+        self.__seed = seed
         # The plan of the first run (a C++ RunPlan), until the C++ injector
         # holds it. None when the assignment form gives it later.
         self.__plan = None
         if attempts is not None or events is not None or max_attempts is not None:
             self.__plan = _run_plan(attempts, events, max_attempts)
-        self.__detector_model = None
+        self.__detector_model = detector_model if detector_model is not None else detector
 
-        self.__primary_type = None
-        self.__primary_interactions = []
-        self.__primary_injection_distributions = []
-
-        self.__secondary_interactions = {}
-        self.__secondary_injection_distributions = {}
-        self.__stopping_condition = None
+        # The keyword form, or the content read from the Vertex objects.
+        self.__primary_type = primary_type
+        self.__primary_interactions = primary_interactions if primary_interactions is not None else []
+        self.__primary_injection_distributions = primary_injection_distributions if primary_injection_distributions is not None else []
+        self.__secondary_interactions = secondary_interactions if secondary_interactions is not None else {}
+        self.__secondary_injection_distributions = secondary_injection_distributions if secondary_injection_distributions is not None else {}
+        self.__stopping_condition = stopping_condition
         self.__stopping_revision = None
 
         self.__injector = None
 
         # The Vertex form. The keyword form leaves these empty.
-        self.__primary_vertex = None
-        self.__secondary_vertices = []
+        self.__primary_vertex = primary
+        self.__secondary_vertices = list(secondaries) if primary is not None else []
         self.__built_from = None
-
-        detector_model = detector_model if detector_model is not None else detector
-        if seed is not None:
-            self.__seed = seed
-        if detector_model is not None:
-            self.__detector_model = detector_model
-        if primary_type is not None:
-            self.__primary_type = primary_type
-        if primary_interactions is not None:
-            self.__primary_interactions = primary_interactions
-        if primary_injection_distributions is not None:
-            self.__primary_injection_distributions = primary_injection_distributions
-        if secondary_interactions is not None:
-            self.__secondary_interactions = secondary_interactions
-        if secondary_injection_distributions is not None:
-            self.__secondary_injection_distributions = secondary_injection_distributions
-        if stopping_condition is not None:
-            self.__stopping_condition = stopping_condition
-
-        if primary is not None:
-            self.__primary_vertex = primary
-            self.__secondary_vertices = list(secondaries)
 
     def _build(self):
         """Commit compiled state only after the complete configuration passes."""
         if self.__injector is not None:
             return
-        from ._copy import copy_state
         candidate = copy_state(self)
-        candidate.__secondary_interactions = dict(self.__secondary_interactions)
-        candidate.__secondary_injection_distributions = dict(
-            self.__secondary_injection_distributions)
         candidate._build_engine()
         self.__dict__.update(candidate.__dict__)
 
@@ -251,9 +228,6 @@ class Injector:
         Both forms of the constructor arrive here. Each process is stated as
         one Vertex, checked, and compiled by Vertex.compile.
         """
-        from . import _validation
-        from . import expand as _expand
-
         if self.__seed is None:
             random = _utilities.SIREN_random()
             self.__seed = random.get_seed()
@@ -269,7 +243,6 @@ class Injector:
 
         # 1. One Vertex per process. The keyword form states the same content
         # as lists and dictionaries, so it is turned into Vertex objects here.
-        from .vertex import Vertex
         primary = self.__primary_vertex
         secondaries = list(self.__secondary_vertices)
         if primary is None:
@@ -291,14 +264,14 @@ class Injector:
                        distributions=self.__secondary_injection_distributions[secondary_type])
                 for secondary_type, models in self.__secondary_interactions.items()]
             if secondaries and self.__stopping_condition is None:
-                # As on main: without a stopping condition no daughter continues.
+                # Without a stopping condition no daughter continues.
                 warnings.warn(
                     "secondary processes are given for {} but no stopping_condition "
                     "is set. No daughter continues, so these processes are not "
                     "used.".format(sorted(str(v._resolved_particle) for v in secondaries)),
                     RuntimeWarning)
         else:
-            self._read_vertices(primary, secondaries, _validation, _expand)
+            self._read_vertices(primary, secondaries)
 
         # A Python model that leaves a required method to the abstract C++ base
         # would abort inside C++ without a message.
@@ -324,12 +297,18 @@ class Injector:
         if self.__stopping_condition is not None:
             self.stopping_condition = self.__stopping_condition
 
-    def _read_vertices(self, primary, secondaries, _validation, _expand):
-        """Take the expansion rules and the read-only properties from the Vertices."""
+    def _read_vertices(self, primary, secondaries):
+        """Take the expansion rules and the read-only properties from the Vertices.
+
+        The dictionaries of the secondaries are new, so a failed build leaves
+        those of the injector as they were.
+        """
         all_vertices = [primary] + secondaries
         self.__primary_type = primary._resolved_particle
         self.__primary_interactions = list(primary.interactions)
         self.__primary_injection_distributions = list(primary.distributions)
+        self.__secondary_interactions = {}
+        self.__secondary_injection_distributions = {}
         for vertex in secondaries:
             ptype = vertex._resolved_particle
             if ptype in self.__secondary_interactions:
@@ -395,34 +374,27 @@ class Injector:
 
     def _generate(self, on_failure, on_shortfall):
         """The loop of generate(), after its arguments are checked."""
-        from . import errors as _errors
-        from .utilities import FailureReason
         engine = self.__injector
-        geometry_misses = (FailureReason.NoPathThroughVolume, FailureReason.NoTargetsOnPath)
-
-        def count_misses(report):
-            return sum(row.count for row in report.by_vertex if row.reason in geometry_misses)
-
         # The failure record counts each failed attempt by cause. A failed
         # attempt that adds no geometry miss had another cause.
-        misses = count_misses(self.report()) if on_failure == "raise" else 0
+        misses = self._geometry_misses() if on_failure == "raise" else 0
         # The call that completes the run reports a shortfall; a later call does not.
         finished_before = engine.Finished()
         while not engine.Finished():
             tree = engine.GenerateEvent()
-            if len(tree.tree) > 0:
+            if not tree.empty():
                 yield tree
                 continue
             if on_failure == "count":
                 continue
-            report = self.report()
-            if count_misses(report) > misses:
+            if self._geometry_misses() > misses:
                 misses += 1
                 continue
+            report = self.report()
             details = "\n".join(
                 "{} at depth {}, particle {}: {}".format(
                     row.reason_name, row.depth, row.particle, row.exemplar)
-                for row in report.by_vertex if row.reason not in geometry_misses)
+                for row in report.by_vertex if row.reason not in _GEOMETRY_MISSES)
             raise _errors.GenerationFailure(
                 "injection failed: " + (details or "no failure diagnosis"), report=report)
 
@@ -436,6 +408,13 @@ class Injector:
                 raise _errors.InjectionShortfall(message, report=self.report())
             warnings.warn(_errors.InjectionShortfallWarning(message, report=self.report()),
                           stacklevel=2)
+
+    def _geometry_misses(self):
+        """The failed attempts of the present run that missed the geometry."""
+        # Entries map (depth, parent or primary PDG, reason) to (count, exemplar).
+        return sum(count for (_, _, reason), (count, _)
+                   in self.__injector.GetFailureLedger().entries().items()
+                   if reason in _GEOMETRY_MISSES)
 
     def reset(self, *, attempts=None, events=None, max_attempts=None):
         """Start a new run with a new plan: ``reset(attempts=N)`` or ``reset(events=N)``.
@@ -453,7 +432,6 @@ class Injector:
 
     def report(self):
         """The failures of the present run by cause, as an InjectionReport."""
-        from .report import InjectionReport
         if self.__injector is None:
             return InjectionReport(0, 0, [], None)
         progress = self.__injector.Progress()
@@ -520,13 +498,13 @@ class Injector:
         """
         warnings.warn("Injector.save is deprecated; use siren.save(path, injector)",
                       DeprecationWarning, stacklevel=2)
-        from . import errors as _errors
         if self.__injector is None:
             self._build()
-        self._guard_serializable(_errors)
+        self._guard_serializable()
         self.__injector.SaveInjector(filename)
 
-    def _guard_serializable(self, _errors, for_pickle=False):
+    def _guard_serializable(self, for_pickle=False):
+        """Raise NotSerializableError for what a file of the injector cannot hold."""
         offenders = []
         # The stopping condition rides along in the pickle state tuple, so
         # pickle preserves it; the standalone C++ archive cannot.
@@ -535,30 +513,9 @@ class Injector:
             offenders.append(
                 "a stopping condition is set (not archived; use pickle, which "
                 "preserves it)")
-        for interaction in self.__primary_interactions:
-            if is_python_subclass(interaction):
-                offenders.append(
-                    "primary interaction {!r} is a Python subclass (not "
-                    "serializable)".format(type(interaction).__name__))
-        for dist in self.__primary_injection_distributions:
-            if is_python_subclass(dist):
-                offenders.append(
-                    "primary distribution {!r} is a Python subclass (not "
-                    "serializable)".format(type(dist).__name__))
-        for stype, interactions in self.__secondary_interactions.items():
-            for interaction in interactions:
-                if is_python_subclass(interaction):
-                    offenders.append(
-                        "secondary interaction {!r} for type {} is a Python "
-                        "subclass (not serializable)".format(
-                            type(interaction).__name__, str(stype)))
-        for stype, dists in self.__secondary_injection_distributions.items():
-            for dist in dists:
-                if is_python_subclass(dist):
-                    offenders.append(
-                        "secondary distribution {!r} for type {} is a Python "
-                        "subclass (not serializable)".format(
-                            type(dist).__name__, str(stype)))
+        offenders.extend(_validation.python_subclass_offenders(
+            self.__primary_interactions, self.__primary_injection_distributions,
+            self.__secondary_interactions, self.__secondary_injection_distributions))
         if offenders:
             raise _errors.NotSerializableError(
                 "this injector cannot be saved without silently changing "
@@ -595,7 +552,6 @@ class Injector:
     # A copy is a new injector: its C++ injector draws a run number of its
     # own. copy.copy shares the models with the original; copy.deepcopy does not.
     def __copy__(self):
-        from ._copy import copy_state
         result = copy_state(self)
         if self.__injector is not None:
             result.__injector = copy.copy(self.__injector)
@@ -604,7 +560,6 @@ class Injector:
     def __deepcopy__(self, memo):
         # The models are copied through the archive of the C++ injector, as a
         # pickle copies them, so the injector is built first.
-        from ._copy import copy_state
         self._build()
         result = copy_state(self)
         memo[id(self)] = result
@@ -621,16 +576,14 @@ class Injector:
     # ------------------------------------------------------------------ #
 
     def __getstate__(self):
-        from . import errors as _errors
         if self.__injector is None:
             self._build()
-        self._guard_serializable(_errors, for_pickle=True)
+        self._guard_serializable(for_pickle=True)
         condition = self.stopping_condition
         if condition is not None and not isinstance(condition, _injection.SecondaryExpansion):
             # A callback set directly on the engine comes back as a pybind
             # wrapper, whose pickle error ("cannot pickle 'PyCapsule'") does
             # not say what to change.
-            import pickle
             try:
                 pickle.dumps(condition)
             except Exception as error:
@@ -709,7 +662,8 @@ class Injector:
             # seeded from the new value (streams restart, not resume).
             self.__injector.SetRandom(_utilities.SIREN_random(seed))
 
-    # The names of main. Each works and gives a DeprecationWarning.
+    # The older names of the plan and the progress. Each works and gives a
+    # DeprecationWarning.
     @property
     def number_of_events(self):
         """The older name of the limit of attempts of the plan."""

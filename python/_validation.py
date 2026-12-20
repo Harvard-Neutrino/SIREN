@@ -425,6 +425,25 @@ _REQUIRED_CROSS_SECTION_METHODS = (
 )
 
 
+def python_subclass_offenders(primary_interactions, primary_distributions,
+                               secondary_interactions, secondary_distributions):
+    """One line for each interaction or distribution whose class is written
+    in Python. The secondary arguments are dictionaries by particle type."""
+    offenders = []
+    for kind, objects in (("primary interaction", primary_interactions),
+                          ("primary distribution", primary_distributions)):
+        offenders.extend("{} {!r} is a Python subclass (not serializable)".format(
+            kind, type(obj).__name__) for obj in objects if is_python_subclass(obj))
+    for kind, by_type in (("secondary interaction", secondary_interactions),
+                          ("secondary distribution", secondary_distributions)):
+        for particle, objects in by_type.items():
+            offenders.extend(
+                "{} {!r} for type {} is a Python subclass (not serializable)".format(
+                    kind, type(obj).__name__, str(particle))
+                for obj in objects if is_python_subclass(obj))
+    return offenders
+
+
 def is_python_subclass(obj):
     """Whether the class of an interaction or distribution is defined in Python.
 

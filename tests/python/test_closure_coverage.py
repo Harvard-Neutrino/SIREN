@@ -447,7 +447,8 @@ def test_initial_record_needs_no_secondary_output_storage(supplied_masses):
 
 
 # The axes of the two-body shape comparison: cos(theta) and phi of secondary 0.
-ANGLES = (('costheta', 'cos(theta)', -1.0, 1.0, False), ('phi', 'phi', -math.pi, math.pi, True))
+ANGLES = (closure.Axis('costheta', 'cos(theta)', -1.0, 1.0, False),
+          closure.Axis('phi', 'phi', -math.pi, math.pi, True))
 
 
 def test_uniform_shape_comparison_is_symmetric_under_sample_exchange(monkeypatch):
