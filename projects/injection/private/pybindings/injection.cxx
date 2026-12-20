@@ -267,6 +267,22 @@ PYBIND11_MODULE(injection,m) {
         return out;
     });
 
+  // Given when an unfinished plan of attempts is weighted or saved. A script
+  // that weights during its run on purpose can filter this class.
+  static PyObject * const unfinished_run_warning = PyErr_NewExceptionWithDoc(
+      "siren.injection.UnfinishedRunWarning",
+      "A plan of attempts that is not complete was weighted or saved; its events"
+      " are weighted as if all planned attempts had been made.",
+      PyExc_RuntimeWarning, nullptr);
+  m.attr("UnfinishedRunWarning") = pybind11::reinterpret_borrow<pybind11::object>(unfinished_run_warning);
+  auto warn_if_unfinished = [](Injector const & injector, bool saving) {
+      if(not injector.ClaimUnfinishedRunWarning(saving))
+          return;
+      std::string const message = injector.UnfinishedRunWarning();
+      if(PyErr_WarnEx(unfinished_run_warning, message.c_str(), 1) == -1)
+          throw pybind11::error_already_set();
+  };
+
   class_<RunPlan>(m, "RunPlan",
       "The plan of a run: attempts=N, or events=N with max_attempts. A bare number is a plan of attempts.")
     .def(init<unsigned int>(), arg("attempts"))
@@ -343,6 +359,7 @@ PYBIND11_MODULE(injection,m) {
     .def("RunID", &Injector::RunID)
     .def("RunIndex", &Injector::RunIndex)
     .def("RunRecorded", &Injector::RunRecorded)
+    .def("RenewRunID", &Injector::RenewRunID)
     // The warning of Reset becomes a Python RuntimeWarning, which a script can filter.
     .def("Reset", [](Injector & injector, RunPlan const & plan) {
         if(not injector.RunRecorded()) {
@@ -358,12 +375,42 @@ PYBIND11_MODULE(injection,m) {
     .def("__bool__", &Injector::operator bool)
     .def("PrimaryInjectionBounds",&Injector::PrimaryInjectionBounds)
     .def("SecondaryInjectionBounds",&Injector::SecondaryInjectionBounds)
-    .def("SaveInjector",&Injector::SaveInjector)
+    .def("SaveInjector", [warn_if_unfinished](Injector const & injector, std::string const & filename) {
+        warn_if_unfinished(injector, true);
+        injector.SaveInjector(filename);
+    }, arg("filename"))
     .def("LoadInjector",&Injector::LoadInjector)
+    // A pickle stores the same injector, so it keeps the run number.
     .def(pybind11::pickle(
-        &(siren::serialization::pickle_save<Injector>),
+        [warn_if_unfinished](std::shared_ptr<Injector const> injector) {
+            warn_if_unfinished(*injector, true);
+            auto state = siren::serialization::pickle_save<Injector>(injector);
+            injector->MarkSaved();
+            return state;
+        },
         &(siren::serialization::pickle_load<Injector>)
     ))
+    // A copy is a new injector with a run number of its own (see RunNumber).
+    // copy.copy shares the models and the random stream; copy.deepcopy copies
+    // them through the archive, without counting as a save.
+    .def("__copy__", [](Injector const & injector) {
+        return std::make_shared<Injector>(injector);
+    })
+    .def("__deepcopy__", [](std::shared_ptr<Injector> injector, pybind11::dict) {
+        auto callback = injector->GetStoppingCondition();
+        injector->SetStoppingCondition({});
+        std::vector<char> bytes;
+        try {
+            bytes = siren::serialization::to_byte_string<Injector>(injector);
+        } catch(...) {
+            injector->SetStoppingCondition(callback);
+            throw;
+        }
+        injector->SetStoppingCondition(callback);
+        auto copy = std::make_shared<Injector>(*siren::serialization::from_byte_string<Injector>(bytes));
+        copy->SetStoppingCondition(callback);
+        return copy;
+    }, arg("memo"))
     ;
 
 //  class_<RangedSIREN, std::shared_ptr<RangedSIREN>, Injector>(m, "RangedSIREN")
@@ -441,18 +488,37 @@ PYBIND11_MODULE(injection,m) {
     .def(init<std::vector<std::shared_ptr<Injector>>, std::shared_ptr<siren::detector::DetectorModel>, std::shared_ptr<PhysicalProcess>, std::vector<std::shared_ptr<PhysicalProcess>>>(), keep_alive<1, 2>(), keep_alive<1, 4>(), keep_alive<1, 5>())
     .def(init<std::vector<std::shared_ptr<Injector>>, std::shared_ptr<siren::detector::DetectorModel>, std::shared_ptr<PhysicalProcess>>(), keep_alive<1, 2>(), keep_alive<1, 4>())
     .def(init<std::vector<std::shared_ptr<Injector>>, std::string>(), keep_alive<1, 2>())
-    .def("EventWeight",&Weighter::EventWeight)
-    .def("EventWeightWithBreakdown",&Weighter::EventWeightWithBreakdown)
+    .def("EventWeight", [warn_if_unfinished](Weighter const & weighter, siren::dataclasses::InteractionTree const & tree) {
+        for(auto const & injector : weighter.GetInjectors())
+            warn_if_unfinished(*injector, false);
+        return weighter.EventWeight(tree);
+    }, arg("tree"))
+    .def("EventWeightWithBreakdown", [warn_if_unfinished](Weighter const & weighter, siren::dataclasses::InteractionTree const & tree) {
+        for(auto const & injector : weighter.GetInjectors())
+            warn_if_unfinished(*injector, false);
+        return weighter.EventWeightWithBreakdown(tree);
+    }, arg("tree"))
     .def("GetInjectors",&Weighter::GetInjectors)
     .def("GetDetectorModel",&Weighter::GetDetectorModel)
     .def("GetPrimaryPhysicalProcess",&Weighter::GetPrimaryPhysicalProcess)
     .def("GetSecondaryPhysicalProcesses",&Weighter::GetSecondaryPhysicalProcesses)
     .def("GetInteractionProbabilities",&Weighter::GetInteractionProbabilities, arg("tree"), arg("i_inj")=0)
     .def("GetSurvivalProbabilities",&Weighter::GetSurvivalProbabilities, arg("tree"), arg("i_inj")=0)
-    .def("SaveWeighter",&Weighter::SaveWeighter)
+    .def("SaveWeighter", [warn_if_unfinished](Weighter const & weighter, std::string const & filename) {
+        for(auto const & injector : weighter.GetInjectors())
+            warn_if_unfinished(*injector, true);
+        weighter.SaveWeighter(filename);
+    }, arg("filename"))
     .def("LoadWeighter",&Weighter::LoadWeighter)
     .def(pybind11::pickle(
-        &(siren::serialization::pickle_save<Weighter>),
+        [warn_if_unfinished](std::shared_ptr<Weighter const> weighter) {
+            for(auto const & injector : weighter->GetInjectors())
+                warn_if_unfinished(*injector, true);
+            auto state = siren::serialization::pickle_save<Weighter>(weighter);
+            for(auto const & injector : weighter->GetInjectors())
+                injector->MarkSaved();
+            return state;
+        },
         &(siren::serialization::pickle_load<Weighter>)
     ))
     ;

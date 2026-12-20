@@ -316,9 +316,18 @@ EventWeightBreakdown Weighter::PoolEventWeight(
             return text.str();
         };
         // The total attempts of the run, so that the weight does not change
-        // when the run continues. Throws for a plan of events that is not complete.
+        // when the run continues. A plan of events has it only when complete;
+        // a plan of attempts has it from the start, so an unfinished one is
+        // weighted as if all its attempts had been made, with a warning.
+        if(injectors[idx]->Plan().CountsEvents() && !injectors[idx]->Finished()) {
+            reject("the run of " + injector_name() + " is a plan of events that is not"
+                   " complete, so the number of attempts that divides its weights is not known yet");
+            continue;
+        }
+        if(injectors[idx]->ClaimUnfinishedRunWarning(false))
+            std::cerr << "SIREN Weighter, " << injector_name() << ": "
+                      << injectors[idx]->UnfinishedRunWarning() << std::endl;
         double const attempts = injectors[idx]->TotalAttempts();
-        injectors[idx]->MarkWeighted();
         double generation = 1.0;  // product of the generation densities
         double physical = 1.0;
         std::size_t const first_vertex = breakdown.vertices.size();
@@ -428,6 +437,11 @@ EventWeightBreakdown Weighter::PoolEventWeight(
     }
     breakdown.total = first_problem.empty()
         ? weight : std::numeric_limits<double>::quiet_NaN();
+    // The runs of the injectors are now recorded by this weight.
+    if(first_problem.empty()) {
+        for(auto const & injector : injectors)
+            injector->MarkWeighted();
+    }
     if(problem)
         *problem = first_problem;
     return breakdown;
@@ -632,11 +646,18 @@ void Weighter::SaveWeighter(std::string const & filename) const {
         throw std::runtime_error(
             "Failed to open weighter archive '" + path + "' for writing");
     }
+    for(unsigned int idx = 0; idx < injectors.size(); ++idx) {
+        if(injectors[idx]->ClaimUnfinishedRunWarning(true))
+            std::cerr << "SIREN Weighter::SaveWeighter, injector " << idx << ": "
+                      << injectors[idx]->UnfinishedRunWarning() << std::endl;
+    }
     ::cereal::BinaryOutputArchive archive(os);
     std::uint32_t magic = kWeighterArchiveMagic;
     std::uint32_t version = ::cereal::detail::Version<Weighter>::version;
     archive(magic, version);
     this->save(archive, version);
+    for(auto const & injector : injectors)
+        injector->MarkSaved();
 }
 
 void Weighter::LoadWeighter(std::string const & filename) {

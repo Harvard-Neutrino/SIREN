@@ -7,7 +7,10 @@ complete plan of events. Each tree carries the run number of the injector, so
 that a weighter refuses a tree of a run that was reset.
 """
 
+import copy
+import math
 import pickle
+import statistics
 import warnings
 
 import pytest
@@ -45,7 +48,8 @@ def test_plan_of_attempts_divides_by_the_planned_number():
     assert injector.Plan() == inj.RunPlan.Attempts(8)
     assert injector.TotalAttempts() == 8
     event = injector.GenerateEvent()
-    early = weighter.EventWeight(event)
+    with pytest.warns(inj.UnfinishedRunWarning, match="as if all 8 attempts had been made"):
+        early = weighter.EventWeight(event)
     while not injector.Finished():
         injector.GenerateEvent()
     assert weighter.EventWeight(event) == early
@@ -119,18 +123,121 @@ def test_weighter_refuses_a_tree_of_an_earlier_run():
     assert weighter.EventWeight(foreign) > 0
 
 
-def test_saving_records_the_run(tmp_path):
+def test_saving_keeps_the_run_and_records_a_known_divisor(tmp_path):
     injector, _ = make_injector(inj.RunPlan.Events(2, 9))
     injector.GenerateEvent()
     path = str(tmp_path / "run.injector")
     injector.SaveInjector(path)
-    assert injector.RunRecorded()
+    # The divisor of a plan of events is not known before it is complete.
+    assert not injector.RunRecorded()
     loaded = inj._Injector(1, path, utilities.SIREN_random(1))
-    copied = pickle.loads(pickle.dumps(injector))
-    for restored in (loaded, copied):
+    pickled = pickle.loads(pickle.dumps(injector))
+    for restored in (loaded, pickled):
         assert restored.Plan() == injector.Plan()
         assert restored.Progress().attempts == injector.Progress().attempts
         assert (restored.RunID(), restored.RunIndex()) == (injector.RunID(), injector.RunIndex())
+    while not injector.Finished():
+        injector.GenerateEvent()
+    injector.SaveInjector(path)
+    assert injector.RunRecorded()
+
+
+def test_saving_an_unfinished_plan_of_attempts_warns_once(tmp_path):
+    injector, weighter = make_injector(4)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        injector.SaveInjector(str(tmp_path / "before.injector"))  # a configuration
+    tree = injector.GenerateEvent()
+    with pytest.warns(inj.UnfinishedRunWarning, match="has made 1"):
+        pickle.dumps(injector)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        injector.SaveInjector(str(tmp_path / "again.injector"))
+        weighter.EventWeight(tree)
+    injector.Reset(4)
+    injector.GenerateEvent()
+    with pytest.warns(inj.UnfinishedRunWarning):
+        pickle.dumps(weighter)
+
+
+def test_a_copy_is_a_new_injector_and_a_load_the_same(tmp_path):
+    injector, weighter = make_injector(4)
+    tree = injector.GenerateEvent()
+    for copied in (copy.copy(injector), copy.deepcopy(injector)):
+        assert copied.RunID() != injector.RunID()
+        assert copied.RunIndex() == 0
+        assert copied.Plan() == injector.Plan()
+        assert copied.Progress().attempts == injector.Progress().attempts
+    path = str(tmp_path / "run.injector")
+    with pytest.warns(inj.UnfinishedRunWarning):
+        injector.SaveInjector(path)
+    loaded = inj._Injector(1, path, utilities.SIREN_random(1))
+    assert loaded.RunID() == injector.RunID()
+
+    # The weighter of the loaded injector weights the trees of its run, and
+    # refuses them after a reset; a copy is a separate run.
+    detector = injector.GetDetectorModel()
+    physical = weighter.GetPrimaryPhysicalProcess()
+    loaded_weighter = inj._Weighter([loaded], detector, physical)
+    assert loaded_weighter.EventWeight(tree) == weighter.EventWeight(tree)
+    deep = copy.deepcopy(injector)
+    deep_weighter = inj._Weighter([deep], detector, physical)
+    loaded.Reset(4)
+    with pytest.raises(RuntimeError, match="comes from run 0 of injector 0"):
+        loaded_weighter.EventWeight(tree)
+    assert deep_weighter.EventWeight(tree) == weighter.EventWeight(tree)
+
+
+def test_a_copy_of_the_python_injector_is_a_new_injector():
+    injector, _ = make_injector(4)
+    wrapper = inj.Injector.__new__(inj.Injector)
+    wrapper.__setstate__((3, None, injector.__getstate__()))
+    for copied in (copy.copy(wrapper), copy.deepcopy(wrapper)):
+        assert copied._Injector__injector.RunID() != injector.RunID()
+        assert copied.number_of_events == 4
+
+
+def test_a_plan_of_events_overestimates_the_rate_by_about_one_over_n(tmp_path):
+    """Half of the attempts fail: the source sits on the surface of a sphere.
+
+    A plan of n events stops at the n-th event, so the number of attempts N is
+    random and n/N overestimates the probability p of an event per attempt.
+    (n-1)/(N-1) has no bias. To first order the excess of n/N is (1-p)/n.
+    """
+    materials = tmp_path / "materials.dat"
+    densities = tmp_path / "densities.dat"
+    materials.write_text("NUCLEONS 1\n%d 1\n" % int(P.Nucleon))
+    densities.write_text("object sphere 0 0 0 0 0 0 1 active NUCLEONS constant 1.0\ndetector 0 0 0\n")
+    detector = siren.detector.DetectorModel()
+    detector.LoadMaterialModel(str(materials))
+    detector.LoadDetectorModel(str(densities))
+    collection = xs.InteractionCollection(P.NuMu, [xs.DummyCrossSection()])
+    process = inj.PrimaryInjectionProcess(P.NuMu, collection)
+    process.distributions = [
+        dist.PrimaryMass(0.0),
+        dist.Monoenergetic(10.0),
+        dist.IsotropicDirection(),
+        dist.PointSourcePositionDistribution(Vector3D(0, 0, -1.0), 10.0),
+    ]
+    n, runs = 3, 3000
+    injector = inj._Injector(inj.RunPlan.Events(n, 1000), detector, process, utilities.SIREN_random(1))
+    biased, unbiased, attempts = [], [], 0
+    for _ in range(runs):
+        while not injector.Finished():
+            injector.GenerateEvent()
+        total = injector.TotalAttempts()
+        assert total == injector.Progress().attempts  # failed attempts count
+        attempts += total
+        biased.append(n / total)
+        unbiased.append((n - 1) / (total - 1))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            injector.Reset(inj.RunPlan.Events(n, 1000))
+    p = n * runs / attempts
+    assert 0.4 < p < 0.6
+    error = statistics.stdev(unbiased) / math.sqrt(runs)
+    assert abs(statistics.mean(unbiased) - p) < 4 * error
+    assert statistics.mean(biased) / p - 1 > 0.5 * (1 - p) / n
 
 
 def test_header_round_trips_through_pickle():

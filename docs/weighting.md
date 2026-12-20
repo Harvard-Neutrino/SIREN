@@ -143,6 +143,19 @@ while the run continues, and its weight does not change. With a plan of events
 weighter. `Finished()` states whether the run is complete, and
 `GenerateEvent()` raises an error after that.
 
+A plan of attempts that stops early is weighted as if all `n` attempts had
+been made. Its weights are then too small by the fraction of attempts that
+were not made. The weighter and the save functions therefore warn once per run
+when the plan is not complete. In Python the warning is an
+`UnfinishedRunWarning`, which a script that weights during its run can filter.
+
+A plan of events has a small bias. The run stops at the `n`-th event, so the
+number of attempts `N` is random. The ratio `n/N` then overestimates the
+probability `p` that an attempt gives an event, and the sum of the weights is
+too large. For `p = 0.5` the excess is about 16% at `n = 3`. For large `n` it
+is close to `(1-p)/n`, which is 0.05% at `n = 1000`. A plan of attempts has
+no such bias. Use it when the number of events is small and the rate matters.
+
 `Reset(plan)` starts a new run of the same injector with a new plan. The
 progress returns to zero and the random stream continues. A reset warns when
 the run that ends made attempts and was neither saved nor used by a weighter,
@@ -154,6 +167,11 @@ the operating system, and `run_index` counts the resets. A weighter refuses a
 tree whose `run_id` is that of one of its injectors and whose `run_index` is
 another, because that injector no longer holds the number of attempts of the
 earlier run.
+
+A copy of an injector is a new injector, with a new `run_id` and `run_index`
+zero. This holds for a copy in C++ and for `copy.copy` and `copy.deepcopy` in
+Python. A saved injector keeps its run number when it is loaded, also through
+`pickle`, so that it still matches its trees.
 
 The injector keeps a record of its progress and its failures:
 

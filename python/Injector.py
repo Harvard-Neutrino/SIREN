@@ -8,6 +8,7 @@ from . import distributions as _distributions
 from . import injection as _injection
 
 import collections
+import copy
 from functools import wraps
 
 from typing import Tuple, List, Dict, Optional, Union, Callable
@@ -153,6 +154,30 @@ class Injector:
         if self.__injector is None:
             raise TypeError("Failed to create C++ Injector object")
         self.__injector.__setstate__(injector_state)
+        self.__read_engine()
+
+    # A copy is a new injector: its C++ injector draws a run identifier of its
+    # own. copy.copy shares the models with the original; copy.deepcopy does not.
+    def __copy__(self):
+        return self.__copy_with(copy.copy)
+
+    def __deepcopy__(self, memo):
+        return self.__copy_with(lambda engine: copy.deepcopy(engine, memo))
+
+    def __copy_with(self, copy_engine):
+        result = Injector.__new__(Injector)
+        # Before its C++ injector is built, the wrapper holds only settings.
+        if self.__injector is None:
+            result.__dict__.update(copy_engine(self.__dict__))
+            return result
+        result.__seed = self.__seed
+        result.__stopping_condition = self.__stopping_condition
+        result.__injector = copy_engine(self.__injector)
+        result.__read_engine()
+        return result
+
+    def __read_engine(self):
+        """Read the settings of this wrapper from its C++ injector."""
         self.__number_of_events = self.__injector.EventsToInject()
         self.__detector_model = self.__injector.GetDetectorModel()
         primary_process = self.__injector.GetPrimaryProcess()

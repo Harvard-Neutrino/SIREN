@@ -530,9 +530,32 @@ TEST(WeighterNormalization, PlanOfEventsIsWeightedOnlyWhenComplete) {
     ASSERT_TRUE(injector);
     injector->SetPlan(siren::injection::RunPlan::Events(3, 20));
     injector->SetCounts(8, 2);
-    EXPECT_THROW(fixture.weighter->EventWeight(fixture.tree), std::runtime_error);
+    EXPECT_THROW(fixture.weighter->EventWeight(fixture.tree), siren::utilities::WeightCalculationError);
+    EXPECT_TRUE(std::isnan(fixture.weighter->EventWeightWithBreakdown(fixture.tree).total));
+    EXPECT_FALSE(injector->RunRecorded());
     injector->SetCounts(8, 3);
     EXPECT_DOUBLE_EQ(fixture.weighter->EventWeight(fixture.tree), 1.0 / 8.0);
+    EXPECT_TRUE(injector->RunRecorded());
+}
+
+// An unfinished plan of attempts is weighted with its planned attempts, and the
+// weighter writes one warning for the run.
+TEST(WeighterNormalization, UnfinishedPlanOfAttemptsWarnsOncePerRun) {
+    auto fixture = BuildWeighterGuardFixture(20);
+    auto injector = std::dynamic_pointer_cast<AttemptCountInjector>(fixture.injector);
+    ASSERT_TRUE(injector);
+    injector->SetCounts(8, 3);
+    testing::internal::CaptureStderr();
+    EXPECT_DOUBLE_EQ(fixture.weighter->EventWeight(fixture.tree), 1.0 / 20.0);
+    EXPECT_DOUBLE_EQ(fixture.weighter->EventWeight(fixture.tree), 1.0 / 20.0);
+    std::string const output = testing::internal::GetCapturedStderr();
+    EXPECT_NE(output.find("as if all 20 attempts had been made"), std::string::npos);
+    EXPECT_EQ(output.find("attempts had been made"), output.rfind("attempts had been made"));
+
+    injector->SetCounts(20, 3);
+    testing::internal::CaptureStderr();
+    fixture.weighter->EventWeight(fixture.tree);
+    EXPECT_TRUE(testing::internal::GetCapturedStderr().empty());
 }
 
 TEST(WeighterNormalization, TreeOfAnEarlierRunIsRefused) {

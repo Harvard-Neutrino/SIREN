@@ -8,6 +8,7 @@
 #include <string>
 #include <memory>
 #include <vector>                                          // for vector
+#include <atomic>
 #include <cstdint>                                         // for uint32_t
 #include <utility>
 #include <stddef.h>                                        // for NULL
@@ -86,6 +87,46 @@ struct RunPlan {
     }
 };
 
+// The run number of an injector, written into the header of each tree. id is
+// drawn from the entropy source of the operating system, not from the seeded
+// stream, so that two injectors with the same seed differ; zero is kept for
+// trees that no injector made. index counts the resets of the injector.
+// A copy of an injector is a new injector: it draws a new id and starts at
+// index 0. An archive restores both numbers, because it restores the same
+// injector; a move keeps them.
+struct RunNumber {
+    std::uint64_t id = NewID();
+    std::uint32_t index = 0;
+
+    RunNumber() = default;
+    RunNumber(RunNumber const &) : id(NewID()), index(0) {}
+    RunNumber & operator=(RunNumber const &) { id = NewID(); index = 0; return *this; }
+    RunNumber(RunNumber &&) = default;
+    RunNumber & operator=(RunNumber &&) = default;
+    static std::uint64_t NewID();
+};
+
+// What happened to the present run, cleared by each reset. saved and weighted
+// are set only when the number of attempts that divides the weights is known:
+// for a plan of attempts at any time, for a plan of events once it is complete.
+// unfinished_warned records that the warning about an unfinished plan of
+// attempts was given. The flags are atomic because a weighter may run in
+// several threads; a copy takes their values.
+struct RunRecord {
+    std::atomic<bool> saved{false};
+    std::atomic<bool> weighted{false};
+    std::atomic<bool> unfinished_warned{false};
+
+    RunRecord() = default;
+    RunRecord(RunRecord const & other) { *this = other; }
+    RunRecord & operator=(RunRecord const & other) {
+        saved = other.saved.load();
+        weighted = other.weighted.load();
+        unfinished_warned = other.unfinished_warned.load();
+        return *this;
+    }
+};
+
 // What the present run has made: attempts = events + failures.
 struct RunProgress {
     unsigned int attempts = 0;
@@ -108,18 +149,16 @@ class Injector {
 friend cereal::access;
 public:
     virtual ~Injector() {};
+    // A copy draws a new run number (see RunNumber); a move keeps it.
+    Injector(Injector const &) = default;
+    Injector & operator=(Injector const &) = default;
+    Injector(Injector &&) = default;
+    Injector & operator=(Injector &&) = default;
 protected:
     RunPlan plan_;
     RunProgress progress_;
-    // The run number. run_id_ is drawn once per injector from the entropy
-    // source of the operating system, not from the seeded stream, so that two
-    // injectors with the same seed differ. run_index_ counts the resets.
-    std::uint64_t run_id_ = NewRunID();
-    std::uint32_t run_index_ = 0;
-    // Whether the present run was saved or used by a weighter. Reset warns
-    // when neither happened, because the divisor of its events is then lost.
-    mutable bool run_saved_ = false;
-    mutable bool run_weighted_ = false;
+    RunNumber run_number_;
+    mutable RunRecord run_record_;
     // Secondaries with no secondary process, which are left unsimulated.
     unsigned int unregistered_secondary_count_ = 0;
     FailureLedger failure_ledger_;
@@ -210,18 +249,33 @@ public:
     // at any time, or the attempts made by a complete plan of events. Throws
     // for a plan of events that is not complete.
     unsigned int TotalAttempts() const;
-    std::uint64_t RunID() const { return run_id_; }
-    std::uint32_t RunIndex() const { return run_index_; }
+    std::uint64_t RunID() const { return run_number_.id; }
+    std::uint32_t RunIndex() const { return run_number_.index; }
+    // Draws a new run identifier and sets the run index to zero, as for a
+    // copy. For an injector restored from an archive whose sampling law is
+    // changed before its run starts, so that its trees never share an
+    // identifier with trees of the earlier law. Throws std::logic_error when
+    // the run has made attempts.
+    void RenewRunID();
     // Starts a new run with a new plan: the progress and the failure record
     // return to zero, the run index increases by one, and the random stream
     // continues. With warn, writes a warning to std::cerr when the run that
     // ends made attempts and was neither saved nor used by a weighter.
     void Reset(RunPlan const & plan, bool warn = true);
-    // True when the present run made no attempt, or was saved or weighted.
-    bool RunRecorded() const { return progress_.attempts == 0 or run_saved_ or run_weighted_; }
-    // Called by a weighter that divides by TotalAttempts().
-    void MarkWeighted() const { run_weighted_ = true; }
-    static std::uint64_t NewRunID();
+    // True when the present run made no attempt, or was saved or weighted
+    // when its divisor was known.
+    bool RunRecorded() const {
+        return progress_.attempts == 0 or run_record_.saved or run_record_.weighted;
+    }
+    // Called after a weight that divides by TotalAttempts(), and after a save.
+    void MarkWeighted() const;
+    void MarkSaved() const;
+    // A plan of attempts that is not complete is weighted as if all planned
+    // attempts had been made. Returns true once per run when the run is such
+    // a plan, so that the caller gives UnfinishedRunWarning(). A save of a run
+    // that made no attempt stores a configuration and is not warned about.
+    bool ClaimUnfinishedRunWarning(bool saving) const;
+    std::string UnfinishedRunWarning() const;
 
     // Names of main. The counts are those of the present run.
     unsigned int InjectedEvents() const { return progress_.events; }
@@ -250,13 +304,12 @@ public:
         if(version == 2) {
             archive(::cereal::make_nvp("RunPlan", plan_));
             archive(::cereal::make_nvp("RunProgress", progress_));
-            archive(::cereal::make_nvp("RunID", run_id_));
-            archive(::cereal::make_nvp("RunIndex", run_index_));
+            archive(::cereal::make_nvp("RunID", run_number_.id));
+            archive(::cereal::make_nvp("RunIndex", run_number_.index));
             archive(::cereal::make_nvp("DetectorModel", detector_model));
             archive(::cereal::make_nvp("SIRENRandom", random));
             archive(::cereal::make_nvp("PrimaryProcess", primary_process));
             archive(::cereal::make_nvp("SecondaryProcesses", secondary_processes));
-            run_saved_ = true;
         } else {
             throw std::runtime_error("Injector only saves version 2!");
         }
@@ -270,13 +323,13 @@ public:
         if(version == 2) {
             archive(::cereal::make_nvp("RunPlan", plan_));
             archive(::cereal::make_nvp("RunProgress", progress_));
-            archive(::cereal::make_nvp("RunID", run_id_));
-            archive(::cereal::make_nvp("RunIndex", run_index_));
+            archive(::cereal::make_nvp("RunID", run_number_.id));
+            archive(::cereal::make_nvp("RunIndex", run_number_.index));
             archive(::cereal::make_nvp("DetectorModel", detector_model));
             archive(::cereal::make_nvp("SIRENRandom", random));
         } else if(version <= 1) {
             // Versions 0 and 1 have a count of attempts as their plan and no
-            // run number; the run keeps the identifier drawn at construction.
+            // run number, so the loaded injector has a new run number.
             unsigned int attempt_limit = 0;
             archive(::cereal::make_nvp("EventsToInject", attempt_limit));
             plan_ = RunPlan::Attempts(attempt_limit);
@@ -301,7 +354,7 @@ public:
             AddSecondaryProcess(secondary_process);
         }
         // The run read from a file is recorded in that file.
-        run_saved_ = true;
+        run_record_.saved = true;
     }
 };
 

@@ -58,7 +58,7 @@ RunPlan RunPlan::Events(unsigned int events, unsigned int max_attempts) {
 
 Injector::Injector() {}
 
-std::uint64_t Injector::NewRunID() {
+std::uint64_t RunNumber::NewID() {
     // std::random_device reads the entropy source of the operating system.
     // Zero is kept for trees that no injector made.
     std::random_device device;
@@ -66,6 +66,12 @@ std::uint64_t Injector::NewRunID() {
     while(id == 0)
         id = (std::uint64_t(device()) << 32) | std::uint64_t(device());
     return id;
+}
+
+void Injector::RenewRunID() {
+    if(progress_.attempts != 0)
+        throw std::logic_error("Injector::RenewRunID: the run has made attempts; reset it first");
+    run_number_ = RunNumber();
 }
 
 bool Injector::Finished() const {
@@ -85,6 +91,33 @@ unsigned int Injector::TotalAttempts() const {
     return progress_.attempts;
 }
 
+void Injector::MarkWeighted() const {
+    if(not plan_.CountsEvents() or Finished())
+        run_record_.weighted = true;
+}
+
+void Injector::MarkSaved() const {
+    if(not plan_.CountsEvents() or Finished())
+        run_record_.saved = true;
+}
+
+bool Injector::ClaimUnfinishedRunWarning(bool saving) const {
+    if(plan_.CountsEvents() or Finished())
+        return false;
+    if(saving and progress_.attempts == 0)
+        return false;
+    if(run_record_.unfinished_warned.load(std::memory_order_relaxed))
+        return false;
+    return not run_record_.unfinished_warned.exchange(true);
+}
+
+std::string Injector::UnfinishedRunWarning() const {
+    return "the run is a plan of " + std::to_string(plan_.attempts) + " attempts and has made "
+        + std::to_string(progress_.attempts) + "; its weights divide by "
+        + std::to_string(plan_.attempts) + ", so events of a run that stops here are weighted"
+          " as if all " + std::to_string(plan_.attempts) + " attempts had been made";
+}
+
 void Injector::Reset(RunPlan const & plan, bool warn) {
     if(warn and not RunRecorded())
         std::cerr << "SIREN Injector::Reset: the run that ends made " << progress_.attempts
@@ -92,9 +125,8 @@ void Injector::Reset(RunPlan const & plan, bool warn) {
                      " that divides the weights of its events is lost" << std::endl;
     plan_ = plan;
     progress_ = RunProgress();
-    run_index_ += 1;
-    run_saved_ = false;
-    run_weighted_ = false;
+    run_number_.index += 1;
+    run_record_ = RunRecord();
     unregistered_secondary_count_ = 0;
     failure_ledger_.Clear();
     last_failure_message_.clear();
@@ -507,8 +539,8 @@ siren::dataclasses::InteractionTree Injector::GenerateEvent() {
         }
     }
     tree.header.event_number = progress_.events;
-    tree.header.run_id = run_id_;
-    tree.header.run_index = run_index_;
+    tree.header.run_id = run_number_.id;
+    tree.header.run_index = run_number_.index;
     tree.header.provenance["generator"] = "SIREN";
     progress_.events += 1;
     return tree;
@@ -647,11 +679,14 @@ void Injector::SaveInjector(std::string const & filename) const {
         throw std::runtime_error(
             "Failed to open injector archive '" + filename + "' for writing");
     }
+    if(ClaimUnfinishedRunWarning(true))
+        std::cerr << "SIREN Injector::SaveInjector: " << UnfinishedRunWarning() << std::endl;
     ::cereal::BinaryOutputArchive archive(os);
     std::uint32_t magic = kInjectorArchiveMagic;
     std::uint32_t version = ::cereal::detail::Version<Injector>::version;
     archive(magic, version);
     this->save(archive, version);
+    MarkSaved();
 }
 
 void Injector::LoadInjector(std::string const & filename) {
