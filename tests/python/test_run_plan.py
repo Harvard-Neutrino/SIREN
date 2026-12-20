@@ -246,3 +246,26 @@ def test_header_round_trips_through_pickle():
     copied = pickle.loads(pickle.dumps(tree))
     assert copied.header.run_id == tree.header.run_id
     assert copied.header.run_index == tree.header.run_index
+
+
+def test_workers_are_weighted_by_one_weighter_of_all_their_injectors():
+    """The recipe of docs/weighting.md for worker processes."""
+    attempts = 50
+    base, weighter = make_injector(attempts)
+    detector, physical = base.GetDetectorModel(), weighter.GetPrimaryPhysicalProcess()
+    workers = [pickle.loads(pickle.dumps(base)) for _ in range(2)]
+    trees = []
+    for seed, worker in enumerate(workers):
+        worker.SetRandom(utilities.SIREN_random(seed + 1))
+        trees += [worker.GenerateEvent() for _ in range(attempts)]
+
+    # The reference: one injector that makes all attempts itself.
+    single, _ = make_injector(2 * attempts)
+    reference_trees = [single.GenerateEvent() for _ in range(2 * attempts)]
+    reference = inj._Weighter([single], detector, physical)
+    expected = sum(reference.EventWeight(tree) for tree in reference_trees)
+
+    pooled = inj._Weighter(workers, detector, physical)
+    assert sum(pooled.EventWeight(tree) for tree in trees) == pytest.approx(expected, rel=1e-12)
+    one = inj._Weighter([workers[0]], detector, physical)
+    assert sum(one.EventWeight(tree) for tree in trees) == pytest.approx(2 * expected, rel=1e-12)

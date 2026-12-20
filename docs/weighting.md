@@ -173,6 +173,14 @@ zero. This holds for a copy in C++ and for `copy.copy` and `copy.deepcopy` in
 Python. A saved injector keeps its run number when it is loaded, also through
 `pickle`, so that it still matches its trees.
 
+Worker processes need care. A pickled injector keeps its run number, so `k`
+workers that each receive one share it. Each worker makes its own `N`
+attempts, but a weighter built from one injector divides by `N`, not `k N`.
+The summed weight is then `k` times too large. Build one weighter from the
+injectors of all workers, as each worker returns or saves it after its run.
+That weighter divides by the total of their attempts. Give each worker its own
+random seed, or the workers repeat the same events.
+
 The injector keeps a record of its progress and its failures:
 
 ```python
