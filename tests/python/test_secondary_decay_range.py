@@ -131,9 +131,8 @@ def test_summed_weight_matches_the_scatter_probability(chain):
     assert abs(total - expected) <= 5.0 * spread + 2e-3 * expected
 
 
-def test_weights_are_the_same_after_the_cache_is_dropped(chain):
-    # A pickled event is restored without the normalization kept at
-    # generation, so the weighter computes it again.
+def test_weights_are_the_same_after_a_pickle_round_trip(chain):
+    # A pickled event must give the same weight as the event as generated.
     _, weighter, events = chain
     for event in events[:50]:
         restored = pickle.loads(pickle.dumps(event))

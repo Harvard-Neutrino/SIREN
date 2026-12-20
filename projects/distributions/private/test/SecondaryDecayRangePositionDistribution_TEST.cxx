@@ -696,7 +696,8 @@ TEST(SecondaryDecayRangePositionDistribution,
     EXPECT_LT(secondary.GetLength(), 0.2);
 }
 
-TEST(SecondaryDecayRangePositionDistribution, GeneratedNormalizationSurvivesReweighting) {
+// The density of a generated event is the same after a binary archive round trip.
+TEST(SecondaryDecayRangePositionDistribution, DensityIsEqualAfterArchiveRoundTrip) {
     auto detector = LayeredDetector();
     std::vector<std::shared_ptr<siren::interactions::CrossSection>> xs{
         std::make_shared<siren::interactions::DummyCrossSection>()};
@@ -710,27 +711,13 @@ TEST(SecondaryDecayRangePositionDistribution, GeneratedNormalizationSurvivesRewe
                               detector, parent, secondary);
     InteractionRecord event;
     secondary.Finalize(event);
-    ASSERT_TRUE(event.sampling_cache);
     double density = distribution.GenerationProbability(detector, parent, event);
     ASSERT_GT(density, 0.0);
     std::stringstream stream;
     { cereal::BinaryOutputArchive archive(stream); archive(event); }
-    auto restored = event;
+    InteractionRecord restored;
     { cereal::BinaryInputArchive archive(stream); archive(restored); }
-    EXPECT_FALSE(restored.sampling_cache);
     EXPECT_EQ(density, distribution.GenerationProbability(detector, parent, restored));
-
-    auto changed_daughter = Decays(ParticleType::N4, 0.15);
-    siren::distributions::SecondaryDecayRangePositionDistribution changed(
-        FiducialBox(), changed_daughter, 1.0, 1.0, 20.0);
-    double changed_density = changed.GenerationProbability(detector, parent, restored);
-    EXPECT_NE(changed_density, density);
-    EXPECT_EQ(changed_density, changed.GenerationProbability(detector, parent, event));
-
-    event.primary_initial_position[0] += 0.5;
-    restored.primary_initial_position = event.primary_initial_position;
-    EXPECT_EQ(distribution.GenerationProbability(detector, parent, restored),
-              distribution.GenerationProbability(detector, parent, event));
 }
 
 TEST(SecondaryDecayRangePositionDistribution, SerializationRoundTrip) {
@@ -786,82 +773,6 @@ TEST(SecondaryDecayRangePositionDistribution, WrongSettingsRaiseConfigurationErr
         FAIL();
     } catch(ConfigurationError const & e) {
         EXPECT_NE(std::string(e.what()).find("daughter_mass in GeV must be finite and positive, got -0.25"), std::string::npos);
-    }
-}
-
-// Each case changes one input of the normalization between generation and
-// weighting. The density of the event that keeps its cache must equal the
-// density of the same event without it, and must differ from the unchanged one.
-TEST(SecondaryDecayRangePositionDistribution, CacheIsNotReusedAfterAnyInputChanges) {
-    using siren::distributions::SecondaryDecayRangePositionDistribution;
-    auto parent = [](double sigma, double decay_length) {
-        std::vector<std::shared_ptr<siren::interactions::CrossSection>> xs{
-            std::make_shared<siren::interactions::TrivialCrossSection>(
-                sigma, std::vector<ParticleType>{ParticleType::NuMu},
-                std::vector<ParticleType>{ParticleType::HNucleus})};
-        std::vector<std::shared_ptr<siren::interactions::Decay>> decays;
-        if(std::isfinite(decay_length)) {
-            decays.push_back(std::make_shared<FixedLengthDecay>(decay_length));
-        }
-        return std::make_shared<siren::interactions::InteractionCollection>(ParticleType::NuMu, xs, decays);
-    };
-    auto daughter = [](double coupling) {
-        std::vector<std::shared_ptr<siren::interactions::Decay>> decays{
-            std::make_shared<siren::interactions::HNLDipoleDecay>(
-                0.1, coupling, siren::interactions::HNLDipoleDecay::ChiralNature::Dirac)};
-        return std::make_shared<siren::interactions::InteractionCollection>(ParticleType::N4, decays);
-    };
-    auto other_fiducial = siren::geometry::Box(
-        siren::geometry::Placement(siren::math::Vector3D(7.0, 0.0, 0.0)), 4.0, 10.0, 10.0).create();
-    SecondaryDecayRangePositionDistribution base(FiducialBox(), daughter(2.5e-6), 0.1, 0.9, 20.0);
-    auto detector = LayeredDetector();
-    double const no_decay = std::numeric_limits<double>::infinity();
-    // The cache is kept only for a parent that does not decay.
-    auto parent_base = parent(1e-27, no_decay);
-    auto initial = ParentRecord();
-    siren::dataclasses::SecondaryDistributionRecord secondary(initial);
-    base.SampleVertex(std::make_shared<siren::utilities::SIREN_random>(5), detector, parent_base, secondary);
-    InteractionRecord event;
-    secondary.Finalize(event);
-    ASSERT_TRUE(event.sampling_cache);
-    double unchanged = base.GenerationProbability(detector, parent_base, event);
-
-    struct Case { SecondaryDecayRangePositionDistribution d; std::shared_ptr<siren::detector::DetectorModel> det;
-                  std::shared_ptr<siren::interactions::InteractionCollection> p; std::function<void(InteractionRecord &)> edit; };
-    auto none = [](InteractionRecord &) {};
-    std::vector<std::pair<std::string, Case>> cases{
-        {"parent cross section", {base, detector, parent(2e-27, no_decay), none}},
-        {"parent decay length", {base, detector, parent(1e-27, 15.0), none}},
-        {"daughter decay width", {SecondaryDecayRangePositionDistribution(FiducialBox(), daughter(5e-6), 0.1, 0.9, 20.0), detector, parent_base, none}},
-        {"daughter mass", {SecondaryDecayRangePositionDistribution(FiducialBox(), daughter(2.5e-6), 0.2, 0.9, 20.0), detector, parent_base, none}},
-        {"momentum fraction", {SecondaryDecayRangePositionDistribution(FiducialBox(), daughter(2.5e-6), 0.1, 0.5, 20.0), detector, parent_base, none}},
-        {"max length", {SecondaryDecayRangePositionDistribution(FiducialBox(), daughter(2.5e-6), 0.1, 0.9, 7.0), detector, parent_base, none}},
-        {"fiducial volume", {SecondaryDecayRangePositionDistribution(other_fiducial, daughter(2.5e-6), 0.1, 0.9, 20.0), detector, parent_base, none}},
-        {"sector density", {base, LayeredDetector(20.0), parent_base, none}},
-        {"position", {base, detector, parent_base, [](InteractionRecord & r) { r.primary_initial_position[0] -= 0.5; }}},
-        // The creation point moves so that the vertex stays on the tilted ray.
-        {"direction", {base, detector, parent_base, [](InteractionRecord & r) {
-            siren::math::Vector3D vertex(r.interaction_vertex), created(r.primary_initial_position);
-            siren::math::Vector3D tilted(r.primary_momentum[1], r.primary_momentum[2] + 0.05, r.primary_momentum[3]);
-            double length = (vertex - created).magnitude();
-            tilted.normalize();
-            r.primary_initial_position = {vertex.GetX() - length * tilted.GetX(),
-                vertex.GetY() - length * tilted.GetY(), vertex.GetZ() - length * tilted.GetZ()};
-            double momentum = std::sqrt(r.primary_momentum[1] * r.primary_momentum[1]
-                + r.primary_momentum[2] * r.primary_momentum[2] + r.primary_momentum[3] * r.primary_momentum[3]);
-            r.primary_momentum = {r.primary_momentum[0], momentum * tilted.GetX(),
-                momentum * tilted.GetY(), momentum * tilted.GetZ()};
-        }}},
-        {"energy", {base, detector, parent_base, [](InteractionRecord & r) { for(double & p : r.primary_momentum) p *= 1.2; }}},
-    };
-    for(auto & [name, c] : cases) {
-        InteractionRecord cached = event;
-        c.edit(cached);
-        InteractionRecord fresh = cached;
-        fresh.sampling_cache.reset();
-        double expected = c.d.GenerationProbability(c.det, c.p, fresh);
-        EXPECT_EQ(c.d.GenerationProbability(c.det, c.p, cached), expected) << name;
-        EXPECT_NE(expected, unchanged) << name;
     }
 }
 

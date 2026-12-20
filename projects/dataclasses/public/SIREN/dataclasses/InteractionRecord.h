@@ -9,9 +9,6 @@
 #include <cstdint>                                            // for uint32_t
 #include <stdexcept>                                          // for runtime...
 
-#include <memory>
-#include <utility>
-
 #include <cereal/cereal.hpp>
 #include <cereal/archives/json.hpp>
 #include <cereal/archives/binary.hpp>
@@ -308,11 +305,6 @@ public:
     void Finalize(InteractionRecord & record) const;
 };
 
-// Numerical work a sampler keeps for weighting; reused only if its inputs match.
-struct SamplingCache {
-    virtual ~SamplingCache() = default;
-};
-
 class InteractionRecord {
 public:
     InteractionSignature signature;
@@ -333,9 +325,6 @@ public:
     std::vector<double> secondary_helicities;
     std::vector<double> secondary_times;
     std::map<std::string, double> interaction_parameters;
-
-    // Not saved.
-    std::shared_ptr<SamplingCache const> sampling_cache;
 
     // The momenta as four-vectors (E, px, py, pz) in GeV. A secondary index
     // out of range throws std::out_of_range.
@@ -398,7 +387,6 @@ public:
     }
     template<typename Archive>
     void load(Archive & archive, std::uint32_t const version) {
-        sampling_cache.reset();
         if(version == 0) {
             archive(::cereal::make_nvp("InteractionSignature", signature));
             archive(::cereal::make_nvp("PrimaryID", primary_id));
@@ -459,7 +447,6 @@ public:
     std::array<double, 3> const & initial_position;
     double const & initial_time;
 private:
-    std::shared_ptr<SamplingCache const> sampling_cache_;
     bool length_set = false;
     mutable double length;
     bool interaction_time_set = false;
@@ -477,9 +464,6 @@ public:
 
     size_t GetSecondaryIndex() const;
 
-    void SetSamplingCache(std::shared_ptr<SamplingCache const> cache) {
-        sampling_cache_ = std::move(cache);
-    }
     void SetLength(double const & length);
     double const & GetLength() const;
 
