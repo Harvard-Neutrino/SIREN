@@ -28,24 +28,15 @@ namespace siren {
 namespace distributions {
 
 /**
- * Bias a secondary interaction vertex toward positions from which a proxy
- * daughter is likely to interact or decay inside a fiducial volume.
- *
- * The optimized density is proportional to the physical first-interaction
- * density of the current particle times the conditional probability that the
- * proxy daughter's first process occurs in the fiducial volume. The daughter
- * is approximated as collinear with the current particle and assigned a fixed
- * fraction of its energy. Both legs use detector interaction depth, so layered
- * density profiles, cross sections, and decays are handled consistently.
- * For forward fiducial intervals [a_i, b_i], the continuous target is
+ * Places a secondary vertex on the parent ray, weighted toward positions from
+ * which a collinear daughter with a fixed share of the parent energy interacts
+ * or decays inside a fiducial volume. For fiducial intervals [a_i, b_i]:
  *
  *   q(s) = kappa_1(s) exp(-tau_1(0,s)) P_2(s),
  *   P_2(s) = sum_i exp(-(tau_2(max(s,a_i))-tau_2(s)))
  *                    (1-exp(-(tau_2(b_i)-tau_2(max(s,a_i))))).
  *
- * The parent interaction depth is used as the sampling coordinate. Detector
- * paths provide the forward and inverse depth maps, while the remaining
- * one-dimensional conditional normalization is evaluated adaptively.
+ * tau_1 and tau_2 are the interaction depths of parent and daughter.
  */
 class SecondaryDecayRangePositionDistribution
     : virtual public SecondaryVertexPositionDistribution {
@@ -73,8 +64,7 @@ public:
     // daughter_interactions: the cross sections and decays of the daughter.
     // daughter_mass: the daughter mass in GeV.
     // daughter_energy_fraction: the share of the parent energy the daughter carries, in (0, 1].
-    // max_length: the fiducial volume counts only up to this distance from the
-    //     parent initial position, in m; infinite by default.
+    // max_length: in m from the parent initial position; infinite by default.
     // A wrong setting raises siren::utilities::ConfigurationError.
     SecondaryDecayRangePositionDistribution(
         std::shared_ptr<siren::geometry::Geometry> fiducial_volume,

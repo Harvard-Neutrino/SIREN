@@ -308,8 +308,7 @@ public:
     void Finalize(InteractionRecord & record) const;
 };
 
-// Optional numerical work from a sampler. It is immutable after generation;
-// a weighter must validate its inputs or recompute it from the record.
+// Numerical work a sampler keeps for weighting; reused only if its inputs match.
 struct SamplingCache {
     virtual ~SamplingCache() = default;
 };
@@ -335,7 +334,7 @@ public:
     std::vector<double> secondary_times;
     std::map<std::string, double> interaction_parameters;
 
-    // Transient numerical work. Archive readers rebuild this on demand.
+    // Not saved.
     std::shared_ptr<SamplingCache const> sampling_cache;
 
     // The momenta as four-vectors (E, px, py, pz) in GeV. A secondary index

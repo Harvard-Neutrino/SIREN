@@ -43,8 +43,7 @@ struct TransportParameters {
     double total_decay_length = std::numeric_limits<double>::infinity();
 };
 
-// The quadrature asks for many inverses on one ray with the same transport.
-// Keep the ordinary Path solver for heterogeneous profiles and optical boundaries.
+// Inverse of the parent interaction depth on one ray of constant-density sectors.
 class ParentDepthInverse {
     struct Segment {
         double start;
@@ -617,9 +616,7 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
                 -std::numeric_limits<double>::infinity(), false};
         }
 
-        // Between fiducial and material boundaries the daughter's success
-        // probability is monotone.  Endpoint values therefore bound the
-        // segment; the midpoint protects against roundoff at a boundary.
+        // The success probability is monotone between boundaries, so the endpoints bound it.
         log_maximum_success = std::min(
             0.0, log_maximum_success
                 + 4.0 * std::numeric_limits<double>::epsilon());
@@ -657,8 +654,7 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
         double lower_depth = parent_depth_at(natural_edges[i]);
         double upper_depth = parent_depth_at(natural_edges[i + 1]);
         if(upper_depth > lower_depth) {
-            // Optical-depth inversion at a material boundary can return a point
-            // on the far side of a transparent sector. Include its known physical edges.
+            // The depth inversion can land beyond a transparent sector, so its edges are included.
             double boundary_bound = std::max(
                 LogDaughterSuccessProbability(*context, natural_edges[i]),
                 LogDaughterSuccessProbability(*context, natural_edges[i + 1]));
@@ -669,9 +665,7 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
         }
     }
 
-    // Refine only segments whose loose envelope materially hurts the global
-    // rejection efficiency.  Splits are chosen in daughter interaction depth,
-    // then mapped back through Path; no spatial integration grid is needed.
+    // Split the segments whose envelope lowers the acceptance most.
     constexpr std::size_t maximum_refinements = 4096;
     constexpr double target_log_acceptance = -1.3862943611198906; // log(1/4)
     double minimum_depth_width = 1e-12 * std::max(1.0, total_parent_depth);
@@ -820,8 +814,7 @@ void SecondaryDecayRangePositionDistribution::SampleVertex(
         }
     }
 
-    // Not a geometry failure: a path exists, but the refined proposal
-    // envelope never reached a workable acceptance rate.
+    // A path exists, but the envelope never reached a usable acceptance.
     throw siren::utilities::InjectionFailure(
         siren::utilities::FailureReason::Unspecified,
         "Conditional parent-vertex rejection sampling exhausted its attempt budget");
@@ -902,10 +895,7 @@ bool SecondaryDecayRangePositionDistribution::equal(
     bool same_fiducial = (!fiducial_volume_ && !distribution->fiducial_volume_)
         || (fiducial_volume_ && distribution->fiducial_volume_
             && *fiducial_volume_ == *distribution->fiducial_volume_);
-    // InteractionCollection defines no ordering, so equal() and less() must
-    // both compare the daughter collection by identity to stay mutually
-    // consistent; weighting-side distribution cancellation is identity-based
-    // as well.
+    // InteractionCollection has no ordering, so equal() and less() compare it by identity.
     bool same_daughter =
         daughter_interactions_ == distribution->daughter_interactions_;
     return same_fiducial && same_daughter

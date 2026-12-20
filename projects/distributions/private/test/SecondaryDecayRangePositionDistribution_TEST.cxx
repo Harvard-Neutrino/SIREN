@@ -138,8 +138,7 @@ std::shared_ptr<siren::detector::DetectorModel> PolynomialDensityDetector() {
     siren::detector::CartesianAxis1D axis(
         siren::math::Vector3D(1.0, 0.0, 0.0),
         siren::math::Vector3D(0.0, 0.0, 0.0));
-    // rho(x) = 1 + 0.04 x^2 is positive throughout the sampled ray and makes
-    // distance and interaction depth distinctly nonlinear.
+    // rho(x) = 1 + 0.04 x^2 makes depth a nonlinear function of distance.
     siren::detector::PolynomialDistribution1D density({1.0, 0.0, 0.04});
     world.density =
         siren::detector::CartesianAxisPolynomialDensityDistribution(
@@ -154,8 +153,7 @@ std::shared_ptr<siren::geometry::Geometry> FiducialBox() {
         4.0, 10.0, 10.0).create();
 }
 
-// Union of two disjoint boxes spanning x in [4, 8] and [12, 16], so the ray
-// from the origin along +x crosses two separated fiducial intervals.
+// Two boxes spanning x in [4, 8] and [12, 16].
 std::shared_ptr<siren::geometry::Geometry> TwoBoxFiducial() {
     auto near_box = siren::geometry::Box(
         siren::geometry::Placement(siren::math::Vector3D(6.0, 0.0, 0.0)),
@@ -167,9 +165,7 @@ std::shared_ptr<siren::geometry::Geometry> TwoBoxFiducial() {
         siren::geometry::BooleanOperation::UNION, near_box, far_box).create();
 }
 
-// Probability that the daughter's first decay falls in either interval,
-// given a start at `position` in a uniform unit-density medium.  Survival to
-// the second interval correctly includes traversal of the first.
+// Probability that the daughter's first decay falls in either interval, at unit density.
 double TwoIntervalDaughterSuccess(double position, double daughter_length) {
     constexpr double first_lower = 4.0;
     constexpr double first_upper = 8.0;
@@ -376,8 +372,7 @@ TEST(SecondaryDecayRangePositionDistribution,
     InteractionRecord record = ParentRecord();
     double normalization = ConditionalTargetIntegral(
         0.0, 8.0, parent_length, daughter_length);
-    // Irrational-looking positions intentionally avoid any regular spatial
-    // table and require GenerationProbability to evaluate the continuous PDF.
+    // Positions off any regular grid.
     for(double position : {0.371, 2.137, 3.913, 4.071, 5.319, 7.777}) {
         record.interaction_vertex = {position, 0.0, 0.0};
         double expected = ConditionalTarget(
@@ -473,8 +468,7 @@ TEST(SecondaryDecayRangePositionDistribution,
     siren::distributions::SecondaryDecayRangePositionDistribution distribution(
         FiducialBox(), daughter, 1.0, 1.0, 20.0);
 
-    // At this energy DummyCrossSection gives an O(1 m) interaction length at
-    // unit density, so both the nonlinear depth and its attenuation matter.
+    // DummyCrossSection gives an interaction length of about 1 m at this energy.
     InteractionRecord record = ParentRecord(1e11);
     constexpr double first_position = 0.731;
     constexpr double second_position = 2.617;
@@ -547,9 +541,7 @@ TEST(SecondaryDecayRangePositionDistribution,
         0.0, 16.0, parent_length, daughter_length);
 
     InteractionRecord record = ParentRecord();
-    // One probe in each analytic regime: before the first box, inside it, in
-    // the gap where only the second box remains reachable, and inside the
-    // second box.
+    // Before, in, between and in the second of the two boxes.
     for(double position : {2.317, 5.129, 9.531, 13.717}) {
         record.interaction_vertex = {position, 0.0, 0.0};
         double expected = TwoIntervalTarget(
@@ -647,8 +639,7 @@ TEST(SecondaryDecayRangePositionDistribution,
     EXPECT_FALSE(first < second);
     EXPECT_FALSE(second < first);
 
-    // Deep-equal but distinct daughter collections compare by identity:
-    // unequal, with a definite relative order.
+    // Equal but distinct daughter collections are unequal, with a definite order.
     siren::distributions::SecondaryDecayRangePositionDistribution third(
         FiducialBox(), Decays(ParticleType::N4, 2.5), 1.0, 1.0, 20.0);
     EXPECT_FALSE(first == third);
@@ -665,10 +656,8 @@ TEST(SecondaryDecayRangePositionDistribution,
     siren::distributions::SecondaryDecayRangePositionDistribution distribution(
         FiducialBox(), daughter, 1.0, 1.0, 20.0);
 
-    // Before the fiducial entrance the conditional density falls as
-    // exp[-x(1/lambda_parent - 1/lambda_daughter)].  This regime used to
-    // underflow the daughter probability and produce a practically useless
-    // rejection envelope spanning hundreds of interaction depths.
+    // Before the fiducial entrance the density falls as
+    // exp[-x(1/lambda_parent - 1/lambda_daughter)].
     InteractionRecord record = ParentRecord();
     record.interaction_vertex = {0.001, 0.0, 0.0};
     double first = distribution.GenerationProbability(detector, parent, record);
