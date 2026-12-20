@@ -62,3 +62,11 @@ def test_define_builtin_name_records_mass_and_rejects_mismatch():
     # Re-registering the same pdg with a different mass is a collision.
     with pytest.raises(ConfigurationError):
         particles.define("Gamma", gamma_pdg, 5.0)
+
+
+def test_define_builtin_name_refuses_a_mass_other_than_the_builtin_one():
+    muon = siren.dataclasses.ParticleType.MuMinus
+    builtin = siren.dataclasses.GetParticleMass(muon)
+    with pytest.raises(ConfigurationError, match="built-in particle"):
+        particles.define("MuMinus", int(muon), 2 * builtin)
+    assert particles.mass(muon) == builtin
