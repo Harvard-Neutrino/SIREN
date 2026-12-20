@@ -25,6 +25,8 @@ ARCHIVE = "decay.siren"
 
 
 def main():
+    """Generate, weight, save and load; return the trees, the weights and
+    the loaded objects."""
     # 1. The decay model. A Dirac N4 gives a photon angle that depends on its
     #    helicity, so the isotropic part of the proposal is a real bias.
     decay = siren.interactions.HNLDipoleDecay(
@@ -71,6 +73,7 @@ def main():
     print("loaded injector has made %d attempts" % saved["injector"].progress.attempts)
     print("first event: weight %.6e, from the loaded weighter %.6e"
           % (weights[0], saved["weighter"](trees[0])))
+    return trees, weights, saved
 
 
 if __name__ == "__main__":
