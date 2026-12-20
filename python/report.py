@@ -46,7 +46,12 @@ _REASON_HINTS: Dict[str, str] = {
 
 
 class FailureCount:
-    """The failed attempts of one depth in the tree, particle and cause."""
+    """The failed attempts of one depth in the tree, particle and cause.
+
+    ``pdg`` is that of the primary at depth 0. Deeper it is that of the parent
+    whose daughter failed, as the C++ FailureLedger records it; ``particle``
+    then reads "daughter of <parent>".
+    """
 
     __slots__ = ("depth", "pdg", "reason", "count", "exemplar")
 
@@ -63,7 +68,9 @@ class FailureCount:
 
     @property
     def particle(self) -> str:
-        return _pdg_name(self.pdg)
+        if self.depth == 0:
+            return _pdg_name(self.pdg)
+        return "daughter of " + _pdg_name(self.pdg)
 
     @property
     def hint(self) -> str:
@@ -78,8 +85,9 @@ class InjectionReport:
     """Readable view of an injection run's outcome.
 
     attempts/successes are the realized counts; by_vertex is the attrition
-    breakdown; last_failed_tree is the most recent partial tree on a primary
-    failure (may be empty). dominant() names the reason that lost the most
+    breakdown; last_failed_tree is the tree of the most recent failed
+    attempt as far as it got, for a primary or a secondary failure (may be
+    empty). dominant() names the reason that lost the most
     attempts.
     """
 
@@ -132,10 +140,10 @@ class InjectionReport:
         if not self.by_vertex:
             lines.append("  no failures recorded")
             return "\n".join(lines)
-        lines.append("  {:<6} {:<14} {:<26} {:>8}".format(
+        lines.append("  {:<6} {:<24} {:<26} {:>8}".format(
             "depth", "particle", "reason", "count"))
         for b in self.by_vertex:
-            lines.append("  {:<6} {:<14} {:<26} {:>8}".format(
+            lines.append("  {:<6} {:<24} {:<26} {:>8}".format(
                 b.depth, b.particle, b.reason_name, b.count))
         dom = self.dominant()
         if dom is not None:
