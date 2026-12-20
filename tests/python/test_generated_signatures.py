@@ -149,7 +149,7 @@ def test_skipped_signature_is_not_generated_and_weight_keeps_branch():
         process.SetGeneratedSignatures([sig[0]])
     assert process.GetSkippedSignatures() == []
     assert [process.GeneratesSignature(s) for s in sig] == [True, False, False]
-    generator.ResetInjectedEvents()
+    generator.ResetInjectedEvents(8)
     events = [generator.GenerateEvent() for _ in range(8)]
     for event in events:
         assert event.tree[0].record.signature == sig[0]
@@ -237,8 +237,9 @@ def test_generated_signatures_survive_archive_and_pickle(tmp_path, record_state)
             == record_state(restored.GenerateEvent())
             == record_state(copied.GenerateEvent())
         )
+        # The saved injector holds the plan of 32 attempts, the divisor.
         assert loaded_weighter.EventWeight(original) == pytest.approx(
-            0.2 / 3, rel=2e-12, abs=0
+            0.2 / 32, rel=2e-12, abs=0
         )
     assert restored.GetPrimaryProcess().GetGeneratedSignatures() == [signature]
     assert copied.GetPrimaryProcess().GetGeneratedSignatures() == [signature]

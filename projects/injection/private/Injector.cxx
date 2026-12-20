@@ -5,6 +5,8 @@
 #include <string>
 #include <algorithm>
 #include <fstream>
+#include <iostream>
+#include <random>
 #include <sstream>
 
 #include <rk/rk.hh>
@@ -40,37 +42,122 @@ namespace injection {
 using detector::DetectorPosition;
 using detector::DetectorDirection;
 
+RunPlan RunPlan::Events(unsigned int events, unsigned int max_attempts) {
+    if(events == 0 or max_attempts < events)
+        throw std::invalid_argument("RunPlan::Events: needs 0 < events <= max_attempts, got events="
+            + std::to_string(events) + ", max_attempts=" + std::to_string(max_attempts));
+    RunPlan plan(max_attempts);
+    plan.kind = RunPlan::Kind::Events;
+    plan.events = events;
+    return plan;
+}
+
 //---------------
 // class Injector
 //---------------
 
 Injector::Injector() {}
 
+std::uint64_t RunNumber::NewID() {
+    // Zero is kept for trees that no injector made.
+    std::random_device device;
+    std::uint64_t id = 0;
+    while(id == 0)
+        id = (std::uint64_t(device()) << 32) | std::uint64_t(device());
+    return id;
+}
+
+void Injector::RenewRunID() {
+    if(progress_.attempts != 0)
+        throw std::logic_error("Injector::RenewRunID: the run has made attempts; reset it first");
+    run_number_ = RunNumber();
+}
+
+bool Injector::Finished() const {
+    if(progress_.attempts >= plan_.attempt_limit)
+        return true;
+    return plan_.CountsEvents() and progress_.events >= plan_.events;
+}
+
+unsigned int Injector::TotalAttempts() const {
+    if(not plan_.CountsEvents())
+        return plan_.attempt_limit;
+    if(not Finished())
+        throw std::runtime_error("Injector::TotalAttempts: the run of " + std::to_string(plan_.events)
+            + " events is not complete (" + std::to_string(progress_.events) + " events in "
+            + std::to_string(progress_.attempts) + " attempts), so the number of attempts that"
+            " divides its weights is not known yet");
+    return progress_.attempts;
+}
+
+void Injector::MarkWeighted() const {
+    if(not plan_.CountsEvents() or Finished())
+        run_record_.weighted = true;
+}
+
+void Injector::MarkSaved() const {
+    if(not plan_.CountsEvents() or Finished())
+        run_record_.saved = true;
+}
+
+bool Injector::ClaimUnfinishedRunWarning(bool saving) const {
+    if(plan_.CountsEvents() or Finished())
+        return false;
+    if(saving and progress_.attempts == 0)
+        return false;
+    if(run_record_.unfinished_warned.load(std::memory_order_relaxed))
+        return false;
+    return not run_record_.unfinished_warned.exchange(true);
+}
+
+std::string Injector::UnfinishedRunWarning() const {
+    std::string const planned = std::to_string(plan_.attempt_limit);
+    return "the run is a plan of " + planned + " attempts and has made "
+        + std::to_string(progress_.attempts) + "; its weights divide by " + planned
+        + ", so events of a run that stops here are weighted as if all " + planned
+        + " attempts had been made";
+}
+
+void Injector::Reset(RunPlan const & plan, bool warn) {
+    if(warn and not RunRecorded())
+        std::cerr << "SIREN Injector::Reset: the run that ends made " << progress_.attempts
+                  << " attempts and was neither saved nor weighted, so the number of attempts"
+                     " that divides the weights of its events is lost" << std::endl;
+    plan_ = plan;
+    progress_ = RunProgress();
+    run_number_.index += 1;
+    run_record_ = RunRecord();
+    unregistered_secondary_count_ = 0;
+    failure_ledger_.Clear();
+    last_failure_message_.clear();
+    last_failed_tree_ = siren::dataclasses::InteractionTree();
+}
+
 Injector::Injector(
-        unsigned int events_to_inject,
+        RunPlan plan,
         std::string filename,
         std::shared_ptr<siren::utilities::SIREN_random> random) :
-    events_to_inject(events_to_inject),
+    plan_(plan),
     random(random)
 {
     LoadInjector(filename);
 }
 
 Injector::Injector(
-        unsigned int events_to_inject,
+        RunPlan plan,
         std::shared_ptr<siren::detector::DetectorModel> detector_model,
         std::shared_ptr<siren::utilities::SIREN_random> random) :
-    events_to_inject(events_to_inject),
+    plan_(plan),
     random(random),
     detector_model(detector_model)
 {}
 
 Injector::Injector(
-        unsigned int events_to_inject,
+        RunPlan plan,
         std::shared_ptr<siren::detector::DetectorModel> detector_model,
         std::shared_ptr<injection::PrimaryInjectionProcess> primary_process,
         std::shared_ptr<siren::utilities::SIREN_random> random) :
-    events_to_inject(events_to_inject),
+    plan_(plan),
     random(random),
     detector_model(detector_model)
 {
@@ -78,12 +165,12 @@ Injector::Injector(
 }
 
 Injector::Injector(
-        unsigned int events_to_inject,
+        RunPlan plan,
         std::shared_ptr<siren::detector::DetectorModel> detector_model,
         std::shared_ptr<injection::PrimaryInjectionProcess> primary_process,
         std::vector<std::shared_ptr<injection::SecondaryInjectionProcess>> secondary_processes,
         std::shared_ptr<siren::utilities::SIREN_random> random) :
-    events_to_inject(events_to_inject),
+    plan_(plan),
     random(random),
     detector_model(detector_model)
 {
@@ -366,10 +453,10 @@ siren::dataclasses::InteractionRecord Injector::SampleSecondaryProcess(siren::da
 }
 
 siren::dataclasses::InteractionTree Injector::GenerateEvent() {
-    if(injection_attempts >= events_to_inject) {
-        throw(std::runtime_error("Injector has already made the maximum number of injection attempts!"));
+    if(Finished()) {
+        throw(std::runtime_error("Injector::GenerateEvent: the run is complete; Reset starts a new run"));
     }
-    injection_attempts += 1;
+    progress_.attempts += 1;
     siren::dataclasses::InteractionRecord record;
     // Initial Process
     try {
@@ -380,7 +467,7 @@ siren::dataclasses::InteractionTree Injector::GenerateEvent() {
         primary_record.Finalize(record);
         SampleProcessFinalState(record, *primary_process);
     } catch(siren::utilities::InjectionFailure const & e) {
-        failed_events += 1;
+        progress_.failures += 1;
         int primary_pdg = static_cast<int>(primary_process->GetPrimaryType());
         failure_ledger_.Record(0, primary_pdg, e.reason(), e.what());
         last_failure_message_ = e.what();
@@ -436,7 +523,7 @@ siren::dataclasses::InteractionTree Injector::GenerateEvent() {
                     parent->record.secondary_times[sidx] = secondary_record.primary_initial_time;
                 add_secondaries(secondary_datum);
             } catch(siren::utilities::InjectionFailure const & e) {
-                failed_events += 1;
+                progress_.failures += 1;
                 int secondary_depth = static_cast<int>(parent->depth(tree)) + 1;
                 int parent_or_primary_pdg = static_cast<int>(parent->record.signature.primary_type);
                 // The ledger keeps only the first message of each kind, so build the
@@ -451,9 +538,11 @@ siren::dataclasses::InteractionTree Injector::GenerateEvent() {
             }
         }
     }
-    tree.header.event_number = injected_events;
+    tree.header.event_number = progress_.events;
+    tree.header.run_id = run_number_.id;
+    tree.header.run_index = run_number_.index;
     tree.header.provenance["generator"] = "SIREN";
-    injected_events += 1;
+    progress_.events += 1;
     return tree;
 }
 
@@ -495,7 +584,7 @@ double Injector::GenerationProbability(siren::dataclasses::InteractionRecord con
     double probability = 1.0;
     if(!process) {
         process = primary_process;
-        probability *= InjectionAttempts();
+        probability *= TotalAttempts();
     }
     for(auto const & dist : process->GetPrimaryInjectionDistributions()) {
         double prob = dist->GenerationProbability(detector_model, process->GetInteractions(), record);
@@ -560,22 +649,6 @@ std::shared_ptr<siren::interactions::InteractionCollection> Injector::GetInterac
     return primary_process->GetInteractions();
 }
 
-unsigned int Injector::InjectedEvents() const {
-    return injected_events;
-}
-
-unsigned int Injector::InjectionAttempts() const {
-    return injection_attempts;
-}
-
-unsigned int Injector::EventsToInject() const {
-    return events_to_inject;
-}
-
-unsigned int Injector::FailedEvents() const {
-    return failed_events;
-}
-
 unsigned int Injector::UnregisteredSecondaryCount() const {
     return unregistered_secondary_count_;
 }
@@ -592,25 +665,6 @@ FailureLedger const & Injector::GetFailureLedger() const {
     return failure_ledger_;
 }
 
-void Injector::ResetInjectedEvents(unsigned int events_to_inject) {
-    this->events_to_inject = events_to_inject;
-    ResetInjectedEvents();
-}
-
-void Injector::ResetInjectedEvents() {
-    injected_events = 0;
-    injection_attempts = 0;
-    failed_events = 0;
-    unregistered_secondary_count_ = 0;
-    failure_ledger_.Clear();
-    last_failure_message_.clear();
-    last_failed_tree_ = siren::dataclasses::InteractionTree();
-}
-
-Injector::operator bool() const {
-    return events_to_inject == 0 or injected_events < events_to_inject;
-}
-
 namespace {
 // A headered injector archive starts with this word and the class version. A
 // version-0 archive has no header and begins with EventsToInject.
@@ -625,11 +679,14 @@ void Injector::SaveInjector(std::string const & filename) const {
         throw std::runtime_error(
             "Failed to open injector archive '" + filename + "' for writing");
     }
+    if(ClaimUnfinishedRunWarning(true))
+        std::cerr << "SIREN Injector::SaveInjector: " << UnfinishedRunWarning() << std::endl;
     ::cereal::BinaryOutputArchive archive(os);
     std::uint32_t magic = kInjectorArchiveMagic;
     std::uint32_t version = ::cereal::detail::Version<Injector>::version;
     archive(magic, version);
     this->save(archive, version);
+    MarkSaved();
 }
 
 void Injector::LoadInjector(std::string const & filename) {

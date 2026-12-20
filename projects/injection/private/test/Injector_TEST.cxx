@@ -1,7 +1,11 @@
+#include <cstdio>
+#include <fstream>
 #include <memory>
+#include <sstream>
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <cereal/archives/json.hpp>
 
 #include "SIREN/utilities/Errors.h"
 #include "SIREN/utilities/Random.h"
@@ -15,6 +19,8 @@
 #include "SIREN/injection/Injector.h"
 #include "SIREN/injection/Process.h"
 #include "SIREN/distributions/primary/vertex/VertexPositionDistribution.h"
+#include "SIREN/distributions/primary/vertex/PointSourcePositionDistribution.h"
+#include "SIREN/math/Vector3D.h"
 
 using namespace siren::detector;
 using namespace siren::injection;
@@ -225,4 +231,198 @@ TEST(InjectorHardening, PrimaryFailureRecordsLedgerAndPartialTree) {
 
     injector.ResetInjectedEvents();
     EXPECT_TRUE(injector.GetFailureLedger().entries.empty());
+}
+
+TEST(InjectorRunPlan, PlanOfAttemptsEndsAfterThePlannedAttempts) {
+    std::shared_ptr<DetectorModel> detector_model = std::make_shared<DetectorModel>();
+    std::shared_ptr<SIREN_random> random = std::make_shared<SIREN_random>(1234);
+    Injector injector(2, detector_model, MakeAlwaysFailingPrimaryProcess(), random);
+
+    // The divisor of a plan of attempts is known before the first attempt.
+    EXPECT_EQ(injector.TotalAttempts(), 2u);
+    EXPECT_TRUE(injector);
+    injector.GenerateEvent();
+    injector.GenerateEvent();
+    EXPECT_TRUE(injector.Finished());
+    EXPECT_FALSE(injector);
+    EXPECT_EQ(injector.Progress().attempts, 2u);
+    EXPECT_EQ(injector.Progress().failures, 2u);
+    EXPECT_EQ(injector.TotalAttempts(), 2u);
+    EXPECT_THROW(injector.GenerateEvent(), std::runtime_error);
+}
+
+TEST(InjectorRunPlan, PlanOfEventsHasNoDivisorUntilComplete) {
+    std::shared_ptr<DetectorModel> detector_model = std::make_shared<DetectorModel>();
+    std::shared_ptr<SIREN_random> random = std::make_shared<SIREN_random>(1234);
+    // Every attempt fails, so the run ends at the limit of three attempts.
+    Injector injector(RunPlan::Events(1, 3), detector_model, MakeAlwaysFailingPrimaryProcess(), random);
+    for(int i = 0; i < 3; ++i) {
+        EXPECT_FALSE(injector.Finished());
+        EXPECT_THROW(injector.TotalAttempts(), std::runtime_error);
+        injector.GenerateEvent();
+    }
+    EXPECT_TRUE(injector.Finished());
+    EXPECT_EQ(injector.TotalAttempts(), 3u);
+    EXPECT_THROW(injector.GenerateEvent(), std::runtime_error);
+}
+
+TEST(InjectorRunPlan, PlanOfEventsNeedsALimitAtLeastAsLarge) {
+    EXPECT_THROW(RunPlan::Events(0, 1), std::invalid_argument);
+    EXPECT_THROW(RunPlan::Events(2, 1), std::invalid_argument);
+    EXPECT_EQ(RunPlan::Events(2, 2).AttemptLimit(), 2u);
+    EXPECT_EQ(RunPlan(5).AttemptLimit(), 5u);
+}
+
+TEST(InjectorRunPlan, PlanKeepsItsKindThroughAnArchive) {
+    for(RunPlan const & written : {RunPlan::Events(5, 20), RunPlan::Attempts(7)}) {
+        std::stringstream stream;
+        {
+            cereal::JSONOutputArchive archive(stream);
+            archive(written);
+        }
+        cereal::JSONInputArchive archive(stream);
+        RunPlan read;
+        archive(read);
+        EXPECT_EQ(read, written);
+        EXPECT_EQ(read.CountsEvents(), written.CountsEvents());
+    }
+}
+
+TEST(InjectorRunPlan, ResetStartsANewRunOfTheSameInjector) {
+    std::shared_ptr<DetectorModel> detector_model = std::make_shared<DetectorModel>();
+    std::shared_ptr<SIREN_random> random = std::make_shared<SIREN_random>(1234);
+    Injector injector(2, detector_model, MakeAlwaysFailingPrimaryProcess(), random);
+    std::uint64_t const id = injector.RunID();
+    EXPECT_NE(id, 0u);
+    EXPECT_EQ(injector.RunIndex(), 0u);
+
+    EXPECT_TRUE(injector.RunRecorded());
+    injector.GenerateEvent();
+    EXPECT_FALSE(injector.RunRecorded());
+    injector.MarkWeighted();
+    EXPECT_TRUE(injector.RunRecorded());
+
+    injector.Reset(RunPlan::Events(1, 4), false);
+    EXPECT_EQ(injector.RunID(), id);
+    EXPECT_EQ(injector.RunIndex(), 1u);
+    EXPECT_EQ(injector.Plan(), RunPlan::Events(1, 4));
+    EXPECT_EQ(injector.Progress().attempts, 0u);
+    EXPECT_TRUE(injector.GetFailureLedger().entries.empty());
+    injector.GenerateEvent();
+    EXPECT_FALSE(injector.RunRecorded());
+}
+
+TEST(InjectorRunPlan, InjectorsWithOneSeedHaveDifferentRunIdentifiers) {
+    std::shared_ptr<DetectorModel> detector_model = std::make_shared<DetectorModel>();
+    Injector first(1, detector_model, std::make_shared<SIREN_random>(7));
+    Injector second(1, detector_model, std::make_shared<SIREN_random>(7));
+    EXPECT_NE(first.RunID(), second.RunID());
+}
+
+TEST(InjectorRunPlan, ACopyIsANewInjectorAndAMoveIsTheSame) {
+    std::shared_ptr<DetectorModel> detector_model = std::make_shared<DetectorModel>();
+    Injector injector(4, detector_model, MakeAlwaysFailingPrimaryProcess(), std::make_shared<SIREN_random>(3));
+    injector.Reset(4, false);
+    std::uint64_t const id = injector.RunID();
+
+    Injector copy(injector);
+    EXPECT_NE(copy.RunID(), id);
+    EXPECT_EQ(copy.RunIndex(), 0u);
+    EXPECT_EQ(copy.Plan(), injector.Plan());
+    Injector assigned(1, detector_model, std::make_shared<SIREN_random>(3));
+    std::uint64_t const assigned_id = assigned.RunID();
+    assigned = injector;
+    EXPECT_NE(assigned.RunID(), id);
+    EXPECT_NE(assigned.RunID(), assigned_id);
+
+    Injector moved(std::move(injector));
+    EXPECT_EQ(moved.RunID(), id);
+    EXPECT_EQ(moved.RunIndex(), 1u);
+}
+
+TEST(InjectorRunPlan, RenewRunIDOnlyBeforeTheFirstAttempt) {
+    std::shared_ptr<DetectorModel> detector_model = std::make_shared<DetectorModel>();
+    Injector injector(2, detector_model, MakeAlwaysFailingPrimaryProcess(), std::make_shared<SIREN_random>(5));
+    std::uint64_t const id = injector.RunID();
+    injector.Reset(2, false);
+    injector.RenewRunID();
+    EXPECT_NE(injector.RunID(), id);
+    EXPECT_EQ(injector.RunIndex(), 0u);
+    injector.GenerateEvent();
+    EXPECT_THROW(injector.RenewRunID(), std::logic_error);
+}
+
+// One unfinished-run warning per run; a save before any attempt gives none.
+TEST(InjectorRunPlan, UnfinishedPlanOfAttemptsIsClaimedOncePerRun) {
+    std::shared_ptr<DetectorModel> detector_model = std::make_shared<DetectorModel>();
+    Injector injector(3, detector_model, MakeAlwaysFailingPrimaryProcess(), std::make_shared<SIREN_random>(9));
+    EXPECT_FALSE(injector.ClaimUnfinishedRunWarning(true));
+    injector.GenerateEvent();
+    EXPECT_NE(injector.UnfinishedRunWarning().find("as if all 3 attempts had been made"), std::string::npos);
+    EXPECT_TRUE(injector.ClaimUnfinishedRunWarning(false));
+    EXPECT_FALSE(injector.ClaimUnfinishedRunWarning(true));
+    injector.Reset(3, false);
+    injector.GenerateEvent();
+    EXPECT_TRUE(injector.ClaimUnfinishedRunWarning(true));
+    injector.GenerateEvent();
+    injector.GenerateEvent();
+    injector.Reset(3, false);
+    for(int i = 0; i < 3; ++i)
+        injector.GenerateEvent();
+    EXPECT_FALSE(injector.ClaimUnfinishedRunWarning(false));
+
+    // A plan of events is not weighted before it is complete: no warning.
+    injector.Reset(RunPlan::Events(1, 2), false);
+    injector.GenerateEvent();
+    EXPECT_FALSE(injector.ClaimUnfinishedRunWarning(false));
+}
+
+// A save or a weight records a plan of events only when its divisor is known.
+TEST(InjectorRunPlan, PlanOfEventsIsRecordedOnlyWhenComplete) {
+    std::shared_ptr<DetectorModel> detector_model = std::make_shared<DetectorModel>();
+    Injector injector(RunPlan::Events(1, 2), detector_model, MakeAlwaysFailingPrimaryProcess(),
+                      std::make_shared<SIREN_random>(11));
+    injector.GenerateEvent();
+    injector.MarkSaved();
+    injector.MarkWeighted();
+    EXPECT_FALSE(injector.RunRecorded());
+    injector.GenerateEvent();
+    EXPECT_TRUE(injector.Finished());
+    injector.MarkSaved();
+    EXPECT_TRUE(injector.RunRecorded());
+}
+
+// An archive of version 1 loads as a plan of attempts with its progress.
+TEST(InjectorArchive, VersionOneLoadsAsAPlanOfAttempts) {
+    using siren::distributions::PointSourcePositionDistribution;
+    std::shared_ptr<DetectorModel> detector_model = std::make_shared<DetectorModel>();
+    std::shared_ptr<SIREN_random> random = std::make_shared<SIREN_random>(13);
+    ParticleType primary = ParticleType::NuMu;
+    std::vector<std::shared_ptr<CrossSection>> cross_sections = {std::make_shared<DummyCrossSection>()};
+    auto process = std::make_shared<PrimaryInjectionProcess>(
+        primary, std::make_shared<InteractionCollection>(primary, cross_sections));
+    process->AddPrimaryInjectionDistribution(
+        std::make_shared<PointSourcePositionDistribution>(siren::math::Vector3D(0, 0, 0), 100.0));
+    std::vector<std::shared_ptr<SecondaryInjectionProcess>> secondaries;
+
+    std::string const path = ::testing::TempDir() + "injector-archive-version-1";
+    {
+        std::ofstream os(path, std::ios::binary);
+        cereal::BinaryOutputArchive archive(os);
+        std::uint32_t const magic = 0x53494E4A;  // "SINJ"
+        std::uint32_t const version = 1;
+        unsigned int const events_to_inject = 10, attempts = 4, events = 3, failures = 1;
+        archive(magic, version);
+        archive(events_to_inject, attempts, events, failures, detector_model, random,
+                process, secondaries);
+    }
+    Injector injector(1, detector_model, std::make_shared<SIREN_random>(13));
+    injector.LoadInjector(path);
+    std::remove(path.c_str());
+    EXPECT_EQ(injector.Plan(), RunPlan::Attempts(10));
+    EXPECT_EQ(injector.Progress().attempts, 4u);
+    EXPECT_EQ(injector.Progress().events, 3u);
+    EXPECT_EQ(injector.Progress().failures, 1u);
+    EXPECT_NE(injector.RunID(), 0u);
+    EXPECT_TRUE(injector.RunRecorded());
 }

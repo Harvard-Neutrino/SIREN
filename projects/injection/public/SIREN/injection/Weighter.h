@@ -220,7 +220,8 @@ private:
 public:
     // Returns the event weight
     //   w = 1 / sum_i [ N_i * prod_d p_gen(i, d) / prod_d p_phys(i, d) ],
-    // with N_i the attempts of injector i and d the vertices of the tree.
+    // with N_i = TotalAttempts() of injector i and d the vertices of the tree.
+    // Throws for a tree of an earlier run and for an incomplete plan of events.
     // p_phys uses injector i's bounds. Injectors with N_i = 0 or a zero
     // generation density add nothing. Zero outside the physical support.
     // Throws WeightCalculationError for an event that cannot be weighted;

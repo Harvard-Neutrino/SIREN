@@ -19,7 +19,8 @@ weight = P_phys / (N × P_gen)
   with the physical processes given to the weighter.
 - `P_gen` is the probability density with which the injector generates the
   event. It is evaluated with the injection processes of the injector.
-- `N` is the number of attempts the injector has made.
+- `N` is the total number of attempts of the run that made the event. The
+  [plan of the run](#the-plan-of-a-run) fixes it.
 
 Both densities are products over the vertices of the tree. Each vertex
 contributes these factors:
@@ -123,21 +124,51 @@ replaced by another draw.
 
 Weights are normalized by the number of attempts, including the failed ones.
 The failed attempts are part of the distribution that was sampled, so leaving
-them out would overestimate every weight.
+them out would overestimate every weight. An empty tree cannot be weighted,
+and `SaveEvents` skips empty trees.
 
-In practice:
+## The plan of a run
 
-- Generate the whole sample before weighting it. The weight of an event
-  changes while the number of attempts grows.
-- An empty tree cannot be weighted, and `SaveEvents` skips empty trees.
-- A loop that needs a fixed number of attempts counts attempts with
-  `InjectionAttempts()`, not events.
+The first argument of the injector is the plan of its run. The plan fixes the
+number `N` that divides every weight of the run.
 
-The injector keeps a record of its failures:
+| Plan | The run makes | `N` |
+|---|---|---|
+| `RunPlan.Attempts(n)`, or a bare number `n` | exactly `n` attempts | `n`, known from the start |
+| `RunPlan.Events(n, max_attempts)` | attempts until `n` events exist, at most `max_attempts` | the attempts made, known when the run is complete |
+
+`TotalAttempts()` returns `N`, and `Finished()` states whether the run is
+complete.
+
+With a plan of attempts, an event can be weighted while the run continues, and
+its weight does not change. A run that stops early is still divided by `n`, so
+its weights are too small. The weighter and the save functions then warn once
+per run, in Python with an `UnfinishedRunWarning`.
+
+With a plan of events, an event can be weighted only when the run is complete.
+The summed weight is slightly too large, because the run stops on an event. For
+an event probability `p = 0.5` the excess is about 16% at `n = 3`; for large
+`n` it is about `(1-p)/n`. Use a plan of attempts when `n` is small and the
+rate matters.
+
+`Reset(plan)` starts a new run of the same injector. It warns when the run that
+ends was neither saved nor weighted, because its `N` is then lost. A weighter
+refuses a tree from an earlier run of one of its injectors for the same reason.
+
+A copy of an injector is a new injector with a run of its own. A saved or
+pickled injector stays the same injector, so that it still matches its trees.
+
+For worker processes, build one weighter from the injectors of all workers, as
+each worker returns or saves it after its run, and give each worker its own
+seed. A weighter built from one worker's injector divides by the attempts of
+that worker alone. The summed weight of the events of `k` workers is then `k`
+times too large.
+
+The injector keeps a record of its progress and its failures:
 
 ```python
-injector.InjectionAttempts()   # attempts made so far
-injector.FailedEvents()        # failed attempts among them
+injector.Plan()                # the plan of the present run
+injector.Progress()            # attempts, events and failures made so far
 for (depth, pdg, reason), (count, first_message) in \
         injector.GetFailureLedger().entries().items():
     print(depth, pdg, reason, count, first_message)

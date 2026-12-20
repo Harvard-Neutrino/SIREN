@@ -289,10 +289,21 @@ EventWeightBreakdown Weighter::PoolEventWeight(
     if(tree.tree.empty())
         reject("cannot weight an empty or failed event");
 
+    // A tree from an earlier run, whose number of attempts is gone.
+    for(unsigned int idx = 0; idx < injectors.size(); ++idx) {
+        if(tree.header.run_id == injectors[idx]->RunID()
+           && tree.header.run_index != injectors[idx]->RunIndex()) {
+            reject("the event comes from run " + std::to_string(tree.header.run_index)
+                   + " of injector " + std::to_string(idx) + ", which is now in run "
+                   + std::to_string(injectors[idx]->RunIndex())
+                   + "; the number of attempts of the earlier run is not known");
+        }
+    }
+
     double inv_weight = 0.0;
     bool zero_weight = false;
     bool any_generating = false;
-    // First injector that could produce the tree but has made no attempt.
+    // First injector that could produce the tree but whose run has no attempts.
     std::string idle_injector;
     for(unsigned int idx = 0; idx < injectors.size() && !tree.tree.empty(); ++idx) {
         // Texts for a rejection reason. They are built only when a check fails.
@@ -303,7 +314,16 @@ EventWeightBreakdown Weighter::PoolEventWeight(
                  << " (pdg " << factors.vertex_pdg << ")";
             return text.str();
         };
-        double const attempts = injectors[idx]->InjectionAttempts();
+        // The total attempts, so the weight does not change as the run continues.
+        if(injectors[idx]->Plan().CountsEvents() && !injectors[idx]->Finished()) {
+            reject("the run of " + injector_name() + " is a plan of events that is not"
+                   " complete, so the number of attempts that divides its weights is not known yet");
+            continue;
+        }
+        if(injectors[idx]->ClaimUnfinishedRunWarning(false))
+            std::cerr << "SIREN Weighter, " << injector_name() << ": "
+                      << injectors[idx]->UnfinishedRunWarning() << std::endl;
+        double const attempts = injectors[idx]->TotalAttempts();
         double generation = 1.0;  // product of the generation densities
         double physical = 1.0;
         std::size_t const first_vertex = breakdown.vertices.size();
@@ -339,13 +359,13 @@ EventWeightBreakdown Weighter::PoolEventWeight(
         if(attempts == 0 && generation > 0.0 && !invalid_generation_density) {
             if(idle_injector.empty())
                 idle_injector = injector_name();
-            breakdown.vertices.back().flags.push_back("injector has made no attempts");
+            breakdown.vertices.back().flags.push_back("the run of the injector has no attempts");
         }
         if(generation == 0.0 || invalid_generation_density || attempts == 0) {
             std::string const reason = invalid_generation_density
                 ? "the generation density is unusable"
                 : generation == 0.0 ? "this injector cannot produce the event"
-                : "this injector has made no attempts";
+                : "the run of this injector has no attempts";
             for(std::size_t v = first_vertex; v < breakdown.vertices.size(); ++v) {
                 auto & factors = breakdown.vertices[v];
                 factors.flags.push_back("physical factors not evaluated: " + reason);
@@ -397,7 +417,7 @@ EventWeightBreakdown Weighter::PoolEventWeight(
     }
     if(!tree.tree.empty() && !any_generating) {
         if(!idle_injector.empty()) {
-            reject(idle_injector + " has made no attempts, so the weight has no normalization");
+            reject("the run of " + idle_injector + " has no attempts, so the weight has no normalization");
         } else {
             if(!breakdown.vertices.empty())
                 breakdown.vertices.back().flags.push_back("no injector can produce this event");
@@ -413,6 +433,10 @@ EventWeightBreakdown Weighter::PoolEventWeight(
     }
     breakdown.total = first_problem.empty()
         ? weight : std::numeric_limits<double>::quiet_NaN();
+    if(first_problem.empty()) {
+        for(auto const & injector : injectors)
+            injector->MarkWeighted();
+    }
     if(problem)
         *problem = first_problem;
     return breakdown;
@@ -617,11 +641,18 @@ void Weighter::SaveWeighter(std::string const & filename) const {
         throw std::runtime_error(
             "Failed to open weighter archive '" + path + "' for writing");
     }
+    for(unsigned int idx = 0; idx < injectors.size(); ++idx) {
+        if(injectors[idx]->ClaimUnfinishedRunWarning(true))
+            std::cerr << "SIREN Weighter::SaveWeighter, injector " << idx << ": "
+                      << injectors[idx]->UnfinishedRunWarning() << std::endl;
+    }
     ::cereal::BinaryOutputArchive archive(os);
     std::uint32_t magic = kWeighterArchiveMagic;
     std::uint32_t version = ::cereal::detail::Version<Weighter>::version;
     archive(magic, version);
     this->save(archive, version);
+    for(auto const & injector : injectors)
+        injector->MarkSaved();
 }
 
 void Weighter::LoadWeighter(std::string const & filename) {

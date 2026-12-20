@@ -351,6 +351,12 @@ struct HepMC3Writer::Impl {
             evt.add_attribute("siren.event_number",
                 std::make_shared<HepMC3::ULongAttribute>(
                     static_cast<unsigned long>(event_number)));
+        if(tree.header.run_id != 0) {
+            evt.add_attribute("siren.run_id", std::make_shared<HepMC3::ULongAttribute>(
+                static_cast<unsigned long>(tree.header.run_id)));
+            evt.add_attribute("siren.run_index", std::make_shared<HepMC3::ULongAttribute>(
+                static_cast<unsigned long>(tree.header.run_index)));
+        }
 
         // NuHepMC E.R.3 signal_process_id from the root interaction signature
         // (plain IntAttribute, no NuHepMC. prefix). Ids come from the pre-scan.

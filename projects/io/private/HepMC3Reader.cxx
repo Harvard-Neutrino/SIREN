@@ -198,6 +198,14 @@ siren::dataclasses::InteractionTree GenEventToTree(HepMC3::GenEvent & evt, bool 
             evt.attribute<HepMC3::ULongAttribute>("siren.event_number");
         if(a) tree.header.event_number = static_cast<std::uint64_t>(a->value());
     }
+    {
+        std::shared_ptr<HepMC3::ULongAttribute> id =
+            evt.attribute<HepMC3::ULongAttribute>("siren.run_id");
+        std::shared_ptr<HepMC3::ULongAttribute> index =
+            evt.attribute<HepMC3::ULongAttribute>("siren.run_index");
+        if(id) tree.header.run_id = static_cast<std::uint64_t>(id->value());
+        if(index) tree.header.run_index = static_cast<std::uint32_t>(index->value());
+    }
     tree.header.weights = evt.weights();
 
     std::vector<HepMC3::GenVertexPtr> const vertices = evt.vertices();

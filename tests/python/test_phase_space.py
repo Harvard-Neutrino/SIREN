@@ -365,12 +365,10 @@ def test_decay_archive_and_pickle_continue_rng_and_weights(tmp_path, record_stat
         copied = pickled.GenerateEvent()
         assert record_state(original) == record_state(loaded) == record_state(copied)
     assert restored.InjectionAttempts() == generator.InjectionAttempts() == 19
-    # The archived weighter holds the injector as saved, after seven attempts,
-    # so its weights are 19/7 times the live ones.
+    # Both divide by the 256 planned attempts, so the weights agree.
     event = restored.GenerateEvent()
     archived_weight = restored_weighter.EventWeight(event)
-    expected_snapshot_weight = weighter.EventWeight(event) * 19 / 7
-    assert archived_weight == pytest.approx(expected_snapshot_weight, rel=3e-12, abs=0)
+    assert archived_weight == pytest.approx(weighter.EventWeight(event), rel=3e-12, abs=0)
 
 
 def test_archive_example_runs_and_closes(tmp_path, monkeypatch):

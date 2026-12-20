@@ -35,6 +35,8 @@ bool InteractionTreeDatum::operator==(InteractionTreeDatum const & other) const 
 
 bool InteractionTreeHeader::operator==(InteractionTreeHeader const & other) const {
     return event_number == other.event_number
+        and run_id == other.run_id
+        and run_index == other.run_index
         and weights == other.weights
         and provenance == other.provenance;
 }
@@ -172,6 +174,8 @@ std::string to_str(siren::dataclasses::InteractionTreeHeader const & header) {
     std::stringstream ss;
     ss << "[ InteractionTreeHeader (" << &header << ")\n";
     ss << "  event_number: " << header.event_number << '\n';
+    ss << "  run_id: " << header.run_id << '\n';
+    ss << "  run_index: " << header.run_index << '\n';
     ss << "  weights: [";
     for(std::size_t i=0; i<header.weights.size(); ++i) ss << (i ? ", " : "") << header.weights[i];
     ss << "]\n";
@@ -206,6 +210,7 @@ std::string to_repr(siren::dataclasses::InteractionTreeDatum const & datum) {
 std::string to_repr(siren::dataclasses::InteractionTreeHeader const & header) {
     std::stringstream ss;
     ss << "InteractionTreeHeader(event_number=" << header.event_number
+       << ", run_id=" << header.run_id << ", run_index=" << header.run_index
        << ", weights=" << header.weights.size()
        << ", provenance=" << header.provenance.size() << ")";
     return ss.str();

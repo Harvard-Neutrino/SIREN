@@ -104,8 +104,11 @@ struct InteractionTreeDatum {
 
 // Event-level metadata for a tree. Maps onto HepMC3 GenEvent (event_number,
 // weights) and GenRunInfo (provenance) at export time.
+// The run that made the tree (see RunNumber); zero when no injector made it.
 struct InteractionTreeHeader {
   std::uint64_t event_number = 0;
+  std::uint64_t run_id = 0;
+  std::uint32_t run_index = 0;
   std::vector<double> weights;                    // per-injector; names carried in provenance
   std::map<std::string, std::string> provenance;  // generator name/version, run tag, etc.
 
@@ -113,12 +116,15 @@ struct InteractionTreeHeader {
 
   template<class Archive>
   void serialize(Archive & archive, std::uint32_t const version) {
-      if(version == 0) {
+      if(version == 1) {
           archive(::cereal::make_nvp("EventNumber", event_number));
+          archive(::cereal::make_nvp("RunID", run_id));
+          archive(::cereal::make_nvp("RunIndex", run_index));
           archive(::cereal::make_nvp("Weights", weights));
           archive(::cereal::make_nvp("Provenance", provenance));
       } else {
-          throw std::runtime_error("InteractionTreeHeader only supports version 0!");
+          // Version 0 has no run number and is not read.
+          throw std::runtime_error("InteractionTreeHeader only supports version 1!");
       }
   }
 };
@@ -183,7 +189,7 @@ std::vector<std::shared_ptr<InteractionTree>> LoadInteractionTrees(std::string c
 } // namespace siren
 
 CEREAL_CLASS_VERSION(siren::dataclasses::InteractionTreeDatum, 1);
-CEREAL_CLASS_VERSION(siren::dataclasses::InteractionTreeHeader, 0);
+CEREAL_CLASS_VERSION(siren::dataclasses::InteractionTreeHeader, 1);
 CEREAL_CLASS_VERSION(siren::dataclasses::InteractionTree, 1);
 
 #endif // SIREN_InteractionTree_H

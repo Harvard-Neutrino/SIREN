@@ -233,11 +233,9 @@ def test_mode_survives_archive_and_pickle(tmp_path, record_state):
             == record_state(loaded.GenerateEvent())
             == record_state(copied.GenerateEvent())
         )
+        # The saved injector holds the plan of 8 attempts, the divisor of both.
         assert restored.EventWeight(event) == pytest.approx(
-            weighter.EventWeight(event) * generator.InjectionAttempts(),
-            rel=2e-12,
-            abs=0,
-        )
+            weighter.EventWeight(event), rel=2e-12, abs=0)
     assert loaded.GetPrimaryProcess().weighting_mode.survival_from_creation
     assert restored.GetInjectors()[0].GetPrimaryProcess().weighting_mode.survival_from_creation
 

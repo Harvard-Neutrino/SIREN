@@ -8,6 +8,7 @@
 #include <string>
 #include <memory>
 #include <vector>                                          // for vector
+#include <atomic>
 #include <cstdint>                                         // for uint32_t
 #include <utility>
 #include <stddef.h>                                        // for NULL
@@ -51,15 +52,103 @@ namespace siren { namespace utilities { class SIREN_random; } }
 namespace siren {
 namespace injection {
 
+// The plan of a run: attempt_limit attempts, or attempts until `events`
+// events exist (at most attempt_limit). An event is an attempt that made a tree.
+struct RunPlan {
+    enum class Kind : std::uint32_t { Attempts = 0, Events = 1 };
+    Kind kind = Kind::Attempts;
+    unsigned int attempt_limit = 0;
+    unsigned int events = 0;  // 0 for a plan of attempts
+
+    RunPlan() = default;
+    RunPlan(unsigned int attempts) : attempt_limit(attempts) {}
+    static RunPlan Attempts(unsigned int attempts) { return RunPlan(attempts); }
+    // Throws std::invalid_argument unless 0 < events <= max_attempts.
+    static RunPlan Events(unsigned int events, unsigned int max_attempts);
+    bool CountsEvents() const { return kind == Kind::Events; }
+    unsigned int AttemptLimit() const { return attempt_limit; }
+    bool operator==(RunPlan const & other) const {
+        return kind == other.kind and attempt_limit == other.attempt_limit and events == other.events;
+    }
+
+    template<typename Archive>
+    void serialize(Archive & archive, std::uint32_t const version) {
+        if(version == 0) {
+            archive(::cereal::make_nvp("Kind", kind));
+            archive(::cereal::make_nvp("AttemptLimit", attempt_limit));
+            archive(::cereal::make_nvp("Events", events));
+        } else {
+            throw std::runtime_error("RunPlan only supports version 0!");
+        }
+        if(CountsEvents() and (events == 0 or attempt_limit < events))
+            throw std::runtime_error("RunPlan: a plan of events needs 0 < events <= attempt_limit");
+    }
+};
+
+// The run number written into each tree. id comes from the operating system,
+// not the seeded stream, so injectors with one seed differ; 0 marks trees no
+// injector made. index counts resets. A copy draws a new id at index 0.
+struct RunNumber {
+    std::uint64_t id = NewID();
+    std::uint32_t index = 0;
+
+    RunNumber() = default;
+    RunNumber(RunNumber const &) : id(NewID()), index(0) {}
+    RunNumber & operator=(RunNumber const &) { id = NewID(); index = 0; return *this; }
+    RunNumber(RunNumber &&) = default;
+    RunNumber & operator=(RunNumber &&) = default;
+    static std::uint64_t NewID();
+};
+
+// Whether the present run was saved or weighted once its divisor was known,
+// and whether its unfinished-run warning was given. Atomic for threaded
+// weighting.
+struct RunRecord {
+    std::atomic<bool> saved{false};
+    std::atomic<bool> weighted{false};
+    std::atomic<bool> unfinished_warned{false};
+
+    RunRecord() = default;
+    RunRecord(RunRecord const & other) { *this = other; }
+    RunRecord & operator=(RunRecord const & other) {
+        saved = other.saved.load();
+        weighted = other.weighted.load();
+        unfinished_warned = other.unfinished_warned.load();
+        return *this;
+    }
+};
+
+// What the present run has made: attempts = events + failures.
+struct RunProgress {
+    unsigned int attempts = 0;
+    unsigned int events = 0;
+    unsigned int failures = 0;
+
+    template<typename Archive>
+    void serialize(Archive & archive, std::uint32_t const version) {
+        if(version == 0) {
+            archive(::cereal::make_nvp("Attempts", attempts));
+            archive(::cereal::make_nvp("Events", events));
+            archive(::cereal::make_nvp("Failures", failures));
+        } else {
+            throw std::runtime_error("RunProgress only supports version 0!");
+        }
+    }
+};
+
 class Injector {
 friend cereal::access;
 public:
     virtual ~Injector() {};
+    Injector(Injector const &) = default;
+    Injector & operator=(Injector const &) = default;
+    Injector(Injector &&) = default;
+    Injector & operator=(Injector &&) = default;
 protected:
-    unsigned int events_to_inject = 0;
-    unsigned int injection_attempts = 0;
-    unsigned int injected_events = 0;
-    unsigned int failed_events = 0;
+    RunPlan plan_;
+    RunProgress progress_;
+    RunNumber run_number_;
+    mutable RunRecord run_record_;
     // Secondaries with no secondary process, which are left unsimulated.
     unsigned int unregistered_secondary_count_ = 0;
     FailureLedger failure_ledger_;
@@ -82,13 +171,12 @@ private:
     void SampleProcessFinalState(siren::dataclasses::InteractionRecord & record,
                                  siren::injection::InjectionProcess const & process) const;
 public:
-    // Constructors
-    // Loads an injector archive. `random` is used only for a version-0 archive,
-    // which stores no RNG state.
-    Injector(unsigned int events_to_inject, std::string filename, std::shared_ptr<siren::utilities::SIREN_random> random);
-    Injector(unsigned int events_to_inject, std::shared_ptr<siren::detector::DetectorModel> detector_model, std::shared_ptr<siren::utilities::SIREN_random> random);
-    Injector(unsigned int events_to_inject, std::shared_ptr<siren::detector::DetectorModel> detector_model, std::shared_ptr<injection::PrimaryInjectionProcess> primary_process, std::shared_ptr<siren::utilities::SIREN_random> random);
-    Injector(unsigned int events_to_inject, std::shared_ptr<siren::detector::DetectorModel> detector_model, std::shared_ptr<injection::PrimaryInjectionProcess> primary_process, std::vector<std::shared_ptr<injection::SecondaryInjectionProcess>> secondary_processes, std::shared_ptr<siren::utilities::SIREN_random> random);
+    // Loads an archive, which holds its own plan; `random` is used only for a
+    // version-0 archive.
+    Injector(RunPlan plan, std::string filename, std::shared_ptr<siren::utilities::SIREN_random> random);
+    Injector(RunPlan plan, std::shared_ptr<siren::detector::DetectorModel> detector_model, std::shared_ptr<siren::utilities::SIREN_random> random);
+    Injector(RunPlan plan, std::shared_ptr<siren::detector::DetectorModel> detector_model, std::shared_ptr<injection::PrimaryInjectionProcess> primary_process, std::shared_ptr<siren::utilities::SIREN_random> random);
+    Injector(RunPlan plan, std::shared_ptr<siren::detector::DetectorModel> detector_model, std::shared_ptr<injection::PrimaryInjectionProcess> primary_process, std::vector<std::shared_ptr<injection::SecondaryInjectionProcess>> secondary_processes, std::shared_ptr<siren::utilities::SIREN_random> random);
 
     void SetStoppingCondition(std::function<bool(siren::dataclasses::InteractionTree const &, std::shared_ptr<siren::dataclasses::InteractionTreeDatum>, size_t)> f_in) {stopping_condition = f_in;}
     std::function<bool(siren::dataclasses::InteractionTree const &, std::shared_ptr<siren::dataclasses::InteractionTreeDatum>, size_t)> GetStoppingCondition() {return stopping_condition;}
@@ -119,14 +207,15 @@ public:
         std::shared_ptr<siren::interactions::Interaction> selected_interaction) const;
 
     siren::dataclasses::InteractionRecord SampleSecondaryProcess(siren::dataclasses::SecondaryDistributionRecord & secondary_record) const;
+    // Returns an empty tree for a failed attempt.
     siren::dataclasses::InteractionTree GenerateEvent();
     virtual std::string Name() const;
     virtual double SecondaryGenerationProbability(std::shared_ptr<siren::dataclasses::InteractionTreeDatum> const & datum) const;
     virtual double SecondaryGenerationProbability(std::shared_ptr<siren::dataclasses::InteractionTreeDatum> const & datum, std::shared_ptr<siren::injection::SecondaryInjectionProcess> process) const;
     // Returns the generation density of an event, a vertex or a record, with
     // the final-state factor in the convention of the proposal. Without a
-    // process argument the primary process is used and the density includes
-    // the number of attempts made.
+    // process argument the primary process is used, and the density of an
+    // event includes the factor TotalAttempts() of its run.
     virtual double GenerationProbability(siren::dataclasses::InteractionTree const & tree) const;
     virtual double GenerationProbability(std::shared_ptr<siren::dataclasses::InteractionTreeDatum> const & datum, std::shared_ptr<siren::injection::PrimaryInjectionProcess> process = NULL) const;
     virtual double GenerationProbability(siren::dataclasses::InteractionRecord const & record, std::shared_ptr<siren::injection::PrimaryInjectionProcess> process = NULL) const;
@@ -137,18 +226,44 @@ public:
     virtual std::shared_ptr<siren::detector::DetectorModel> GetDetectorModel() const;
     virtual void SetDetectorModel(std::shared_ptr<siren::detector::DetectorModel> detector_model);
     virtual std::shared_ptr<siren::interactions::InteractionCollection> GetInteractions() const;
-    unsigned int InjectedEvents() const;
-    unsigned int InjectionAttempts() const;
-    unsigned int EventsToInject() const;
-    unsigned int FailedEvents() const;
+
+    RunPlan const & Plan() const { return plan_; }
+    RunProgress const & Progress() const { return progress_; }
+    bool Finished() const;
+    // The divisor of the weight. Throws for an incomplete plan of events.
+    unsigned int TotalAttempts() const;
+    std::uint64_t RunID() const { return run_number_.id; }
+    std::uint32_t RunIndex() const { return run_number_.index; }
+    // Draws a new run id at index 0, for a loaded injector whose sampling
+    // changes before its run starts. Throws once the run has made attempts.
+    void RenewRunID();
+    // Starts a new run; the run index increases and the random stream
+    // continues. With warn, warns about a run that was neither saved nor weighted.
+    void Reset(RunPlan const & plan, bool warn = true);
+    bool RunRecorded() const {
+        return progress_.attempts == 0 or run_record_.saved or run_record_.weighted;
+    }
+    void MarkWeighted() const;
+    void MarkSaved() const;
+    // True once per run for an unfinished plan of attempts, which is weighted
+    // as if complete; the caller then gives UnfinishedRunWarning().
+    bool ClaimUnfinishedRunWarning(bool saving) const;
+    std::string UnfinishedRunWarning() const;
+
+    // Older names of the counts of the present run.
+    unsigned int InjectedEvents() const { return progress_.events; }
+    unsigned int InjectionAttempts() const { return progress_.attempts; }
+    unsigned int FailedEvents() const { return progress_.failures; }
+    unsigned int EventsToInject() const { return plan_.AttemptLimit(); }
+    void ResetInjectedEvents(unsigned int attempts) { Reset(RunPlan::Attempts(attempts)); }
+    void ResetInjectedEvents() { Reset(plan_); }
+
     unsigned int UnregisteredSecondaryCount() const;
     std::string GetLastFailureMessage() const;
     siren::dataclasses::InteractionTree const & GetLastFailedTree() const;
     FailureLedger const & GetFailureLedger() const;
-    void ResetInjectedEvents(unsigned int events_to_inject);
-    void ResetInjectedEvents();
 
-    operator bool() const;
+    operator bool() const { return not Finished(); }
     void SaveInjector(std::string const & filename) const;
     void LoadInjector(std::string const & filename);
 
@@ -158,57 +273,66 @@ public:
             throw std::runtime_error(
                 "Injector archives cannot preserve a stopping-condition callback");
         }
-        if(version <= 1) {
-            archive(::cereal::make_nvp("EventsToInject", events_to_inject));
-            archive(::cereal::make_nvp("InjectionAttempts", injection_attempts));
-            archive(::cereal::make_nvp("InjectedEvents", injected_events));
-            if(version >= 1) {
-                archive(::cereal::make_nvp("FailedEvents", failed_events));
-            }
+        if(version == 2) {
+            archive(::cereal::make_nvp("RunPlan", plan_));
+            archive(::cereal::make_nvp("RunProgress", progress_));
+            archive(::cereal::make_nvp("RunID", run_number_.id));
+            archive(::cereal::make_nvp("RunIndex", run_number_.index));
             archive(::cereal::make_nvp("DetectorModel", detector_model));
-            if(version >= 1) {
-                archive(::cereal::make_nvp("SIRENRandom", random));
-            }
+            archive(::cereal::make_nvp("SIRENRandom", random));
             archive(::cereal::make_nvp("PrimaryProcess", primary_process));
             archive(::cereal::make_nvp("SecondaryProcesses", secondary_processes));
         } else {
-            throw std::runtime_error("Injector only supports version <= 1!");
+            throw std::runtime_error("Injector only saves version 2!");
         }
     }
 
     // Throws AddProcessFailure if the archived processes are incompatible.
     template<typename Archive>
     void load(Archive & archive, std::uint32_t const version) {
-        if(version <= 1) {
-            std::shared_ptr<injection::PrimaryInjectionProcess> _primary_process;
-            std::vector<std::shared_ptr<injection::SecondaryInjectionProcess>> _secondary_processes;
-
-            archive(::cereal::make_nvp("EventsToInject", events_to_inject));
-            archive(::cereal::make_nvp("InjectionAttempts", injection_attempts));
-            archive(::cereal::make_nvp("InjectedEvents", injected_events));
+        std::shared_ptr<injection::PrimaryInjectionProcess> _primary_process;
+        std::vector<std::shared_ptr<injection::SecondaryInjectionProcess>> _secondary_processes;
+        if(version == 2) {
+            archive(::cereal::make_nvp("RunPlan", plan_));
+            archive(::cereal::make_nvp("RunProgress", progress_));
+            archive(::cereal::make_nvp("RunID", run_number_.id));
+            archive(::cereal::make_nvp("RunIndex", run_number_.index));
+            archive(::cereal::make_nvp("DetectorModel", detector_model));
+            archive(::cereal::make_nvp("SIRENRandom", random));
+        } else if(version <= 1) {
+            // A plan of attempts, with a new run number.
+            unsigned int attempt_limit = 0;
+            archive(::cereal::make_nvp("EventsToInject", attempt_limit));
+            plan_ = RunPlan::Attempts(attempt_limit);
+            archive(::cereal::make_nvp("InjectionAttempts", progress_.attempts));
+            archive(::cereal::make_nvp("InjectedEvents", progress_.events));
+            progress_.failures = progress_.attempts - progress_.events;
             // Version 0 has no failed-event count and no RNG state.
             if(version >= 1) {
-                archive(::cereal::make_nvp("FailedEvents", failed_events));
+                archive(::cereal::make_nvp("FailedEvents", progress_.failures));
             }
             archive(::cereal::make_nvp("DetectorModel", detector_model));
             if(version >= 1) {
                 archive(::cereal::make_nvp("SIRENRandom", random));
             }
-            archive(::cereal::make_nvp("PrimaryProcess", _primary_process));
-            archive(::cereal::make_nvp("SecondaryProcesses", _secondary_processes));
-            SetPrimaryProcess(_primary_process);
-            for(auto secondary_process : _secondary_processes) {
-                AddSecondaryProcess(secondary_process);
-            }
         } else {
-            throw std::runtime_error("Injector only supports version <= 1!");
+            throw std::runtime_error("Injector only supports version <= 2!");
         }
+        archive(::cereal::make_nvp("PrimaryProcess", _primary_process));
+        archive(::cereal::make_nvp("SecondaryProcesses", _secondary_processes));
+        SetPrimaryProcess(_primary_process);
+        for(auto secondary_process : _secondary_processes) {
+            AddSecondaryProcess(secondary_process);
+        }
+        run_record_.saved = true;
     }
 };
 
 } // namespace injection
 } // namespace siren
 
-CEREAL_CLASS_VERSION(siren::injection::Injector, 1);
+CEREAL_CLASS_VERSION(siren::injection::RunPlan, 0);
+CEREAL_CLASS_VERSION(siren::injection::RunProgress, 0);
+CEREAL_CLASS_VERSION(siren::injection::Injector, 2);
 
 #endif // SIREN_Injector_H
