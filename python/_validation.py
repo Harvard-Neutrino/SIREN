@@ -326,34 +326,43 @@ def validate_expansion_wiring(vertices):
                 "Vertex {!r} is unreachable from the primary expand rules".format(vertex.particle))
 
 
-def check_default_expansion_ends(vertices, uses_default):
-    """Raise if Vertices without `expand` would continue each other without end.
+def check_expansion_ends(vertices):
+    """Raise if secondary Vertices would continue each other without end.
 
-    `vertices` are the expand.VertexSpec records, the primary first.
-    `uses_default[i]` is True where the rules of vertices[i] are the default.
-    Secondary Vertices that reach themselves through default rules alone
-    would give a chain of interactions that never stops.
+    `vertices` are the expand.VertexSpec records, the primary first, with the
+    default rules already filled in. A child() rule of a secondary Vertex
+    continues the Vertex of that daughter at every depth, so a chain of such
+    rules that returns to its start never ends. depth_below(n) ends by itself
+    and is not followed.
     """
     from .expand import _ChildRule
-    default_children = {}
-    for vertex, default in zip(vertices[1:], uses_default[1:]):
-        if default:
-            default_children[_particles.resolve(vertex.particle)] = [
-                _particles.resolve(rule.name) for rule in vertex.expand
-                if isinstance(rule, _ChildRule)]
-    for start in default_children:
-        pending = list(default_children[start])
+    children = {}
+    for vertex in vertices[1:]:
+        signatures = getattr(vertex, "secondary_signatures", None)
+        continued = []
+        for rule in vertex.expand:
+            if not isinstance(rule, _ChildRule):
+                continue
+            daughter = _particles.resolve(rule.name)
+            # A rule that no signature of the Vertex can match continues nothing.
+            if signatures is None or any(rule._matches(t, i) for signature in signatures
+                                         for i, t in enumerate(signature)):
+                continued.append(daughter)
+        children[_particles.resolve(vertex.particle)] = continued
+    for start in children:
+        pending = list(children[start])
         seen = set()
         while pending:
             particle = pending.pop()
             if particle == start:
                 raise ConfigurationError(
                     "The secondary Vertex for {!r} would continue its own daughters "
-                    "without end. State which daughters continue with "
-                    "Vertex(expand=[...]); an empty list means none.".format(str(start)))
+                    "without end, through child() rules or Vertices without expand. "
+                    "End the chain with expand=[] or expand=[siren.expand.depth_below(n)] "
+                    "on one of its Vertices.".format(str(start)))
             if particle not in seen:
                 seen.add(particle)
-                pending.extend(default_children.get(particle, ()))
+                pending.extend(children.get(particle, ()))
 
 
 def model_secondary_masses(model, secondary_types):

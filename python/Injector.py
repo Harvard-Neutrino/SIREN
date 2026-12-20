@@ -345,8 +345,7 @@ class Injector:
         specs = [vertex.as_vertex_spec(self.__secondary_interactions.keys())
                  for vertex in all_vertices]
         _validation.validate_expansion_wiring(specs)
-        _validation.check_default_expansion_ends(
-            specs, [vertex.expand is None for vertex in all_vertices])
+        _validation.check_expansion_ends(specs)
         self.__stopping_condition = None
         if any(spec.expand for spec in specs):
             self.__stopping_condition = _expand.compile_expansion(specs)

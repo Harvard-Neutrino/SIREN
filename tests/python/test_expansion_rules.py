@@ -72,6 +72,28 @@ def test_default_expansion_that_never_ends_is_rejected():
         injector.engine
 
 
+def test_explicit_expansion_that_never_ends_is_rejected():
+    # The secondary NuMu names its own daughter type.
+    injector = _declared_chain(terminal_rules=(child("NuMu"),))
+    with pytest.raises(siren.errors.ConfigurationError, match="without end"):
+        injector.engine
+
+
+def test_cycle_of_two_secondary_vertices_is_rejected():
+    # The secondary NuE continues NuMu and the secondary NuMu continues NuE.
+    # A Vertex without expand reaches this check with child() rules for each
+    # daughter that has a Vertex, so the same check covers mixed cycles.
+    from siren._validation import check_expansion_ends
+    numu, nue = siren.particles.NuMu, siren.particles.NuE
+    specs = [VertexSpec(particle=numu, expand=(child("NuE"),)),
+             VertexSpec(particle=nue, expand=(child("NuMu"),)),
+             VertexSpec(particle=numu, expand=(child("NuE"),))]
+    with pytest.raises(siren.errors.ConfigurationError, match="without end"):
+        check_expansion_ends(specs)
+    specs[2] = VertexSpec(particle=numu, expand=(depth_below(4),))
+    check_expansion_ends(specs)
+
+
 def test_stopping_condition_cannot_continue_what_expand_ends():
     injector = _declared_chain(
         terminal_rules=(), stopping_condition=lambda tree, parent, i: False)

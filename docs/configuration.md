@@ -256,9 +256,10 @@ returns `True` to end the daughter. It cannot continue a daughter that the
 rules end.
 
 SIREN refuses two kinds of configuration. The first has a secondary Vertex
-that can never be reached. The second has secondary Vertices without `expand`
-that would continue each other without end; give such a Vertex a rule, for
-example `expand=[siren.expand.depth_below(3)]`. When the primary and a
+that can never be reached. The second has secondary Vertices that would
+continue each other without end, through `child()` rules or through Vertices
+without `expand`. End such a chain on one of its Vertices with `expand=[]` or
+with `expand=[siren.expand.depth_below(3)]`. When the primary and a
 secondary Vertex have the same particle type, each keeps its own rules.
 
 ## Sampling the final state differently
