@@ -21,11 +21,11 @@ namespace distributions {
 //---------------
 // class Cone : PrimaryDirectionDistribution
 //---------------
-Cone::Cone(siren::math::Vector3D dir, double opening_angle) : dir(dir), opening_angle(opening_angle) {
-    this->dir.normalize();
-    if(this->dir == siren::math::Vector3D(0,0,1)) {
+Cone::Cone(siren::math::Vector3D axis, double opening_angle) : dir(axis.normalized()), opening_angle(opening_angle) {
+    // The z-to-dir quaternion below is a rotation only for unit dir.
+    if(dir == siren::math::Vector3D(0,0,1)) {
         rotation = siren::math::Quaternion(0,0,0,1);
-    } else if(this->dir == siren::math::Vector3D(0,0,-1)) {
+    } else if(dir == siren::math::Vector3D(0,0,-1)) {
         rotation = siren::math::Quaternion(0,1,0,0);
     } else {
         siren::math::Vector3D r = cross_product(siren::math::Vector3D(0, 0, 1), dir);
