@@ -152,9 +152,9 @@ same for every signature. The weighting mode decides whether the weight
 contains this factor for the path before the injection bounds. See
 [The position of a vertex](weighting.md#the-position-of-a-vertex).
 
-If this survival is below the smallest normal double-precision number, about
-2.2e-308, the weight of the event is zero. Each weighter warns once when this
-happens.
+If this survival, or the weight that contains it, is below the smallest
+double-precision number, the weight of the event is zero. Each weighter warns
+once when this happens.
 
 ## Saving and loading
 

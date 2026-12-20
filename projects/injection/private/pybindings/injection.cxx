@@ -324,14 +324,13 @@ PYBIND11_MODULE(injection,m) {
           throw pybind11::error_already_set();
   };
 
-  // Given once per weighter when the survival from the creation point of an
-  // event underflows and its weight is set to zero.
-  static PyObject * const survival_underflow_warning = PyErr_NewExceptionWithDoc(
-      "siren.injection.SurvivalUnderflowWarning",
-      "The survival from the creation point to a vertex is below the smallest"
-      " double; the weight of the event is zero.",
+  // Given once per weighter when the weight of an event is below the smallest
+  // double and is set to zero.
+  static PyObject * const weight_underflow_warning = PyErr_NewExceptionWithDoc(
+      "siren.injection.WeightUnderflowWarning",
+      "The weight of an event is below the smallest double and is set to zero.",
       PyExc_RuntimeWarning, nullptr);
-  m.attr("SurvivalUnderflowWarning") = pybind11::reinterpret_borrow<pybind11::object>(survival_underflow_warning);
+  m.attr("WeightUnderflowWarning") = pybind11::reinterpret_borrow<pybind11::object>(weight_underflow_warning);
   // Runs a call of the Weighter and gives its warnings as Python warnings.
   auto with_weighter_warnings = [](auto && call) {
       std::vector<std::string> texts;
@@ -343,7 +342,7 @@ PYBIND11_MODULE(injection,m) {
       Weighter::ThreadWarningSink() = &sink;
       auto result = call();
       for(auto const & text : texts)
-          if(PyErr_WarnEx(survival_underflow_warning, text.c_str(), 1) == -1)
+          if(PyErr_WarnEx(weight_underflow_warning, text.c_str(), 1) == -1)
               throw pybind11::error_already_set();
       return result;
   };

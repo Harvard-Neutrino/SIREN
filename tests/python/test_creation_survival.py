@@ -76,8 +76,10 @@ def test_weight_contains_survival_from_creation(tmp_path, upstream_depth, branch
         expected = branch * inside / 8
         assert conditional.EventWeight(b) == pytest.approx(expected, rel=2e-12, abs=0)
         if upstream_depth == 700.0 and branch == 1e-6:
-            with pytest.raises(RuntimeError, match="inverse weight overflow"):
-                weighter.EventWeight(a)
+            # The weight, about 1e-311, is below the smallest double.
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", inj.WeightUnderflowWarning)
+                assert weighter.EventWeight(a) == 0.0
             continue
         weight = weighter.EventWeight(a)
         assert weight == pytest.approx(expected * survival, rel=1e-11, abs=0)
@@ -144,7 +146,7 @@ def test_disabled_creation_survival_skips_underflowing_upstream_path(tmp_path):
     generator.GetPrimaryProcess().weighting_mode = (
         inj.VertexWeightingMode.PropagatedFromCreation()
     )
-    with pytest.warns(inj.SurvivalUnderflowWarning, match="survival from the creation point"):
+    with pytest.warns(inj.WeightUnderflowWarning, match="below the smallest double"):
         assert weighter.EventWeight(event) == 0.0
 
 
@@ -153,7 +155,7 @@ def test_survival_underflow_gives_weight_zero_and_one_warning(tmp_path):
     event = generator.GenerateEvent()
     assert len(event.tree) == 1
     # exp(-800) is below the smallest double.
-    with pytest.warns(inj.SurvivalUnderflowWarning, match="survival from the creation point") as record:
+    with pytest.warns(inj.WeightUnderflowWarning, match="below the smallest double") as record:
         assert weighter.EventWeight(event) == 0.0
     assert len(record) == 1
     # The breakdown shows survival 0 and weight 0; the other factors stay finite.
@@ -177,10 +179,29 @@ def test_each_weighter_warns_once_about_a_survival_underflow(tmp_path):
     second = inj._Weighter([generator], weighter.GetDetectorModel(),
                            weighter.GetPrimaryPhysicalProcess())
     for w in (weighter, second):
-        with pytest.warns(inj.SurvivalUnderflowWarning) as record:
+        with pytest.warns(inj.WeightUnderflowWarning) as record:
             w.EventWeight(event)
             w.EventWeight(event)
         assert len(record) == 1
+
+
+def test_weight_below_the_smallest_double_gives_weight_zero(tmp_path):
+    # exp(-700) is about 1e-304, a normal double, but with a branching
+    # fraction of 1e-5 the physical density is about 4e-309. The inverse weight
+    # attempts * generation / physical is then above the largest double.
+    generator, weighter = make_injector_and_weighter(tmp_path, 700.0, True, n=1, branch=1e-5)
+    event = generator.GenerateEvent()
+    with pytest.warns(inj.WeightUnderflowWarning) as record:
+        breakdown = weighter.EventWeightWithBreakdown(event)
+        assert weighter.EventWeight(event) == 0.0
+    assert len(record) == 1
+    assert breakdown.total == 0.0
+    vertex = breakdown.vertices[0]
+    assert not vertex.survival_underflow
+    assert vertex.survival_from_creation == pytest.approx(math.exp(-700.0), rel=1e-6)
+    assert 0.0 < vertex.physical < 2.2250738585072014e-308
+    assert math.isfinite(vertex.generation) and vertex.generation > 0
+    assert any("weight below the smallest double" in flag for flag in vertex.flags)
 
 
 def test_mode_fields_are_read_only():

@@ -69,9 +69,10 @@ If the particle can scatter, the interaction depth along each path takes the
 place of `d / L` and `l / L`. The detector model then needs target material
 between the bounds.
 
-Beyond about 708 lengths, `exp(-d / L)` is below the smallest double. The
-weight of such an event is then zero. Each weighter warns the first time this
-happens; in Python the warning is a `SurvivalUnderflowWarning`.
+Beyond about 708 lengths, `exp(-d / L)` is below the smallest double. A little
+before that, the weight itself can fall below the smallest double. In both
+cases the weight of the event is zero. Each weighter warns the first time this
+happens; in Python the warning is a `WeightUnderflowWarning`.
 
 The two modes differ only if the creation point lies before the first
 bound. This is the case for a fiducial volume downstream of the creation

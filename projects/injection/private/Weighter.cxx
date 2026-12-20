@@ -302,7 +302,7 @@ EventWeightBreakdown Weighter::PoolEventWeight(
 
     double inv_weight = 0.0;
     bool zero_weight = false;
-    bool survival_underflow = false;
+    bool weight_underflow = false;  // an event weight below the smallest double was set to 0
     bool any_generating = false;
     // First injector that could produce the tree but whose run has no attempts.
     std::string idle_injector;
@@ -392,7 +392,7 @@ EventWeightBreakdown Weighter::PoolEventWeight(
                 reject(flag + " for " + where(factors) + ": " + std::to_string(vertex_physical));
             } else if(factors.survival_underflow) {
                 factors.flags.push_back("survival from the creation point below the smallest double (weight 0)");
-                survival_underflow = true;
+                weight_underflow = true;
             } else if(vertex_physical == 0.0) {
                 factors.flags.push_back("outside physical support (weight 0)");
             }
@@ -415,8 +415,18 @@ EventWeightBreakdown Weighter::PoolEventWeight(
         }
         inv_weight += attempts * generation / physical;
         if(!std::isfinite(inv_weight)) {
-            breakdown.vertices.back().flags.push_back("inverse weight overflow");
-            reject("inverse weight overflow at " + injector_name() + values());
+            if(std::isinf(inv_weight) && physical > 0.0 && generation > 0.0
+               && std::isfinite(generation) && attempts > 0.0) {
+                // All factors are positive and finite, so the inverse weight
+                // is above the largest double and the weight below about
+                // 5.6e-309: zero in double precision.
+                breakdown.vertices.back().flags.push_back("weight below the smallest double (weight 0)");
+                weight_underflow = true;
+                zero_weight = true;
+            } else {
+                breakdown.vertices.back().flags.push_back("inverse weight overflow");
+                reject("inverse weight overflow at " + injector_name() + values());
+            }
         }
     }
     if(!tree.tree.empty() && !any_generating) {
@@ -437,8 +447,8 @@ EventWeightBreakdown Weighter::PoolEventWeight(
     }
     breakdown.total = first_problem.empty()
         ? weight : std::numeric_limits<double>::quiet_NaN();
-    if(survival_underflow && survival_underflow_warned.Claim()) {
-        std::string const text = SurvivalUnderflowWarning();
+    if(weight_underflow && weight_underflow_warned.Claim()) {
+        std::string const text = WeightUnderflowWarning();
         if(WarningSink * sink = ThreadWarningSink())
             (*sink)(text);
         else
@@ -534,11 +544,10 @@ Weighter::WarningSink * & Weighter::ThreadWarningSink() {
     return sink;
 }
 
-std::string Weighter::SurvivalUnderflowWarning() {
-    return "the survival from the creation point to the vertex is below the smallest"
-           " double, so the weight of this event is zero. This is expected when the"
-           " creation point lies many decay lengths before the vertex. Later events"
-           " of this weighter are not reported.";
+std::string Weighter::WeightUnderflowWarning() {
+    return "the weight of an event is below the smallest double and is set to zero."
+           " This is expected when the creation point lies many decay lengths before"
+           " the vertex. Later events of this weighter are not reported.";
 }
 
 double Weighter::EventWeight(siren::dataclasses::InteractionTree const & tree) const {

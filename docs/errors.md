@@ -45,8 +45,9 @@ density.
 `WeightCalculationError` is raised in four cases: no injector with attempts
 could have produced the event; a probability is negative or not finite; the
 event is the empty tree of a failed attempt; or the weight overflows. A zero physical density
-is valid and gives weight zero. So is a survival from the creation point below
-the smallest double, which gives one `SurvivalUnderflowWarning` per weighter.
+is valid and gives weight zero. So is a weight below the smallest double, from a
+survival from the creation point or from a product of positive finite factors.
+It gives one `WeightUnderflowWarning` per weighter.
 `EventWeightWithBreakdown` reports an unusable total as NaN.
 
 <a id="injection-failure"></a>

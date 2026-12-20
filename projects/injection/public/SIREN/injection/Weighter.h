@@ -194,13 +194,12 @@ public:
     // warning; without one the text goes to std::cerr.
     using WarningSink = std::function<void(std::string const &)>;
     static WarningSink * & ThreadWarningSink();
-    static std::string SurvivalUnderflowWarning();
+    static std::string WeightUnderflowWarning();
 private:
     Weighter() = default;
 
-    // Records that this weighter has warned about an underflow of the
-    // survival from the creation point. A copy is a new weighter and warns
-    // again.
+    // Records that this weighter has warned about an event weight below the
+    // smallest double, set to zero. A copy is a new weighter and warns again.
     struct OnceFlag {
         std::atomic<bool> done{false};
         OnceFlag() = default;
@@ -208,7 +207,7 @@ private:
         OnceFlag & operator=(OnceFlag const &) { return *this; }
         bool Claim() { return !done.load(std::memory_order_relaxed) && !done.exchange(true); }
     };
-    mutable OnceFlag survival_underflow_warned;
+    mutable OnceFlag weight_underflow_warned;
 
     // Supplied by constructor
     std::vector<std::shared_ptr<Injector>> injectors;
