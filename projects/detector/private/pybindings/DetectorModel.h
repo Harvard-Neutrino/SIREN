@@ -201,7 +201,7 @@ void register_DetectorModel(pybind11::module_ & m) {
         .def_static("SortIntersections", (
                     void (*)(std::vector<siren::geometry::Geometry::Intersection> &)
                     )(&DetectorModel::SortIntersections))
-        .def_static("SectorLoop", &DetectorModel::SectorLoop)
+        .def_static("SectorLoop", &DetectorModel::SectorLoop<std::function<bool(std::vector<siren::geometry::Geometry::Intersection>::const_iterator, std::vector<siren::geometry::Geometry::Intersection>::const_iterator, double)>>)
         .def_static("GetOuterBoundsFromIntersections", (
                     siren::geometry::Geometry::IntersectionList (*)(
                         siren::geometry::Geometry::IntersectionList const &)

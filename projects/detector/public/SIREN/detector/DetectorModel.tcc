@@ -3,6 +3,10 @@
 #define SIREN_DetectorModel_TCC
 
 #include <numeric>
+#include <algorithm>
+#include <iostream>
+#include <utility>
+#include <atomic>
 #include <cassert>
 
 #include "SIREN/detector/Coordinates.h"
@@ -31,14 +35,14 @@ double DetectorModel::GetMassDensity(geometry::Geometry::IntersectionList const 
     }
     double density = std::numeric_limits<double>::quiet_NaN();
 
-    std::function<bool(std::vector<geometry::Geometry::Intersection>::const_iterator, std::vector<geometry::Geometry::Intersection>::const_iterator, double)> callback =
+    auto callback =
         [&] (std::vector<geometry::Geometry::Intersection>::const_iterator current_intersection, std::vector<geometry::Geometry::Intersection>::const_iterator intersection, double last_point) {
         // The local integration is bounded on the upper end by the intersection
         double end_point = offset + dot * intersection->distance;
         // whereas the lower end is bounded by the end of the last line segment, and the entry into the sector
         double start_point = std::max(offset + dot * current_intersection->distance, offset + dot * last_point);
         if(start_point <= 0 and end_point >= 0) {
-            DetectorSector sector = GetSector(current_intersection->hierarchy);
+            DetectorSector const & sector = SectorAt(current_intersection->hierarchy);
             density = sector.density->Evaluate(p0);
             std::vector<double> mass_fractions = materials_.GetTargetMassFraction(sector.material_id, begin, end);
             density *= std::accumulate(mass_fractions.begin(), mass_fractions.end(), 0.0);
@@ -83,14 +87,14 @@ std::vector<double> DetectorModel::GetParticleDensity(geometry::Geometry::Inters
     double density = std::numeric_limits<double>::quiet_NaN();
     std::vector<double> particle_fractions;
 
-    std::function<bool(std::vector<geometry::Geometry::Intersection>::const_iterator, std::vector<geometry::Geometry::Intersection>::const_iterator, double)> callback =
+    auto callback =
         [&] (std::vector<geometry::Geometry::Intersection>::const_iterator current_intersection, std::vector<geometry::Geometry::Intersection>::const_iterator intersection, double last_point) {
         // The local integration is bounded on the upper end by the intersection
         double end_point = offset + dot * intersection->distance;
         // whereas the lower end is bounded by the end of the last line segment, and the entry into the sector
         double start_point = std::max(offset + dot * current_intersection->distance, offset + dot * last_point);
         if(start_point <= 0 and end_point >= 0) {
-            DetectorSector sector = GetSector(current_intersection->hierarchy);
+            DetectorSector const & sector = SectorAt(current_intersection->hierarchy);
             density = sector.density->Evaluate(p0);
             particle_fractions = materials_.GetTargetParticleFraction(sector.material_id, begin, end);
             return true;
@@ -135,6 +139,108 @@ std::vector<double> DetectorModel::GetParticleDensity(geometry::Geometry::Inters
 template<typename Iterator, typename>
 std::vector<double> DetectorModel::GetParticleDensity(DetectorPosition const & p0, Iterator begin, Iterator end) const {
     return GetParticleDensity(ToGeo(p0), begin, end);
+}
+
+template<typename Callback>
+void DetectorModel::SectorLoop(Callback const & callback, geometry::Geometry::IntersectionList const & intersections, bool reverse) {
+    using Iterator = std::vector<geometry::Geometry::Intersection>::const_iterator;
+    // Keep track of the integral progress
+    double last_point;
+
+    // Sectors the ray is inside, as (hierarchy, entry) sorted by hierarchy; a few entries, so a vector
+    std::vector<std::pair<int, Iterator>> stack;
+    stack.reserve(8);
+    auto stack_insert = [&](int hierarchy, Iterator entry) {
+        auto it = std::lower_bound(stack.begin(), stack.end(), hierarchy, [](std::pair<int, Iterator> const & s, int h) { return s.first < h; });
+        if(it == stack.end() || it->first != hierarchy)
+            stack.insert(it, {hierarchy, entry});
+    };
+
+    // Keep track of the entry point to the relevant sector
+    Iterator current_intersection = intersections.intersections.begin();
+
+    if(current_intersection == intersections.intersections.end()) {
+        return;
+    }
+
+    int start_index;
+    int end_index;
+    int increment;
+    if(reverse) {
+        end_index = -1;
+        start_index = std::max(int(intersections.intersections.size()-2), int(end_index));
+        increment = -1;
+        current_intersection = intersections.intersections.begin() + start_index + 1;
+    } else {
+        end_index = intersections.intersections.size();
+        start_index = std::min(int(1), int(end_index));
+        increment = 1;
+        current_intersection = intersections.intersections.begin() + start_index - 1;
+    }
+
+    last_point = current_intersection->distance;
+
+    // Integration only begins once we are inside a sector
+    stack_insert(current_intersection->hierarchy, current_intersection);
+
+    for(int i=start_index; i!=end_index; i += increment) {
+        // The transition point into the next sector
+        Iterator intersection = intersections.intersections.begin() + i;
+        if(intersection == intersections.intersections.end())
+            throw(std::runtime_error("Reached end of intersections! Should never reach this point!"));
+        if(intersection->entering ^ reverse) {
+            // Entering a sector means it is added to the stack
+            stack_insert(intersection->hierarchy, intersection);
+            // A sector transition only occurs if the intersection is with a sector of larger hierarchy
+            if(intersection->hierarchy > current_intersection->hierarchy) {
+                bool done = callback(current_intersection, intersection, last_point);
+                last_point = intersection->distance;
+                if(done) {
+                    break;
+                }
+                current_intersection = intersection;
+            }
+        }
+        else {
+            if(intersection->hierarchy <= current_intersection->hierarchy) {
+                // Exiting a sector means we remove it from the stack
+                auto exited = std::lower_bound(stack.begin(), stack.end(), intersection->hierarchy, [](std::pair<int, Iterator> const & s, int h) { return s.first < h; });
+                if(exited != stack.end() && exited->first == intersection->hierarchy)
+                    stack.erase(exited);
+                // If the intersection boundary is from the same hierarchy, we perform the integral
+                if(intersection->hierarchy == current_intersection->hierarchy) {
+                    bool done = callback(current_intersection, intersection, last_point);
+                    last_point = intersection->distance;
+                    if(done) {
+                        break;
+                    }
+                    if(stack.size() > 0) {
+                        // Exiting the current sector means we need to move one level down and grab the entry to that sector
+                        auto lb = std::lower_bound(stack.begin(), stack.end(), intersection->hierarchy, [](std::pair<int, Iterator> const & s, int h) { return s.first < h; });
+                        assert(lb != stack.begin());
+                        current_intersection = (--lb)->second;
+                    } else {
+                        // An empty stack means we have no intersections left to work with
+                        break;
+                    }
+                }
+                // If the intersection boundary is from a lower hierarchy,
+                // then we can wait to perform the integration,
+                // since this intersection does not represent a physical transition to a different sector
+            }
+            else {
+                // We have exited a hierarchy we never entered!
+                // Skip this exit intersection and warn
+                // This is likely an issue with the geometry intersection calculation
+                static std::atomic<bool> parity_warning_issued{false};
+                if(!parity_warning_issued.exchange(true)) {
+                    std::cerr << "SIREN DetectorModel::SectorLoop: ignoring an exit intersection for hierarchy "
+                              << intersection->hierarchy << " with no matching entry "
+                              << "(geometry seam artifact); further occurrences are silent." << std::endl;
+                }
+            }
+        }
+    }
 }
 
 } // namespace detector
