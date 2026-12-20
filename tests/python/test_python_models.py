@@ -398,3 +398,11 @@ def test_cross_section_topology_follows_the_number_of_daughters():
                                 (("NuMu", "PPlus", "Gamma", "Gamma"), topology.Unspecified)):
         model = type("Scatter", (ElasticXS,), {"secondaries": daughters})()
         assert model.Topology() == expected
+
+
+def test_a_cross_section_without_target_is_refused_before_use():
+    from siren import _validation
+    model = ElasticXS()
+    model.target = None
+    with pytest.raises(siren.errors.ConfigurationError, match="must state target"):
+        _validation.audit_overrides([model])

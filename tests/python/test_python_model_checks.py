@@ -316,8 +316,8 @@ class _Complete(siren.DecayModel):
 def test_an_empty_primary_or_secondaries_is_refused(attribute):
     model = _Complete()
     setattr(model, attribute, None if attribute == "primary" else ())
-    with pytest.raises(TypeError, match="must state primary and secondaries"):
+    with pytest.raises(siren.errors.ConfigurationError, match="must state " + attribute):
         _validation.audit_overrides([model])
     # The other routes run the same check: the Weighter and the closure test.
-    with pytest.raises(TypeError, match="must state"):
+    with pytest.raises(siren.errors.ConfigurationError, match="must state"):
         siren.closure.check_closure(model, siren.dataclasses.InteractionRecord())

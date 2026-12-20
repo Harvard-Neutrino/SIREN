@@ -36,14 +36,6 @@ def _resolve_type(name_or_type):
     return _particles.resolve(name_or_type)
 
 
-def _check_declared(model):
-    """Raise TypeError for a model that leaves primary or secondaries empty.
-    Attributes may be set in __init__, so the check runs once, before a model
-    is used (_validation.audit_overrides)."""
-    if model.primary is None or not model.secondaries:
-        raise TypeError("%s must state primary and secondaries" % type(model).__name__)
-
-
 def _normalize_density_variables(value):
     """Coerce a DensityVariables result to a list of strings.
 
