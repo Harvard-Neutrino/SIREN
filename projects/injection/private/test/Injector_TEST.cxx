@@ -1,9 +1,11 @@
 #include <cstdio>
 #include <fstream>
 #include <memory>
+#include <sstream>
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <cereal/archives/json.hpp>
 
 #include "SIREN/utilities/Errors.h"
 #include "SIREN/utilities/Random.h"
@@ -269,6 +271,21 @@ TEST(InjectorRunPlan, PlanOfEventsNeedsALimitAtLeastAsLarge) {
     EXPECT_THROW(RunPlan::Events(2, 1), std::invalid_argument);
     EXPECT_EQ(RunPlan::Events(2, 2).AttemptLimit(), 2u);
     EXPECT_EQ(RunPlan(5).AttemptLimit(), 5u);
+}
+
+TEST(InjectorRunPlan, PlanKeepsItsKindThroughAnArchive) {
+    for(RunPlan const & written : {RunPlan::Events(5, 20), RunPlan::Attempts(7)}) {
+        std::stringstream stream;
+        {
+            cereal::JSONOutputArchive archive(stream);
+            archive(written);
+        }
+        cereal::JSONInputArchive archive(stream);
+        RunPlan read;
+        archive(read);
+        EXPECT_EQ(read, written);
+        EXPECT_EQ(read.CountsEvents(), written.CountsEvents());
+    }
 }
 
 TEST(InjectorRunPlan, ResetStartsANewRunOfTheSameInjector) {
