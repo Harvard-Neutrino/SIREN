@@ -606,6 +606,10 @@ def test_the_plan_is_checked_in_the_constructor():
         build(attempts=0)
     with pytest.raises(ValueError, match="events must be a positive integer"):
         build(events=-1)
+    with pytest.raises(TypeError, match="attempts must be a positive integer, got str"):
+        build(attempts="10")
+    with pytest.raises(TypeError, match="events must be a positive integer, got float"):
+        build(events=10.0)
     with pytest.raises(ValueError, match="max_attempts must be at least events"):
         build(events=5, max_attempts=4)
     assert build(events=5).plan.max_attempts == 5000

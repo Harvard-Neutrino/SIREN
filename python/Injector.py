@@ -49,11 +49,13 @@ class _ArchiveLoader:
 
 
 def _positive_integer(value, name):
-    """value as an int; raises ValueError naming the argument if it is not a positive integer."""
+    """value as an int. A value that is not an integer, such as "10" or 10.0,
+    raises TypeError; an integer that is not positive raises ValueError."""
     try:
         value = operator.index(value)
     except TypeError as error:
-        raise ValueError("{} must be a positive integer".format(name)) from error
+        raise TypeError("{} must be a positive integer, got {}".format(
+            name, type(value).__name__)) from error
     if value <= 0:
         raise ValueError("{} must be a positive integer".format(name))
     return value
