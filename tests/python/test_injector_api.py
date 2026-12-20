@@ -674,3 +674,15 @@ def test_on_failure_raise_stops_at_a_failure_that_is_not_a_miss(monkeypatch):
         list(inj.generate(on_failure="raise"))
     assert failure.value.report is report
     assert inj.engine.Progress().attempts == 1
+
+
+def test_weighter_refuses_injectors_with_different_detectors():
+    ccm = _working_injector()
+    bare = _forced_failure_injector()
+    with pytest.raises(siren.errors.ConfigurationError, match="different detector models"):
+        injection.Weighter([ccm, bare])
+    injection.Weighter([ccm, bare], detector_model=ccm.engine.GetDetectorModel())
+    # Two loads of one detector are equal, as in the injectors of worker processes.
+    other = _working_injector(seed=12)
+    assert other.engine.GetDetectorModel() is not ccm.engine.GetDetectorModel()
+    injection.Weighter([ccm, other])

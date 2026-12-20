@@ -232,6 +232,10 @@ class Weighter:
                 "Give physical_interactions={{particle: models}} to say which models "
                 "the weight uses.".format(", ".join(sorted(set(ptype.name for ptype in unclear)))))
 
+        if detector_model is None and ("detector", None) in differing:
+            raise ConfigurationError(
+                "The injectors have different detector models. Give detector_model= "
+                "to say which detector the weight uses.")
         self.__detector_model = (
             detector_model if detector_model is not None else stated.get("detector_model"))
         self.__primary_type = primary_type
@@ -251,8 +255,8 @@ class Weighter:
         ``secondary_interactions``, read from the first injector that has
         them. ``differing`` lists what a later injector states differently,
         as ``(kind, particle_type)``: kind ``"primary"`` or ``"secondary"``
-        for the models of that particle type, or ``("type", None)`` for the
-        primary type.
+        for the models of that particle type, or ``("type", None)`` and
+        ``("detector", None)`` for the primary type and the detector.
         """
         def models(process):
             return (list(process.interactions.GetCrossSections())
@@ -273,6 +277,9 @@ class Weighter:
         }
         differing = []
         for engine in engines:
+            detector = engine.GetDetectorModel()
+            if detector is not stated["detector_model"] and not detector == stated["detector_model"]:
+                differing.append(("detector", None))
             primary_process = engine.GetPrimaryProcess()
             if primary_process.primary_type != stated["primary_type"]:
                 differing.append(("type", None))
