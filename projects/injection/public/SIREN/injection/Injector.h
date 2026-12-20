@@ -228,8 +228,8 @@ public:
     virtual double SecondaryGenerationProbability(std::shared_ptr<siren::dataclasses::InteractionTreeDatum> const & datum, std::shared_ptr<siren::injection::SecondaryInjectionProcess> process) const;
     // Returns the generation density of an event, a vertex or a record, with
     // the final-state factor in the convention of the proposal. Without a
-    // process argument the primary process is used and the density includes
-    // TotalAttempts().
+    // process argument the primary process is used, and the density of an
+    // event includes the factor TotalAttempts() of its run.
     virtual double GenerationProbability(siren::dataclasses::InteractionTree const & tree) const;
     virtual double GenerationProbability(std::shared_ptr<siren::dataclasses::InteractionTreeDatum> const & datum, std::shared_ptr<siren::injection::PrimaryInjectionProcess> process = NULL) const;
     virtual double GenerationProbability(siren::dataclasses::InteractionRecord const & record, std::shared_ptr<siren::injection::PrimaryInjectionProcess> process = NULL) const;
@@ -278,7 +278,8 @@ public:
     bool ClaimUnfinishedRunWarning(bool saving) const;
     std::string UnfinishedRunWarning() const;
 
-    // Names of main. The counts are those of the present run.
+    // The older names of the counts, kept for existing scripts. The counts
+    // are those of the present run.
     unsigned int InjectedEvents() const { return progress_.events; }
     unsigned int InjectionAttempts() const { return progress_.attempts; }
     unsigned int FailedEvents() const { return progress_.failures; }
