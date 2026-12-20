@@ -1,61 +1,75 @@
+"""Charged-current deep-inelastic scattering of muon neutrinos in IceCube.
+
+The neutrinos arrive from all directions with energies from 1 TeV to 1 PeV.
+The script generates their interactions in the ice, weights each event for an
+E^-2 flux, and writes the events with their weights to output/IceCube.*.
+Energies are in GeV and lengths in meters.
+
+Run: python DIS_IceCube.py
+"""
+
 import os
+
 import siren
-from siren._util import GenerateEvents,SaveEvents
+from siren._util import SaveEvents
 
-# Number of events to inject
-events_to_inject = int(1e5)
-
-# Experiment to run
-experiment = "IceCube"
-detector_model = siren.utilities.load_detector(experiment)
-
-# Particle to inject
-primary_type = siren.particles.resolve("NuMu")  # muon neutrino
-
-# Cross-section model to use
-cross_section_model = "CSMSDISSplines"
-
-# Load the cross-section model
-primary_processes, _ = siren.utilities.load_processes(
-    cross_section_model,
-    primary_types=[primary_type],
-    target_types=["Nucleon"],  # isoscalar nucleon
-    isoscalar=True,
-    process_types=["CC"]
-)
-
-# Extract the primary cross-sections for the primary type
-primary_cross_sections = primary_processes[primary_type]
-
-# Set up the Injector
-injector = siren.injection.Injector(attempts=events_to_inject)
-injector.detector_model = detector_model
-injector.primary_type = primary_type
-injector.primary_interactions = primary_cross_sections
-
-# Directly set the distributions
-injector.primary_injection_distributions = [
-    siren.distributions.PrimaryMass(0),  # Mass distribution
-    siren.distributions.PowerLaw(2, 1e3, 1e6),  # Energy distribution
-    siren.distributions.IsotropicDirection(),  # Direction distribution
-    siren.distributions.ColumnDepthPositionDistribution(600, 600.0, siren.distributions.LeptonDepthFunction())  # Position distribution
-]
-
-# Generate events
-events,gen_times = GenerateEvents(injector)
-
-# Set up the Weighter for event weighting (without position distribution)
-weighter = siren.injection.Weighter()
-weighter.injectors = [injector]
-weighter.detector_model = detector_model
-weighter.primary_type = primary_type
-weighter.primary_interactions = primary_cross_sections
-weighter.primary_physical_distributions = [
-    siren.distributions.PowerLaw(2, 1e3, 1e6),  # Energy distribution
-    siren.distributions.IsotropicDirection()  # Direction distribution
-]
+ATTEMPTS = 100_000
+SEED = 1
+SPECTRAL_INDEX = 2             # E^-2, for generation and for the flux
+ENERGY_RANGE = (1e3, 1e6)      # GeV
+COLUMN_DEPTH_RADIUS = 600.0    # m, radius of the disk the neutrinos aim at
+COLUMN_DEPTH_ENDCAP = 600.0    # m, length added in front of and behind the disk
+OUTPUT = "output/IceCube"
 
 
-# Output events and weights
-os.makedirs("output", exist_ok=True)
-SaveEvents(events,weighter,gen_times,output_filename="output/IceCube")
+def main():
+    # 1. The detector and the cross sections, read from spline tables of the
+    #    charged-current cross section on an isoscalar nucleon.
+    detector = siren.load_detector("IceCube")
+    processes, _ = siren.load_processes(
+        "CSMSDISSplines",
+        primary_types=["NuMu"],
+        target_types=["Nucleon"],
+        isoscalar=True,
+        process_types=["CC"],
+    )
+    numu = siren.particles.resolve("NuMu")
+
+    # 2. How the interactions are generated. The interaction point is drawn
+    #    along the path in units of column depth. The muon range sets the
+    #    length of the path in front of the detector.
+    primary = siren.Vertex(
+        "NuMu",
+        processes[numu],
+        distributions=[
+            siren.distributions.PrimaryMass(0),
+            siren.distributions.PowerLaw(SPECTRAL_INDEX, *ENERGY_RANGE),
+            siren.distributions.IsotropicDirection(),
+            siren.distributions.ColumnDepth(
+                COLUMN_DEPTH_RADIUS, COLUMN_DEPTH_ENDCAP,
+                siren.distributions.LeptonDepthFunction()),
+        ],
+    )
+
+    # 3. Generate. A failed attempt gives no event but counts in the weight.
+    injector = siren.Injector(
+        detector=detector, primary=primary, attempts=ATTEMPTS, seed=SEED)
+    trees = list(injector.generate())
+    print("%d events from %d attempts" % (len(trees), ATTEMPTS))
+
+    # 4. Weight for the physical flux: E^-2 from all directions.
+    weighter = siren.Weighter(
+        injector,
+        physical_distributions=[
+            siren.distributions.PowerLaw(SPECTRAL_INDEX, *ENERGY_RANGE),
+            siren.distributions.IsotropicDirection(),
+        ],
+    )
+
+    # 5. Write the events and their weights.
+    os.makedirs(os.path.dirname(OUTPUT), exist_ok=True)
+    SaveEvents(trees, weighter, output_filename=OUTPUT)
+
+
+if __name__ == "__main__":
+    main()

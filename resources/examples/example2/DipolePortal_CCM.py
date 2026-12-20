@@ -1,15 +1,28 @@
+"""Heavy neutral leptons of the dipole portal in the CCM detector.
+
+Muon neutrinos of 29.65 MeV from pion decay at rest leave the lower tungsten
+target of the Lujan source. A neutrino can scatter in the material between
+the target and the detector into a heavy neutral lepton N4 through a
+transition magnetic moment. The N4 then decays into a light neutrino and a
+photon inside the fiducial volume. The cross sections and the decay come from
+DarkNews. The script generates the events, weights them, writes them to
+output/CCM_Dipole.* (also in the HepMC3 format), and stores the tables of the
+cross sections for later runs. Energies are in GeV and lengths in meters.
+
+Run: python DipolePortal_CCM.py
+"""
+
+import math
 import os
-import numpy as np
+
 import siren
-from siren import utilities
-from siren._util import GenerateEvents, SaveEvents, get_processes_model_path
+from siren._util import SaveEvents
 
-SaveDarkNewsProcesses = siren.resources.processes.DarkNewsTables.SaveDarkNewsProcesses
-
-# Define a DarkNews model
-model_kwargs = {
-    "m4": 0.0235,
-    "mu_tr_mu4": 6e-7,  # GeV^-1
+ATTEMPTS = 20_000
+SEED = 1
+DARKNEWS_MODEL = {
+    "m4": 0.0235,             # GeV, mass of N4
+    "mu_tr_mu4": 6e-7,        # GeV^-1, transition magnetic moment
     "UD4": 0,
     "Umu4": 0,
     "epsilon": 0.0,
@@ -18,120 +31,87 @@ model_kwargs = {
     "noHC": True,
     "HNLtype": "dirac",
 }
-
-# Number of events to inject
-events_to_inject = 1
-
-# Experiment to run
-experiment = "CCM"
-detector_model = utilities.load_detector(experiment)
-
-# Particle to inject
-primary_type = siren.particles.resolve("NuMu")  # muon neutrino
-
-table_name = f"DarkNewsTables-v{siren.utilities.darknews_version()}/"
-table_name += "Dipole_M%2.2e_mu%2.2e"%(model_kwargs["m4"],model_kwargs["mu_tr_mu4"])
-table_dir = os.path.join(get_processes_model_path("DarkNewsTables"),table_name)
-os.makedirs(table_dir,exist_ok=True)
+NEUTRINO_ENERGY = 0.02965             # GeV, muon neutrino from pion decay at rest
+TARGET = (0, 0, -0.241)               # m, lower tungsten target, site frame
+DETECTOR_CENTER = (23, 0, -0.65)      # m, site frame
+CONE_HALF_ANGLE = math.atan(5 / 23.0)  # rad, covers the detector
+MAX_DISTANCE = 25                     # m, longest path from the target
+OUTPUT = "output/CCM_Dipole"
 
 
-# Load DarkNews processes
-primary_processes, secondary_processes, primary_ups_keys, secondary_dec_keys = utilities.load_processes(
-    "DarkNewsTables",
-    primary_type=primary_type,
-    detector_model = detector_model,
-    table_name = table_name,
-    **model_kwargs,
-)
+def main():
+    # 1. The detector and the DarkNews model. The tables of the cross sections
+    #    are kept below the DarkNewsTables resource folder, one folder per mass
+    #    and moment, so that a later run reads them instead of computing them.
+    detector = siren.load_detector("CCM")
+    table_name = "DarkNewsTables-v%s/Dipole_M%2.2e_mu%2.2e" % (
+        siren.darknews_version(), DARKNEWS_MODEL["m4"], DARKNEWS_MODEL["mu_tr_mu4"])
+    table_dir = os.path.join(
+        siren.utilities.get_processes_model_path("DarkNewsTables"), table_name)
+    os.makedirs(table_dir, exist_ok=True)
+    numu = siren.particles.resolve("NuMu")
+    upscattering, decays, upscattering_keys, decay_keys = siren.load_processes(
+        "DarkNewsTables",
+        primary_type=numu,
+        detector_model=detector,
+        table_name=table_name,
+        **DARKNEWS_MODEL,
+    )
 
-print(primary_processes)
+    # 2. The neutrino. Its direction is drawn in a cone around the line from
+    #    the target to the detector; the flux itself is isotropic. The
+    #    scattering point is drawn along the ray from the target, at most
+    #    MAX_DISTANCE away. Positions are relative to the detector center.
+    target = siren.math.Vector3D(*TARGET)
+    center = siren.math.Vector3D(*DETECTOR_CENTER)
+    axis = center - target
+    axis.normalize()
+    energy = siren.distributions.Monoenergetic(NEUTRINO_ENERGY)
+    primary = siren.Vertex(
+        "NuMu",
+        upscattering[numu],
+        distributions=[
+            siren.distributions.PrimaryMass(0),
+            energy,
+            siren.distributions.Cone(axis, CONE_HALF_ANGLE),
+            siren.distributions.PointSourcePositionDistribution(target - center, MAX_DISTANCE),
+        ],
+    )
 
-# for cross_section in primary_processes[primary_type].CrossSections:
-#     print(cross_section)
-
-# Mass distribution
-mass_ddist = siren.distributions.PrimaryMass(0)
-
-# Primary distributions
-nu_energy = 0.02965  # from pi+ DAR
-edist = siren.distributions.Monoenergetic(nu_energy)
-flux_units = siren.distributions.NormalizationConstant(3.76e-2)
-
-# Cone direction distribution
-opening_angle = np.arctan(5 / 23.0)
-lower_target_origin = siren.math.Vector3D(0, 0, -0.241)
-detector_origin = siren.math.Vector3D(23, 0, -0.65)
-lower_dir = detector_origin - lower_target_origin
-lower_dir.normalize()
-lower_inj_ddist = siren.distributions.Cone(lower_dir, opening_angle)
-phys_ddist = siren.distributions.IsotropicDirection()
-
-# Position distribution
-max_dist = 25
-lower_pos_dist = siren.distributions.PointSourcePositionDistribution(
-    lower_target_origin - detector_origin, max_dist,
-)
-
-primary_injection_distributions = [
-    mass_ddist,  # Mass distribution
-    edist,  # Energy distribution
-    lower_inj_ddist,  # Direction distribution
-    lower_pos_dist  # Position distribution
-]
-
-primary_physical_distributions = [
-    edist,  # Energy distribution
-    phys_ddist,  # Direction distribution
-]
-
-fiducial_volume = siren.utilities.get_fiducial_volume(experiment)
-secondary_injection_distributions = {}
-for secondary_type in secondary_processes.keys():
-    secondary_injection_distributions[secondary_type] = [
-        siren.distributions.SecondaryBoundedVertexDistribution(fiducial_volume, max_dist)
+    # 3. The heavy neutral lepton, and its antiparticle if the model makes
+    #    one. Each decays inside the fiducial volume. A Vertex for N4 makes it
+    #    continue; the photon and the light neutrino end.
+    fiducial_volume = siren.utilities.get_fiducial_volume("CCM")
+    heavy = [
+        siren.Vertex(
+            particle,
+            decays[particle],
+            distributions=[
+                siren.distributions.SecondaryBoundedVertex(fiducial_volume, MAX_DISTANCE)],
+        )
+        for particle in decays
     ]
 
-# Define stopping condition for the injector
-def stop(tree, datum, i):
-    secondary_type = datum.record.signature.secondary_types[i]
-    return secondary_type != siren.particles.N4  # heavy neutral lepton
+    # 4. Generate. A failed attempt gives no event but counts in the weight.
+    #    Most attempts fail, because the N4 misses the fiducial volume.
+    injector = siren.Injector(
+        detector=detector, primary=primary, secondaries=heavy,
+        attempts=ATTEMPTS, seed=SEED)
+    trees = list(injector.generate())
+    print("%d events from %d attempts" % (len(trees), ATTEMPTS))
 
-injector = siren.injection.Injector(attempts=events_to_inject)
-injector.detector_model = detector_model
-injector.primary_type = primary_type
-injector.primary_interactions = primary_processes[primary_type]
-injector.primary_injection_distributions = primary_injection_distributions
-injector.secondary_interactions = secondary_processes
-injector.secondary_injection_distributions = secondary_injection_distributions
-injector.stopping_condition = stop
+    # 5. Weight for the physical flux: the same energy, in all directions.
+    weighter = siren.Weighter(
+        injector,
+        physical_distributions=[energy, siren.distributions.IsotropicDirection()],
+    )
 
-events,gen_times = GenerateEvents(injector)
-
-
-# Output the events
-os.makedirs("output", exist_ok=True)
-
-weighter = siren.injection.Weighter()
-weighter.injectors = [injector]
-weighter.detector_model = detector_model
-weighter.primary_type = primary_type
-weighter.primary_interactions = primary_processes[primary_type]
-weighter.secondary_interactions = secondary_processes
-weighter.primary_physical_distributions = primary_physical_distributions
-weighter.secondary_physical_distributions = {}
-
-# save_hepmc3=True additionally writes output/CCM_Dipole.hepmc3 (HepMC3/NuHepMC).
-SaveEvents(events,weighter,gen_times,output_filename="output/CCM_Dipole",save_hepmc3=True)
-
-# save cross section tables
-SaveDarkNewsProcesses(table_dir,
-                      primary_processes,
-                      primary_ups_keys,
-                      secondary_processes,
-                      secondary_dec_keys)
+    # 6. Write the events, also as HepMC3 (NuHepMC), and store the tables.
+    os.makedirs(os.path.dirname(OUTPUT), exist_ok=True)
+    SaveEvents(trees, weighter, output_filename=OUTPUT, save_hepmc3=True)
+    siren.resources.processes.DarkNewsTables.SaveDarkNewsProcesses(
+        table_dir, upscattering, upscattering_keys, decays, decay_keys)
 
 
-
-weights = [weighter(event) for event in events]
-
-
+if __name__ == "__main__":
+    main()

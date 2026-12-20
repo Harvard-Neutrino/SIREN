@@ -1,221 +1,128 @@
-#!/usr/bin/env python3
-"""
-Charm-DIS example using the upstream PR #71 Injector/Weighter idiom.
-No SIREN_Controller.
+"""Charm production by electron neutrinos in IceCube, with the decay of the D mesons.
 
-Demonstrates the full modern charm chain:
-  primary NuE CC+NC DIS (QuarkDISFromSpline, charm-target splines)
-      emits {charged lepton, Hadrons (shower), D meson} directly -- no
-      intermediate "Charm" quark, no separate hadronization step.
-      For a neutrino primary QuarkDISFromSpline::DTypesForPrimary emits
-      {D0, D+, Ds+} (the charge conjugates {D0bar, D-, Ds-} are emitted for
-      an antineutrino primary).
-  secondary on each D meson
-      DMesonELoss  (propagation energy loss)
-      CharmMesonDecay  (decay into leptons + K/pi)
+An electron neutrino scatters on an oxygen or hydrogen nucleus in the ice
+through charged- or neutral-current deep-inelastic scattering. The final
+state holds the lepton, the hadronic shower and a charmed meson (D0, D+ or
+Ds+ for a neutrino). Each D meson then loses energy in the ice and decays
+into leptons and kaons or pions. The script generates 10000 attempts inside
+the instrumented volume, weights them for an astrophysical E^-2.58 flux, and
+writes the events with their weights to output/charm_example.*. Energies are
+in GeV and lengths in meters.
 
-10,000 events on IceCube, seed=1, volume injection inside the icecube sector,
-astrophysical power-law weighting.
+The cross sections come from spline tables of charm production that are not
+part of SIREN. Set SIREN_CHARM_SPLINE_DIR to the folder that holds the files
+dsdxidy_nu-N-{cc,nc}-charm-<PDF>.fits and sigma_nu-N-{cc,nc}-charm-<PDF>.fits.
 
-Splines are read from the SIREN_CHARM_SPLINE_DIR environment variable; point it
-at your own set of QuarkDIS charm-target spline files before running.
-
-Usage:
-    export SIREN_CHARM_SPLINE_DIR=/path/to/M_Muon_New
-    python3 DIS_IceCube_charm.py
+Run: SIREN_CHARM_SPLINE_DIR=/path/to/splines python DIS_IceCube_charm.py
 """
 
+import math
 import os
-import numpy as np
 
 import siren
-from siren._util import GenerateEvents, SaveEvents
+from siren._util import SaveEvents
+
+ATTEMPTS = 10_000
+SEED = 1
+GENERATION_ENERGY = (1e2, 1e6)   # GeV, E^-1 for generation
+FLUX_INDEX = 2.58                # astrophysical flux E^-2.58
+FLUX_AT_100_TEV = 1.68e-18       # per GeV cm^2 s sr, at 1e5 GeV
+OXYGEN_PDF = "EPPS21nlo_CT18Anlo_O16_central"     # nuclear parton densities
+HYDROGEN_PDF = "HERAPDF20_NLO_EIG_central"        # proton parton densities
+MINIMUM_Q2 = 1.0                 # GeV^2
+NUCLEON_MASS = (0.938272 + 0.939565) / 2          # GeV, isoscalar
+FIDUCIAL_SECTOR = "icecube"      # the instrumented volume
+D_MESONS = ["D0", "DPlus", "DsPlus"]              # made by a neutrino
+OUTPUT = "output/charm_example"
 
 
-# ----------------------------------------------------------------------------
-# Config (edit for your setup)
-# ----------------------------------------------------------------------------
-
-# Spline directory: read from the SIREN_CHARM_SPLINE_DIR environment variable.
-# These QuarkDIS charm-target .fits splines are large and machine-specific, so
-# they are not bundled with SIREN. Point the variable at your own spline set,
-# e.g.  export SIREN_CHARM_SPLINE_DIR=/path/to/M_Muon_New
-SPLINES_DIR = os.environ.get("SIREN_CHARM_SPLINE_DIR")
-if not SPLINES_DIR:
-    raise RuntimeError(
-        "SIREN_CHARM_SPLINE_DIR is not set. Set it to the directory containing "
-        "the QuarkDIS charm-target spline files "
-        "(dsdxidy_nu-N-{cc,nc}-charm-*.fits and sigma_nu-N-{cc,nc}-charm-*.fits) "
-        "before running this example."
-    )
-EXPERIMENT        = "IceCube"
-PRIMARY_TYPE      = siren.particles.resolve("NuE")  # electron neutrino
-NUMBER_OF_EVENTS  = 10_000
-SEED              = 1
-GEN_EMIN, GEN_EMAX = 1e2, 1e6  # generation energy range [GeV]
-OXYGEN_PDF        = "EPPS21nlo_CT18Anlo_O16_central"
-HYDROGEN_PDF      = "HERAPDF20_NLO_EIG_central"
-OUTPUT_PREFIX     = "output/charm_example"
-
-
-# ----------------------------------------------------------------------------
-# Helpers
-# ----------------------------------------------------------------------------
-
-def cylinder_volume_position_distribution(detector_model, sector_name):
-    """Build a CylinderVolumePositionDistribution for a named detector sector.
-
-    Reproduces `SIREN_Controller.GetCylinderVolumePositionDistributionFromSector`
-    without the Controller. Mirrors the inline pattern used in upstream
-    `resources/examples/example1/DIS_ATLAS.py`.
-    """
-    geo = None
-    for sector in detector_model.Sectors:
-        if sector.name == sector_name:
-            geo = sector.geo
-            break
-    if geo is None:
-        raise ValueError(f"Detector sector {sector_name!r} not found")
-    det_position = detector_model.GeoPositionToDetPosition(
-        siren.detector.GeometryPosition(geo.placement.Position)
-    )
-    det_rotation  = geo.placement.Quaternion
-    det_placement = siren.geometry.Placement(det_position.get(), det_rotation)
-    cylinder = siren.geometry.Cylinder(
-        det_placement, geo.Radius, geo.InnerRadius, geo.Z
-    )
-    return siren.distributions.CylinderVolumePositionDistribution(cylinder)
-
-
-def make_quark_dis_xs(pdf, target, current_type):
-    """Build one QuarkDISFromSpline for a given PDF / nuclear target / CC or NC."""
-    int_type = 1 if current_type == "cc" else 2
-    isoscalar_mass = (0.938272 + 0.939565) / 2
+def charm_cross_section(splines, pdf, target, current):
+    """Charm production on one target, for current "cc" or "nc"."""
     return siren.interactions.QuarkDISFromSpline(
-        os.path.join(SPLINES_DIR, f"dsdxidy_nu-N-{current_type}-charm-{pdf}.fits"),
-        os.path.join(SPLINES_DIR, f"sigma_nu-N-{current_type}-charm-{pdf}.fits"),
-        int(int_type),         # interaction type: 1=CC, 2=NC
-        isoscalar_mass,
-        1,                     # min Q^2
-        [PRIMARY_TYPE],
-        [target],
-        "m",                   # mass units
+        os.path.join(splines, "dsdxidy_nu-N-%s-charm-%s.fits" % (current, pdf)),
+        os.path.join(splines, "sigma_nu-N-%s-charm-%s.fits" % (current, pdf)),
+        1 if current == "cc" else 2,          # interaction type
+        NUCLEON_MASS,
+        MINIMUM_Q2,
+        [siren.particles.resolve("NuE")],
+        [siren.particles.resolve(target)],
+        "m",                                  # the tables use meters
     )
 
 
-# ----------------------------------------------------------------------------
-# Primary interactions
-# ----------------------------------------------------------------------------
+def main():
+    splines = os.environ.get("SIREN_CHARM_SPLINE_DIR")
+    if not splines:
+        raise SystemExit("Set SIREN_CHARM_SPLINE_DIR to the folder of the charm spline tables.")
 
-PT = siren.dataclasses.ParticleType
-
-detector_model = siren.utilities.load_detector(EXPERIMENT)
-
-primary_interactions = [
-    make_quark_dis_xs(OXYGEN_PDF,   PT.O16Nucleus, "cc"),
-    make_quark_dis_xs(HYDROGEN_PDF, PT.HNucleus,   "cc"),
-    make_quark_dis_xs(OXYGEN_PDF,   PT.O16Nucleus, "nc"),
-    make_quark_dis_xs(HYDROGEN_PDF, PT.HNucleus,   "nc"),
-]
-
-# Generation energy spectrum: flat power law with index 1 over [emin, emax]
-# Astrophysical reweight: E^-2.58 normalized to the HESE flux at 100 TeV
-edist_gen = siren.distributions.PowerLaw(1, GEN_EMIN, GEN_EMAX)
-edist_phy = siren.distributions.PowerLaw(2.58, 1e2, 1e6)
-edist_phy.SetNormalizationAtEnergy(1.68e-18 * 1e4 * 4 * np.pi, 1e5)
-
-direction = siren.distributions.IsotropicDirection()
-position  = cylinder_volume_position_distribution(detector_model, "icecube")
-
-primary_injection_distributions = [
-    siren.distributions.PrimaryMass(0),
-    siren.distributions.PrimaryNeutrinoHelicityDistribution(),
-    edist_gen,
-    direction,
-    position,
-]
-primary_physical_distributions = [
-    siren.distributions.PrimaryMass(0),
-    siren.distributions.PrimaryNeutrinoHelicityDistribution(),
-    edist_phy,
-    direction,
-]
-
-
-# ----------------------------------------------------------------------------
-# Secondary interactions (one entry per emitted D species)
-#
-# QuarkDISFromSpline emits a D meson directly as one of the primary-DIS
-# secondaries (not a bare charm quark), so no CharmHadronization step is
-# needed. We attach energy-loss and decay to each D species.
-#
-# IMPORTANT: every D type that QuarkDISFromSpline emits MUST have an entry here.
-# The injector silently DROPS any emitted secondary that has no registered
-# process (Injector.cxx: `if(it == secondary_process_map.end()) continue;`), so
-# an unregistered species would be generated by the primary DIS and then never
-# decay or lose energy -- a dangling secondary that distorts the event sample.
-#
-# For the NuE (neutrino) primary used here, DTypesForPrimary emits {D0, D+, Ds+}.
-# (An antineutrino primary would instead emit {D0bar, D-, Ds-}; this example
-# would then need D_TYPES updated to the conjugates.) We build the secondary
-# dicts from D_TYPES so the registered set cannot silently desync from the
-# emitter. DMesonELoss() handles all D species; the 2-body CharmMesonDecay
-# supports D0/D+/Ds+ (and their conjugates).
-# ----------------------------------------------------------------------------
-
-# Must match QuarkDISFromSpline::DTypesForPrimary for a neutrino primary.
-D_TYPES = [PT.D0, PT.DPlus, PT.DsPlus]
-
-secondary_interactions = {
-    d: [
-        siren.interactions.DMesonELoss(),
-        siren.interactions.CharmMesonDecay(primary_type=d),
+    # 1. The detector and the charm cross sections on oxygen and on hydrogen.
+    detector = siren.load_detector("IceCube")
+    cross_sections = [
+        charm_cross_section(splines, OXYGEN_PDF, "O16Nucleus", "cc"),
+        charm_cross_section(splines, HYDROGEN_PDF, "HNucleus", "cc"),
+        charm_cross_section(splines, OXYGEN_PDF, "O16Nucleus", "nc"),
+        charm_cross_section(splines, HYDROGEN_PDF, "HNucleus", "nc"),
     ]
-    for d in D_TYPES
-}
 
-sec_vertex_dist = [siren.distributions.SecondaryPhysicalVertexDistribution()]
-secondary_injection_distributions = {d: sec_vertex_dist for d in D_TYPES}
-secondary_physical_distributions = {d: [] for d in D_TYPES}
+    # 2. The instrumented volume as a cylinder in detector coordinates. Its
+    #    sector stores the shape in the coordinates of the geometry file.
+    geo = next(s.geo for s in detector.Sectors if s.name == FIDUCIAL_SECTOR)
+    position = detector.GeoPositionToDetPosition(
+        siren.detector.GeometryPosition(geo.placement.Position))
+    placement = siren.geometry.Placement(position.get(), geo.placement.Quaternion)
+    volume = siren.geometry.Cylinder(placement, geo.Radius, geo.InnerRadius, geo.Z)
+
+    # 3. The neutrino: E^-1 from all directions, interacting uniformly in the
+    #    volume. Each D meson loses energy and decays where the physics puts
+    #    it. A Vertex for each D meson makes it continue; the other daughters
+    #    end.
+    primary = siren.Vertex(
+        "NuE",
+        cross_sections,
+        distributions=[
+            siren.distributions.PrimaryMass(0),
+            siren.distributions.PrimaryNeutrinoHelicityDistribution(),
+            siren.distributions.PowerLaw(1, *GENERATION_ENERGY),
+            siren.distributions.IsotropicDirection(),
+            siren.distributions.CylinderVolumePositionDistribution(volume),
+        ],
+    )
+    mesons = [
+        siren.Vertex(
+            meson,
+            [siren.interactions.DMesonELoss(),
+             siren.interactions.CharmMesonDecay(primary_type=siren.particles.resolve(meson))],
+            distributions=[siren.distributions.SecondaryPhysicalVertex()],
+        )
+        for meson in D_MESONS
+    ]
+
+    # 4. Generate. A failed attempt gives no event but counts in the weight.
+    injector = siren.Injector(
+        detector=detector, primary=primary, secondaries=mesons,
+        attempts=ATTEMPTS, seed=SEED)
+    trees = list(injector.generate())
+    print("%d events from %d attempts" % (len(trees), ATTEMPTS))
+
+    # 5. Weight for the astrophysical flux, normalized at 100 TeV. The factor
+    #    1e4 converts cm^-2 to m^-2, and 4 pi integrates over the directions.
+    spectrum = siren.distributions.PowerLaw(FLUX_INDEX, *GENERATION_ENERGY)
+    spectrum.SetNormalizationAtEnergy(FLUX_AT_100_TEV * 1e4 * 4 * math.pi, 1e5)
+    weighter = siren.Weighter(
+        injector,
+        physical_distributions=[
+            siren.distributions.PrimaryMass(0),
+            siren.distributions.PrimaryNeutrinoHelicityDistribution(),
+            spectrum,
+            siren.distributions.IsotropicDirection(),
+        ],
+    )
+
+    # 6. Write the events and their weights.
+    os.makedirs(os.path.dirname(OUTPUT), exist_ok=True)
+    SaveEvents(trees, weighter, fid_vol=siren.utilities.get_fiducial_volume("IceCube"),
+               output_filename=OUTPUT)
 
 
-# ----------------------------------------------------------------------------
-# Injector -- new idiom, property-setter API
-# ----------------------------------------------------------------------------
-
-injector = siren.injection.Injector(attempts=NUMBER_OF_EVENTS)
-injector.seed                              = SEED
-injector.detector_model                    = detector_model
-injector.primary_type                      = PRIMARY_TYPE
-injector.primary_interactions              = primary_interactions
-injector.primary_injection_distributions   = primary_injection_distributions
-injector.secondary_interactions            = secondary_interactions
-injector.secondary_injection_distributions = secondary_injection_distributions
-injector.stopping_condition                = lambda tree, datum, i: False
-
-events, gen_times = GenerateEvents(injector)
-print(f"Generated {len(events)} events")
-
-
-# ----------------------------------------------------------------------------
-# Weighter -- new idiom, built after the injector is materialised
-# ----------------------------------------------------------------------------
-
-weighter = siren.injection.Weighter()
-weighter.injectors                       = [injector]
-weighter.detector_model                  = detector_model
-weighter.primary_type                    = PRIMARY_TYPE
-weighter.primary_interactions            = list(primary_interactions)
-weighter.primary_physical_distributions  = primary_physical_distributions
-weighter.secondary_interactions          = secondary_interactions
-weighter.secondary_physical_distributions = secondary_physical_distributions
-
-
-# ----------------------------------------------------------------------------
-# Save events (.siren_events + .hdf5 + .parquet)
-# ----------------------------------------------------------------------------
-
-os.makedirs(os.path.dirname(OUTPUT_PREFIX), exist_ok=True)
-fid_vol = siren.utilities.get_fiducial_volume(EXPERIMENT)
-SaveEvents(events, weighter, gen_times, fid_vol=fid_vol, output_filename=OUTPUT_PREFIX)
-print(f"Saved output to {OUTPUT_PREFIX}.*")
+if __name__ == "__main__":
+    main()
