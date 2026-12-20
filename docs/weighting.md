@@ -137,49 +137,32 @@ number `N` that divides every weight of the run.
 | `RunPlan.Attempts(n)`, or a bare number `n` | exactly `n` attempts | `n`, known from the start |
 | `RunPlan.Events(n, max_attempts)` | attempts until `n` events exist, at most `max_attempts` | the attempts made, known when the run is complete |
 
-`TotalAttempts()` returns `N`. With a plan of attempts an event can be weighted
-while the run continues, and its weight does not change. With a plan of events
-`TotalAttempts()` raises an error until the run is complete, and so does the
-weighter. `Finished()` states whether the run is complete, and
-`GenerateEvent()` raises an error after that.
+`TotalAttempts()` returns `N`, and `Finished()` states whether the run is
+complete.
 
-A plan of attempts that stops early is weighted as if all `n` attempts had
-been made. Its weights are then too small by the fraction of attempts that
-were not made. The weighter and the save functions therefore warn once per run
-when the plan is not complete. In Python the warning is an
-`UnfinishedRunWarning`, which a script that weights during its run can filter.
+With a plan of attempts, an event can be weighted while the run continues, and
+its weight does not change. A run that stops early is still divided by `n`, so
+its weights are too small. The weighter and the save functions then warn once
+per run, in Python with an `UnfinishedRunWarning`.
 
-A plan of events has a small bias. The run stops at the `n`-th event, so the
-number of attempts `N` is random. The ratio `n/N` then overestimates the
-probability `p` that an attempt gives an event, and the sum of the weights is
-too large. For `p = 0.5` the excess is about 16% at `n = 3`. For large `n` it
-is close to `(1-p)/n`, which is 0.05% at `n = 1000`. A plan of attempts has
-no such bias. Use it when the number of events is small and the rate matters.
+With a plan of events, an event can be weighted only when the run is complete.
+The summed weight is slightly too large, because the run stops on an event. For
+an event probability `p = 0.5` the excess is about 16% at `n = 3`; for large
+`n` it is about `(1-p)/n`. Use a plan of attempts when `n` is small and the
+rate matters.
 
-`Reset(plan)` starts a new run of the same injector with a new plan. The
-progress returns to zero and the random stream continues. A reset warns when
-the run that ends made attempts and was neither saved nor used by a weighter,
-because the number of attempts of its events is then lost.
+`Reset(plan)` starts a new run of the same injector. It warns when the run that
+ends was neither saved nor weighted, because its `N` is then lost. A weighter
+refuses a tree from an earlier run of one of its injectors for the same reason.
 
-Each tree records the run number of its injector in its header: `run_id` is a
-random 64-bit number drawn once for each injector from the entropy source of
-the operating system, and `run_index` counts the resets. A weighter refuses a
-tree whose `run_id` is that of one of its injectors and whose `run_index` is
-another, because that injector no longer holds the number of attempts of the
-earlier run.
+A copy of an injector is a new injector with a run of its own. A saved or
+pickled injector stays the same injector, so that it still matches its trees.
 
-A copy of an injector is a new injector, with a new `run_id` and `run_index`
-zero. This holds for a copy in C++ and for `copy.copy` and `copy.deepcopy` in
-Python. A saved injector keeps its run number when it is loaded, also through
-`pickle`, so that it still matches its trees.
-
-Worker processes need care. A pickled injector keeps its run number, so `k`
-workers that each receive one share it. Each worker makes its own `N`
-attempts, but a weighter built from one injector divides by `N`, not `k N`.
-The summed weight is then `k` times too large. Build one weighter from the
-injectors of all workers, as each worker returns or saves it after its run.
-That weighter divides by the total of their attempts. Give each worker its own
-random seed, or the workers repeat the same events.
+For worker processes, build one weighter from the injectors of all workers, as
+each worker returns or saves it after its run, and give each worker its own
+seed. A weighter built from one worker's injector divides by the attempts of
+that worker alone. The summed weight of the events of `k` workers is then `k`
+times too large.
 
 The injector keeps a record of its progress and its failures:
 
