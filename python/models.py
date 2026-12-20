@@ -66,6 +66,15 @@ def _topology_from_arity(n_finals):
     return PhaseSpaceTopology.DecayNBody
 
 
+def _scatter_topology_from_arity(n_finals):
+    """Map a final-state count of a scattering to its topology."""
+    if n_finals == 2:
+        return PhaseSpaceTopology.Scatter2to2
+    if n_finals == 3:
+        return PhaseSpaceTopology.Scatter2to3
+    return PhaseSpaceTopology.Unspecified
+
+
 class DecayModel(_interactions.Decay):
     """A decay written in Python.
 
@@ -287,8 +296,7 @@ class CrossSectionModel(_interactions.CrossSection):
         return []
 
     def Topology(self):
-        return (PhaseSpaceTopology.Scatter2to2 if len(self.secondaries) == 2
-                else PhaseSpaceTopology.Scatter2to3)
+        return _scatter_topology_from_arity(len(self.secondaries))
 
     def Measure(self):
         if self.measure is None:
@@ -301,9 +309,7 @@ class CrossSectionModel(_interactions.CrossSection):
         # offer more targets, and each keeps the declared measure.
         if signature not in self.GetPossibleSignatures():
             return PhaseSpaceTopology.Unspecified
-        return (PhaseSpaceTopology.Scatter2to2
-                if len(signature.secondary_types) == 2
-                else PhaseSpaceTopology.Scatter2to3)
+        return _scatter_topology_from_arity(len(signature.secondary_types))
 
     def MeasureForSignature(self, signature):
         if signature not in self.GetPossibleSignatures():

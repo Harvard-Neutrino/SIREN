@@ -389,3 +389,12 @@ def test_empty_python_subclass_is_not_a_cpp_type(base, args, module):
     # Sharing the name of a C++ class or a siren module prefix does not make it one.
     subclass = type(base.__name__, (base,), {"__module__": module})
     assert _validation.is_python_subclass(subclass(*args))
+
+
+def test_cross_section_topology_follows_the_number_of_daughters():
+    topology = siren.dataclasses.PhaseSpaceTopology
+    for daughters, expected in ((("NuMu", "PPlus"), topology.Scatter2to2),
+                                (("NuMu", "PPlus", "Gamma"), topology.Scatter2to3),
+                                (("NuMu", "PPlus", "Gamma", "Gamma"), topology.Unspecified)):
+        model = type("Scatter", (ElasticXS,), {"secondaries": daughters})()
+        assert model.Topology() == expected
