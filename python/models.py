@@ -83,6 +83,10 @@ class DecayModel(_interactions.Decay):
             write it to the CrossSectionDistributionRecord. An isotropic
             two-body decay can call self.sample_isotropic(record, random).
 
+    One DecayModel is one decay channel: partial_width is the width of that
+    channel and the only width it reports. For several channels, give one
+    DecayModel per channel in the interactions of the Vertex.
+
     Two instances are equal if they have the same class and the same
     instance attributes. Override ``equal`` to compare otherwise.
     """
@@ -124,9 +128,7 @@ class DecayModel(_interactions.Decay):
         return self.measure
 
     def TopologyForSignature(self, signature):
-        # Membership in the advertised set, not equality with the default
-        # signature: a subclass may override GetPossibleSignatures to
-        # offer more channels, and each keeps the declared measure.
+        # Only the channel of this model has a topology.
         if signature not in self.GetPossibleSignatures():
             return PhaseSpaceTopology.Unspecified
         return _topology_from_arity(len(signature.secondary_types))
