@@ -22,9 +22,7 @@ namespace distributions {
 // class Cone : PrimaryDirectionDistribution
 //---------------
 Cone::Cone(siren::math::Vector3D axis, double opening_angle) : dir(axis.normalized()), opening_angle(opening_angle) {
-    // rotation takes the z axis, about which SampleDirection draws, onto dir.
-    // The quaternion (z x dir, 1 + z.dir) is that rotation only for a unit dir,
-    // so everything below uses the normalized member and never the argument.
+    // The z-to-dir quaternion below is a rotation only for unit dir.
     if(dir == siren::math::Vector3D(0,0,1)) {
         rotation = siren::math::Quaternion(0,0,0,1);
     } else if(dir == siren::math::Vector3D(0,0,-1)) {
