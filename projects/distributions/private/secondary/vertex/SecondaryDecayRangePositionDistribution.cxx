@@ -304,10 +304,10 @@ SecondaryDecayRangePositionDistribution(
             "SecondaryDecayRangePositionDistribution: no cell center of a 64^3 grid over the "
             "bounding box of fiducial_volume is inside it");
     }
-    for(int a = 0; a < 3; ++a) {
-        fiducial_center_[a] = middle[a] + sum[a] / count;
-        for(int b = 0; b < 3; ++b) {
-            fiducial_moments_[3 * a + b] = sum_squares[3 * a + b] / count
+    fiducial_center_ = Vector3D(middle[0] + sum[0] / count, middle[1] + sum[1] / count, middle[2] + sum[2] / count);
+    for(unsigned a = 0; a < 3; ++a) {
+        for(unsigned b = 0; b < 3; ++b) {
+            fiducial_moments_[{a, b}] = sum_squares[3 * a + b] / count
                 - (sum[a] / count) * (sum[b] / count) + (a == b ? cell[a] * cell[a] / 12.0 : 0.0);
         }
     }
@@ -319,8 +319,8 @@ SecondaryDecayRangePositionDistribution(
     std::shared_ptr<siren::interactions::InteractionCollection> daughter_interactions,
     double daughter_mass, double daughter_momentum_fraction, double max_length,
     double daughter_angle_scale, double physical_share,
-    std::array<double, 3> const & fiducial_center,
-    std::array<double, 9> const & fiducial_moments)
+    Vector3D const & fiducial_center,
+    siren::math::Matrix3D const & fiducial_moments)
     : fiducial_volume_(std::move(fiducial_volume)),
       daughter_interactions_(std::move(daughter_interactions)),
       daughter_mass_(daughter_mass),
@@ -424,16 +424,9 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
 
     // 5. The volume seen from the ray: center C, moments S, transverse variance
     // sigma_V^2 = (tr S - u.S.u) / 2, distance s_c of closest approach, impact parameter b.
-    Vector3D const center(fiducial_center_);
-    auto moment = [this](Vector3D const & a, Vector3D const & b) {
-        std::array<double, 3> x{a.GetX(), a.GetY(), a.GetZ()};
-        std::array<double, 3> y{b.GetX(), b.GetY(), b.GetZ()};
-        double value = 0.0;
-        for(int i = 0; i < 3; ++i) for(int j = 0; j < 3; ++j) value += x[i] * fiducial_moments_[3 * i + j] * y[j];
-        return value;
-    };
-    double const trace = fiducial_moments_[0] + fiducial_moments_[4] + fiducial_moments_[8];
-    double const sigma_v2 = 0.5 * (trace - moment(direction, direction));
+    Vector3D const & center = fiducial_center_;
+    double const trace = fiducial_moments_.GetXX() + fiducial_moments_.GetYY() + fiducial_moments_.GetZZ();
+    double const sigma_v2 = 0.5 * (trace - direction * (fiducial_moments_ * direction));
     Vector3D const to_center = center - origin;
     double const closest = to_center * direction;
     double const b2 = std::max(0.0, to_center * to_center - closest * closest);
@@ -489,7 +482,7 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
         }
         // D_line: reach the sphere of radius r = sqrt(3 n.S.n) about C, then decay or interact in it
         Vector3D const n = d > 0.0 ? line / d : direction;
-        double const r = std::sqrt(3.0 * moment(n, n));
+        double const r = std::sqrt(3.0 * (n * (fiducial_moments_ * n)));
         double const reach = std::max(0.0, d - r);
         double reach_depth = reach / decay_length;
         double inside_depth = (d + r - reach) / decay_length;

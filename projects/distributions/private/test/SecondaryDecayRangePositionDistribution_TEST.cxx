@@ -588,11 +588,14 @@ TEST(SecondaryDecayRangePositionDistribution, MomentsOfSmallVolumesFarFromTheOri
     };
     for(auto const & c : cases) {
         SecondaryDecayRangePositionDistribution distribution(c.volume, daughter, 0.1);
-        for(int a = 0; a < 3; ++a) {
-            EXPECT_NEAR(distribution.FiducialCenter()[a], c.center[a], 1e-6) << c.name << ", axis " << a;
-            for(int b = 0; b < 3; ++b) {
+        auto const & center = distribution.FiducialCenter();
+        std::array<double, 3> found{center.GetX(), center.GetY(), center.GetZ()};
+        for(unsigned a = 0; a < 3; ++a) {
+            EXPECT_NEAR(found[a], c.center[a], 1e-6) << c.name << ", axis " << a;
+            for(unsigned b = 0; b < 3; ++b) {
                 double expected = a == b ? c.variance[a] : 0.0;
-                EXPECT_NEAR(distribution.FiducialMoments()[3 * a + b], expected, 2e-3 * c.variance[a])
+                double moment = distribution.FiducialMoments()[{a, b}];
+                EXPECT_NEAR(moment, expected, 2e-3 * c.variance[a])
                     << c.name << ", element " << a << b;
             }
         }

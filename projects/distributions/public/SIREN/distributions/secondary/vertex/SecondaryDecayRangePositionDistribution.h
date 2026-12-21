@@ -2,7 +2,6 @@
 #ifndef SIREN_SecondaryDecayRangePositionDistribution_H
 #define SIREN_SecondaryDecayRangePositionDistribution_H
 
-#include <array>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -11,7 +10,6 @@
 #include <tuple>
 
 #include <cereal/access.hpp>
-#include <cereal/types/array.hpp>
 #include <cereal/types/base_class.hpp>
 #include <cereal/types/memory.hpp>
 #include <cereal/types/polymorphic.hpp>
@@ -20,6 +18,7 @@
 #include "SIREN/dataclasses/InteractionRecord.h"
 #include "SIREN/distributions/secondary/vertex/SecondaryVertexPositionDistribution.h"
 #include "SIREN/interactions/InteractionCollection.h"
+#include "SIREN/math/Matrix3D.h"
 #include "SIREN/math/Vector3D.h"
 
 namespace siren { namespace detector { class DetectorModel; } }
@@ -67,9 +66,9 @@ private:
     double max_length_ = std::numeric_limits<double>::infinity();
     double daughter_angle_scale_ = 1.0;
     double physical_share_ = 0.05;
-    // Center (m) and second moments S_ij (m^2, row by row) of the fiducial volume.
-    std::array<double, 3> fiducial_center_{};
-    std::array<double, 9> fiducial_moments_{};
+    // Center (m) and second moments S_ij (m^2) of the fiducial volume.
+    siren::math::Vector3D fiducial_center_;
+    siren::math::Matrix3D fiducial_moments_;
 
     // Restores an archived object without recomputing the moments.
     SecondaryDecayRangePositionDistribution(
@@ -77,8 +76,8 @@ private:
         std::shared_ptr<siren::interactions::InteractionCollection> daughter_interactions,
         double daughter_mass, double daughter_momentum_fraction, double max_length,
         double daughter_angle_scale, double physical_share,
-        std::array<double, 3> const & fiducial_center,
-        std::array<double, 9> const & fiducial_moments);
+        siren::math::Vector3D const & fiducial_center,
+        siren::math::Matrix3D const & fiducial_moments);
     void CheckSettings() const;
 
     std::shared_ptr<DensityContext> BuildDensityContext(
@@ -118,9 +117,9 @@ public:
         std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
         siren::dataclasses::InteractionRecord const & record) const override;
 
-    // Center (m) and second moments S_ij (m^2, row by row) of the fiducial volume.
-    std::array<double, 3> const & FiducialCenter() const { return fiducial_center_; }
-    std::array<double, 9> const & FiducialMoments() const { return fiducial_moments_; }
+    // Center (m) and second moments S_ij (m^2) of the fiducial volume.
+    siren::math::Vector3D const & FiducialCenter() const { return fiducial_center_; }
+    siren::math::Matrix3D const & FiducialMoments() const { return fiducial_moments_; }
 
     std::string Name() const override;
     std::shared_ptr<SecondaryInjectionDistribution> clone() const override;
@@ -164,8 +163,8 @@ public:
         double max_length;
         double daughter_angle_scale;
         double physical_share;
-        std::array<double, 3> fiducial_center;
-        std::array<double, 9> fiducial_moments;
+        siren::math::Vector3D fiducial_center;
+        siren::math::Matrix3D fiducial_moments;
         archive(::cereal::make_nvp("FiducialVolume", fiducial_volume));
         archive(::cereal::make_nvp("DaughterInteractions", daughter_interactions));
         archive(::cereal::make_nvp("DaughterMass", daughter_mass));
