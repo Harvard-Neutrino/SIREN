@@ -84,7 +84,7 @@ private:
         return std::tie(daughter_mass_, daughter_momentum_fraction_, max_length_, daughter_angle_scale_, physical_share_);
     }
 
-    std::shared_ptr<DensityContext> BuildDensityContext(
+    DensityContext BuildDensityContext(
         std::shared_ptr<siren::detector::DetectorModel const> detector_model,
         std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
         siren::dataclasses::InteractionRecord const & record) const;

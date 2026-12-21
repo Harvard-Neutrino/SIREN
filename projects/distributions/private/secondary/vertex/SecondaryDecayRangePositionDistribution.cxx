@@ -254,7 +254,7 @@ struct SecondaryDecayRangePositionDistribution::DensityContext {
     Vector3D direction;
     double support_lower = 0.0;
     double support_upper = 0.0;
-    std::shared_ptr<detector::Path> path;   // the support, from support_lower to support_upper
+    mutable detector::Path path;   // the support, from support_lower to support_upper
     TransportParameters parent_transport;
     double total_depth = 0.0;
     std::vector<Piece> pieces;
@@ -267,11 +267,11 @@ struct SecondaryDecayRangePositionDistribution::DensityContext {
 
     // parent depth at a distance in m from the support start, and its inverse
     double ParentDepth(double distance) const {
-        return path->GetInteractionDepthFromStartInBounds(distance, parent_transport.targets,
+        return path.GetInteractionDepthFromStartInBounds(distance, parent_transport.targets,
             parent_transport.total_cross_sections, parent_transport.total_decay_length);
     }
     double ParentDistance(double depth) const {
-        return path->GetDistanceFromStartInBounds(depth, parent_transport.targets,
+        return path.GetDistanceFromStartInBounds(depth, parent_transport.targets,
             parent_transport.total_cross_sections, parent_transport.total_decay_length);
     }
 
@@ -360,14 +360,14 @@ void SecondaryDecayRangePositionDistribution::CheckSettings() const {
     }
 }
 
-std::shared_ptr<SecondaryDecayRangePositionDistribution::DensityContext>
+SecondaryDecayRangePositionDistribution::DensityContext
 SecondaryDecayRangePositionDistribution::BuildDensityContext(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record) const {
-    auto context = std::make_shared<DensityContext>();
-    context->log_proposal_share = std::log1p(-physical_share_);
-    context->log_physical_share = std::log(physical_share_);
+    DensityContext context;
+    context.log_proposal_share = std::log1p(-physical_share_);
+    context.log_physical_share = std::log(physical_share_);
 
     // 1-2. The parent ray and its support inside the detector, up to max_length.
     // A parent at or below the daughter mass gives no density.
@@ -380,22 +380,22 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
     double const lower = ray->lower;
     double const upper = ray->upper;
     double const parent_energy = record.primary_momentum[0];
-    context->origin = origin;
-    context->direction = direction;
-    context->support_lower = lower;
-    context->support_upper = upper;
-    context->path = std::make_shared<detector::Path>(detector_model,
+    context.origin = origin;
+    context.direction = direction;
+    context.support_lower = lower;
+    context.support_upper = upper;
+    context.path = detector::Path(detector_model,
         DetectorPosition(origin + lower * direction), DetectorPosition(origin + upper * direction));
-    context->path->EnsureIntersections();
+    context.path.EnsureIntersections();
 
     // 3. Parent depth t(s) from the support start, and its total T.
-    context->parent_transport = MakeTransportParameters(detector_model, interactions, record);
-    context->total_depth = context->path->GetInteractionDepthInBounds(context->parent_transport.targets,
-        context->parent_transport.total_cross_sections, context->parent_transport.total_decay_length);
-    if(!context->HasSupport()) {
+    context.parent_transport = MakeTransportParameters(detector_model, interactions, record);
+    context.total_depth = context.path.GetInteractionDepthInBounds(context.parent_transport.targets,
+        context.parent_transport.total_cross_sections, context.parent_transport.total_decay_length);
+    if(!context.HasSupport()) {
         return context;
     }
-    context->log_physical_normalization = LogOneMinusExpNegative(context->total_depth);
+    context.log_physical_normalization = LogOneMinusExpNegative(context.total_depth);
 
     // 4. The daughter: momentum p_d = f sqrt(E_p^2 - m_d^2), angular width theta, transport.
     double const daughter_momentum = daughter_momentum_fraction_
@@ -417,7 +417,7 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
     bool const decay_only = daughter.targets.empty();
     // daughter depth along the parent ray from the support start
     auto daughter_depth_on_ray = [&](double s) {
-        return decay_only ? (s - lower) / decay_length : context->path->GetInteractionDepthFromStartInBounds(
+        return decay_only ? (s - lower) / decay_length : context.path.GetInteractionDepthFromStartInBounds(
             s - lower, daughter.targets, daughter.total_cross_sections, decay_length);
     };
 
@@ -440,8 +440,8 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
     // s_c -/+ l 2^(j/2) for j = -2..16, with l = sqrt(tr S) the rms radius of the volume.
     std::vector<double> points{lower, upper};
     auto add = [&](double s) { if(s > lower && s < upper && std::isfinite(s)) points.push_back(s); };
-    auto const & hits = context->path->GetIntersections();
-    double const hit_offset = (hits.position - context->path->GetGeoFirstPoint()) * context->path->GetGeoDirection();
+    auto const & hits = context.path.GetIntersections();
+    double const hit_offset = (hits.position - context.path.GetGeoFirstPoint()) * context.path.GetGeoDirection();
     for(auto const & hit : hits.intersections) add(lower + hit_offset + hit.distance);
     for(auto const & interval : intervals) { add(interval.lower); add(interval.upper); }
     add(closest);
@@ -493,12 +493,12 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
         double const log_a = log_c - b2 / (2.0 * w2);
         double const log_d = LogAddExp(log_c + log_p2, log_one_minus_c + log_line);
         point_log_p[k] = log_a + log_d;
-        point_depth[k] = context->ParentDepth(s - lower);
+        point_depth[k] = context.ParentDepth(s - lower);
     }
     // P = 0 everywhere only for a daughter that neither decays nor interacts: then the density is the physical one.
     double const log_p_max = *std::max_element(point_log_p.begin(), point_log_p.end());
     if(!std::isfinite(log_p_max)) {
-        context->log_physical_share = 0.0;
+        context.log_physical_share = 0.0;
         return context;
     }
     // Points far below the largest are raised to exp(-700) of it, so every slope is finite.
@@ -511,12 +511,12 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
         if(!(width > 0.0)) continue;
         double const change = point_log_p[k + 1] - point_log_p[k];
         double const log_mass = point_log_p[k] - point_depth[k] + std::log(width) + LogExpm1OverX(change - width);
-        context->pieces.push_back({point_depth[k], width, point_log_p[k], change, log_mass, 0.0});
-        context->log_proposal_normalization = LogAddExp(context->log_proposal_normalization, log_mass);
+        context.pieces.push_back({point_depth[k], width, point_log_p[k], change, log_mass, 0.0});
+        context.log_proposal_normalization = LogAddExp(context.log_proposal_normalization, log_mass);
     }
     double cumulative = 0.0;
-    for(Piece & piece : context->pieces) {
-        cumulative += std::exp(piece.log_mass - context->log_proposal_normalization);
+    for(Piece & piece : context.pieces) {
+        cumulative += std::exp(piece.log_mass - context.log_proposal_normalization);
         piece.cumulative = cumulative;
     }
     return context;
@@ -537,23 +537,23 @@ void SecondaryDecayRangePositionDistribution::SampleVertex(
             siren::utilities::FailureReason::KinematicallyForbidden, message.str());
     }
     auto context = BuildDensityContext(detector_model, interactions, record.record);
-    if(!context->HasSupport()) {
+    if(!context.HasSupport()) {
         throw siren::utilities::InjectionFailure(
             siren::utilities::FailureReason::NoTargetsOnPath,
             "The parent ray has no interaction depth in the detector");
     }
 
     double depth;
-    bool const physical = context->pieces.empty() || rand->Uniform() < physical_share_;
+    bool const physical = context.pieces.empty() || rand->Uniform() < physical_share_;
     if(physical) {
         // t from exp(-t) on [0, T]
-        depth = -std::log1p(rand->Uniform() * std::expm1(-context->total_depth));
+        depth = -std::log1p(rand->Uniform() * std::expm1(-context.total_depth));
     } else {
         // a piece by its mass, then t from exp(x v) on the piece, v in [0, 1], x = Delta log P - h
         double const draw = rand->Uniform();
-        auto chosen = std::lower_bound(context->pieces.begin(), context->pieces.end(), draw,
+        auto chosen = std::lower_bound(context.pieces.begin(), context.pieces.end(), draw,
             [](Piece const & p, double value) { return p.cumulative < value; });
-        Piece const * piece = chosen == context->pieces.end() ? &context->pieces.back() : &*chosen;
+        Piece const * piece = chosen == context.pieces.end() ? &context.pieces.back() : &*chosen;
         double const v = rand->Uniform();
         double const x = piece->log_p_change - piece->width;
         double fraction = v;
@@ -564,7 +564,7 @@ void SecondaryDecayRangePositionDistribution::SampleVertex(
         }
         depth = piece->depth + piece->width * std::clamp(fraction, 0.0, 1.0);
     }
-    record.SetLength(context->support_lower + context->ParentDistance(depth));
+    record.SetLength(context.support_lower + context.ParentDistance(depth));
 }
 
 double SecondaryDecayRangePositionDistribution::GenerationProbability(
@@ -572,31 +572,31 @@ double SecondaryDecayRangePositionDistribution::GenerationProbability(
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record) const {
     auto context = BuildDensityContext(detector_model, interactions, record);
-    if(!context->HasSupport()) {
+    if(!context.HasSupport()) {
         return 0.0;
     }
 
     Vector3D vertex(record.interaction_vertex);
-    Vector3D displacement = vertex - context->origin;
-    double distance = displacement * context->direction;
-    Vector3D transverse = displacement - distance * context->direction;
+    Vector3D displacement = vertex - context.origin;
+    double distance = displacement * context.direction;
+    Vector3D transverse = displacement - distance * context.direction;
     if(transverse.magnitude() > 1e-6
-       || distance < context->support_lower
-       || distance > context->support_upper) {
+       || distance < context.support_lower
+       || distance > context.support_upper) {
         return 0.0;
     }
 
     // q = kappa exp(log density per depth)
-    double depth = context->ParentDepth(distance - context->support_lower);
+    double depth = context.ParentDepth(distance - context.support_lower);
     double parent_density = detector_model->GetInteractionDensity(
-        context->path->GetIntersections(), DetectorPosition(vertex),
-        context->parent_transport.targets,
-        context->parent_transport.total_cross_sections,
-        context->parent_transport.total_decay_length);
+        context.path.GetIntersections(), DetectorPosition(vertex),
+        context.parent_transport.targets,
+        context.parent_transport.total_cross_sections,
+        context.parent_transport.total_decay_length);
     if(!(parent_density > 0.0) || !std::isfinite(parent_density) || !std::isfinite(depth)) {
         return 0.0;
     }
-    return parent_density * std::exp(context->LogDensityPerDepth(depth));
+    return parent_density * std::exp(context.LogDensityPerDepth(depth));
 }
 
 std::string SecondaryDecayRangePositionDistribution::Name() const {
