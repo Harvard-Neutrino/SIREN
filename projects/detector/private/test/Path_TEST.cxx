@@ -2484,7 +2484,7 @@ TEST(DepthProfile, StartQueriesMatchTheSectorWalk) {
             double expected = model->GetInteractionDepthInCGS(intersections, first,
                 DetectorPosition(start + direction * distance), targets, cross_sections, decay_length);
             largest_depth_difference = std::max(largest_depth_difference, RelativeDifference(depth, expected));
-            // summation order, and the full walk takes the length from rounded end points (about 1e-13 m at 1 km)
+            // The two differ by summation order and by the full walk's length from rounded end points (about 1e-13 m at 1 km).
             EXPECT_LE(std::abs(depth - expected), expected * (1e-13 + 1e-13 / distance)) << "ray " << ray << " at " << distance << " m";
 
             double query = expected_total * uniform(rng);
@@ -2565,8 +2565,8 @@ TEST(DepthProfile, ShortDistancesInConstantDensityAreExact) {
     EXPECT_LT(worst_profile, 1e-15);
 }
 
-// A parent and its daughter on one path: alternating two sets of targets gives
-// each the depths of a path that only ever saw that set, and a third set too.
+// A parent and its daughter on one path: when their two sets of targets alternate,
+// each gets the depths of a path that saw only its set. A third set does too.
 TEST(DepthProfile, KeepsTwoSetsOfTargets) {
     auto model = LayeredSphereDetector();
     DetectorPosition first(Vector3D(-900, 5, 3));

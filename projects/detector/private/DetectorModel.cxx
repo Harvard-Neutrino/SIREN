@@ -1875,7 +1875,7 @@ double DetectorModel::DistanceForInteractionDepthFromPoint(Geometry::Intersectio
             target /= 100;
             double target_composition = 0.0; // cm^2 g^-1
             for(unsigned int i=0; i<targets.size(); ++i) {
-                // product and sum kept apart, so they are rounded separately and not fused
+                // Product and sum are separate statements, so the compiler cannot fuse them and change the rounding.
                 double target_term = materials_.GetTargetParticleFraction(sector.material_id, targets[i]) * total_cross_sections[i];
                 target_composition += target_term;
             }

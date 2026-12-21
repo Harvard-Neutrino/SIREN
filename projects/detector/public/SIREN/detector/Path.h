@@ -79,7 +79,7 @@ private:
     // Two profiles, so that two particles on one ray (a parent and its daughter) keep theirs.
     DepthProfile depth_profiles_[2];
     unsigned last_profile_ = 0;     // index of the profile used last
-    // The profile for these inputs, or nullptr where the old sector walk must be used.
+    // The profile for these inputs, or nullptr where the full sector walk must be used.
     DepthProfile const * GetDepthProfile(std::vector<siren::dataclasses::ParticleType> const & targets,
             std::vector<double> const & total_cross_sections, double total_decay_length);
     double ProfileDepth(DepthProfile const & profile, double distance) const;

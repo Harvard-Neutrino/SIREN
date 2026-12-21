@@ -43,12 +43,12 @@ namespace distributions {
  *   D = c P_2 + (1 - c) D_line.
  *
  * sigma_V^2 is the variance of the volume transverse to the parent direction,
- * b the impact parameter of the parent ray and d the distance to the center of
- * the volume.
+ * b the impact parameter of the parent ray about the center of the volume, and
+ * d the distance from the vertex to that center. The angular width is
  * theta = daughter_angle_scale * atan(m_d / p_d), with daughter momentum
  * p_d = daughter_momentum_fraction * sqrt(E_p^2 - m_d^2). P_2 is the probability
  * that a daughter along the parent ray decays or interacts in the volume; D_line
- * the same along the line to the center, for a sphere of the size of the volume
+ * is the same along the line to the center, for a sphere of the size of the volume
  * in that direction. The proposal P only shapes the density, so weights are exact
  * for any P. A parent with E_p <= m_d cannot produce the daughter.
  */

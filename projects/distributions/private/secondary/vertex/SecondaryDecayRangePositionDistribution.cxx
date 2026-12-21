@@ -401,7 +401,7 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
         std::sqrt(daughter_momentum * daughter_momentum + daughter_mass_ * daughter_mass_),
         daughter_momentum * direction.GetX(), daughter_momentum * direction.GetY(), daughter_momentum * direction.GetZ()};
     TransportParameters daughter = MakeTransportParameters(detector_model, daughter_interactions_, daughter_record);
-    // Above about 86 degrees the daughter is close to isotropic, so theta stops there.
+    // theta is capped at 1.5 rad (about 86 degrees); a daughter that wide is already close to isotropic.
     double const theta = std::min(1.5, daughter_angle_scale_ * std::atan2(daughter_mass_, daughter_momentum));
     double const tan2 = std::tan(theta) * std::tan(theta);
     double const decay_length = daughter.total_decay_length;
@@ -485,13 +485,13 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
         point_log_p[k] = log_a + log_d;
         point_depth[k] = context.ParentDepth(s - lower);
     }
-    // P = 0 everywhere only for a daughter that neither decays nor interacts: then the density is the physical one.
+    // If P = 0 everywhere, the daughter neither decays nor interacts, and the density is the physical one.
     double const log_p_max = *std::max_element(point_log_p.begin(), point_log_p.end());
     if(!std::isfinite(log_p_max)) {
         context.log_physical_share = 0.0;
         return context;
     }
-    // Points far below the largest are raised to exp(-700) of it, so every slope is finite.
+    // Values of P below exp(-700) times the largest are raised to that floor, so every slope is finite.
     for(double & log_p : point_log_p) log_p = std::max(log_p, log_p_max - 700.0);
 
     // 7. Pieces: log P linear in t between points. The mass of a piece is
@@ -536,10 +536,10 @@ void SecondaryDecayRangePositionDistribution::SampleVertex(
     double depth;
     bool const physical = context.pieces.empty() || rand->Uniform() < physical_share_;
     if(physical) {
-        // t from exp(-t) on [0, T]; the bound keeps t finite if the generator returns exactly 1
+        // Draw t from exp(-t) on [0, T]; the bound keeps t finite if the generator returns exactly 1.
         depth = std::min(-std::log1p(rand->Uniform() * std::expm1(-context.total_depth)), context.total_depth);
     } else {
-        // a piece by its mass, then t from exp(x v) on the piece, v in [0, 1], x = Delta log P - h
+        // Choose a piece by its mass, then draw t from exp(x v) on it, with v in [0, 1] and x = Delta log P - h.
         double const draw = rand->Uniform();
         auto chosen = std::lower_bound(context.pieces.begin(), context.pieces.end(), draw,
             [](Piece const & p, double value) { return p.cumulative < value; });

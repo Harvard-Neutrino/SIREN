@@ -649,7 +649,7 @@ Path::DepthProfile const * Path::GetDepthProfile(std::vector<siren::dataclasses:
             return profile.segments.empty() ? nullptr : &profile;
         }
     }
-    // rebuild the profile not used last
+    // Rebuild the profile not used last, so the one in use stays valid.
     last_profile_ = 1 - last_profile_;
     DepthProfile & profile = depth_profiles_[last_profile_];
 
@@ -683,7 +683,7 @@ Path::DepthProfile const * Path::GetDepthProfile(std::vector<siren::dataclasses:
             DetectorSector const & sector = detector_model_->SectorAt(current->hierarchy);
             double composition = 0.0;
             for(unsigned int i = 0; i < targets.size(); ++i) {
-                // product and sum kept apart, so they are rounded separately and not fused, as in the full walk
+                // Product and sum are separate statements, as in the full walk, so both round alike.
                 double term = detector_model_->GetMaterials().GetTargetParticleFraction(sector.material_id, targets[i])
                     * total_cross_sections[i];
                 composition += term;

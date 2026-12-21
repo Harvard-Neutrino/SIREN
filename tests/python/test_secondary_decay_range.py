@@ -2,7 +2,7 @@
 
 A muon neutrino scatters twice along the z axis in a uniform argon sphere. The
 first vertex lies within FIRST_PATH of the source. The second vertex is placed
-by SecondaryDecayRangePositionDistribution, which favours positions from which
+by SecondaryDecayRangePositionDistribution, which favors positions from which
 a proxy heavy neutral lepton would decay inside a fiducial sphere. The proxy
 only shapes the generation density; the physics is the second scatter alone,
 anywhere on the ray up to the edge of the argon sphere.

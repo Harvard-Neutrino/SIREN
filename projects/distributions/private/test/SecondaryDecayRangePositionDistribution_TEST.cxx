@@ -171,7 +171,7 @@ double SimpsonIntegral(std::function<double(double)> const & function,
                        double lower, double upper, std::size_t intervals);
 
 // Decay length proportional to the momentum, so the tests can read the momentum
-// the distribution gives its proxy daughter.
+// the distribution assigns to the daughter.
 class MomentumScaledDecay : public FixedLengthDecay {
 public:
     explicit MomentumScaledDecay(double length_per_momentum)
@@ -323,8 +323,8 @@ TEST(SecondaryDecayRangePositionDistribution, SamplesFollowTheDensity) {
                                ParentRecord(1e11), {20.0}, {1.0, 3.0, 5.0, 7.0, 12.0}, 103);
 }
 
-// The density was zero on rays that miss the volume; now every ray has a positive
-// density, and its largest values are near the closest approach to the volume.
+// A ray that misses the volume also has a positive density, and its largest
+// values are near the closest approach to the volume.
 TEST(SecondaryDecayRangePositionDistribution, RaysThatMissTheVolumeHaveAPositiveDensity) {
     SecondaryDecayRangePositionDistribution distribution(FiducialBox(), Decays(ParticleType::N4, 2.5), 1.0, 1.0, 20.0);
     auto detector = UniformDetector();
@@ -414,8 +414,8 @@ TEST(SecondaryDecayRangePositionDistribution, FollowsLayeredMaterialDensity) {
     EXPECT_GT(dense_density, 5.0 * sparse_density);
 }
 
-// The support is the parent ray inside the detector up to max_length, now also
-// past the volume; an off-ray vertex has no density.
+// The support is the parent ray inside the detector up to max_length, also
+// past the volume; a vertex off the ray has no density.
 TEST(SecondaryDecayRangePositionDistribution, SupportIsTheRayInTheDetector) {
     SecondaryDecayRangePositionDistribution distribution(TwoBoxFiducial(), Decays(ParticleType::N4, 2.5), 1.0, 1.0, 20.0);
     auto detector = UniformDetector();
@@ -453,7 +453,8 @@ TEST(SecondaryDecayRangePositionDistribution, ComparisonOperatorsAreMutuallyCons
     }
 }
 
-// Both short parent and daughter lengths: steep pieces, still normalized and sampled near the start.
+// Short parent and daughter lengths give steep pieces; the density stays
+// normalized and the samples lie near the start.
 TEST(SecondaryDecayRangePositionDistribution, SamplesWhenBothInteractionLengthsAreVeryShort) {
     auto detector = UniformDetector();
     auto parent = Decays(ParticleType::NuMu, 0.005);
@@ -543,8 +544,9 @@ TEST(SecondaryDecayRangePositionDistribution, WrongSettingsRaiseConfigurationErr
     }
 }
 
-// With daughter mass m_d = 1 and momentum fraction f = 0.5, a parent of 1.5 GeV
-// gives p_d = f sqrt(E_p^2 - m_d^2); its decay length must match a fixed length.
+// With daughter mass m_d = 1 GeV and momentum fraction f = 0.5, a parent of 1.5 GeV
+// gives p_d = f sqrt(E_p^2 - m_d^2). A decay length proportional to the momentum
+// must then give the density of the fixed decay length at p_d.
 TEST(SecondaryDecayRangePositionDistribution, ProxyMomentumIsAFractionOfTheLargestMomentum) {
     constexpr double length_per_momentum = 4.0; // m / GeV
     constexpr double fraction = 0.5;
