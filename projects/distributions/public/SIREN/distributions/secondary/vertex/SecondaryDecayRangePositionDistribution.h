@@ -90,7 +90,6 @@ private:
         siren::dataclasses::InteractionRecord const & record) const;
 
 public:
-    SecondaryDecayRangePositionDistribution();
     // fiducial_volume: the volume in which the daughter should interact or decay.
     // daughter_interactions: the cross sections and decays of the daughter.
     // daughter_mass: the daughter mass in GeV.

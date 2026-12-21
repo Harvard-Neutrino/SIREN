@@ -85,9 +85,6 @@ std::vector<Interval> FiducialIntervals(
     siren::math::Vector3D const & direction,
     double support_lower, double support_upper) {
     std::vector<Interval> intervals;
-    if(!fiducial_volume) {
-        return intervals;
-    }
     auto keep = [&](double a, double b) {
         a = std::max(a, support_lower);
         if(b > a) intervals.push_back({a, b});
@@ -290,9 +287,6 @@ struct SecondaryDecayRangePositionDistribution::DensityContext {
         return -depth + LogAddExp(log_proposal, log_physical_share - log_physical_normalization);
     }
 };
-
-SecondaryDecayRangePositionDistribution::
-SecondaryDecayRangePositionDistribution() = default;
 
 SecondaryDecayRangePositionDistribution::
 SecondaryDecayRangePositionDistribution(
