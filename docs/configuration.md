@@ -4,19 +4,18 @@ A SIREN simulation has three steps. You describe what each particle does, an
 `Injector` generates events from that description, and a `Weighter` gives each
 event its weight.
 
-There are two ways to write the description.
+This page builds one example and adds one feature in each section. Other
+pages continue from it:
 
-| | Vertex form | Keyword form |
-|---|---|---|
-| A particle is described by | one `siren.Vertex` object | several arguments of the `Injector` and of the `Weighter` |
-| Described in | this page | [keyword_form.md](keyword_form.md) |
-| Use it for | new scripts | scripts written for earlier versions of SIREN |
-
-One injector uses one of the two forms. This page describes the Vertex form.
-Each section adds one feature to the first example.
-[saving.md](saving.md) describes how to save and load a run.
-[keyword_form.md](keyword_form.md) describes the keyword form and lists every
-argument by object.
+- [weighting.md](weighting.md) defines every factor of the weight.
+- [saving.md](saving.md) describes how to save and load a run.
+- [authoring.md](authoring.md) explains how to write an interaction model in
+  Python. The script `resources/examples/authoring_vertex.py` defines a decay
+  model, generates decays in a sphere, and compares the summed weight with the
+  analytic decay probability.
+- [errors.md](errors.md) lists the exceptions.
+- [keyword_form.md](keyword_form.md) describes the form of scripts written for
+  earlier versions, and lists every argument by object.
 
 ## What a simulation computes
 
@@ -45,6 +44,7 @@ weight = P_phys / (N * P_gen)
 density with which it was generated. `N` is the number of attempts. The sum of
 the weights of a sample estimates the physical expectation. It is a number of
 events when the flux carries its normalization.
+[The unit of the result](#the-unit-of-the-result) states the units.
 [Event weights](weighting.md) defines every factor.
 
 Each part of a script states one of these quantities:
@@ -70,9 +70,11 @@ Each part of a script states one of these quantities:
 ## A first simulation
 
 The example generates charged-current interactions of muon neutrinos in
-IceCube. Energies are in GeV and lengths in meters.
+IceCube, and weights them to an assumed flux. Energies are in GeV and lengths
+in meters.
 
 ```python
+import math
 import siren
 
 # 1. The detector and the interaction model.
@@ -86,33 +88,47 @@ processes, _ = siren.load_processes(
 )
 numu = siren.particles.resolve("NuMu")   # the key of processes
 
-# 2. What a muon neutrino does, and how its interactions are generated.
+# 2. The flux: isotropic, proportional to E^-2 between 1 TeV and 1 PeV.
+#    Assumed size: 1e-8 (E / GeV)^-2 per (GeV cm^2 s sr), for one year.
+spectrum = siren.distributions.PowerLaw(2, 1e3, 1e6)
+direction = siren.distributions.IsotropicDirection()
+neutrinos_per_m2 = 1e-8 * (1 / 1e3 - 1 / 1e6) * 4 * math.pi * 3.156e7 * 1e4
+normalization = siren.distributions.NormalizationConstant(neutrinos_per_m2)
+
+# 3. What a muon neutrino does, and how its interactions are generated.
 primary = siren.Vertex(
     "NuMu",                     # muon neutrino
     processes[numu],
     distributions=[
         siren.distributions.PrimaryMass(0),
-        siren.distributions.PowerLaw(2, 1e3, 1e6),
-        siren.distributions.IsotropicDirection(),
+        spectrum,
+        direction,
         siren.distributions.ColumnDepth(600, 600.0, siren.distributions.LeptonDepthFunction()),
     ],
 )
 
-# 3. Generate and weight.
+# 4. Generate.
 injector = siren.Injector(
     detector=detector, primary=primary, attempts=1000, seed=1)
 trees = list(injector.generate())
-weights = siren.Weighter(injector).weight_all(trees)
+
+# 5. Weight.
+weighter = siren.Weighter(
+    injector, physical_distributions=[spectrum, direction, normalization])
+weights = weighter.weight_all(trees)
+print(weights.sum())            # expected number of events in one year
 ```
 
 In physical terms, the script states the following:
 
 - `processes[numu]` holds the charged-current deep-inelastic cross sections of
   a muon neutrino on an isoscalar nucleon, read from spline tables.
+- `PowerLaw(2, 1e3, 1e6)` is a spectrum proportional to E^-2 between 1 TeV and
+  1 PeV, normalized to one.
+- `IsotropicDirection()` is uniform in solid angle, normalized to one.
+- `NormalizationConstant(neutrinos_per_m2)` is the flux integrated over the
+  energy range, all directions and one year: about 40 neutrinos per m^2.
 - `PrimaryMass(0)` gives the neutrino zero mass.
-- `PowerLaw(2, 1e3, 1e6)` draws the energy from a spectrum proportional to
-  E^-2 between 1 TeV and 1 PeV.
-- `IsotropicDirection()` draws the direction uniformly in solid angle.
 - `ColumnDepth(600, 600.0, LeptonDepthFunction())` draws the interaction
   point. The path of the neutrino crosses a disk of radius 600 m around the
   origin at a uniformly drawn point. The interaction lies on this path, within
@@ -120,86 +136,28 @@ In physical terms, the script states the following:
   by the range of the muon, so that muons that enter the detector from outside
   are included. Along the path the point follows the interaction probability.
 
-This is everything that a simulation requires:
+The script has the three parts of every simulation:
 
 - **A Vertex** with a particle type, at least one interaction model, and
-  `distributions` that give the energy, the direction and the position.
+  `distributions` that give the energy, the direction and the position. These
+  are the generation densities. Here the energy and the direction are drawn
+  from the flux itself.
 - **An Injector** with a detector, the primary Vertex and the plan of the run,
   here exactly 1000 attempts.
-- **A Weighter** made from the injector.
+- **A Weighter** made from the injector, with the flux as
+  `physical_distributions`.
 
 `trees` is a list with one `InteractionTree` per event. `weights` is a NumPy
-array with one weight per event.
-
-This script states no flux. The sum of its weights is the effective area of
-the generated region for these interactions, integrated over the generated
-energies and directions. Its unit is m^2 GeV sr. The next section adds the
-flux and explains the unit.
-
-A particle is given by a name such as `"NuMu"`, a `ParticleType`, or a PDG
-(Particle Data Group) code such as 14. The same holds for
-`siren.particles.resolve`, `siren.particles.mass` and the `primary_types` and
-`target_types` of the process loaders. The dictionaries that the loaders return use `ParticleType`
-as the key.
-
-The `distributions` are sampled in the order given. A distribution may need a
-quantity that an earlier one sets: `ColumnDepth` needs the mass, the energy and
-the direction, so it comes last. SIREN names the missing quantity if the order
-is wrong.
-
-Each class of `siren.distributions` has a short name: the long name without
-`PositionDistribution` or `Distribution`. For example,
-`siren.distributions.ColumnDepth` is
-`siren.distributions.ColumnDepthPositionDistribution`. Both names work in both
-forms. One class has no short name:
-`VertexPositionDistribution`, whose short name would be `Vertex`, the name of
-`siren.Vertex`.
-
-## Adding the physical flux
-
-The `distributions` of a Vertex say how events are generated. They are chosen
-for efficiency. The flux is the spectrum and the angular distribution of the
-particles in nature. It is given to the `Weighter` as
-`physical_distributions`. The weight of an event contains the physical density
-of its energy and direction, divided by the generation density. Without
-`physical_distributions` the weight contains no flux and is not a physical
-rate.
-
-```python
-generated = siren.distributions.PowerLaw(1, 1e3, 1e6)   # more events at high energy
-physical = siren.distributions.PowerLaw(2, 1e3, 1e6)    # the spectrum of the flux
-direction = siren.distributions.IsotropicDirection()
-
-primary = siren.Vertex(
-    "NuMu",
-    processes[numu],
-    distributions=[
-        siren.distributions.PrimaryMass(0),
-        generated,
-        direction,
-        siren.distributions.ColumnDepth(600, 600.0, siren.distributions.LeptonDepthFunction()),
-    ],
-)
-injector = siren.Injector(
-    detector=detector, primary=primary, attempts=1000, seed=1)
-trees = list(injector.generate())
-
-weighter = siren.Weighter(
-    injector, physical_distributions=[physical, direction])
-weights = weighter.weight_all(trees)
-```
-
-Here the events are generated from a spectrum proportional to E^-1, and each
-weight contains the ratio of the E^-2 spectrum to it. The direction is the
-same object on both sides, so its density cancels. SIREN never changes a
-physical range to match an injection range.
+array with one weight per event. Their sum is the expected number of
+interactions in the generated region in one year, about 700 for this assumed
+flux. With 1000 attempts the statistical uncertainty of the sum is about 10%.
 
 ### The unit of the result
 
 `ColumnDepth` draws the path of the neutrino through a disk. Its generation
 density therefore contains a density per unit area of that disk. No physical
-density cancels it, so every weight carries an area. The spectra above are
-probability densities, so they add no unit.
+density cancels it, so every weight carries an area. The spectrum and the
+angular distribution are probability densities, so they add no unit.
 
 | `physical_distributions` | The summed weight estimates | Unit |
 |---|---|---|
@@ -208,8 +166,8 @@ probability densities, so they add no unit.
 | the same, with `NormalizationConstant(value)` | the number of events | none |
 
 The effective area is the area of the disk times the probability that a
-particle aimed at the disk interacts in the generated region. The script
-above gives about 16 m^2.
+particle aimed at the disk interacts in the generated region. Averaged over
+the flux of the script above, it is about 16 m^2.
 
 `value` is the number of particles per square meter: the flux integrated over
 the energy range, over all directions and over the exposure. The area is
@@ -228,7 +186,71 @@ units:
 print(weighter.engine.EventWeightWithBreakdown(trees[0]))
 ```
 
-[Event weights](weighting.md) defines each factor of the weight.
+### Particles and distributions
+
+A particle is given by a name such as `"NuMu"`, a `ParticleType`, or a PDG
+(Particle Data Group) code such as 14. The same holds for
+`siren.particles.resolve`, `siren.particles.mass` and the `primary_types` and
+`target_types` of the process loaders. The dictionaries that the loaders
+return use `ParticleType` as the key.
+
+The `distributions` are sampled in the order given. A distribution may need a
+quantity that an earlier one sets: `ColumnDepth` needs the mass, the energy and
+the direction, so it comes last. SIREN names the missing quantity if the order
+is wrong.
+
+If no distribution gives the mass, SIREN adds `PrimaryMass` with the mass that
+it knows for the particle. It warns when that mass comes from
+`siren.particles.define`.
+
+Each class of `siren.distributions` has a short name: the long name without
+`PositionDistribution` or `Distribution`. For example,
+`siren.distributions.ColumnDepth` is
+`siren.distributions.ColumnDepthPositionDistribution`. Both names work in both
+forms. One class has no short name:
+`VertexPositionDistribution`, whose short name would be `Vertex`, the name of
+`siren.Vertex`.
+
+A Vertex accepts no arguments other than the ones this page describes, so a
+misspelled argument is an error.
+
+## Generating with another density than the flux
+
+The `distributions` of a Vertex say how events are generated. They are chosen
+for efficiency and need not follow the flux. The weight of an event contains
+the physical density of its energy and direction, divided by the generation
+density.
+
+```python
+generated = siren.distributions.PowerLaw(1, 1e3, 1e6)   # more events at high energy
+
+primary = siren.Vertex(
+    "NuMu",
+    processes[numu],
+    distributions=[
+        siren.distributions.PrimaryMass(0),
+        generated,
+        direction,
+        siren.distributions.ColumnDepth(600, 600.0, siren.distributions.LeptonDepthFunction()),
+    ],
+)
+injector = siren.Injector(
+    detector=detector, primary=primary, attempts=1000, seed=1)
+trees = list(injector.generate())
+
+weighter = siren.Weighter(
+    injector, physical_distributions=[spectrum, direction, normalization])
+weights = weighter.weight_all(trees)
+```
+
+Here the events are generated from a spectrum proportional to E^-1, and each
+weight contains the ratio of the E^-2 spectrum to it. The sum estimates the
+same number of events as before. Its statistical uncertainty is now about 4%.
+The interaction probability grows with energy, so the E^-1 generation follows
+the product of flux and interaction probability more closely.
+
+The direction is the same object on both sides, so its density cancels. SIREN
+never changes a physical range to match an injection range.
 
 ### Another flux for the same events
 
@@ -240,6 +262,30 @@ steeper = siren.distributions.PowerLaw(3, 1e3, 1e6)
 other_weights = siren.Weighter(
     injector, physical_distributions=[steeper, direction]).weight_all(trees)
 ```
+
+This weighter has no normalization constant. Its summed weight is the
+effective area averaged over the steeper flux, in m^2.
+
+## What the source describes
+
+The weighting mode of a Vertex states how the source of the particles relates
+to the region where the vertex is generated. It decides which position factors
+the weight contains. Give it as `weighting`.
+
+| Mode | The flux describes | The weight contains |
+|---|---|---|
+| `siren.PropagatedFromCreation()` | particles at the point where they are created | the survival up to the region where the vertex is generated, and the probability to interact or decay inside it |
+| `siren.Propagated()` | particles that arrive at that region, for example a flux at the detector | the probability to interact or decay inside it |
+| `siren.Fixed()` | the positions themselves, for example decay points read from a table | no position factor |
+
+`siren.PropagatedFromCreation()` is the default. The first two modes differ
+only if the creation point lies before the region.
+[The position of a vertex](weighting.md#the-position-of-a-vertex) gives the
+formulas and the restrictions.
+
+In the first example `ColumnDepth` records the start of the generated path as
+the creation point. The survival factor is then 1, and absorption before the
+generated region is not part of the weight.
 
 ## Adding secondary interactions
 
@@ -310,107 +356,6 @@ continue each other without end, through `child()` rules or through Vertices
 without `expand`. End such a chain on one of its Vertices with `expand=[]` or
 with `expand=[siren.expand.depth_below(3)]`. When the primary and a
 secondary Vertex have the same particle type, each keeps its own rules.
-
-## Sampling the final state differently
-
-By default the final state is drawn from the interaction model itself, which
-means from its differential cross section or decay distribution.
-`final_state` draws it from a proposal of `siren.proposals` instead. The
-physical result is the same, because the weight contains the ratio of the
-density of the model to the density of the proposal. A good proposal lowers
-the spread of the weights. A typical use is a decay whose daughters rarely
-reach the detector under the physical distribution.
-
-The example decays a heavy neutral lepton of mass 1 GeV and energy 2 GeV into
-a neutrino and a photon, at points inside a sphere of radius 1 m. The photon
-angle is drawn from the model in 30% of the decays and isotropically in 70%.
-
-```python
-import siren
-from siren import proposals
-
-decay = siren.interactions.HNLDipoleDecay(
-    1.0, 1e-6,                  # mass in GeV, dipole coupling in GeV^-1
-    siren.interactions.HNLDipoleDecay.ChiralNature.Dirac)
-distributions = [
-    siren.distributions.PrimaryMass(1.0),
-    siren.distributions.Monoenergetic(2.0),
-    siren.distributions.PrimaryNeutrinoHelicityDistribution(),
-    siren.distributions.FixedDirection(siren.math.Vector3D(0, 0, 1)),
-    siren.distributions.SphereVolume(siren.geometry.Sphere(1.0, 0.0)),
-]
-heavy = siren.Vertex(
-    "N4",
-    decay,
-    distributions=distributions,
-    final_state=0.3 * proposals.physical() + 0.7 * proposals.isotropic(),
-    weighting=siren.Fixed(),    # the decay point is given
-    expand=[],
-)
-injector = siren.Injector(
-    detector=siren.detector.DetectorModel(), primary=heavy, attempts=1000, seed=19)
-trees = list(injector.generate())
-weights = siren.Weighter(
-    injector, physical_distributions=distributions).weight_all(trees)
-```
-
-The weights sum to 1 within the statistical uncertainty: every particle
-decays at its point, and the proposal changes only the photon angle.
-`resources/examples/phase_space_archive.py` is this example as a script.
-
-`final_state` takes one proposal or a dictionary:
-
-```python
-final_state=proposals.isotropic()
-final_state={dipole_decay: proposals.isotropic()}
-```
-
-A signature is one decay mode or one scattering process of a model: the
-parent, the target if there is one, and the list of daughters. A single
-proposal applies to every generated signature of the Vertex. A dictionary
-names signatures: a key is one signature, or a model, which stands for all
-its signatures. A signature that the dictionary does not name uses the
-sampler of its model. A key that is no signature of the Vertex, or a
-signature named twice, is an error.
-
-- `proposals.isotropic()` is a two-body final state, uniform in solid angle in
-  the rest frame.
-- `proposals.physical()` is the sampler of the model.
-- A weighted sum is a mixture. Each final state is drawn from one term, chosen
-  with a probability equal to its coefficient. The coefficients must sum to 1,
-  for example `0.3 * proposals.isotropic() + 0.7 * proposals.physical()`.
-
-[Final-state proposals](final_state_proposals.md) describes the C++ classes.
-It also describes `ProbeMixtureDensities`, which compares the terms of a
-mixture at a vertex that you give.
-
-## Other options of a Vertex
-
-Each of these changes one default. None is required.
-
-| Argument | Default | Use it to |
-|---|---|---|
-| `distributions` of the primary | `PrimaryMass` of the particle | give another mass. If no distribution gives the mass, SIREN adds `PrimaryMass` with the mass that it knows for the particle. It warns when that mass comes from `siren.particles.define`. |
-| `generated_decays` | every decay mode is generated | generate only some decay modes. Keep all decay models of the particle in `interactions`: the lifetime follows from the total width, and each event keeps the physical probability of its decay mode. See [decay accounting](decay_accounting.md). |
-| `weighting` | `siren.PropagatedFromCreation()` | state how the source relates to the generated region. See the table below. |
-
-The weighting mode decides which position factors the weight contains:
-
-| Mode | The flux describes | The weight contains |
-|---|---|---|
-| `siren.PropagatedFromCreation()` | particles at the point where they are created | the survival up to the region where the vertex is generated, and the probability to interact or decay inside it |
-| `siren.Propagated()` | particles that arrive at that region, for example a flux at the detector | the probability to interact or decay inside it |
-| `siren.Fixed()` | the positions themselves, for example decay points read from a table | no position factor |
-
-The first two modes differ only if the creation point lies before the region.
-[The position of a vertex](weighting.md#the-position-of-a-vertex) gives the
-formulas and the restrictions.
-
-A Vertex accepts no other fields, so a misspelled argument is an error.
-[Python interaction models](authoring.md) explains how to write a model in
-Python. The script `resources/examples/authoring_vertex.py` defines a decay
-model, generates decays in a sphere, and compares the summed weight with the
-analytic decay probability.
 
 ## Generating events
 
@@ -508,3 +453,101 @@ physical side. Four additions are possible:
 - **A factor for the whole event.** `event_factor` is a function of the tree,
   or a list of such functions. Each returns a number that multiplies the
   weight of the tree.
+
+## Generating more efficiently
+
+Two arguments of a Vertex change what is generated without changing the
+physical result.
+
+### Sampling the final state differently
+
+By default the final state is drawn from the interaction model itself, which
+means from its differential cross section or decay distribution.
+`final_state` draws it from a proposal of `siren.proposals` instead. The
+physical result is the same, because the weight contains the ratio of the
+density of the model to the density of the proposal. A good proposal lowers
+the spread of the weights. A typical use is a decay whose daughters rarely
+reach the detector under the physical distribution.
+
+The example decays a heavy neutral lepton of mass 1 GeV and energy 2 GeV into
+a neutrino and a photon, at points inside a sphere of radius 1 m. The photon
+angle is drawn from the model in 30% of the decays and isotropically in 70%.
+
+```python
+import siren
+from siren import proposals
+
+decay = siren.interactions.HNLDipoleDecay(
+    1.0, 1e-6,                  # mass in GeV, dipole coupling in GeV^-1
+    siren.interactions.HNLDipoleDecay.ChiralNature.Dirac)
+distributions = [
+    siren.distributions.PrimaryMass(1.0),
+    siren.distributions.Monoenergetic(2.0),
+    siren.distributions.PrimaryNeutrinoHelicityDistribution(),
+    siren.distributions.FixedDirection(siren.math.Vector3D(0, 0, 1)),
+    siren.distributions.SphereVolume(siren.geometry.Sphere(1.0, 0.0)),
+]
+heavy = siren.Vertex(
+    "N4",
+    decay,
+    distributions=distributions,
+    final_state=0.3 * proposals.physical() + 0.7 * proposals.isotropic(),
+    weighting=siren.Fixed(),    # the decay point is given
+    expand=[],
+)
+injector = siren.Injector(
+    detector=siren.detector.DetectorModel(), primary=heavy, attempts=1000, seed=19)
+trees = list(injector.generate())
+weights = siren.Weighter(
+    injector, physical_distributions=distributions).weight_all(trees)
+```
+
+The weights sum to 1 within the statistical uncertainty: every particle
+decays at its point, and the proposal changes only the photon angle.
+`resources/examples/phase_space_archive.py` is this example as a script.
+
+`final_state` takes one proposal or a dictionary:
+
+```python
+final_state=proposals.isotropic()
+final_state={dipole_decay: proposals.isotropic()}
+```
+
+A signature is one decay mode or one scattering process of a model: the
+parent, the target if there is one, and the list of daughters. A single
+proposal applies to every generated signature of the Vertex. A dictionary
+names signatures: a key is one signature, or a model, which stands for all
+its signatures. A signature that the dictionary does not name uses the
+sampler of its model. A key that is no signature of the Vertex, or a
+signature named twice, is an error.
+
+- `proposals.isotropic()` is a two-body final state, uniform in solid angle in
+  the rest frame.
+- `proposals.physical()` is the sampler of the model.
+- A weighted sum is a mixture. Each final state is drawn from one term, chosen
+  with a probability equal to its coefficient. The coefficients must sum to 1,
+  for example `0.3 * proposals.isotropic() + 0.7 * proposals.physical()`.
+
+[Final-state proposals](final_state_proposals.md) describes the C++ classes.
+It also describes `ProbeMixtureDensities`, which compares the terms of a
+mixture at a vertex that you give.
+
+### Generating only some decay modes
+
+`generated_decays` lists the decay modes that are generated. By default every
+decay mode is generated. Keep all decay models of the particle in
+`interactions`: the lifetime follows from the total width, and each event
+keeps the physical probability of its decay mode. See
+[decay accounting](decay_accounting.md).
+
+## Scripts written for earlier versions
+
+There are two ways to write the description of a simulation.
+
+| | Vertex form | Keyword form |
+|---|---|---|
+| A particle is described by | one `siren.Vertex` object | several arguments of the `Injector` and of the `Weighter` |
+| Described in | this page | [keyword_form.md](keyword_form.md) |
+| Use it for | new scripts | scripts written for earlier versions of SIREN |
+
+One injector uses one of the two forms.

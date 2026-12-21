@@ -2,7 +2,8 @@
 
 Earlier versions of SIREN describe the same simulation with arguments of the
 `Injector` and of the `Weighter`. This form still works. The first example of
-[configuration.md](configuration.md#a-first-simulation) reads as follows.
+[configuration.md](configuration.md#a-first-simulation) reads as follows. The
+detector, the model and the flux are the objects of steps 1 and 2 there.
 
 ```python
 injector = siren.Injector(
@@ -13,8 +14,8 @@ injector = siren.Injector(
     primary_interactions=processes[numu],
     primary_injection_distributions=[
         siren.distributions.PrimaryMass(0),
-        siren.distributions.PowerLaw(2, 1e3, 1e6),
-        siren.distributions.IsotropicDirection(),
+        spectrum,
+        direction,
         siren.distributions.ColumnDepth(600, 600.0, siren.distributions.LeptonDepthFunction()),
     ],
 )
@@ -22,10 +23,7 @@ trees = list(injector.generate())
 
 weighter = siren.Weighter(
     injector,
-    primary_physical_distributions=[
-        siren.distributions.PowerLaw(2, 1e3, 1e6),
-        siren.distributions.IsotropicDirection(),
-    ],
+    primary_physical_distributions=[spectrum, direction, normalization],
 )
 weights = weighter.weight_all(trees)
 ```
