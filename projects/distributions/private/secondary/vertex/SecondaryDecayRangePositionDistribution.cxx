@@ -5,7 +5,6 @@
 #include <cmath>
 #include <limits>
 #include <sstream>
-#include <stdexcept>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -18,7 +17,6 @@
 #include "SIREN/geometry/Geometry.h"
 #include "SIREN/interactions/CrossSection.h"
 #include "SIREN/interactions/InteractionCollection.h"
-#include "SIREN/utilities/Constants.h"
 #include "SIREN/utilities/Errors.h"
 #include "SIREN/utilities/Random.h"
 
@@ -51,7 +49,7 @@ struct TransportParameters {
 
 double LogOneMinusExpNegative(double depth) {
     if(!(depth > 0.0)) {
-        return -std::numeric_limits<double>::infinity();
+        return negative_infinity;
     }
     if(depth < std::log(2.0)) {
         return std::log(-std::expm1(-depth));
@@ -60,10 +58,10 @@ double LogOneMinusExpNegative(double depth) {
 }
 
 double LogAddExp(double left, double right) {
-    if(left == -std::numeric_limits<double>::infinity()) {
+    if(left == negative_infinity) {
         return right;
     }
-    if(right == -std::numeric_limits<double>::infinity()) {
+    if(right == negative_infinity) {
         return left;
     }
     double high = std::max(left, right);
