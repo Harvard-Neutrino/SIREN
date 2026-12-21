@@ -162,6 +162,7 @@ struct Piece {
     double log_p;          // log P at t_k
     double log_p_change;   // log P(t_(k+1)) - log P(t_k)
     double log_mass;       // log of the integral of exp(-t) P_K(t) over the piece
+    double cumulative;     // share of N_P in this piece and the ones before it
 };
 
 // The part of the parent ray inside the detector, in m from the parent initial position.
@@ -496,8 +497,13 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
         if(!(width > 0.0)) continue;
         double const change = point_log_p[k + 1] - point_log_p[k];
         double const log_mass = point_log_p[k] - point_depth[k] + std::log(width) + LogExpm1OverX(change - width);
-        context->pieces.push_back({point_depth[k], width, point_log_p[k], change, log_mass});
+        context->pieces.push_back({point_depth[k], width, point_log_p[k], change, log_mass, 0.0});
         context->log_proposal_normalization = LogAddExp(context->log_proposal_normalization, log_mass);
+    }
+    double cumulative = 0.0;
+    for(Piece & piece : context->pieces) {
+        cumulative += std::exp(piece.log_mass - context->log_proposal_normalization);
+        piece.cumulative = cumulative;
     }
     return context;
 }
@@ -530,16 +536,10 @@ void SecondaryDecayRangePositionDistribution::SampleVertex(
         depth = -std::log1p(rand->Uniform() * std::expm1(-context->total_depth));
     } else {
         // a piece by its mass, then t from exp(x v) on the piece, v in [0, 1], x = Delta log P - h
-        double draw = rand->Uniform();
-        double cumulative = 0.0;
-        Piece const * piece = &context->pieces.back();
-        for(auto const & candidate : context->pieces) {
-            cumulative += std::exp(candidate.log_mass - context->log_proposal_normalization);
-            if(draw <= cumulative) {
-                piece = &candidate;
-                break;
-            }
-        }
+        double const draw = rand->Uniform();
+        auto chosen = std::lower_bound(context->pieces.begin(), context->pieces.end(), draw,
+            [](Piece const & p, double value) { return p.cumulative < value; });
+        Piece const * piece = chosen == context->pieces.end() ? &context->pieces.back() : &*chosen;
         double const v = rand->Uniform();
         double const x = piece->log_p_change - piece->width;
         double fraction = v;
