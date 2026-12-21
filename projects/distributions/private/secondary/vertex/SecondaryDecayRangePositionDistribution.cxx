@@ -198,6 +198,57 @@ std::pair<double, double> Support(
     return {lower, upper};
 }
 
+// Center (m) and second moments (m^2) of a volume, from the cells of a 64^3 grid over
+// its bounding box whose centers are inside it; each cell adds h^2 / 12 per axis.
+std::pair<Vector3D, siren::math::Matrix3D> CenterAndMoments(siren::geometry::Geometry const & volume) {
+    auto box = volume.GetWorldBoundingBox();
+    std::array<double, 3> low{box.min_corner.GetX(), box.min_corner.GetY(), box.min_corner.GetZ()};
+    std::array<double, 3> high{box.max_corner.GetX(), box.max_corner.GetY(), box.max_corner.GetZ()};
+    constexpr int cells = 64;
+    std::array<double, 3> cell{};
+    std::array<double, 3> middle{};
+    for(int a = 0; a < 3; ++a) {
+        if(!std::isfinite(low[a]) || !std::isfinite(high[a]) || !(high[a] >= low[a])) {
+            throw siren::utilities::ConfigurationError(
+                "SecondaryDecayRangePositionDistribution: fiducial_volume has no finite bounding box");
+        }
+        cell[a] = (high[a] - low[a]) / cells;
+        middle[a] = 0.5 * (low[a] + high[a]);
+    }
+    double count = 0.0;
+    std::array<double, 3> sum{};
+    std::array<double, 9> sum_squares{};
+    for(int i = 0; i < cells; ++i) {
+        for(int j = 0; j < cells; ++j) {
+            for(int k = 0; k < cells; ++k) {
+                std::array<double, 3> point{low[0] + (i + 0.5) * cell[0],
+                    low[1] + (j + 0.5) * cell[1], low[2] + (k + 0.5) * cell[2]};
+                if(!volume.IsInside(Vector3D(point), Vector3D(0.0, 0.0, 1.0))) continue;
+                count += 1.0;
+                for(int a = 0; a < 3; ++a) {
+                    double x = point[a] - middle[a];
+                    sum[a] += x;
+                    for(int b = 0; b < 3; ++b) sum_squares[3 * a + b] += x * (point[b] - middle[b]);
+                }
+            }
+        }
+    }
+    if(count == 0.0) {
+        throw siren::utilities::ConfigurationError(
+            "SecondaryDecayRangePositionDistribution: no cell center of a 64^3 grid over the "
+            "bounding box of fiducial_volume is inside it");
+    }
+    Vector3D center(middle[0] + sum[0] / count, middle[1] + sum[1] / count, middle[2] + sum[2] / count);
+    siren::math::Matrix3D moments;
+    for(unsigned a = 0; a < 3; ++a) {
+        for(unsigned b = 0; b < 3; ++b) {
+            moments[{a, b}] = sum_squares[3 * a + b] / count
+                - (sum[a] / count) * (sum[b] / count) + (a == b ? cell[a] * cell[a] / 12.0 : 0.0);
+        }
+    }
+    return {center, moments};
+}
+
 } // namespace
 
 // The density on one parent ray. Distances s are in m from the parent initial
@@ -256,61 +307,10 @@ SecondaryDecayRangePositionDistribution(
     double max_length,
     double daughter_angle_scale,
     double physical_share)
-    : fiducial_volume_(std::move(fiducial_volume)),
-      daughter_interactions_(std::move(daughter_interactions)),
-      daughter_mass_(daughter_mass),
-      daughter_momentum_fraction_(daughter_momentum_fraction),
-      max_length_(max_length),
-      daughter_angle_scale_(daughter_angle_scale),
-      physical_share_(physical_share) {
-    CheckSettings();
-
-    // Center and second moments of the fiducial volume from the cells of a 64^3 grid
-    // over its bounding box whose centers are inside it; each cell adds h^2 / 12 per axis.
-    auto box = fiducial_volume_->GetWorldBoundingBox();
-    std::array<double, 3> low{box.min_corner.GetX(), box.min_corner.GetY(), box.min_corner.GetZ()};
-    std::array<double, 3> high{box.max_corner.GetX(), box.max_corner.GetY(), box.max_corner.GetZ()};
-    constexpr int cells = 64;
-    std::array<double, 3> cell{};
-    std::array<double, 3> middle{};
-    for(int a = 0; a < 3; ++a) {
-        if(!std::isfinite(low[a]) || !std::isfinite(high[a]) || !(high[a] >= low[a])) {
-            throw siren::utilities::ConfigurationError(
-                "SecondaryDecayRangePositionDistribution: fiducial_volume has no finite bounding box");
-        }
-        cell[a] = (high[a] - low[a]) / cells;
-        middle[a] = 0.5 * (low[a] + high[a]);
-    }
-    double count = 0.0;
-    std::array<double, 3> sum{};
-    std::array<double, 9> sum_squares{};
-    for(int i = 0; i < cells; ++i) {
-        for(int j = 0; j < cells; ++j) {
-            for(int k = 0; k < cells; ++k) {
-                std::array<double, 3> point{low[0] + (i + 0.5) * cell[0],
-                    low[1] + (j + 0.5) * cell[1], low[2] + (k + 0.5) * cell[2]};
-                if(!fiducial_volume_->IsInside(Vector3D(point), Vector3D(0.0, 0.0, 1.0))) continue;
-                count += 1.0;
-                for(int a = 0; a < 3; ++a) {
-                    double x = point[a] - middle[a];
-                    sum[a] += x;
-                    for(int b = 0; b < 3; ++b) sum_squares[3 * a + b] += x * (point[b] - middle[b]);
-                }
-            }
-        }
-    }
-    if(count == 0.0) {
-        throw siren::utilities::ConfigurationError(
-            "SecondaryDecayRangePositionDistribution: no cell center of a 64^3 grid over the "
-            "bounding box of fiducial_volume is inside it");
-    }
-    fiducial_center_ = Vector3D(middle[0] + sum[0] / count, middle[1] + sum[1] / count, middle[2] + sum[2] / count);
-    for(unsigned a = 0; a < 3; ++a) {
-        for(unsigned b = 0; b < 3; ++b) {
-            fiducial_moments_[{a, b}] = sum_squares[3 * a + b] / count
-                - (sum[a] / count) * (sum[b] / count) + (a == b ? cell[a] * cell[a] / 12.0 : 0.0);
-        }
-    }
+    : SecondaryDecayRangePositionDistribution(std::move(fiducial_volume), std::move(daughter_interactions),
+        daughter_mass, daughter_momentum_fraction, max_length, daughter_angle_scale, physical_share,
+        Vector3D(), siren::math::Matrix3D()) {
+    std::tie(fiducial_center_, fiducial_moments_) = CenterAndMoments(*fiducial_volume_);
 }
 
 SecondaryDecayRangePositionDistribution::
