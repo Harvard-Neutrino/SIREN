@@ -33,10 +33,13 @@ namespace {
 
 constexpr double negative_infinity = -std::numeric_limits<double>::infinity();
 
-// Distances along a ray, in m, where it is inside the fiducial volume.
+// Distances along a ray, in m, where it is inside the fiducial volume, and the
+// daughter depth from the support start at each end.
 struct Interval {
     double lower;
     double upper;
+    double lower_depth = 0.0;
+    double upper_depth = 0.0;
 };
 
 // Total cross section per target (cm^2) and total decay length (m) of a particle.
@@ -415,11 +418,7 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
     for(auto const & interval : FiducialIntervals(fiducial_volume_, origin, direction, max_length_)) {
         double a = std::max(interval.lower, lower);
         double b = std::min(interval.upper, upper);
-        if(b > a) intervals.push_back({a, b});
-    }
-    std::vector<std::pair<double, double>> interval_depths;   // daughter depth at each interval edge
-    for(auto const & interval : intervals) {
-        interval_depths.push_back({daughter_depth_on_ray(interval.lower), daughter_depth_on_ray(interval.upper)});
+        if(b > a) intervals.push_back({a, b, daughter_depth_on_ray(a), daughter_depth_on_ray(b)});
     }
 
     // 6. Points: support ends, sector boundaries, fiducial edges, closest approach, and
@@ -455,11 +454,11 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
         // P_2: reach a fiducial interval ahead on the parent ray, then decay or interact in it
         double const vertex_daughter_depth = daughter_depth_on_ray(s);
         double log_p2 = negative_infinity;
-        for(std::size_t i = 0; i < intervals.size(); ++i) {
-            if(!(intervals[i].upper > s)) continue;
-            double entry = intervals[i].lower > s ? interval_depths[i].first : vertex_daughter_depth;
+        for(auto const & interval : intervals) {
+            if(!(interval.upper > s)) continue;
+            double entry = interval.lower > s ? interval.lower_depth : vertex_daughter_depth;
             log_p2 = LogAddExp(log_p2, -(entry - vertex_daughter_depth)
-                + LogOneMinusExpNegative(interval_depths[i].second - entry));
+                + LogOneMinusExpNegative(interval.upper_depth - entry));
         }
         // D_line: reach the sphere of radius r = sqrt(3 n.S.n) about C, then decay or interact in it
         Vector3D const n = d > 0.0 ? line / d : direction;
