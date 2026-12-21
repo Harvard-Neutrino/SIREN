@@ -2564,3 +2564,27 @@ TEST(DepthProfile, ShortDistancesInConstantDensityAreExact) {
               << "; full walk max " << worst_walk << " mean " << sum_walk / n << std::endl;
     EXPECT_LT(worst_profile, 1e-15);
 }
+
+// A parent and its daughter on one path: alternating two sets of targets gives
+// each the depths of a path that only ever saw that set, and a third set too.
+TEST(DepthProfile, KeepsTwoSetsOfTargets) {
+    auto model = LayeredSphereDetector();
+    DetectorPosition first(Vector3D(-900, 5, 3));
+    DetectorDirection direction(Vector3D(1, 0, 0));
+    std::vector<std::vector<ParticleType>> targets = {{ParticleType::O16Nucleus}, {ParticleType::HNucleus},
+        {ParticleType::Ar40Nucleus}};
+    std::vector<double> cross_section = {1e-30};
+    double decay_length = 400.0;
+    std::vector<double> expected;
+    for(auto const & set : targets) {
+        Path alone(model, first, direction, 1800.0);
+        expected.push_back(alone.GetInteractionDepthFromStartInBounds(1234.5, set, cross_section, decay_length));
+    }
+    Path shared(model, first, direction, 1800.0);
+    for(unsigned round = 0; round < 3; ++round) {
+        for(unsigned k : {0u, 1u, 0u, 1u, 2u}) {
+            EXPECT_EQ(shared.GetInteractionDepthFromStartInBounds(1234.5, targets[k], cross_section, decay_length), expected[k])
+                << "round " << round << ", set " << k;
+        }
+    }
+}

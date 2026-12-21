@@ -638,14 +638,20 @@ Path::DepthProfile const * Path::GetDepthProfile(std::vector<siren::dataclasses:
     if(targets.empty() or not std::isfinite(distance_)) {
         return nullptr;
     }
-    DepthProfile & profile = depth_profile_;
-    if(profile.detector_model == detector_model_ and profile.detector_model != nullptr
-            and profile.intersections_version == intersections_version_
-            and profile.first_point == first_point_ and profile.direction == direction_
-            and profile.distance == distance_ and profile.total_decay_length == total_decay_length
-            and profile.targets == targets and profile.total_cross_sections == total_cross_sections) {
-        return profile.segments.empty() ? nullptr : &profile;
+    for(unsigned i = 0; i < 2; ++i) {
+        DepthProfile const & profile = depth_profiles_[i];
+        if(profile.detector_model == detector_model_ and profile.detector_model != nullptr
+                and profile.intersections_version == intersections_version_
+                and profile.first_point == first_point_ and profile.direction == direction_
+                and profile.distance == distance_ and profile.total_decay_length == total_decay_length
+                and profile.targets == targets and profile.total_cross_sections == total_cross_sections) {
+            last_profile_ = i;
+            return profile.segments.empty() ? nullptr : &profile;
+        }
     }
+    // rebuild the profile not used last
+    last_profile_ = 1 - last_profile_;
+    DepthProfile & profile = depth_profiles_[last_profile_];
 
     profile.detector_model = detector_model_;
     profile.intersections_version = intersections_version_;
