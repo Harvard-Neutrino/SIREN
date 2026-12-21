@@ -22,6 +22,18 @@ def _sector_density(s):
         return 1.0
 
 
+def density_color(density, highest):
+    """(r, g, b) of a density in g/cm^3: blue for the lowest, red for *highest*.
+
+    The scale is logarithmic and starts at 1e-4 g/cm^3, below air, so that gases
+    and vacuum are all at the blue end.
+    """
+    import colorsys
+    low, high = math.log(1e-4), math.log(max(highest, 1e-30))
+    t = 0.5 if high <= low else min(max((math.log(max(density, 1e-30)) - low) / (high - low), 0.0), 1.0)
+    return colorsys.hsv_to_rgb(0.66 * (1.0 - t), 0.85, 0.95)
+
+
 def _material_vis_options(registry, VisOpt, rows=(), opacity=0.9):
     """Map every material in *registry* to a color so the viewer is not all
     gray (the predefined-material viewer only colors known names like G4_*).
@@ -30,7 +42,6 @@ def _material_vis_options(registry, VisOpt, rows=(), opacity=0.9):
     preset *rows* name one, and gases (rho < 0.05) are made semi-transparent so
     you can see through air to the volumes inside.
     """
-    import colorsys
     from ._presets import material_row
     dens = {}
     for nm, mt in registry.materialDict.items():
@@ -38,13 +49,11 @@ def _material_vis_options(registry, VisOpt, rows=(), opacity=0.9):
             dens[nm] = max(float(mt.density), 1e-30)
         except Exception:
             dens[nm] = 1.0
-    hi = math.log(max(dens.values(), default=1.0))
-    lo = math.log(1e-4)  # ~below air; vacuum/gases clamp to the blue end
+    highest = max(dens.values(), default=1.0)
     out = {}
     for nm, d in dens.items():
-        t = 0.5 if hi <= lo else min(max((math.log(d) - lo) / (hi - lo), 0.0), 1.0)
         row = material_row(nm, rows)
-        color = row["color"] if row and row["color"] is not None else colorsys.hsv_to_rgb(0.66 * (1.0 - t), 0.85, 0.95)
+        color = row["color"] if row and row["color"] is not None else density_color(d, highest)
         out[nm] = VisOpt(colour=[round(c, 3) for c in color],
                          alpha=(0.12 if d < _LOW_DENSITY else opacity))
     return out

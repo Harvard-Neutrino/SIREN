@@ -86,7 +86,9 @@ jobs:
           # apt-installed gsl/cfitsio from /usr, plus the from-source HepMC3 3.3.1 prefix
           CMAKE_PREFIX_PATH: /usr:${{ env.HEPMC3_PREFIX }}
         # The DarkNews extra installs DarkNews; without it the DarkNews tests skip.
-        run: pip install -v ".[DarkNews]" --config-settings=cmake.define.SIREN_REQUIRE_HEPMC3=ON
+        # The visualization-3d extra installs matplotlib, pyg4ometry and pyvista;
+        # without them the visualization tests skip.
+        run: pip install -v ".[DarkNews,visualization-3d]" --config-settings=cmake.define.SIREN_REQUIRE_HEPMC3=ON
 
       - name: Build native library and test executables
         run: |

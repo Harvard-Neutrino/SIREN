@@ -51,6 +51,19 @@ class Display:
     def shown(self, kind, key):
         return self.choice(kind, key).shown
 
+    def all_shown(self, material, layer=None, volume=None):
+        """Whether a placed volume is shown by its material, its layer and its volume."""
+        return bool((layer is None or self.shown("layer", layer)) and
+                    (volume is None or self.shown("volume", volume)) and
+                    self.shown("material", material))
+
+    def color_source(self, material, layer=None, volume=None):
+        """(kind, key) of the most specific choice that sets a color, or None."""
+        for kind, key in (("volume", volume), ("layer", layer), ("material", material)):
+            if key is not None and self.choice(kind, key).color is not None:
+                return kind, key
+        return None
+
     def toggle_shown(self, kind, key):
         self.choose(kind, key, shown=not self.shown(kind, key))
 
