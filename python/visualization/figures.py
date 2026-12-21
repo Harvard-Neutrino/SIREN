@@ -32,7 +32,7 @@ from ._gdml import to_gdml
 from ._presets import (assign_layers, assign_volumes, clean_name, load_presets, material_row,
                        normalize_section, rgb)
 from ._scene import prepare_scene, read_mesh
-from ._section import SceneSections, area
+from ._section import SceneSections
 
 INK, SOFT, EDGE, ACCENT = "#1c2a33", "#55646f", "#22303a", "#c81e3a"
 STYLE = {"font.size": 10, "axes.linewidth": .6, "xtick.major.width": .6, "ytick.major.width": .6,
@@ -49,6 +49,7 @@ FAMILIES = (("borated.?poly", "#5f9e3e"), ("magnetite", "#a08a78"), ("concrete|c
             ("mercury|_hg$", "#b565c4"), ("graphite|carbon|_c$", "#5c5750"), ("oil", "#ddb75a"),
             ("wood", "#c69c6d"))
 SPARE = ("#ff8fb1", "#7fb09a", "#8a5a44", "#c3a5e0", "#f3b27a", "#8fa84a")  # for all others
+SECTION = "siren-section"  # marks what save() may store as an image
 AXES = {"x": (1., 0., 0.), "y": (0., 1., 0.), "z": (0., 0., 1.)}
 
 
@@ -82,6 +83,18 @@ def _direction(value):
     return (-1. if value.startswith("-") else 1.) * np.array(AXES[value.lstrip("-")])
 
 
+def _mesh(path, folder, slices, **options):
+    """(scene, prototype -> mesh) of a GDML file."""
+    events = []
+    with tempfile.TemporaryDirectory(dir=folder) as out:
+        prepare_scene(path, out, mesh_slices=slices, emit=events.append, **options)
+        meshes = {e["prototype"]: read_mesh(e["path"]) for e in events if e["kind"] == "mesh"}
+    for e in events:
+        if e["kind"] == "warning":
+            warnings.warn(e["message"], RuntimeWarning)
+    return next(e["scene"] for e in events if e["kind"] == "structure"), meshes
+
+
 class Geometry:
     """The display meshes of a GDML file or DetectorModel, ready to be cut.
 
@@ -96,7 +109,9 @@ class Geometry:
                  axis_names=None, show_hidden=False, cache=True, cache_dir=None):
         self.presets = load_presets(presets)
         self.axis_names = dict(axis_names or {})
-        self._options = dict(cache=cache, cache_dir=cache_dir, show_gas=True)
+        # Gases and hidden volumes are meshed only where a section needs their openings.
+        options = dict(cache=cache, cache_dir=cache_dir, overlapping=hasattr(model, "Sectors"),
+                       hidden_volumes=() if show_hidden else self.presets["hidden_volumes"])
         with tempfile.TemporaryDirectory() as folder:
             sectors, path = None, model
             if hasattr(model, "Sectors"):
@@ -107,16 +122,21 @@ class Geometry:
                     warnings.warn("%d TriangularMesh sectors are left out of the sections" % stats["n_mesh"],
                                   RuntimeWarning)
                 sectors = ModelSectors(model, stats["bbox_sectors"])
-                self._options["overlapping"] = True
-            self.scene, meshes = self._mesh(path, folder, mesh_slices)
+            self.scene, meshes = _mesh(path, folder, mesh_slices, **options)
             finer = {}
             for glob, slices in (refine or {}).items():
                 names = [n for n in meshes if material_row(n, [dict(match=[glob])])]
                 if not names:
                     raise ValueError("refine: no volume matches %r" % glob)
+                fixed = [n for n in names if sectors and sectors.index(dict(prototype=n)) in sectors.boxed]
+                if fixed:
+                    warnings.warn("refine does not change sectors cut in their exact shape: " + ", ".join(fixed),
+                                  RuntimeWarning)
                 finer.setdefault(slices, set()).update(names)
+            options.update(show_gas=True, hidden_volumes=(), overlapping=False)
             for slices, names in finer.items():
-                meshes.update(self._mesh(path, folder, slices, sorted(names))[1])
+                fine = _mesh(path, folder, slices, only=sorted(names), **options)[1]
+                meshes.update({name: fine[name] for name in names})
         exact = None
         if sectors is not None:
             sectors.set_levels(self.scene)
@@ -124,24 +144,21 @@ class Geometry:
         self._cutter = SceneSections(self.scene["instances"], meshes, exact)
         self._choose_looks(show_hidden)
 
-    def _mesh(self, path, folder, slices, only=None):
-        events = []
-        with tempfile.TemporaryDirectory(dir=folder) as out:
-            prepare_scene(path, out, mesh_slices=slices, only=only, emit=events.append, **self._options)
-            meshes = {e["prototype"]: read_mesh(e["path"]) for e in events if e["kind"] == "mesh"}
-        for e in events:
-            if e["kind"] == "warning":
-                warnings.warn(e["message"], RuntimeWarning)
-        return next(e["scene"] for e in events if e["kind"] == "structure"), meshes
-
     def _choose_looks(self, show_hidden):
         """Per instance (legend label, color), or None for what is left white."""
         scene, rows, display = self.scene, self.presets["materials"], Display(self.presets)
         solid = sorted({(-p["density"], clean_name(p["material"])) for p in scene["prototypes"].values()
                         if p["density"] > _LOW_DENSITY})
         solid = list(dict.fromkeys(name for _, name in solid))
-        plain = [name for name in solid if (material_row(name, rows) or {}).get("color") is None]
-        automatic = automatic_colors(plain)
+        # One automatic color per legend label, from the name of its densest material.
+        plain = {}
+        for name in solid:
+            row = material_row(name, rows) or dict(label=name, color=None)
+            if row["color"] is None:
+                plain.setdefault(row["label"], name)
+        automatic = automatic_colors(plain.values())
+        automatic = {label: automatic[name] for label, name in plain.items()}
+        selected = set(scene["selected"])
         self.looks = []
         for row, layer, volume in zip(scene["instances"], assign_layers(scene, self.presets["layers"]),
                                       assign_volumes(scene, self.presets["volumes"])):
@@ -149,13 +166,12 @@ class Geometry:
             name = clean_name(prototype["material"])
             material = (material_row(name, rows) or dict(label=name))["label"]
             chain = (("volume", volume), ("layer", layer), ("material", material))
-            hidden = prototype["density"] <= _LOW_DENSITY or not show_hidden and (
-                material_row(prototype["name"], [dict(match=self.presets["hidden_volumes"])]) or
-                not all(display.shown(*choice) for choice in chain))
+            shown = row["prototype"] in selected and (
+                show_hidden or all(display.shown(*choice) for choice in chain))
             # The legend names whatever gave the color.
             label, color = next(((key, display.choice(kind, key).color) for kind, key in chain
-                                 if display.choice(kind, key).color is not None), (material, automatic.get(name)))
-            self.looks.append(None if hidden else (label, color))
+                                 if display.choice(kind, key).color is not None), (material, automatic.get(material)))
+            self.looks.append((label, color) if shown else None)
         labels = [row["label"] for key in ("materials", "layers", "volumes") for row in self.presets[key]]
         self.order = list(dict.fromkeys(labels + solid))
 
@@ -164,7 +180,8 @@ class Geometry:
 
         Directions are three numbers or "x", "-y" and so on. ``window`` is
         (left, right, bottom, top) in the plane, measured from *origin*; without
-        it all that is cut is shown.
+        it all that is cut is shown. An axis along x, y or z has ticks in the
+        geometry frame, others the distance from *origin*.
         """
         return View(self, _vector(origin, "origin"), _direction(normal),
                     _direction(self.presets["up"] if up is None else up), window, xlabel, ylabel)
@@ -176,7 +193,8 @@ class Geometry:
     def along(self, start, end, window=None, vertical=True, **labels):
         """The section holding the line from *start* to *end*, which runs to the right.
 
-        It is vertical, or with ``vertical=False`` seen from above.
+        It is vertical, or with ``vertical=False`` seen from above. Distances
+        are from *start*; the height is z.
         """
         start = _vector(start, "start")
         ahead = _vector(end, "end") - start
@@ -185,10 +203,14 @@ class Geometry:
         left = np.cross((0, 0, 1), ahead)
         if vertical:
             labels.setdefault("xlabel", "horizontal distance from the start (m)")
-            return self.section(start, -left, "z", window, **labels)
+            view = self.section(start, -left, "z", window, **labels)
+            view.frame_ticks = False, True
+            return view
         labels.setdefault("xlabel", "distance along the line (m)")
         labels.setdefault("ylabel", "to the left of the line (m)")
-        return self.section(start, np.cross(ahead, left), left, window, **labels)
+        view = self.section(start, np.cross(ahead, left), left, window, **labels)
+        view.frame_ticks = False, False
+        return view
 
     def saved(self, section):
         """A section of the presets by its label, or a mapping like those there."""
@@ -200,10 +222,62 @@ class Geometry:
         else:
             row = normalize_section(section)
         view = self.section(row["origin"], row["normal"], row["up"])
-        if row["width"] and row["height"]:
-            x, y = view.point(row["center"] or row["origin"])
-            view.window = (x - row["width"] / 2, x + row["width"] / 2, y - row["height"] / 2, y + row["height"] / 2)
+        # The viewer's framing: what is not given follows the extent of the cut.
+        center, width, height = (row[key] for key in ("center", "width", "height"))
+        if view.pieces:
+            low, high = view._extent()
+            x, y = (low + high) / 2 if center is None else view.point(center)
+            width, height = width or 1.1 * (high[0] - low[0]), height or 1.1 * (high[1] - low[1])
+        else:
+            x, y = view.point(center or row["origin"])
+        if width and height:
+            view.window = x - width / 2, x + width / 2, y - height / 2, y + height / 2
         return view
+
+
+def uncovered(segments, shapes):
+    """The parts of (N, 2, 2) *segments* outside all *shapes*, closed outlines of the same form."""
+    low, high = segments.min(axis=(0, 1)), segments.max(axis=(0, 1))
+    shapes = [s for s in shapes if (s.min(axis=(0, 1)) < high).all() and (s.max(axis=(0, 1)) > low).all()]
+    if not shapes:
+        return segments
+    edges = np.concatenate(shapes)
+    owner = np.repeat(np.arange(len(shapes)), [len(s) for s in shapes])
+    p, along = edges[:, 0], edges[:, 1] - edges[:, 0]
+    out = []
+    for a, b in segments:
+        d = b - a
+        cross = d[0] * along[:, 1] - d[1] * along[:, 0]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            t = ((p - a)[:, 0] * along[:, 1] - (p - a)[:, 1] * along[:, 0]) / cross
+            s = ((p - a)[:, 0] * d[1] - (p - a)[:, 1] * d[0]) / cross
+        breaks = np.unique(np.r_[0., t[(t > 0) & (t < 1) & (s >= 0) & (s <= 1)], 1.])
+        for t0, t1 in zip(breaks[:-1], breaks[1:]):
+            x, y = a + .5 * (t0 + t1) * d
+            # Even-odd rule: edges crossed on the way to the right, per shape.
+            spans = (edges[:, 0, 1] > y) != (edges[:, 1, 1] > y)
+            q, v = p[spans], along[spans]
+            hit = q[:, 0] + (y - q[:, 1]) / v[:, 1] * v[:, 0] > x
+            if not (np.bincount(owner[spans][hit], minlength=1) % 2).any():
+                out.append((a + t0 * d, a + t1 * d))
+    return np.array(out).reshape(-1, 2, 2)
+
+
+def area_inside(quads, window, strips=32):
+    """Area of fill()'s trapezoids within a window, summed over thin strips."""
+    left, right, bottom, top = window
+    y0, y1 = quads[:, 0, 1], quads[:, 2, 1]
+    low, high = np.maximum(y0, bottom), np.minimum(y1, top)
+    keep = high > low
+    quads, y0, y1, low, high = quads[keep], y0[keep], y1[keep], low[keep], high[keep]
+    total = 0.
+    for k in range(strips):
+        t = (low + (k + .5) / strips * (high - low) - y0) / (y1 - y0)
+        x0 = quads[:, 0, 0] + t * (quads[:, 3, 0] - quads[:, 0, 0])
+        x1 = quads[:, 1, 0] + t * (quads[:, 2, 0] - quads[:, 1, 0])
+        width = np.minimum(x1, right) - np.maximum(x0, left)
+        total += (np.maximum(width, 0.) * (high - low)).sum() / strips
+    return float(total)
 
 
 class View:
@@ -213,11 +287,23 @@ class View:
         self.geometry, self.origin, self.window = geometry, origin, window
         self.cut = geometry._cutter.cut(origin * _GDML_MM_PER_M, normal, up)
         self.right, self.up = self.cut.u, self.cut.w
-        self.ax, self.materials = None, {}
-        self._names = xlabel, ylabel
+        self.ax, self.materials = None, []    # (label, color) of the legend's entries
+        self.names, self.frame_ticks = (xlabel, ylabel), (True, True)
         # (instance, filled pieces, outline) of all that has a color, in meters.
-        self.pieces = [(i, quads / _GDML_MM_PER_M, self.cut.outlines[i] / _GDML_MM_PER_M)
+        self.pieces = [(i, quads / _GDML_MM_PER_M, self._outline(i) / _GDML_MM_PER_M)
                        for i, quads in self.cut.pieces.items() if geometry.looks[i] is not None]
+
+    def _outline(self, index):
+        """An instance's outline without the parts inside sectors that cover it."""
+        own, levels = self.cut.outlines[index], self.geometry._cutter.levels
+        if index not in levels:
+            return own
+        return uncovered(own, [shape for i, shape in self.cut.outlines.items()
+                               if levels.get(i, levels[index]) > levels[index]])
+
+    def _extent(self):
+        corners = np.concatenate([quads.reshape(-1, 2) for _, quads, _ in self.pieces])
+        return corners.min(axis=0), corners.max(axis=0)
 
     def point(self, p):
         """(right, up) of a point given in space or already in the plane."""
@@ -247,8 +333,7 @@ class View:
         if self.window is None:
             if not self.pieces:
                 raise ValueError("this plane cuts nothing that is shown")
-            corners = np.concatenate([quads.reshape(-1, 2) for _, quads, _ in self.pieces])
-            low, high = corners.min(axis=0), corners.max(axis=0)
+            low, high = self._extent()
             pad = .03 * (high - low).max()
             self.window = low[0] - pad, high[0] + pad, low[1] - pad, high[1] + pad
         left, right, bottom, top = self.window
@@ -264,33 +349,34 @@ class View:
             if len(quads):
                 fills.setdefault(self.geometry.looks[index], []).append(quads)
                 lines.append(inside(outline))
-        self.materials = {}
+        self.materials = []
         for (label, color), quads in fills.items():
             quads = np.concatenate(quads)
             # A thin edge in the same color hides the seams between the pieces.
-            ax.add_collection(PolyCollection(quads, facecolors=[color], edgecolors=[color], linewidths=.5, zorder=2))
-            if area(quads) > legend_fraction * (right - left) * (top - bottom):
-                self.materials[label] = color
+            ax.add_collection(PolyCollection(quads, facecolors=[color], edgecolors=[color], linewidths=.5, zorder=.3,
+                                             gid=SECTION))
+            if area_inside(quads, self.window) > legend_fraction * (right - left) * (top - bottom):
+                self.materials.append((label, color))
         if edge and lines:
-            ax.add_collection(LineCollection(np.concatenate(lines), colors=EDGE, linewidths=edge, zorder=3,
-                                             capstyle="round"))
+            ax.add_collection(LineCollection(np.concatenate(lines), colors=EDGE, linewidths=edge, zorder=.4,
+                                             capstyle="round", gid=SECTION))
         ax.set_facecolor("white")
         ax.set_xlim(left, right)
         ax.set_ylim(bottom, top)
         ax.set_aspect("equal")
         ax.tick_params(length=3, labelsize=8.5)
-        self._label_axis(ax.xaxis, self.right, self._names[0])
-        self._label_axis(ax.yaxis, self.up, self._names[1])
+        self._label_axis(ax.xaxis, self.right, self.names[0], self.frame_ticks[0])
+        self._label_axis(ax.yaxis, self.up, self.names[1], self.frame_ticks[1])
         self.ax = ax
         return ax
 
-    def _label_axis(self, axis, vector, name):
+    def _label_axis(self, axis, vector, name, frame):
         """Ticks read in the geometry frame where the axis runs along x, y or z."""
         k = int(np.abs(vector).argmax())
-        if name is None and abs(vector[k]) > 1 - 1e-9:
+        if frame and abs(vector[k]) > 1 - 1e-9:
             _frame_ticks(axis, np.sign(vector[k]), self.origin[k])
             word = self.geometry.axis_names.get("xyz"[k])
-            name = "xyz"[k] + (", " + word if word else "") + " (m)"
+            name = name or "xyz"[k] + (", " + word if word else "") + " (m)"
         axis.set_label_text(name or "distance in the plane (m)")
 
     def figure(self, title=None, note=None, *, width=12., height=14., edge=.3, legend="right"):
@@ -319,22 +405,43 @@ class View:
             raise ValueError("draw the view, or call figure(), before adding to it")
         return self.ax
 
-    def label(self, text, at, text_at=None, *, color=INK, size=9, **options):
-        """Text at a point, or at *text_at* with a line to the point."""
-        ax, place = self._drawn(), self.point(at)
-        line = dict(arrowstyle="-", color=color, lw=.8, shrinkA=1, shrinkB=0) if text_at is not None else None
-        return ax.annotate(text, place, place if text_at is None else self.point(text_at), color=color,
-                           fontsize=size, zorder=10, path_effects=_halo(), arrowprops=line,
-                           **{"ha": "center", "va": "center", **options})
+    def label(self, text, at, text_at=None, **options):
+        """Text at a point, or at *text_at* with a line to the point.
 
-    def line(self, start, end, text=None, *, color=ACCENT, **options):
-        """A dashed line, for a beam or an axis, with *text* just past its end."""
+        *options* go to :meth:`matplotlib.axes.Axes.annotate`.
+        """
+        from matplotlib.cbook import normalize_kwargs
+        from matplotlib.text import Text
+        ax, place = self._drawn(), self.point(at)
+        left, right, bottom, top = self.window
+        if not (left <= place[0] <= right and bottom <= place[1] <= top):
+            warnings.warn("the label %r points outside the window and is not drawn" % text, RuntimeWarning)
+        options = {**dict(color=INK, fontsize=9, zorder=10, horizontalalignment="center",
+                          verticalalignment="center", path_effects=_halo()), **normalize_kwargs(options, Text)}
+        if text_at is not None:
+            options.setdefault("arrowprops", dict(arrowstyle="-", color=options["color"], lw=.8, shrinkA=1,
+                                                  shrinkB=0))
+        return ax.annotate(text, place, place if text_at is None else self.point(text_at), **options)
+
+    def line(self, start, end, text=None, **options):
+        """A dashed line, for a beam or an axis, with *text* just past its end.
+
+        Where the line leaves the window the text stays inside. *options* go to
+        :meth:`matplotlib.axes.Axes.plot`.
+        """
+        from matplotlib.cbook import normalize_kwargs
+        from matplotlib.lines import Line2D
         a, b = self.point(start), self.point(end)
-        self._drawn().plot(*zip(a, b), **{"color": color, "lw": .9, "ls": (0, (6, 3)), "zorder": 8, **options})
+        options = {**dict(color=ACCENT, linewidth=.9, linestyle=(0, (6, 3)), zorder=8),
+                   **normalize_kwargs(options, Line2D)}
+        self._drawn().plot(*zip(a, b), **options)
         length = np.linalg.norm(b - a)
         if text and length > 0:
-            self.label(text, b + .02 * (self.window[1] - self.window[0]) * (b - a) / length, color=color,
-                       size=8.5, weight="bold")
+            margin = .02 * (self.window[1] - self.window[0])
+            low = np.array(self.window[::2]) + margin
+            high = np.array(self.window[1::2]) - margin
+            place = np.clip(b + margin * (b - a) / length, low, high)
+            self.label(text, place, color=options["color"], fontsize=8.5, fontweight="bold")
 
     def arrow(self, toward, text, corner=(.04, .9), color=INK):
         """A small arrow along a direction of the frame, such as "-x" for north.
@@ -385,11 +492,10 @@ def add_legend(fig, views, where="right"):
     from matplotlib.patches import Patch
     if where not in ("right", "below"):
         raise ValueError("a legend goes 'right' or 'below', not %r" % (where,))
-    seen, order = {}, views[0].geometry.order
-    for view in views:
-        seen.update(view.materials)
-    handles = [Patch(facecolor=seen[label], edgecolor=EDGE, lw=.4, label=label)
-               for label in sorted(seen, key=order.index)]
+    order = list(dict.fromkeys(label for view in views for label in view.geometry.order))
+    entries = dict.fromkeys(entry for view in views for entry in view.materials)
+    handles = [Patch(facecolor=color, edgecolor=EDGE, lw=.4, label=label)
+               for label, color in sorted(entries, key=lambda entry: order.index(entry[0]))]
     place = (dict(loc="outside right center") if where == "right" else
              dict(loc="outside lower center", ncol=max(1, int(fig.get_figwidth() // 2))))
     return fig.legend(handles=handles, frameon=False, fontsize=8.5, handlelength=1.3, handleheight=1.,
@@ -417,7 +523,9 @@ def save(figures, path, *, dpi=220, vector=False):
     options = dict(facecolor="white", bbox_inches="tight", pad_inches=.15)
     for fig in figures:
         for ax in fig.axes:
-            ax.set_rasterization_zorder(None if vector else 5)
+            for shapes in ax.collections:
+                if shapes.get_gid() == SECTION:
+                    shapes.set_rasterized(not vector)
     for out in paths:
         if out.suffix == ".pdf":
             with PdfPages(out) as pdf:

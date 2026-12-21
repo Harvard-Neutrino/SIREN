@@ -161,7 +161,8 @@ from their density as in the viewer. Gases stay white.
 
 Avoid a plane that lies exactly on a face, where the result depends on which side
 counts; move it by a millimeter. `refine={"Pipe*": 144}` meshes chosen volumes
-with more slices. `TriangularMesh` sectors are left out, with a warning.
+with more slices; it does not change the sectors of a `DetectorModel` that are cut in
+their exact shape. `TriangularMesh` sectors are left out, with a warning.
 
 The same from a shell:
 

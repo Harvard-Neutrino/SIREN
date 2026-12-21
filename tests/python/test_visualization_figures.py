@@ -181,6 +181,84 @@ def test_misuse(box):
         box.plan(.1, window=(1, -1, 0, 1)).figure()
 
 
+def test_covered_outlines_and_clipped_areas():
+    def square(x0, y0, x1, y1):
+        c = np.array([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], dtype=float)
+        return np.stack((c, np.roll(c, -1, axis=0)), axis=1)
+
+    def length(s):
+        return np.linalg.norm(s[:, 1] - s[:, 0], axis=1).sum()
+    wall = square(0, 0, 4, 2)
+    assert length(figures.uncovered(wall, [square(1, -1, 2, 1)])) == pytest.approx(11)
+    assert length(figures.uncovered(wall, [square(1, -1, 2, 1), square(1.5, -1, 3, 1)])) == pytest.approx(10)
+    assert len(figures.uncovered(wall, [square(-1, -1, 5, 3)])) == 0
+    assert length(figures.uncovered(wall, [square(9, 9, 10, 10)])) == pytest.approx(12)
+    # A slanted strip whose bounding box covers the window that it misses.
+    strip = np.array([[(0., 0.), (1., 0.), (11., 10.), (10., 10.)]])
+    assert figures.area_inside(strip, (0, 2, 7, 9)) == 0
+    assert figures.area_inside(strip, (-1, 12, 0, 5)) == pytest.approx(5)
+
+
+def test_one_automatic_color_per_label(gdml):
+    g = figures.Geometry(gdml, dict(materials=[dict(label='Metal', match=['Iron', 'Water'])]), cache=False)
+    view = g.plan(.1)
+    fig, _ = view.figure()
+    assert len(set(filter(None, g.looks))) == 1 and len(fig.legends[0].get_texts()) == 1
+
+
+def test_legend_of_two_geometries(box, gdml):
+    other = figures.Geometry(gdml, dict(materials=[dict(label='New', match=['Water'], color='#ff0000')]), cache=False)
+    fig, axes = plt.subplots(1, 2, layout='constrained')
+    views = [box.plan(.1), other.plan(.1)]
+    for view, ax in zip(views, axes):
+        view.draw(ax)
+    names = [t.get_text() for t in figures.add_legend(fig, views).get_texts()]
+    assert sorted(names) == ['Iron', 'New', 'Water']
+
+
+def test_own_axis_names_keep_the_frame_ticks(box):
+    _, ax = box.plan(.1, up='-x', ylabel='south (m)').figure()
+    assert ax.get_ylabel() == 'south (m)' and ax.yaxis.get_major_formatter()(-5, None) == '5'
+    _, ax = box.along((5, -5, .1), (5, 5, .1)).figure()
+    assert ax.xaxis.get_major_formatter()(2, None) != '-3' and ax.get_ylabel() == 'z (m)'
+
+
+def test_saved_sections_are_framed_as_in_the_viewer(box):
+    row = dict(label='A', origin=[0, 0, .1], normal=[0, 0, 1], up=[0, 1, 0])
+    assert box.saved(dict(row, width=10, height=8)).window == pytest.approx((0, 10, -3, 5))
+    assert box.saved(dict(row, width=2)).window == pytest.approx((4, 6, 1 - 3.3, 1 + 3.3))
+
+
+def test_hidden_volumes_match_the_raw_name_as_in_the_viewer(tmp_path):
+    path = tmp_path / 'raw.gdml'
+    path.write_text(GDML.replace('"Core"', '"Core0x10b3eff30"'))
+    def drawn(pattern):
+        return areas(figures.Geometry(path, dict(hidden_volumes=[pattern]), cache=False).plan(.1))
+    assert set(drawn('Core0x10b3eff30')) == {'Iron'} and set(drawn('Core')) == {'Iron', 'Water'}
+
+
+def test_text_stays_in_the_window_and_options_override(box):
+    view = box.plan(.1, window=(-9, 9, -9, 9))
+    fig, ax = view.figure()
+    view.line((-9, 0, 0), (9, 0, 0), 'Beam', lw=2, linestyle='-')
+    text = ax.texts[-1]
+    assert text.get_text() == 'Beam' and -9 < text.xy[0] < 9
+    assert ax.lines[-1].get_linewidth() == 2
+    assert view.label('A', (5, 1, 0), size=12, zorder=20, ha='left').get_fontsize() == 12
+    with pytest.warns(RuntimeWarning, match='outside'):
+        view.label('B', (50, 0, 0))
+
+
+def test_files_keep_text_as_text(box, tmp_path):
+    with plt.rc_context({'svg.fonttype': 'none'}):
+        fig, _ = box.plan(.1).figure('My title', 'My note')
+        figures.save(fig, tmp_path / 'a.svg')
+        figures.save(fig, tmp_path / 'b.svg', vector=True)
+    a, b = ((tmp_path / name).read_text() for name in ('a.svg', 'b.svg'))
+    assert all(word in a for word in ('My title', 'My note', 'y (m)', 'Iron'))
+    assert '<image' in a and '<image' not in b
+
+
 def test_detector_model(detectors_dir):
     """Overlapping sectors: the one SIREN finds at a point is the one drawn."""
     pytest.importorskip('pyvista')
@@ -200,6 +278,28 @@ def test_detector_model(detectors_dir):
         found = view.at(p)
         differ += found is None or not found[0].startswith(sector.name)
     assert differ <= 4  # facets of round surfaces
+
+
+def test_exact_sectors_and_covered_outlines_of_a_model(detectors_dir):
+    """MINERvA has sectors that GDML holds as boxes, and overlapping levels."""
+    pytest.importorskip('pyvista')
+    from siren.detector import DetectorModel
+    model = DetectorModel()
+    model.LoadMaterialModel(str(detectors_dir / 'MINERvA/MINERvA-v1/materials.dat'))
+    model.LoadDetectorModel(str(detectors_dir / 'MINERvA/MINERvA-v1/densities.dat'))
+    with pytest.warns(RuntimeWarning, match='refine does not change'):
+        g = figures.Geometry(model, refine={'*': 50}, cache=False)
+    origin = model.DetectorOrigin.get()
+    center = np.array((origin.GetX(), origin.GetY(), origin.GetZ())) + (.0007, .0011, .0013)
+    view = g.section(center, 'z', 'y')
+    level = {i: row.get('level') for i, row in enumerate(g.scene['instances'])}
+    checked = 0
+    for index, _, outline in view.pieces:
+        for middle in outline.mean(axis=1)[::7]:
+            found = view.cut.find(view.cut.to_world(middle * 1000))
+            assert found is None or level[found] <= level[index]
+            checked += 1
+    assert checked > 5
 
 
 def test_command_line(gdml, tmp_path):
