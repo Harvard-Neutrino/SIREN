@@ -79,6 +79,10 @@ private:
         siren::math::Vector3D const & fiducial_center,
         siren::math::Matrix3D const & fiducial_moments);
     void CheckSettings() const;
+    // The numerical settings, in the order equal() and less() compare them.
+    auto NumericalSettings() const {
+        return std::tie(daughter_mass_, daughter_momentum_fraction_, max_length_, daughter_angle_scale_, physical_share_);
+    }
 
     std::shared_ptr<DensityContext> BuildDensityContext(
         std::shared_ptr<siren::detector::DetectorModel const> detector_model,

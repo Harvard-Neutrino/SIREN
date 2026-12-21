@@ -625,13 +625,7 @@ bool SecondaryDecayRangePositionDistribution::equal(
     bool same_daughter =
         daughter_interactions_ == distribution->daughter_interactions_;
     return same_fiducial && same_daughter
-        && std::tie(daughter_mass_, daughter_momentum_fraction_, max_length_,
-                    daughter_angle_scale_, physical_share_)
-           == std::tie(distribution->daughter_mass_,
-                       distribution->daughter_momentum_fraction_,
-                       distribution->max_length_,
-                       distribution->daughter_angle_scale_,
-                       distribution->physical_share_);
+        && NumericalSettings() == distribution->NumericalSettings();
 }
 
 bool SecondaryDecayRangePositionDistribution::less(
@@ -641,17 +635,8 @@ bool SecondaryDecayRangePositionDistribution::less(
     if(!distribution) {
         return false;
     }
-    auto values = std::tie(
-        daughter_mass_, daughter_momentum_fraction_, max_length_,
-        daughter_angle_scale_, physical_share_);
-    auto other_values = std::tie(
-        distribution->daughter_mass_,
-        distribution->daughter_momentum_fraction_,
-        distribution->max_length_,
-        distribution->daughter_angle_scale_,
-        distribution->physical_share_);
-    if(values != other_values) {
-        return values < other_values;
+    if(NumericalSettings() != distribution->NumericalSettings()) {
+        return NumericalSettings() < distribution->NumericalSettings();
     }
     if(static_cast<bool>(fiducial_volume_)
        != static_cast<bool>(distribution->fiducial_volume_)) {
