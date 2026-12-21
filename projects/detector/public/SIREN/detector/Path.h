@@ -49,6 +49,38 @@ private:
 
     geometry::Geometry::IntersectionList intersections_;
     bool set_intersections_ = false;
+    unsigned intersections_version_ = 0; // changes whenever intersections_ is set
+
+    // Interaction depth along the path for one set of targets, cross sections and
+    // decay length, from one walk over the sectors. It is not archived, and it is
+    // rebuilt when the targets, the points, the intersections or the model change.
+    struct DepthSegment {
+        double start;           // m from first_point_
+        double end;             // m from first_point_, at most the path length
+        double walk_end;        // m from first_point_ where the sector ends
+        double depth_before;    // interaction depth at start, decay included
+        double scatter_before;  // interaction depth at start from targets only
+        double composition;     // cm^2 g^-1: sum of particle fraction times cross section
+        DetectorSector const * sector;
+    };
+    struct DepthProfile {
+        std::shared_ptr<const DetectorModel> detector_model; // null until built
+        std::vector<siren::dataclasses::ParticleType> targets;
+        std::vector<double> total_cross_sections;
+        double total_decay_length = 0;
+        GeometryPosition first_point;
+        GeometryDirection direction;
+        double distance = 0;
+        unsigned intersections_version = 0;
+        std::vector<DepthSegment> segments;
+        double scatter_total = 0;  // depth from targets over the whole path
+    };
+    DepthProfile depth_profile_;
+    // The profile for these inputs, or nullptr where the old sector walk must be used.
+    DepthProfile const * GetDepthProfile(std::vector<siren::dataclasses::ParticleType> const & targets,
+            std::vector<double> const & total_cross_sections, double total_decay_length);
+    double ProfileDepth(DepthProfile const & profile, double distance) const;
+    double ProfileDistance(DepthProfile const & profile, double interaction_depth) const;
 
     void UpdatePoints();
     static bool IsInfinite(siren::math::Vector3D const & vec);

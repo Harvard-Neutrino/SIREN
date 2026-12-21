@@ -10,6 +10,7 @@
 #include "SIREN/dataclasses/Particle.h"  // for Particle
 #include "SIREN/detector/DetectorModel.h"   // for DetectorModel
 #include "SIREN/geometry/Geometry.h"     // for Geometry
+#include "SIREN/utilities/Constants.h"   // for m, cm
 
 namespace siren {
 namespace detector {
@@ -260,6 +261,7 @@ void Path::EnsurePoints() {
 void Path::SetIntersections(geometry::Geometry::IntersectionList const & intersections) {
     intersections_ = intersections;
     set_intersections_ = true;
+    ++intersections_version_;
 }
 
 void Path::ComputeIntersections() {
@@ -267,6 +269,7 @@ void Path::ComputeIntersections() {
     EnsurePoints();
     intersections_ = detector_model_->GetIntersections(first_point_, direction_);
     set_intersections_ = true;
+    ++intersections_version_;
 }
 
 void Path::EnsureIntersections() {
@@ -559,6 +562,11 @@ double Path::GetInteractionDepthInBounds(
     EnsureIntersections();
     EnsurePoints();
     RequireBothFinite();
+    if(first_point_ != last_point_) {
+        if(DepthProfile const * profile = GetDepthProfile(targets, total_cross_sections, total_decay_length)) {
+            return ProfileDepth(*profile, distance_);
+        }
+    }
     double interaction_depth = detector_model_->GetInteractionDepthInCGS(intersections_, first_point_, last_point_, targets, total_cross_sections, total_decay_length);
     return interaction_depth;
 }
@@ -620,6 +628,139 @@ double Path::GetColumnDepthFromEndInReverse(double distance) {
 }
 
 
+
+////
+// Interaction depth profile
+////
+Path::DepthProfile const * Path::GetDepthProfile(std::vector<siren::dataclasses::ParticleType> const & targets,
+        std::vector<double> const & total_cross_sections, double total_decay_length) {
+    // Without targets the depth is distance / decay length, which needs no walk.
+    if(targets.empty() or not std::isfinite(distance_)) {
+        return nullptr;
+    }
+    DepthProfile & profile = depth_profile_;
+    if(profile.detector_model == detector_model_ and profile.detector_model != nullptr
+            and profile.intersections_version == intersections_version_
+            and profile.first_point == first_point_ and profile.direction == direction_
+            and profile.distance == distance_ and profile.total_decay_length == total_decay_length
+            and profile.targets == targets and profile.total_cross_sections == total_cross_sections) {
+        return profile.segments.empty() ? nullptr : &profile;
+    }
+
+    profile.detector_model = detector_model_;
+    profile.intersections_version = intersections_version_;
+    profile.first_point = first_point_;
+    profile.direction = direction_;
+    profile.distance = distance_;
+    profile.total_decay_length = total_decay_length;
+    profile.targets = targets;
+    profile.total_cross_sections = total_cross_sections;
+    profile.segments.clear();
+    profile.scatter_total = 0.0;
+
+    // The walk needs intersections that run forward along the path.
+    if(intersections_.direction * direction_ < 1.0 - 1e-6) {
+        return nullptr;
+    }
+    double offset = (intersections_.position - first_point_) * direction_;
+    double depth = 0.0;
+    double scatter = 0.0;
+    // The arithmetic of each segment is that of DetectorModel::DistanceForInteractionDepthFromPoint,
+    // so distances from the profile equal those of the full walk.
+    auto callback = [&](std::vector<geometry::Geometry::Intersection>::const_iterator current,
+            std::vector<geometry::Geometry::Intersection>::const_iterator next, double last_point) {
+        double walk_end = offset + next->distance;
+        if(walk_end > 0) {
+            double start_point = std::max(std::max(offset + current->distance, 0.0), offset + last_point);
+            double end_point = std::min(walk_end, distance_);
+            double length = end_point - start_point;
+            DetectorSector const & sector = detector_model_->SectorAt(current->hierarchy);
+            double composition = 0.0;
+            for(unsigned int i = 0; i < targets.size(); ++i) {
+                double term = detector_model_->GetMaterials().GetTargetParticleFraction(sector.material_id, targets[i])
+                    * total_cross_sections[i];
+                composition += term;
+            }
+            profile.segments.push_back({start_point, end_point, walk_end, depth, scatter, composition, &sector});
+            double integral = sector.density->Integral(first_point_ + start_point * direction_, direction_, length);
+            integral *= (composition * siren::utilities::Constants::m / siren::utilities::Constants::cm);
+            depth += integral;
+            scatter += integral;
+            if(std::isfinite(total_decay_length)) {
+                depth += length / total_decay_length;
+            }
+        }
+        return offset + next->distance >= distance_;
+    };
+    DetectorModel::SectorLoop(callback, intersections_, false);
+    profile.scatter_total = scatter;
+    if(not std::isfinite(depth)) {
+        profile.segments.clear();
+    }
+    return profile.segments.empty() ? nullptr : &profile;
+}
+
+// Interaction depth from first_point_ to a distance in [0, distance_]. Decay counts
+// along the whole distance, as in DetectorModel::GetInteractionDepthInCGS.
+double Path::ProfileDepth(DepthProfile const & profile, double distance) const {
+    if(distance <= DetectorModel::distance_threshold) {
+        return distance / profile.total_decay_length;
+    }
+    auto const & segments = profile.segments;
+    auto segment = std::upper_bound(segments.begin(), segments.end(), distance,
+        [](double value, DepthSegment const & s) { return value < s.end; });
+    double scatter = profile.scatter_total;
+    if(segment != segments.end()) {
+        scatter = segment->scatter_before;
+        double length = distance - segment->start;
+        if(length > 0) {
+            double integral = segment->sector->density->Integral(first_point_ + segment->start * direction_, direction_, length);
+            scatter += integral * (segment->composition * siren::utilities::Constants::m / siren::utilities::Constants::cm);
+        }
+    }
+    return scatter + distance / profile.total_decay_length;
+}
+
+// Distance from first_point_ at which the interaction depth is reached, inverting one
+// segment as DetectorModel::DistanceForInteractionDepthFromPoint does; -1 if the depth
+// is not reached on the path.
+double Path::ProfileDistance(DepthProfile const & profile, double interaction_depth) const {
+    auto const & segments = profile.segments;
+    // the last segment that starts below the depth
+    auto segment = std::lower_bound(segments.begin(), segments.end(), interaction_depth,
+        [](DepthSegment const & s, double value) { return s.depth_before < value; });
+    if(segment != segments.begin()) {
+        --segment;
+    }
+    double const decay_length = profile.total_decay_length;
+    for(; segment != segments.end(); ++segment) {
+        // the whole sector, as the full walk inverts it
+        double length = segment->walk_end - segment->start;
+        double remaining = interaction_depth - segment->depth_before;
+        double distance = -1.0;
+        if(segment->composition > 0.0) {
+            // the remaining depth in g cm^-3 m, which InverseIntegral solves for
+            double target = remaining / 100 / segment->composition;
+            GeometryPosition start = GeometryPosition(first_point_ + segment->start * direction_);
+            if(std::isfinite(decay_length)) {
+                double decay_constant = 1.0 / (100.0 * decay_length * segment->composition);
+                distance = segment->sector->density->InverseIntegral(start, direction_, decay_constant, target, length);
+            } else {
+                distance = segment->sector->density->InverseIntegral(start, direction_, target, length);
+            }
+        } else if(std::isfinite(decay_length)) {
+            distance = remaining * decay_length;
+            if(distance > length) {
+                distance = -1.0;
+            }
+        }
+        if(distance >= 0) {
+            return segment->start + distance;
+        }
+    }
+    return -1.0;
+}
+
 ////
 // Get InteractionDepth From
 ////
@@ -635,6 +776,9 @@ double Path::GetInteractionDepthFromStartInBounds(double distance,
     EnsureIntersections();
     EnsurePoints();
     RequireFirstFinite();
+    if(DepthProfile const * profile = GetDepthProfile(targets, total_cross_sections, total_decay_length)) {
+        return ProfileDepth(*profile, distance);
+    }
     return detector_model_->GetInteractionDepthInCGS(intersections_, first_point_, GeometryPosition(first_point_ + direction_ * distance), targets, total_cross_sections, total_decay_length);
 }
 
@@ -660,6 +804,11 @@ double Path::GetInteractionDepthFromStartAlongPath(double distance,
     EnsureIntersections();
     EnsurePoints();
     RequireFirstFinite();
+    if(distance > 0 and distance <= distance_) {
+        if(DepthProfile const * profile = GetDepthProfile(targets, total_cross_sections, total_decay_length)) {
+            return ProfileDepth(*profile, distance);
+        }
+    }
     return std::copysign(detector_model_->GetInteractionDepthInCGS(intersections_, first_point_, GeometryPosition(first_point_ + direction_ * distance), targets, total_cross_sections, total_decay_length), distance);
 }
 
@@ -766,7 +915,15 @@ double Path::GetDistanceFromStartInBounds(double interaction_depth,
     EnsureIntersections();
     EnsurePoints();
     RequireFirstFinite();
-    double distance = detector_model_->DistanceForInteractionDepthFromPoint(intersections_, first_point_, direction_, interaction_depth, targets, total_cross_sections, total_decay_length);
+    double distance = -1.0;
+    if(interaction_depth >= 0) {
+        if(DepthProfile const * profile = GetDepthProfile(targets, total_cross_sections, total_decay_length)) {
+            distance = ProfileDistance(*profile, interaction_depth);
+        }
+    }
+    if(distance < 0) {
+        distance = detector_model_->DistanceForInteractionDepthFromPoint(intersections_, first_point_, direction_, interaction_depth, targets, total_cross_sections, total_decay_length);
+    }
     if(distance > distance_) {
         distance = distance_;
     } else if(interaction_depth <= 0) {
@@ -798,6 +955,14 @@ double Path::GetDistanceFromStartAlongPath(double interaction_depth,
     EnsureIntersections();
     EnsurePoints();
     RequireFirstFinite();
+    if(interaction_depth >= 0) {
+        if(DepthProfile const * profile = GetDepthProfile(targets, total_cross_sections, total_decay_length)) {
+            double distance = ProfileDistance(*profile, interaction_depth);
+            if(distance >= 0) {
+                return distance;
+            }
+        }
+    }
     double distance = detector_model_->DistanceForInteractionDepthFromPoint(intersections_, first_point_, direction_, interaction_depth, targets, total_cross_sections, total_decay_length);
     return distance;
 }
