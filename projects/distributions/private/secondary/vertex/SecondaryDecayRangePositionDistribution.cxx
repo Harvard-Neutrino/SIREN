@@ -152,32 +152,6 @@ TransportParameters MakeTransportParameters(
     return result;
 }
 
-siren::dataclasses::InteractionRecord MakeDaughterRecord(
-    siren::dataclasses::InteractionRecord const & parent_record,
-    std::shared_ptr<siren::interactions::InteractionCollection> const & daughter_interactions,
-    double daughter_mass,
-    double daughter_momentum_fraction,
-    siren::math::Vector3D const & direction) {
-    siren::dataclasses::InteractionRecord daughter_record;
-    daughter_record.signature.primary_type = daughter_interactions->GetPrimaryType();
-    daughter_record.primary_initial_position = parent_record.primary_initial_position;
-    daughter_record.interaction_vertex = parent_record.primary_initial_position;
-    daughter_record.primary_mass = daughter_mass;
-    daughter_record.primary_helicity = parent_record.primary_helicity;
-
-    // A fraction of the largest daughter momentum, sqrt(E_p^2 - m_d^2).
-    double parent_energy = parent_record.primary_momentum[0];
-    double momentum = daughter_momentum_fraction * std::sqrt(std::max(
-        0.0, parent_energy * parent_energy - daughter_mass * daughter_mass));
-    double daughter_energy = std::sqrt(momentum * momentum + daughter_mass * daughter_mass);
-    daughter_record.primary_momentum = {
-        daughter_energy,
-        momentum * direction.GetX(),
-        momentum * direction.GetY(),
-        momentum * direction.GetZ()};
-    return daughter_record;
-}
-
 // One piece of the interpolated proposal between neighbouring points, in parent depth.
 struct Piece {
     double depth;          // t_k
@@ -406,11 +380,18 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
     context->log_physical_normalization = LogOneMinusExpNegative(context->total_depth);
 
     // 4. The daughter: momentum p_d = f sqrt(E_p^2 - m_d^2), angular width theta, transport.
-    auto daughter_record = MakeDaughterRecord(record, daughter_interactions_, daughter_mass_,
-        daughter_momentum_fraction_, direction);
-    TransportParameters daughter = MakeTransportParameters(detector_model, daughter_interactions_, daughter_record);
     double const daughter_momentum = daughter_momentum_fraction_
         * std::sqrt(parent_energy * parent_energy - daughter_mass_ * daughter_mass_);
+    siren::dataclasses::InteractionRecord daughter_record;
+    daughter_record.signature.primary_type = daughter_interactions_->GetPrimaryType();
+    daughter_record.primary_initial_position = record.primary_initial_position;
+    daughter_record.interaction_vertex = record.primary_initial_position;
+    daughter_record.primary_mass = daughter_mass_;
+    daughter_record.primary_helicity = record.primary_helicity;
+    daughter_record.primary_momentum = {
+        std::sqrt(daughter_momentum * daughter_momentum + daughter_mass_ * daughter_mass_),
+        daughter_momentum * direction.GetX(), daughter_momentum * direction.GetY(), daughter_momentum * direction.GetZ()};
+    TransportParameters daughter = MakeTransportParameters(detector_model, daughter_interactions_, daughter_record);
     // Above about 86 degrees the daughter is close to isotropic, so theta stops there.
     double const theta = std::min(1.5, daughter_angle_scale_ * std::atan2(daughter_mass_, daughter_momentum));
     double const tan2 = std::tan(theta) * std::tan(theta);
