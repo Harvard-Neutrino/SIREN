@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <sstream>
 #include <tuple>
@@ -77,15 +78,20 @@ double LogExpm1OverX(double x) {
     return std::log(std::expm1(x) / x);
 }
 
+// The parts of the support [lower, upper] on the ray inside the fiducial volume.
 std::vector<Interval> FiducialIntervals(
     std::shared_ptr<siren::geometry::Geometry> const & fiducial_volume,
     siren::math::Vector3D const & origin,
     siren::math::Vector3D const & direction,
-    double max_length) {
+    double support_lower, double support_upper) {
     std::vector<Interval> intervals;
-    if(!fiducial_volume || !(max_length > 0.0)) {
+    if(!fiducial_volume) {
         return intervals;
     }
+    auto keep = [&](double a, double b) {
+        a = std::max(a, support_lower);
+        if(b > a) intervals.push_back({a, b});
+    };
 
     auto intersections = fiducial_volume->Intersections(origin, direction);
     std::sort(intersections.begin(), intersections.end(),
@@ -102,7 +108,7 @@ std::vector<Interval> FiducialIntervals(
         if(distance <= distance_tolerance) {
             continue;
         }
-        if(distance >= max_length) {
+        if(distance >= support_upper) {
             break;
         }
 
@@ -112,15 +118,12 @@ std::vector<Interval> FiducialIntervals(
                 active = true;
             }
         } else if(active) {
-            if(distance > lower) {
-                intervals.push_back({lower, distance});
-            }
+            keep(lower, distance);
             active = false;
         }
     }
-
-    if(active && std::isfinite(max_length) && max_length > lower) {
-        intervals.push_back({lower, max_length});
+    if(active) {
+        keep(lower, support_upper);
     }
     return intervals;
 }
@@ -154,7 +157,7 @@ TransportParameters MakeTransportParameters(
     return result;
 }
 
-// One piece of the interpolated proposal between neighbouring points, in parent depth.
+// One piece of the interpolated proposal between neighboring points, in parent depth.
 struct Piece {
     double depth;          // t_k
     double width;          // t_(k+1) - t_k, positive
@@ -169,8 +172,8 @@ struct Piece {
 struct ParentRay {
     Vector3D origin;
     Vector3D direction;
-    double lower;
-    double upper;
+    double lower = 0.0;
+    double upper = 0.0;
 };
 
 // The ray of a parent above the daughter mass, or nothing if there is none or it misses the detector.
@@ -219,7 +222,7 @@ std::pair<Vector3D, siren::math::Matrix3D> CenterAndMoments(siren::geometry::Geo
             for(int k = 0; k < cells; ++k) {
                 std::array<double, 3> point{low[0] + (i + 0.5) * cell[0],
                     low[1] + (j + 0.5) * cell[1], low[2] + (k + 0.5) * cell[2]};
-                if(!volume.IsInside(Vector3D(point), Vector3D(0.0, 0.0, 1.0))) continue;
+                if(!volume.IsInside(Vector3D(point))) continue;
                 count += 1.0;
                 for(int a = 0; a < 3; ++a) {
                     double x = point[a] - middle[a];
@@ -250,11 +253,8 @@ std::pair<Vector3D, siren::math::Matrix3D> CenterAndMoments(siren::geometry::Geo
 // The density on one parent ray. Distances s are in m from the parent initial
 // position; depths t are parent interaction depths from the support start.
 struct SecondaryDecayRangePositionDistribution::DensityContext {
-    Vector3D origin;
-    Vector3D direction;
-    double support_lower = 0.0;
-    double support_upper = 0.0;
-    mutable detector::Path path;   // the support, from support_lower to support_upper
+    ParentRay ray;
+    detector::Path path;   // the support, from ray.lower to ray.upper
     TransportParameters parent_transport;
     double total_depth = 0.0;
     std::vector<Piece> pieces;
@@ -266,11 +266,11 @@ struct SecondaryDecayRangePositionDistribution::DensityContext {
     bool HasSupport() const { return total_depth > 0.0 && std::isfinite(total_depth); }
 
     // parent depth at a distance in m from the support start, and its inverse
-    double ParentDepth(double distance) const {
+    double ParentDepth(double distance) {
         return path.GetInteractionDepthFromStartInBounds(distance, parent_transport.targets,
             parent_transport.total_cross_sections, parent_transport.total_decay_length);
     }
-    double ParentDistance(double depth) const {
+    double ParentDistance(double depth) {
         return path.GetDistanceFromStartInBounds(depth, parent_transport.targets,
             parent_transport.total_cross_sections, parent_transport.total_decay_length);
     }
@@ -369,26 +369,22 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
     context.log_proposal_share = std::log1p(-physical_share_);
     context.log_physical_share = std::log(physical_share_);
 
-    // 1-2. The parent ray and its support inside the detector, up to max_length.
+    // 1. The parent ray and its support inside the detector, up to max_length.
     // A parent at or below the daughter mass gives no density.
     auto const ray = FindParentRay(detector_model, interactions, record, daughter_mass_, max_length_);
     if(!ray) {
         return context;
     }
+    context.ray = *ray;
     Vector3D const & origin = ray->origin;
     Vector3D const & direction = ray->direction;
     double const lower = ray->lower;
     double const upper = ray->upper;
-    double const parent_energy = record.primary_momentum[0];
-    context.origin = origin;
-    context.direction = direction;
-    context.support_lower = lower;
-    context.support_upper = upper;
     context.path = detector::Path(detector_model,
         DetectorPosition(origin + lower * direction), DetectorPosition(origin + upper * direction));
     context.path.EnsureIntersections();
 
-    // 3. Parent depth t(s) from the support start, and its total T.
+    // 2. Parent depth t(s) from the support start, and its total T.
     context.parent_transport = MakeTransportParameters(detector_model, interactions, record);
     context.total_depth = context.path.GetInteractionDepthInBounds(context.parent_transport.targets,
         context.parent_transport.total_cross_sections, context.parent_transport.total_decay_length);
@@ -397,7 +393,8 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
     }
     context.log_physical_normalization = LogOneMinusExpNegative(context.total_depth);
 
-    // 4. The daughter: momentum p_d = f sqrt(E_p^2 - m_d^2), angular width theta, transport.
+    // 3. The daughter: momentum p_d = f sqrt(E_p^2 - m_d^2), angular width theta, transport.
+    double const parent_energy = record.primary_momentum[0];
     double const daughter_momentum = daughter_momentum_fraction_
         * std::sqrt(parent_energy * parent_energy - daughter_mass_ * daughter_mass_);
     siren::dataclasses::InteractionRecord daughter_record;
@@ -421,7 +418,7 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
             s - lower, daughter.targets, daughter.total_cross_sections, decay_length);
     };
 
-    // 5. The volume seen from the ray: center C, moments S, transverse variance
+    // 4. The volume seen from the ray: center C, moments S, transverse variance
     // sigma_V^2 = (tr S - u.S.u) / 2, distance s_c of closest approach, impact parameter b.
     Vector3D const & center = fiducial_center_;
     double const trace = fiducial_moments_.GetXX() + fiducial_moments_.GetYY() + fiducial_moments_.GetZZ();
@@ -429,14 +426,13 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
     Vector3D const to_center = center - origin;
     double const closest = to_center * direction;
     double const b2 = std::max(0.0, to_center * to_center - closest * closest);
-    std::vector<Interval> intervals;
-    for(auto const & interval : FiducialIntervals(fiducial_volume_, origin, direction, max_length_)) {
-        double a = std::max(interval.lower, lower);
-        double b = std::min(interval.upper, upper);
-        if(b > a) intervals.push_back({a, b, daughter_depth_on_ray(a), daughter_depth_on_ray(b)});
+    std::vector<Interval> intervals = FiducialIntervals(fiducial_volume_, origin, direction, lower, upper);
+    for(Interval & interval : intervals) {
+        interval.lower_depth = daughter_depth_on_ray(interval.lower);
+        interval.upper_depth = daughter_depth_on_ray(interval.upper);
     }
 
-    // 6. Points: support ends, sector boundaries, fiducial edges, closest approach, and
+    // 5. Points: support ends, sector boundaries, fiducial edges, closest approach, and
     // s_c -/+ l 2^(j/2) for j = -2..16, with l = sqrt(tr S) the rms radius of the volume.
     std::vector<double> points{lower, upper};
     auto add = [&](double s) { if(s > lower && s < upper && std::isfinite(s)) points.push_back(s); };
@@ -455,7 +451,7 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
     points.erase(std::unique(points.begin(), points.end(),
         [tolerance](double a, double b) { return std::abs(a - b) <= tolerance; }), points.end());
 
-    // 7. At each point, the parent depth and log P = log A + log D.
+    // 6. At each point, the parent depth and log P = log A + log D.
     std::vector<double> point_depth(points.size());
     std::vector<double> point_log_p(points.size());
     for(std::size_t k = 0; k < points.size(); ++k) {
@@ -504,7 +500,7 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
     // Points far below the largest are raised to exp(-700) of it, so every slope is finite.
     for(double & log_p : point_log_p) log_p = std::max(log_p, log_p_max - 700.0);
 
-    // 8. Pieces: log P linear in t between points. The mass of a piece is
+    // 7. Pieces: log P linear in t between points. The mass of a piece is
     // exp(log P_k - t_k) h (exp(x) - 1) / x, with h its width and x = Delta log P - h.
     for(std::size_t k = 0; k + 1 < points.size(); ++k) {
         double const width = point_depth[k + 1] - point_depth[k];
@@ -564,7 +560,7 @@ void SecondaryDecayRangePositionDistribution::SampleVertex(
         }
         depth = piece->depth + piece->width * std::clamp(fraction, 0.0, 1.0);
     }
-    record.SetLength(context.support_lower + context.ParentDistance(depth));
+    record.SetLength(context.ray.lower + context.ParentDistance(depth));
 }
 
 double SecondaryDecayRangePositionDistribution::GenerationProbability(
@@ -577,17 +573,15 @@ double SecondaryDecayRangePositionDistribution::GenerationProbability(
     }
 
     Vector3D vertex(record.interaction_vertex);
-    Vector3D displacement = vertex - context.origin;
-    double distance = displacement * context.direction;
-    Vector3D transverse = displacement - distance * context.direction;
-    if(transverse.magnitude() > 1e-6
-       || distance < context.support_lower
-       || distance > context.support_upper) {
+    Vector3D displacement = vertex - context.ray.origin;
+    double distance = displacement * context.ray.direction;
+    Vector3D transverse = displacement - distance * context.ray.direction;
+    if(transverse.magnitude() > 1e-6 || distance < context.ray.lower || distance > context.ray.upper) {
         return 0.0;
     }
 
     // q = kappa exp(log density per depth)
-    double depth = context.ParentDepth(distance - context.support_lower);
+    double depth = context.ParentDepth(distance - context.ray.lower);
     double parent_density = detector_model->GetInteractionDensity(
         context.path.GetIntersections(), DetectorPosition(vertex),
         context.parent_transport.targets,
