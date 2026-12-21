@@ -19,8 +19,8 @@ Entry points (all with deferred heavy imports so ``import siren`` stays light):
   solids and (nested) BooleanGeometry -- is tessellated parametrically; see
   the builders in ``_pyvista``.
 * :mod:`siren.visualization.figures` -- publication figures of the viewer's
-  filled plane sections, with labels, lines and a legend. Import it by itself:
-  it needs matplotlib and pyg4ometry.
+  filled plane sections of a GDML file or a model, with labels, lines and a
+  legend. Import it by itself: it needs matplotlib and pyg4ometry.
 * :func:`describe` -- print a material summary (name, density, sector count) for
   headless inspection.
 

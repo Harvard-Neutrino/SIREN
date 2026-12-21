@@ -125,10 +125,10 @@ is framed without them.
 papers and notes, as PNG, PDF or SVG. It opens no window.
 
 ```python
-from siren.visualization.figures import Geometry, save
+from siren.visualization.figures import SectionScene, save
 
-geometry = Geometry("hall.gdml", presets="views.json", axis_names={"x": "south", "y": "east"})
-view = geometry.plan(z=0.002, up="-x", window=(-9, 28, -21, 11.5))
+scene = SectionScene("hall.gdml", presets="views.json", axis_names={"x": "south", "y": "east"})
+view = scene.plan(height=0.002, up="-x", span={"x": (-11.5, 21), "y": (-9, 28)})
 fig, ax = view.figure("Beam plane", "Horizontal section, seen from above")
 view.line((0, 0, 0), (10, 19.7, 0), "Detector")
 view.label("Target", (0, 0, 0), (-3, -5, 0))     # text at the second point, with a line to the first
@@ -137,40 +137,56 @@ save(fig, "beam_plane")                          # beam_plane.png and beam_plane
 save([fig, other], "sections")                   # a PDF with a page for each figure
 ```
 
-`Geometry` takes a GDML file or a `DetectorModel` and meshes it once, with the
+`SectionScene` takes a GDML file or a `DetectorModel` and meshes it once, with the
 viewer's cache. Four methods choose a plane:
 
 | Method | Section |
 | --- | --- |
-| `plan(z, up="y")` | Horizontal, seen from above. |
+| `plan(height, up=None)` | Horizontal, seen from above. |
 | `along(start, end)` | Holds the line, which runs to the right: vertical, or from above with `vertical=False`. |
 | `section(origin, normal, up)` | Any plane, seen from the side `normal` points to. |
 | `saved(label)` | A section of the presets, such as one saved in the viewer. |
 
-`window` is (left, right, bottom, top) in meters in the plane, from its origin.
-Points for labels and lines are (x, y, z) in the geometry frame or (right, up) in
-the plane, and `view.at(point)` names the volume and material there. For several
-sections in one figure, call `view.draw(ax)` on axes of your own (with constrained
-layout) and then `add_legend(fig, views)`.
+The vertical of `plan` and `along` is the presets' `up`, which is z unless they say
+otherwise. For a geometry with y up, pass `SectionScene(..., up="y")`.
+
+Coordinates are in the geometry frame. For a `DetectorModel`,
+`SectionScene(model, frame="detector")` takes points and directions in the detector
+frame, and the axis ticks read in it.
+
+What a figure shows is `window`, (left, right, bottom, top) in meters in the plane
+from its origin, or `span`, ranges in the frame for the two axes of the page, such as
+`span={"x": (-11.5, 21), "y": (-9, 28)}`. Points for labels and lines are (x, y, z)
+in the frame or (right, up) in the plane; `view.point` converts one point or an
+array of them, for plotting on `ax`, and `view.at(point)` names the volume and
+material there. For several sections in one figure, call `view.draw(ax)` on axes of
+your own (with constrained layout) and then `add_legend(fig, views)`.
 
 Materials, layers, volumes and hidden volumes follow the presets, and the legend
 names the entry that gave the color. What the presets hide is an opening, as in the
-viewer; `Geometry(..., show_hidden=True)` draws it. Opacity and `color_mode` are not used.
-Materials without a color get one from their name (steel blue, concrete gray), not
-from their density as in the viewer. Gases stay white.
+viewer; `show_hidden=True` draws it. A material without a color in the presets is
+colored by its density, as in the viewer; `colors="names"` colors it by its name
+instead (steel blue, concrete gray). Gases stay white unless `show_gas=True`.
+Opacity is not used.
 
 Avoid a plane that lies exactly on a face, where the result depends on which side
 counts; move it by a millimeter. `refine={"Pipe*": 144}` meshes chosen volumes
 with more slices; it does not change the sectors of a `DetectorModel` that are cut in
-their exact shape. `TriangularMesh` sectors are left out, with a warning.
+their exact shape. `TriangularMesh` sectors are left out, with a warning, and so is
+a sector without a finite size.
 
 The same from a shell:
 
 ```
 python -m siren.visualization.figures hall.gdml --plan 0.002 --up=-x --output cut.png
 python -m siren.visualization.figures hall.gdml --along 0 0 0 10 20 0 --window -5 28 -3 6
+python -m siren.visualization.figures hall.gdml --normal 1 0 0 --origin 2 0 0 --vertical y
 python -m siren.visualization.figures hall.gdml --presets views.json --section "Front"
+python -m siren.visualization.figures --presets views.json --list
 ```
+
+`plot_cross_sections` is the lighter tool for a `DetectorModel`: it needs only
+matplotlib, samples the density on a grid, and works in detector coordinates.
 
 ## Exterior display of region shells
 

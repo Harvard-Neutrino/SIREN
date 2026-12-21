@@ -2,7 +2,8 @@
 
 import math
 
-from ._common import _GDML_MM_PER_M, _LOW_DENSITY, _apply_placement, _material_name, _sector_density, _sectors
+from ._common import (_GDML_MM_PER_M, _LOW_DENSITY, _apply_placement, _material_name, _sector_density, _sectors,
+                      density_color)
 from ._gdml import _bbox, _sanitize
 
 
@@ -75,7 +76,6 @@ def _add_mesh_actors(vtk, renderer, actors, model, mvo, reg):
     (TriangularMesh.GetTriangles(), via pyvista PolyData) become VTK actors colored
     on the same log-density scale as _material_vis_options.
     """
-    import colorsys
     items = list(_mesh_sector_polydata(model))
     if not items:
         return 0
@@ -86,8 +86,7 @@ def _add_mesh_actors(vtk, renderer, actors, model, mvo, reg):
         except Exception:
             pass
     dens += [max(_sector_density(s), 1e-30) for s, _, _ in items]
-    hi = math.log(max(dens)) if dens else 0.0
-    lo = math.log(1e-4)
+    highest = max(dens) if dens else 1.0
 
     def color_for(name, d):
         if mvo is not None and name in mvo:
@@ -95,8 +94,7 @@ def _add_mesh_actors(vtk, renderer, actors, model, mvo, reg):
                 return tuple(mvo[name].getColour())
             except Exception:
                 pass
-        t = 0.5 if hi <= lo else min(max((math.log(d) - lo) / (hi - lo), 0.0), 1.0)
-        return colorsys.hsv_to_rgb(0.66 * (1.0 - t), 0.85, 0.95)
+        return density_color(d, highest)
 
     for s, mat, pd in items:
         # pyg4ometry's VTK scene is in mm; our mesh polydata is in m.
@@ -941,19 +939,16 @@ def _pv_sector_mesh(geo, mc_res=48):
 
 def _pv_material_colors(model):
     """material name -> (rgb, alpha) on the same log-density scale as the legend."""
-    import colorsys
     dens = {}
     for s in _sectors(model):
         nm = _material_name(model, int(s.material_id))
         dens[nm] = max(dens.get(nm, 0.0), max(_sector_density(s), 1e-30))
     if not dens:
         return {}
-    hi, lo = math.log(max(dens.values())), math.log(1e-4)
+    highest = max(dens.values())
     out = {}
     for nm, d in dens.items():
-        t = 0.5 if hi <= lo else min(max((math.log(d) - lo) / (hi - lo), 0.0), 1.0)
-        out[nm] = (colorsys.hsv_to_rgb(0.66 * (1.0 - t), 0.85, 0.95),
-                   0.15 if d < _LOW_DENSITY else 0.92)
+        out[nm] = (density_color(d, highest), 0.15 if d < _LOW_DENSITY else 0.92)
     return out
 
 
