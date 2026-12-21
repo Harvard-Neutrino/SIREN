@@ -93,10 +93,11 @@ dependencies = [
 DarkNews = ["DarkNews>=1.1.0"]
 # Geometry visualization (siren.visualization):
 #   plot_cross_sections needs matplotlib (>=3.3 for the turbo colormap);
+#   figures needs matplotlib (>=3.7 for legends outside the axes) and pyg4ometry;
 #   view() needs pyg4ometry; view_pv() / view(backend="pyvista") needs pyvista;
 #   to_gdml needs none of these (writes standard GDML for any external viewer).
 visualization = ["matplotlib>=3.3"]
-visualization-3d = ["matplotlib>=3.3", "pyg4ometry", "pyvista>=0.39"]
+visualization-3d = ["matplotlib>=3.7", "pyg4ometry", "pyvista>=0.39"]
 
 [project.scripts]
 siren-download = "siren.download:main"

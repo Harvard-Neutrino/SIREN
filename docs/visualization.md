@@ -119,6 +119,58 @@ its first glob. A section is viewed along
 its normal; `up`, `center`, `width` and `height` set the view, and the whole cut
 is framed without them.
 
+## Figures of sections
+
+`siren.visualization.figures` draws the same filled sections with matplotlib, for
+papers and notes, as PNG, PDF or SVG. It opens no window.
+
+```python
+from siren.visualization.figures import Geometry, save
+
+geometry = Geometry("hall.gdml", presets="views.json", axis_names={"x": "south", "y": "east"})
+view = geometry.plan(z=0.002, up="-x", window=(-9, 28, -21, 11.5))
+fig, ax = view.figure("Beam plane", "Horizontal section, seen from above")
+view.line((0, 0, 0), (10, 19.7, 0), "Detector")
+view.label("Target", (0, 0, 0), (-3, -5, 0))     # text at the second point, with a line to the first
+view.arrow("-x", "N")
+save(fig, "beam_plane")                          # beam_plane.png and beam_plane.pdf
+save([fig, other], "sections")                   # a PDF with a page for each figure
+```
+
+`Geometry` takes a GDML file or a `DetectorModel` and meshes it once, with the
+viewer's cache. Four methods choose a plane:
+
+| Method | Section |
+| --- | --- |
+| `plan(z, up="y")` | Horizontal, seen from above. |
+| `along(start, end)` | Holds the line, which runs to the right: vertical, or from above with `vertical=False`. |
+| `section(origin, normal, up)` | Any plane, seen from the side `normal` points to. |
+| `saved(label)` | A section of the presets, such as one saved in the viewer. |
+
+`window` is (left, right, bottom, top) in meters in the plane, from its origin.
+Points for labels and lines are (x, y, z) in the geometry frame or (right, up) in
+the plane, and `view.at(point)` names the volume and material there. For several
+sections in one figure, call `view.draw(ax)` on axes of your own (with constrained
+layout) and then `add_legend(fig, views)`.
+
+Materials, layers, volumes and hidden volumes follow the presets, and the legend
+names the entry that gave the color. What the presets hide is an opening, as in the
+viewer; `Geometry(..., show_hidden=True)` draws it. Opacity and `color_mode` are not used.
+Materials without a color get one from their name (steel blue, concrete gray), not
+from their density as in the viewer. Gases stay white.
+
+Avoid a plane that lies exactly on a face, where the result depends on which side
+counts; move it by a millimeter. `refine={"Pipe*": 144}` meshes chosen volumes
+with more slices. `TriangularMesh` sectors are left out, with a warning.
+
+The same from a shell:
+
+```
+python -m siren.visualization.figures hall.gdml --plan 0.002 --up=-x --output cut.png
+python -m siren.visualization.figures hall.gdml --along 0 0 0 10 20 0 --window -5 28 -3 6
+python -m siren.visualization.figures hall.gdml --presets views.json --section "Front"
+```
+
 ## Exterior display of region shells
 
 `display="exterior"` keeps only the faces whose normals point radially outward
