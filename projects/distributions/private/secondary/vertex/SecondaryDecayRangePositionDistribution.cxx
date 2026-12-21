@@ -7,13 +7,11 @@
 #include <sstream>
 #include <stdexcept>
 #include <tuple>
-#include <typeinfo>
 #include <utility>
 #include <vector>
 
 #include "SIREN/dataclasses/InteractionSignature.h"
 #include "SIREN/dataclasses/Particle.h"
-#include "SIREN/detector/ConstantDensityDistribution.h"
 #include "SIREN/detector/Coordinates.h"
 #include "SIREN/detector/DetectorModel.h"
 #include "SIREN/detector/Path.h"
@@ -180,105 +178,6 @@ siren::dataclasses::InteractionRecord MakeDaughterRecord(
     return daughter_record;
 }
 
-// Interaction depth along a path from its first point. One walk over the sectors
-// keeps the depth at each sector boundary; inside a sector it is the density
-// integral from the boundary, linear in distance for a constant density.
-class RayDepth {
-    struct Segment {
-        double start;       // m from the path start
-        double end;
-        double before;      // depth at start
-        double after;       // depth at end
-        double composition; // sum over targets of particle fraction times cross section
-        bool constant;
-        std::shared_ptr<const detector::DensityDistribution> density;
-    };
-    detector::Path & path_;
-    TransportParameters const & transport_;
-    std::vector<Segment> segments_;
-    bool walked_ = false;   // false if the sector walk did not apply; the path is asked instead
-
-public:
-    RayDepth(detector::Path & path, TransportParameters const & transport)
-        : path_(path), transport_(transport) {
-        auto const & hits = path_.GetIntersections();
-        auto const & direction = path_.GetGeoDirection();
-        auto const & first = path_.GetGeoFirstPoint();
-        if(hits.direction * direction <= 0.0) {
-            return;
-        }
-        double offset = (hits.position - first) * direction;
-        double length = path_.GetDistance();
-        double depth = 0.0;
-        auto model = path_.GetDetectorModel();
-        model->SectorLoop([&](auto current, auto next, double previous) {
-            if(offset + next->distance <= 0.0) {
-                return false;
-            }
-            double start = std::max({0.0, offset + current->distance, offset + previous});
-            double end = std::min(length, offset + next->distance);
-            if(start >= length) {
-                return true;
-            }
-            auto sector = model->GetSector(current->hierarchy);
-            double composition = 0.0;
-            for(std::size_t i = 0; i < transport.targets.size(); ++i) {
-                composition += model->GetMaterials().GetTargetParticleFraction(
-                    sector.material_id, transport.targets[i]) * transport.total_cross_sections[i];
-            }
-            // depth = (m/cm) composition * integral of the mass density + length / decay length
-            double increment = utilities::Constants::m / utilities::Constants::cm * composition
-                * sector.density->Integral(first + start * direction, direction, end - start)
-                + (end - start) / transport.total_decay_length;
-            bool constant = typeid(*sector.density) == typeid(detector::ConstantDensityDistribution);
-            segments_.push_back({start, end, depth, depth + increment, composition, constant, sector.density});
-            depth += increment;
-            return end >= length;
-        }, hits);
-        walked_ = std::isfinite(depth) && !segments_.empty();
-    }
-
-    double Total() {
-        if(!walked_) {
-            return path_.GetInteractionDepthInBounds(transport_.targets,
-                transport_.total_cross_sections, transport_.total_decay_length);
-        }
-        return segments_.back().after;
-    }
-
-    double Depth(double distance) {
-        if(!walked_) {
-            return path_.GetInteractionDepthFromStartInBounds(distance, transport_.targets,
-                transport_.total_cross_sections, transport_.total_decay_length);
-        }
-        auto segment = std::lower_bound(segments_.begin(), segments_.end(), distance,
-            [](Segment const & s, double value) { return s.end < value; });
-        if(segment == segments_.end()) return segments_.back().after;
-        if(distance <= segment->start) return segment->before;
-        double length = distance - segment->start;
-        if(segment->constant) {
-            return segment->before + (segment->after - segment->before) * length / (segment->end - segment->start);
-        }
-        auto const & direction = path_.GetGeoDirection();
-        return segment->before + utilities::Constants::m / utilities::Constants::cm * segment->composition
-            * segment->density->Integral(path_.GetGeoFirstPoint() + segment->start * direction, direction, length)
-            + length / transport_.total_decay_length;
-    }
-
-    double Distance(double depth) {
-        if(walked_) {
-            auto segment = std::lower_bound(segments_.begin(), segments_.end(), depth,
-                [](Segment const & s, double value) { return s.after < value; });
-            if(segment != segments_.end() && segment->constant && segment->after > segment->before) {
-                double fraction = (depth - segment->before) / (segment->after - segment->before);
-                return segment->start + (segment->end - segment->start) * std::clamp(fraction, 0.0, 1.0);
-            }
-        }
-        return path_.GetDistanceFromStartInBounds(depth, transport_.targets,
-            transport_.total_cross_sections, transport_.total_decay_length);
-    }
-};
-
 // One piece of the interpolated proposal between neighbouring points, in parent depth.
 struct Piece {
     double depth;          // t_k
@@ -308,9 +207,8 @@ struct SecondaryDecayRangePositionDistribution::DensityContext {
     Vector3D direction;
     double support_lower = 0.0;
     double support_upper = 0.0;
-    std::shared_ptr<detector::Path> path;
+    std::shared_ptr<detector::Path> path;   // the support, from support_lower to support_upper
     TransportParameters parent_transport;
-    std::shared_ptr<RayDepth> parent_depth;
     double total_depth = 0.0;
     std::vector<Piece> pieces;
     double log_proposal_normalization = negative_infinity;   // log N_P
@@ -319,6 +217,16 @@ struct SecondaryDecayRangePositionDistribution::DensityContext {
     double log_physical_share = 0.0;                         // log eps
 
     bool HasSupport() const { return total_depth > 0.0 && std::isfinite(total_depth); }
+
+    // parent depth at a distance in m from the support start, and its inverse
+    double ParentDepth(double distance) const {
+        return path->GetInteractionDepthFromStartInBounds(distance, parent_transport.targets,
+            parent_transport.total_cross_sections, parent_transport.total_decay_length);
+    }
+    double ParentDistance(double depth) const {
+        return path->GetDistanceFromStartInBounds(depth, parent_transport.targets,
+            parent_transport.total_cross_sections, parent_transport.total_decay_length);
+    }
 
     // log of the density per unit parent depth:
     // -t + log[(1 - eps) P_K(t) / N_P + eps / (1 - exp(-T))]
@@ -490,8 +398,8 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
 
     // 3. Parent depth t(s) from the support start, and its total T.
     context->parent_transport = MakeTransportParameters(detector_model, interactions, record);
-    context->parent_depth = std::make_shared<RayDepth>(*context->path, context->parent_transport);
-    context->total_depth = context->parent_depth->Total();
+    context->total_depth = context->path->GetInteractionDepthInBounds(context->parent_transport.targets,
+        context->parent_transport.total_cross_sections, context->parent_transport.total_decay_length);
     if(!context->HasSupport()) {
         return context;
     }
@@ -508,13 +416,10 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
     double const tan2 = std::tan(theta) * std::tan(theta);
     double const decay_length = daughter.total_decay_length;
     bool const decay_only = daughter.targets.empty();
-    std::shared_ptr<RayDepth> daughter_depth;
-    if(!decay_only) {
-        daughter_depth = std::make_shared<RayDepth>(*context->path, daughter);
-    }
     // daughter depth along the parent ray from the support start
     auto daughter_depth_on_ray = [&](double s) {
-        return decay_only ? (s - lower) / decay_length : daughter_depth->Depth(s - lower);
+        return decay_only ? (s - lower) / decay_length : context->path->GetInteractionDepthFromStartInBounds(
+            s - lower, daughter.targets, daughter.total_cross_sections, decay_length);
     };
 
     // 5. The volume seen from the ray: center C, moments S, transverse variance
@@ -600,7 +505,7 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
         double const log_a = log_c - b2 / (2.0 * w2);
         double const log_d = LogAddExp(log_c + log_p2, log_one_minus_c + log_line);
         point_log_p[k] = log_a + log_d;
-        point_depth[k] = context->parent_depth->Depth(s - lower);
+        point_depth[k] = context->ParentDepth(s - lower);
     }
     // P = 0 everywhere only for a daughter that neither decays nor interacts: then the density is the physical one.
     double const log_p_max = *std::max_element(point_log_p.begin(), point_log_p.end());
@@ -672,7 +577,7 @@ void SecondaryDecayRangePositionDistribution::SampleVertex(
         }
         depth = piece->depth + piece->width * std::clamp(fraction, 0.0, 1.0);
     }
-    record.SetLength(context->support_lower + context->parent_depth->Distance(depth));
+    record.SetLength(context->support_lower + context->ParentDistance(depth));
 }
 
 double SecondaryDecayRangePositionDistribution::GenerationProbability(
@@ -695,7 +600,7 @@ double SecondaryDecayRangePositionDistribution::GenerationProbability(
     }
 
     // q = kappa exp(log density per depth)
-    double depth = context->parent_depth->Depth(distance - context->support_lower);
+    double depth = context->ParentDepth(distance - context->support_lower);
     double parent_density = detector_model->GetInteractionDensity(
         context->path->GetIntersections(), DetectorPosition(vertex),
         context->parent_transport.targets,
