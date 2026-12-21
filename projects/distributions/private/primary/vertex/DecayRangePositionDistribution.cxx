@@ -95,6 +95,11 @@ std::string DecayRangePositionDistribution::Name() const {
     return "DecayRangePositionDistribution";
 }
 
+// The sampled start point becomes the creation point of the primary.
+std::set<DistributionVariable> DecayRangePositionDistribution::ProvidedVariables() const {
+    return {DistributionVariable::InitialPosition, DistributionVariable::InteractionVertex};
+}
+
 std::shared_ptr<PrimaryInjectionDistribution> DecayRangePositionDistribution::clone() const {
     return std::shared_ptr<PrimaryInjectionDistribution>(new DecayRangePositionDistribution(*this));
 }

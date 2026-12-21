@@ -170,6 +170,11 @@ std::string RangePositionDistribution::Name() const {
     return "RangePositionDistribution";
 }
 
+// The sampled start point becomes the creation point of the primary.
+std::set<DistributionVariable> RangePositionDistribution::ProvidedVariables() const {
+    return {DistributionVariable::InitialPosition, DistributionVariable::InteractionVertex};
+}
+
 std::shared_ptr<PrimaryInjectionDistribution> RangePositionDistribution::clone() const {
     return std::shared_ptr<PrimaryInjectionDistribution>(new RangePositionDistribution(*this));
 }

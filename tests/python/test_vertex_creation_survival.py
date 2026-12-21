@@ -69,6 +69,35 @@ def test_lost_external_origin_is_rejected_in_every_form(tmp_path, form):
             inj.Weighter(raw).engine
 
 
+def test_each_position_sampler_states_whether_it_sets_the_creation_point():
+    variable = dist.DistributionVariable.InitialPosition
+    cylinder = siren.geometry.Cylinder(1.0, 0.0, 2.0)
+    sphere = siren.geometry.Sphere(1.0, 0.0)
+    sets_it = [
+        dist.CylinderVolumePositionDistribution(cylinder),
+        dist.SphereVolumePositionDistribution(sphere),
+        dist.ColumnDepthPositionDistribution(1.0, 1.0, dist.LeptonDepthFunction()),
+        dist.RangePositionDistribution(),
+        dist.DecayRangePositionDistribution(),
+        dist.PointSourcePositionDistribution(),
+        dist.FixedTargetPositionDistribution(),
+    ]
+    keeps_it = [dist.PrimaryBoundedVertexDistribution(), dist.PrimaryPhysicalVertexDistribution()]
+    for sampler in sets_it:
+        assert variable in sampler.ProvidedVariables(), type(sampler).__name__
+    for sampler in keeps_it:
+        assert variable not in sampler.ProvidedVariables(), type(sampler).__name__
+        assert variable in sampler.RequiredVariables(), type(sampler).__name__
+
+
+def test_a_second_origin_is_refused_without_creation_survival(tmp_path):
+    # The volume sampler would replace the origin of the file in every mode.
+    generator = vertex_injector(tmp_path, volume=True)
+    generator.primary.weighting = siren.Propagated()
+    with pytest.raises(siren.errors.ConfigurationError, match="InitialPosition.*already been set"):
+        generator.engine
+
+
 def test_point_source_is_accepted(tmp_path):
     # The point source records its source as the creation point.
     generator = vertex_injector(tmp_path)

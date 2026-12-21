@@ -23,6 +23,9 @@ void VertexPositionDistribution::Sample(std::shared_ptr<siren::utilities::SIREN_
     record.SetInteractionVertex((std::array<double, 3>)pos);
 }
 
+// A sampler that keeps the initial position of an earlier distribution
+// provides the vertex only. A sampler that computes its own start point
+// overrides this and adds InitialPosition.
 std::set<DistributionVariable> VertexPositionDistribution::ProvidedVariables() const {
     return {DistributionVariable::InteractionVertex};
 }

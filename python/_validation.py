@@ -119,32 +119,22 @@ def validate_injection_distributions(distributions):
 def validate_creation_position(process, *, is_primary):
     """Check the position sampler of a process that charges creation survival.
 
-    The weight uses the initial position that the sampler records as the
-    creation point. The bounded and physical vertex samplers keep the creation
-    point given by an earlier distribution. The volume, column depth, range,
-    decay range and point source samplers, and FixedTargetPosition, set it
-    themselves. A custom sampler states it by the initial position it records.
+    The weight uses the initial position in the record as the creation point.
+    A primary position sampler that lists ``InitialPosition`` in
+    ``ProvidedVariables()`` sets the creation point itself. The other samplers
+    keep the creation point given by an earlier distribution.
     """
     if not process.weighting_mode.survival_from_creation:
         return
     if is_primary:
-        base = _d.VertexPositionDistribution
-        sets_origin = (
-            _d.CylinderVolumePositionDistribution,
-            _d.SphereVolumePositionDistribution,
-            _d.ColumnDepthPositionDistribution,
-            _d.RangePositionDistribution,
-            _d.DecayRangePositionDistribution,
-            _d.PointSourcePositionDistribution,
-            _d.FixedTargetPositionDistribution,
-        )
+        # A primary distribution that records only the origin is not a position
+        # sampler; the sampler that sets the vertex keeps or replaces that origin.
+        positions = [d for d in process.distributions
+                     if isinstance(d, _d.VertexPositionDistribution)
+                     and DV.InteractionVertex in d.ProvidedVariables()]
     else:
-        base = _d.SecondaryVertexPositionDistribution
-        sets_origin = ()
-    # A primary distribution that records only the origin is not a position
-    # sampler; the sampler that sets the vertex keeps or replaces that origin.
-    positions = [d for d in process.distributions if isinstance(d, base)
-                 and (not is_primary or DV.InteractionVertex in d.ProvidedVariables())]
+        positions = [d for d in process.distributions
+                     if isinstance(d, _d.SecondaryVertexPositionDistribution)]
     # Without a position sampler there is no creation point to judge; the
     # checks of the required distributions report the missing position.
     if not positions:
@@ -154,10 +144,13 @@ def validate_creation_position(process, *, is_primary):
             "PropagatedFromCreation requires one position sampler to give the "
             "creation point; this process has {}.".format(len(positions))
         )
+    # A secondary is created at the vertex of its parent.
+    if not is_primary:
+        return
     position = positions[0]
-    # These samplers replace an origin given by another distribution, so its
-    # survival from that origin would be lost.
-    if type(position) in sets_origin:
+    # A sampler that sets the creation point replaces an origin given by
+    # another distribution, so the survival from that origin would be lost.
+    if DV.InitialPosition in position.ProvidedVariables():
         if any(DV.InitialPosition in d.ProvidedVariables()
                for d in process.distributions if d is not position):
             raise ConfigurationError(

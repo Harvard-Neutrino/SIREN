@@ -151,6 +151,11 @@ std::string PointSourcePositionDistribution::Name() const {
     return "PointSourcePositionDistribution";
 }
 
+// The sampled start point becomes the creation point of the primary.
+std::set<DistributionVariable> PointSourcePositionDistribution::ProvidedVariables() const {
+    return {DistributionVariable::InitialPosition, DistributionVariable::InteractionVertex};
+}
+
 std::shared_ptr<PrimaryInjectionDistribution> PointSourcePositionDistribution::clone() const {
     return std::shared_ptr<PrimaryInjectionDistribution>(new PointSourcePositionDistribution(*this));
 }
