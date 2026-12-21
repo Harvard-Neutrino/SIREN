@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <sstream>
 #include <tuple>
 #include <utility>
@@ -163,15 +164,34 @@ struct Piece {
     double cumulative;     // share of N_P in this piece and the ones before it
 };
 
-// The part of the parent ray inside the detector, in m from the parent initial position.
-std::pair<double, double> Support(
+// The parent ray: its initial position, unit direction, and the part inside the detector
+// up to max_length, in m from the initial position.
+struct ParentRay {
+    Vector3D origin;
+    Vector3D direction;
+    double lower;
+    double upper;
+};
+
+// The ray of a parent above the daughter mass, or nothing if there is none or it misses the detector.
+std::optional<ParentRay> FindParentRay(
     std::shared_ptr<siren::detector::DetectorModel const> const & detector_model,
-    Vector3D const & origin, Vector3D const & direction, double max_length) {
+    std::shared_ptr<siren::interactions::InteractionCollection const> const & interactions,
+    siren::dataclasses::InteractionRecord const & record, double daughter_mass, double max_length) {
+    Vector3D const origin(record.primary_initial_position);
+    Vector3D direction(record.primary_momentum[1], record.primary_momentum[2], record.primary_momentum[3]);
+    if(!detector_model || !interactions || direction.magnitude() == 0.0 || !(record.primary_momentum[0] > daughter_mass)) {
+        return std::nullopt;
+    }
+    direction.normalize();
     detector::Path ray(detector_model, DetectorPosition(origin), DetectorDirection(direction), max_length);
     ray.ClipToOuterBounds();
     double lower = std::max(0.0, (ray.GetFirstPoint().get() - origin) * direction);
     double upper = std::min(max_length, (ray.GetLastPoint().get() - origin) * direction);
-    return {lower, upper};
+    if(!(upper > lower)) {
+        return std::nullopt;
+    }
+    return ParentRay{origin, direction, lower, upper};
 }
 
 // Center (m) and second moments (m^2) of a volume, from the cells of a 64^3 grid over
@@ -349,25 +369,21 @@ SecondaryDecayRangePositionDistribution::BuildDensityContext(
     context->log_proposal_share = std::log1p(-physical_share_);
     context->log_physical_share = std::log(physical_share_);
 
-    // 1. The parent ray. A parent at or below the daughter mass gives no density.
-    Vector3D const origin(record.primary_initial_position);
-    Vector3D direction(record.primary_momentum[1], record.primary_momentum[2], record.primary_momentum[3]);
-    double const parent_energy = record.primary_momentum[0];
-    if(!detector_model || !interactions || direction.magnitude() == 0.0 || !(parent_energy > daughter_mass_)) {
+    // 1-2. The parent ray and its support inside the detector, up to max_length.
+    // A parent at or below the daughter mass gives no density.
+    auto const ray = FindParentRay(detector_model, interactions, record, daughter_mass_, max_length_);
+    if(!ray) {
         return context;
     }
-    direction.normalize();
+    Vector3D const & origin = ray->origin;
+    Vector3D const & direction = ray->direction;
+    double const lower = ray->lower;
+    double const upper = ray->upper;
+    double const parent_energy = record.primary_momentum[0];
     context->origin = origin;
     context->direction = direction;
-
-    // 2. Support: the ray inside the detector, up to max_length.
-    std::tie(context->support_lower, context->support_upper) =
-        Support(detector_model, origin, direction, max_length_);
-    double const lower = context->support_lower;
-    double const upper = context->support_upper;
-    if(!(upper > lower)) {
-        return context;
-    }
+    context->support_lower = lower;
+    context->support_upper = upper;
     context->path = std::make_shared<detector::Path>(detector_model,
         DetectorPosition(origin + lower * direction), DetectorPosition(origin + upper * direction));
     context->path->EnsureIntersections();
@@ -597,18 +613,11 @@ SecondaryDecayRangePositionDistribution::InjectionBounds(
     std::shared_ptr<siren::detector::DetectorModel const> detector_model,
     std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
     siren::dataclasses::InteractionRecord const & record) const {
-    Vector3D origin(record.primary_initial_position);
-    Vector3D direction(record.primary_momentum[1], record.primary_momentum[2], record.primary_momentum[3]);
-    if(!detector_model || !interactions || direction.magnitude() == 0.0
-       || !(record.primary_momentum[0] > daughter_mass_)) {
+    auto const ray = FindParentRay(detector_model, interactions, record, daughter_mass_, max_length_);
+    if(!ray) {
         return {Vector3D(), Vector3D()};
     }
-    direction.normalize();
-    auto [lower, upper] = Support(detector_model, origin, direction, max_length_);
-    if(!(upper > lower)) {
-        return {Vector3D(), Vector3D()};
-    }
-    return {origin + lower * direction, origin + upper * direction};
+    return {ray->origin + ray->lower * ray->direction, ray->origin + ray->upper * ray->direction};
 }
 
 bool SecondaryDecayRangePositionDistribution::equal(
