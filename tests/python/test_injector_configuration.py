@@ -60,7 +60,7 @@ def test_transport_position_requires_mass_and_energy_before_sampling(position):
         RequiredVariables=lambda: set(),
         ProvidedVariables=lambda: {dv.InitialPosition, dv.PrimaryDirection},
     )
-    with pytest.raises(ValueError, match="PrimaryEnergy|PrimaryMass"):
+    with pytest.raises(siren.errors.ConfigurationError, match="PrimaryEnergy|PrimaryMass"):
         validate_ordering([source, position(), d.PrimaryMass(1), d.Monoenergetic(2)])
 
 

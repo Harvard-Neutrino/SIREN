@@ -117,7 +117,8 @@ def test_creation_survival_uses_the_recorded_origin_before_vertex(tmp_path, sour
         dist.PrimaryMass(1.), dist.Monoenergetic(math.sqrt(10.)), direction, *positions
     ]
     if source_kind == "late_csv":
-        with pytest.raises(ValueError, match="requires variables.*InitialPosition"):
+        with pytest.raises(siren.errors.ConfigurationError,
+                           match="requires variables.*InitialPosition"):
             generator.engine
     else:
         # The bounded sampler keeps the origin of the CSV or of the custom sampler.

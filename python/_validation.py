@@ -44,9 +44,9 @@ def validate_ordering(distributions):
 
     Raises
     ------
-    ValueError
-        If a distribution requires variables that haven't been set yet,
-        with a message naming the distribution and the missing variables.
+    ConfigurationError
+        If a distribution requires a variable that no earlier distribution
+        sets, or sets a variable that an earlier distribution has set.
     """
     available = set()
     for i, dist in enumerate(distributions):
@@ -56,7 +56,7 @@ def validate_ordering(distributions):
         missing = required - available
         if missing:
             missing_names = sorted(v.name for v in missing)
-            raise ValueError(
+            raise ConfigurationError(
                 f"Distribution {type(dist).__name__} (index {i}) requires "
                 f"variables {missing_names} to be set first, but they are "
                 f"not covered by preceding distributions. "
@@ -66,7 +66,7 @@ def validate_ordering(distributions):
             newly_set = dist.ProvidedVariables()
             overlap = newly_set & available
             if overlap:
-                raise ValueError(
+                raise ConfigurationError(
                     f"Distribution {type(dist).__name__} (index {i}) sets "
                     f"variables {sorted(v.name for v in overlap)} that have "
                     f"already been set by preceding distributions. "
@@ -89,7 +89,7 @@ def validate_injection_distributions(distributions):
 
     Raises
     ------
-    ValueError
+    ConfigurationError
         If required distributions are missing or ordering is wrong.
     """
     covered = set()
@@ -108,7 +108,7 @@ def validate_injection_distributions(distributions):
                        "(any VertexPositionDistribution subclass)")
 
     if missing:
-        raise ValueError(
+        raise ConfigurationError(
             "Missing injection distributions for:\n"
             + "\n".join(f"  - {m}" for m in missing)
         )
@@ -234,7 +234,7 @@ def validate_reweighting_compatibility(
 
     Raises
     ------
-    ValueError
+    ConfigurationError
         If physical distributions are differential in variables that the
         injection distributions don't cover.
     """
@@ -246,7 +246,7 @@ def validate_reweighting_compatibility(
 
     extra = phys_density - inj_density
     if extra:
-        raise ValueError(
+        raise ConfigurationError(
             "Physical weighting is differential in variables "
             f"{_format_density_variables(extra)} that are not covered by "
             "injection distributions. "

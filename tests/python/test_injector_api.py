@@ -104,7 +104,7 @@ def test_failed_vertex_build_can_be_retried_after_correction():
         events=2, detector=detector.DetectorModel(),
         primary=primary, secondaries=[secondary], seed=11,
     )
-    with pytest.raises(ValueError, match="PrimaryEnergy"):
+    with pytest.raises(siren.errors.ConfigurationError, match="PrimaryEnergy"):
         generator.engine
     primary.distributions.insert(1, energy)
     assert len(generator.engine.GetSecondaryProcessMap()) == 1
