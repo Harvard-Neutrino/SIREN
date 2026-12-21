@@ -131,6 +131,11 @@ This is everything that a simulation requires:
 `trees` is a list with one `InteractionTree` per event. `weights` is a NumPy
 array with one weight per event.
 
+This script states no flux. The sum of its weights is the effective area of
+the generated region for these interactions, integrated over the generated
+energies and directions. Its unit is m^2 GeV sr. The next section adds the
+flux and explains the unit.
+
 A particle is given by a name such as `"NuMu"`, a `ParticleType`, or a PDG
 (Particle Data Group) code such as 14. The same holds for
 `siren.particles.resolve`, `siren.particles.mass` and the `primary_types` and
@@ -189,11 +194,43 @@ weight contains the ratio of the E^-2 spectrum to it. The direction is the
 same object on both sides, so its density cancels. SIREN never changes a
 physical range to match an injection range.
 
-The spectra above are probability densities. To give the flux its
-normalization, add `siren.distributions.NormalizationConstant(value)` to
-`physical_distributions`. Every weight is multiplied by this value, and the
-summed weight is then a number of events. [Event weights](weighting.md)
-defines each factor of the weight.
+### The unit of the result
+
+`ColumnDepth` draws the path of the neutrino through a disk. Its generation
+density therefore contains a density per unit area of that disk. No physical
+density cancels it, so every weight carries an area. The spectra above are
+probability densities, so they add no unit.
+
+| `physical_distributions` | The summed weight estimates | Unit |
+|---|---|---|
+| not given | the effective area, integrated over the generated energies and directions | m^2 GeV sr |
+| a spectrum and an angular distribution, each normalized to one | the effective area, averaged over the flux | m^2 |
+| the same, with `NormalizationConstant(value)` | the number of events | none |
+
+The effective area is the area of the disk times the probability that a
+particle aimed at the disk interacts in the generated region. The script
+above gives about 16 m^2.
+
+`value` is the number of particles per square meter: the flux integrated over
+the energy range, over all directions and over the exposure. The area is
+perpendicular to the direction of the particle. Every weight is multiplied by
+`value`.
+
+A flux read with `siren.load_flux(..., physically_normalized=True)` carries
+its normalization already. The NuMI flux, for example, is in neutrinos per
+m^2 per GeV per proton on target, and the summed weight is then a number of
+events per proton on target.
+
+For another position distribution, print the factors of one weight with their
+units:
+
+```python
+print(weighter.engine.EventWeightWithBreakdown(trees[0]))
+```
+
+[Event weights](weighting.md) defines each factor of the weight.
+
+### Another flux for the same events
 
 The flux is not a property of the generated events, so a Vertex does not hold
 it. The same events can be weighted to another flux with another `Weighter`:
@@ -225,7 +262,9 @@ injector = siren.Injector(
 ```
 
 The fragment does not show the two models, the fiducial volume and the
-distributions of the primary.
+distributions of the primary. The script
+`resources/examples/example2/DipolePortal_MINERvA.py` is complete: its steps
+1 to 4 define them, and steps 5 and 6 generate and weight.
 
 A secondary Vertex needs a position distribution only, because its energy and
 direction come from the parent interaction. `expand=[]` states that the
@@ -282,20 +321,57 @@ density of the model to the density of the proposal. A good proposal lowers
 the spread of the weights. A typical use is a decay whose daughters rarely
 reach the detector under the physical distribution.
 
+The example decays a heavy neutral lepton of mass 1 GeV and energy 2 GeV into
+a neutrino and a photon, at points inside a sphere of radius 1 m. The photon
+angle is drawn from the model in 30% of the decays and isotropically in 70%.
+
 ```python
+import siren
 from siren import proposals
 
-siren.Vertex(..., final_state=proposals.isotropic())
-siren.Vertex(..., final_state=0.3 * proposals.isotropic() + 0.7 * proposals.physical())
-siren.Vertex(..., interactions=[dipole_decay, three_body_decay],
-             final_state={dipole_decay: proposals.isotropic()})
+decay = siren.interactions.HNLDipoleDecay(
+    1.0, 1e-6,                  # mass in GeV, dipole coupling in GeV^-1
+    siren.interactions.HNLDipoleDecay.ChiralNature.Dirac)
+distributions = [
+    siren.distributions.PrimaryMass(1.0),
+    siren.distributions.Monoenergetic(2.0),
+    siren.distributions.PrimaryNeutrinoHelicityDistribution(),
+    siren.distributions.FixedDirection(siren.math.Vector3D(0, 0, 1)),
+    siren.distributions.SphereVolume(siren.geometry.Sphere(1.0, 0.0)),
+]
+heavy = siren.Vertex(
+    "N4",
+    decay,
+    distributions=distributions,
+    final_state=0.3 * proposals.physical() + 0.7 * proposals.isotropic(),
+    weighting=siren.Fixed(),    # the decay point is given
+    expand=[],
+)
+injector = siren.Injector(
+    detector=siren.detector.DetectorModel(), primary=heavy, attempts=1000, seed=19)
+trees = list(injector.generate())
+weights = siren.Weighter(
+    injector, physical_distributions=distributions).weight_all(trees)
 ```
 
-A single proposal applies to every generated channel of the Vertex. A
-dictionary names channels: a key is a model, which stands for all its
-signatures, or one signature. A channel that the dictionary does not name
-uses the sampler of its model. A key that is no channel of the Vertex, or a
-channel named twice, is an error.
+The weights sum to 1 within the statistical uncertainty: every particle
+decays at its point, and the proposal changes only the photon angle.
+`resources/examples/phase_space_archive.py` is this example as a script.
+
+`final_state` takes one proposal or a dictionary:
+
+```python
+final_state=proposals.isotropic()
+final_state={dipole_decay: proposals.isotropic()}
+```
+
+A signature is one decay mode or one scattering process of a model: the
+parent, the target if there is one, and the list of daughters. A single
+proposal applies to every generated signature of the Vertex. A dictionary
+names signatures: a key is one signature, or a model, which stands for all
+its signatures. A signature that the dictionary does not name uses the
+sampler of its model. A key that is no signature of the Vertex, or a
+signature named twice, is an error.
 
 - `proposals.isotropic()` is a two-body final state, uniform in solid angle in
   the rest frame.
@@ -346,17 +422,20 @@ The weight divides by the number of attempts, not by the number of events.
 The failed attempts are part of the distribution that was sampled, so leaving
 them out would overestimate every weight.
 
+### The plan of a run
+
 The constructor of the injector takes the plan of the run:
 
-| Plan | The run is complete |
-|---|---|
-| `attempts=N` | after exactly N attempts |
-| `events=N` | when N events exist, or after `max_attempts` attempts (default 1000 N) |
+| Plan | The run is complete | The weight divides by | Events can be weighted |
+|---|---|---|---|
+| `attempts=N` | after exactly N attempts | N | at any time |
+| `events=N` | when N events exist, or after `max_attempts` attempts (default 1000 N) | the attempts made | when the run is complete |
 
-The weight of an event divides by the total attempts of its run. With
-`attempts=N` this is N, so an event can be weighted while the run continues.
-With `events=N` it is the number of attempts made, so the weighter refuses
-the events until the run is complete.
+With `events=N` the weighter refuses the events of a run that is not
+complete. A plan of events has a small bias when N is small, described in
+[weighting.md](weighting.md#the-plan-of-a-run).
+
+### The loop over the events
 
 `injector.generate()` gives the events of the run, one at a time, until the
 run is complete:
@@ -369,34 +448,35 @@ trees = list(injector.generate())   # all events at once
 
 `generate` is a Python generator. It makes no attempt until a loop asks for
 the first event, so `injector.generate()` alone does nothing. A loop that
-stops early can continue the same run with a second call. Two arguments say
-how the loop reacts. Neither changes a weight.
+stops early can continue the same run with a second call.
 
-- `on_failure="raise"` stops at the first failed attempt that is not an
-  ordinary miss of the geometry, with `GenerationFailure`. A miss is ordinary
-  at any depth. A secondary whose path holds no target is such a miss: the
-  report lists it as `NoTargetsOnPath` at depth 1 for the "daughter of" its
-  parent. The default `"count"` counts the failed attempt and continues.
-- `on_shortfall` applies when an `events=N` run reaches `max_attempts` with
-  fewer than N events: `"warn"` (the default) gives an
-  `InjectionShortfallWarning` when the loop ends, `"raise"` raises
-  `InjectionShortfall`, and `"ignore"` does nothing. The run is complete in
-  each case, and its weights divide by the attempts made. A plan of events
-  has a small bias when N is small, described in
-  [weighting.md](weighting.md#the-plan-of-a-run). Only the call that
-  completes the run reports the shortfall. With `"raise"`, `list(injector.generate(...))` loses
-  the trees made before the exception; a `for` loop keeps them.
-  `generate_event()` reports no shortfall; `injector.progress` shows it.
+Two arguments say how the loop reacts to a failed attempt and to a run that
+ends with too few events. Neither changes a weight.
 
-`injector.plan` is the request (`attempts`, `events`, `max_attempts`).
-`injector.progress` is what the run has made (`attempts`, `events`,
-`finished`). `injector.total_attempts` is the number that divides the weights.
-`report()` lists the failed attempts by cause.
+| Argument | Value | The loop |
+|---|---|---|
+| `on_failure` | `"count"` (default) | counts the failed attempt and continues |
+| `on_failure` | `"raise"` | stops with `GenerationFailure` at the first failed attempt that is not a miss of the geometry |
+| `on_shortfall` | `"warn"` (default) | gives an `InjectionShortfallWarning` when an `events=N` run ends with fewer than N events |
+| `on_shortfall` | `"raise"` | raises `InjectionShortfall` in that case |
+| `on_shortfall` | `"ignore"` | does nothing in that case |
+
+[Errors of `Injector.generate`](errors.md#generate) gives the details of both.
+
+### The state of a run
+
+| Name | Gives |
+|---|---|
+| `injector.plan` | the request: `attempts`, `events`, `max_attempts` |
+| `injector.progress` | what the run has made: `attempts`, `events`, `finished` |
+| `injector.total_attempts` | the number that divides the weights |
+| `injector.report()` | the failed attempts by cause |
+
 `injector.reset(attempts=N)` or `injector.reset(events=N)` starts a new run of
-the same injector, and the random number stream continues. The weights of the
-earlier run are lost unless it was weighted or saved first; SIREN warns in
+the same injector. The random number stream continues. The weights of the
+earlier run are lost unless it was weighted or saved first, and SIREN warns in
 that case. [Weighting](weighting.md#the-plan-of-a-run) explains the run number
-that each tree carries. [Errors](errors.md) lists the exceptions.
+that each tree carries.
 
 ## Weighting
 

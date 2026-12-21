@@ -67,3 +67,15 @@ attempts with fewer than N events; `on_shortfall="warn"` gives the warning
 `InjectionShortfallWarning` instead. Each carries the `InjectionReport` of the
 run as `report`. Neither changes the weights: the failed attempts stay in the
 number that divides them.
+
+A miss of the geometry is ordinary at any depth, and `on_failure="raise"`
+passes it. A secondary whose path holds no target is such a miss. The report
+lists it as `NoTargetsOnPath` at depth 1 for the "daughter of" its parent.
+
+A run that ends with too few events is complete, and its weights divide by
+the attempts made. Three details follow:
+
+- Only the call of `generate` that completes the run reports the shortfall.
+- With `on_shortfall="raise"`, `list(injector.generate(...))` loses the trees
+  made before the exception. A `for` loop keeps them.
+- `generate_event()` reports no shortfall. `injector.progress` shows it.
