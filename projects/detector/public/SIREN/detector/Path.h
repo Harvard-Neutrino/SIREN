@@ -61,6 +61,7 @@ private:
         double depth_before;    // interaction depth at start, decay included
         double scatter_before;  // interaction depth at start from targets only
         double composition;     // cm^2 g^-1: sum of particle fraction times cross section
+        // A sector of detector_model (held by the profile); valid while that model keeps its sectors.
         DetectorSector const * sector;
     };
     struct DepthProfile {

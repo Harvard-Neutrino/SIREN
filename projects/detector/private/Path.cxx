@@ -683,6 +683,7 @@ Path::DepthProfile const * Path::GetDepthProfile(std::vector<siren::dataclasses:
             DetectorSector const & sector = detector_model_->SectorAt(current->hierarchy);
             double composition = 0.0;
             for(unsigned int i = 0; i < targets.size(); ++i) {
+                // product and sum kept apart, so they are rounded separately and not fused, as in the full walk
                 double term = detector_model_->GetMaterials().GetTargetParticleFraction(sector.material_id, targets[i])
                     * total_cross_sections[i];
                 composition += term;
