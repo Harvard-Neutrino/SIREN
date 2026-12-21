@@ -542,8 +542,8 @@ void SecondaryDecayRangePositionDistribution::SampleVertex(
     double depth;
     bool const physical = context.pieces.empty() || rand->Uniform() < physical_share_;
     if(physical) {
-        // t from exp(-t) on [0, T]
-        depth = -std::log1p(rand->Uniform() * std::expm1(-context.total_depth));
+        // t from exp(-t) on [0, T]; the bound keeps t finite if the generator returns exactly 1
+        depth = std::min(-std::log1p(rand->Uniform() * std::expm1(-context.total_depth)), context.total_depth);
     } else {
         // a piece by its mass, then t from exp(x v) on the piece, v in [0, 1], x = Delta log P - h
         double const draw = rand->Uniform();
