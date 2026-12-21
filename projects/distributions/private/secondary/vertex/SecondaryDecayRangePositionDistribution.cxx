@@ -1,0 +1,653 @@
+#include "SIREN/distributions/secondary/vertex/SecondaryDecayRangePositionDistribution.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <sstream>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#include "SIREN/dataclasses/InteractionSignature.h"
+#include "SIREN/dataclasses/Particle.h"
+#include "SIREN/detector/Coordinates.h"
+#include "SIREN/detector/DetectorModel.h"
+#include "SIREN/detector/Path.h"
+#include "SIREN/geometry/Geometry.h"
+#include "SIREN/interactions/CrossSection.h"
+#include "SIREN/interactions/InteractionCollection.h"
+#include "SIREN/utilities/Errors.h"
+#include "SIREN/utilities/Random.h"
+
+namespace siren {
+namespace distributions {
+
+using detector::DetectorDirection;
+using detector::DetectorPosition;
+using siren::math::Vector3D;
+
+namespace {
+
+constexpr double negative_infinity = -std::numeric_limits<double>::infinity();
+
+// Distances along a ray, in m, where it is inside the fiducial volume, and the
+// daughter depth from the support start at each end.
+struct Interval {
+    double lower;
+    double upper;
+    double lower_depth = 0.0;
+    double upper_depth = 0.0;
+};
+
+// Total cross section per target (cm^2) and total decay length (m) of a particle.
+struct TransportParameters {
+    std::vector<siren::dataclasses::ParticleType> targets;
+    std::vector<double> total_cross_sections;
+    double total_decay_length = std::numeric_limits<double>::infinity();
+};
+
+double LogOneMinusExpNegative(double depth) {
+    if(!(depth > 0.0)) {
+        return negative_infinity;
+    }
+    if(depth < std::log(2.0)) {
+        return std::log(-std::expm1(-depth));
+    }
+    return std::log1p(-std::exp(-depth));
+}
+
+double LogAddExp(double left, double right) {
+    if(left == negative_infinity) {
+        return right;
+    }
+    if(right == negative_infinity) {
+        return left;
+    }
+    double high = std::max(left, right);
+    double low = std::min(left, right);
+    return high + std::log1p(std::exp(low - high));
+}
+
+// log of (exp(x) - 1) / x, the integral of exp(x v) over v in [0, 1]; finite for any x.
+double LogExpm1OverX(double x) {
+    if(std::abs(x) < 1e-8) return 0.5 * x;
+    if(x > 0.0) return x + std::log(-std::expm1(-x) / x);
+    return std::log(std::expm1(x) / x);
+}
+
+// The parts of the support [lower, upper] on the ray inside the fiducial volume.
+std::vector<Interval> FiducialIntervals(
+    std::shared_ptr<siren::geometry::Geometry> const & fiducial_volume,
+    siren::math::Vector3D const & origin,
+    siren::math::Vector3D const & direction,
+    double support_lower, double support_upper) {
+    std::vector<Interval> intervals;
+    auto keep = [&](double a, double b) {
+        a = std::max(a, support_lower);
+        if(b > a) intervals.push_back({a, b});
+    };
+
+    auto intersections = fiducial_volume->Intersections(origin, direction);
+    std::sort(intersections.begin(), intersections.end(),
+        [](auto const & left, auto const & right) {
+            return left.distance < right.distance;
+        });
+
+    bool active = fiducial_volume->IsInside(origin, direction);
+    double lower = 0.0;
+    constexpr double distance_tolerance = 1e-9;
+
+    for(auto const & intersection : intersections) {
+        double distance = intersection.distance;
+        if(distance <= distance_tolerance) {
+            continue;
+        }
+        if(distance >= support_upper) {
+            break;
+        }
+
+        if(intersection.entering) {
+            if(!active) {
+                lower = distance;
+                active = true;
+            }
+        } else if(active) {
+            keep(lower, distance);
+            active = false;
+        }
+    }
+    if(active) {
+        keep(lower, support_upper);
+    }
+    return intervals;
+}
+
+TransportParameters MakeTransportParameters(
+    std::shared_ptr<siren::detector::DetectorModel const> const & detector_model,
+    std::shared_ptr<siren::interactions::InteractionCollection const> const & interactions,
+    siren::dataclasses::InteractionRecord const & record) {
+    TransportParameters result;
+    if(!interactions) {
+        return result;
+    }
+
+    result.targets.assign(
+        interactions->TargetTypes().begin(), interactions->TargetTypes().end());
+    result.total_cross_sections.assign(result.targets.size(), 0.0);
+    result.total_decay_length = interactions->TotalDecayLengthAllFinalStates(record);
+
+    siren::dataclasses::InteractionRecord target_record = record;
+    for(std::size_t i = 0; i < result.targets.size(); ++i) {
+        auto target = result.targets[i];
+        target_record.signature.target_type = target;
+        target_record.target_mass = detector_model->GetTargetMass(target);
+        for(auto const & cross_section : interactions->GetCrossSectionsForTarget(target)) {
+            double value = cross_section->TotalCrossSectionAllFinalStates(target_record);
+            if(std::isfinite(value) && value > 0.0) {
+                result.total_cross_sections[i] += value;
+            }
+        }
+    }
+    return result;
+}
+
+// One piece of the interpolated proposal between neighboring points, in parent depth.
+struct Piece {
+    double depth;          // t_k
+    double width;          // t_(k+1) - t_k, positive
+    double log_p;          // log P at t_k
+    double log_p_change;   // log P(t_(k+1)) - log P(t_k)
+    double log_mass;       // log of the integral of exp(-t) P_K(t) over the piece
+    double cumulative;     // share of N_P in this piece and the ones before it
+};
+
+// The parent ray: its initial position, unit direction, and the part inside the detector
+// up to max_length, in m from the initial position.
+struct ParentRay {
+    Vector3D origin;
+    Vector3D direction;
+    double lower = 0.0;
+    double upper = 0.0;
+};
+
+// The ray of a parent above the daughter mass, or nothing if there is none or it misses the detector.
+std::optional<ParentRay> FindParentRay(
+    std::shared_ptr<siren::detector::DetectorModel const> const & detector_model,
+    std::shared_ptr<siren::interactions::InteractionCollection const> const & interactions,
+    siren::dataclasses::InteractionRecord const & record, double daughter_mass, double max_length) {
+    Vector3D const origin(record.primary_initial_position);
+    Vector3D direction(record.primary_momentum[1], record.primary_momentum[2], record.primary_momentum[3]);
+    if(!detector_model || !interactions || direction.magnitude() == 0.0 || !(record.primary_momentum[0] > daughter_mass)) {
+        return std::nullopt;
+    }
+    direction.normalize();
+    detector::Path ray(detector_model, DetectorPosition(origin), DetectorDirection(direction), max_length);
+    ray.ClipToOuterBounds();
+    double lower = std::max(0.0, (ray.GetFirstPoint().get() - origin) * direction);
+    double upper = std::min(max_length, (ray.GetLastPoint().get() - origin) * direction);
+    if(!(upper > lower)) {
+        return std::nullopt;
+    }
+    return ParentRay{origin, direction, lower, upper};
+}
+
+// Center (m) and second moments (m^2) of a volume, from the cells of a 64^3 grid over
+// its bounding box whose centers are inside it; each cell adds h^2 / 12 per axis.
+std::pair<Vector3D, siren::math::Matrix3D> CenterAndMoments(siren::geometry::Geometry const & volume) {
+    auto box = volume.GetWorldBoundingBox();
+    std::array<double, 3> low{box.min_corner.GetX(), box.min_corner.GetY(), box.min_corner.GetZ()};
+    std::array<double, 3> high{box.max_corner.GetX(), box.max_corner.GetY(), box.max_corner.GetZ()};
+    constexpr int cells = 64;
+    std::array<double, 3> cell{};
+    std::array<double, 3> middle{};
+    for(int a = 0; a < 3; ++a) {
+        if(!std::isfinite(low[a]) || !std::isfinite(high[a]) || !(high[a] >= low[a])) {
+            throw siren::utilities::ConfigurationError(
+                "SecondaryDecayRangePositionDistribution: fiducial_volume has no finite bounding box");
+        }
+        cell[a] = (high[a] - low[a]) / cells;
+        middle[a] = 0.5 * (low[a] + high[a]);
+    }
+    double count = 0.0;
+    std::array<double, 3> sum{};
+    std::array<double, 9> sum_squares{};
+    for(int i = 0; i < cells; ++i) {
+        for(int j = 0; j < cells; ++j) {
+            for(int k = 0; k < cells; ++k) {
+                std::array<double, 3> point{low[0] + (i + 0.5) * cell[0],
+                    low[1] + (j + 0.5) * cell[1], low[2] + (k + 0.5) * cell[2]};
+                if(!volume.IsInside(Vector3D(point))) continue;
+                count += 1.0;
+                for(int a = 0; a < 3; ++a) {
+                    double x = point[a] - middle[a];
+                    sum[a] += x;
+                    for(int b = 0; b < 3; ++b) sum_squares[3 * a + b] += x * (point[b] - middle[b]);
+                }
+            }
+        }
+    }
+    if(count == 0.0) {
+        throw siren::utilities::ConfigurationError(
+            "SecondaryDecayRangePositionDistribution: no cell center of a 64^3 grid over the "
+            "bounding box of fiducial_volume is inside it");
+    }
+    Vector3D center(middle[0] + sum[0] / count, middle[1] + sum[1] / count, middle[2] + sum[2] / count);
+    siren::math::Matrix3D moments;
+    for(unsigned a = 0; a < 3; ++a) {
+        for(unsigned b = 0; b < 3; ++b) {
+            moments[{a, b}] = sum_squares[3 * a + b] / count
+                - (sum[a] / count) * (sum[b] / count) + (a == b ? cell[a] * cell[a] / 12.0 : 0.0);
+        }
+    }
+    return {center, moments};
+}
+
+} // namespace
+
+// The density on one parent ray. Distances s are in m from the parent initial
+// position; depths t are parent interaction depths from the support start.
+struct SecondaryDecayRangePositionDistribution::DensityContext {
+    ParentRay ray;
+    detector::Path path;   // the support, from ray.lower to ray.upper
+    TransportParameters parent_transport;
+    double total_depth = 0.0;
+    std::vector<Piece> pieces;
+    double log_proposal_normalization = negative_infinity;   // log N_P
+    double log_physical_normalization = negative_infinity;   // log(1 - exp(-T))
+    double log_proposal_share = negative_infinity;           // log(1 - eps)
+    double log_physical_share = 0.0;                         // log eps
+
+    bool HasSupport() const { return total_depth > 0.0 && std::isfinite(total_depth); }
+
+    // parent depth at a distance in m from the support start, and its inverse
+    double ParentDepth(double distance) {
+        return path.GetInteractionDepthFromStartInBounds(distance, parent_transport.targets,
+            parent_transport.total_cross_sections, parent_transport.total_decay_length);
+    }
+    double ParentDistance(double depth) {
+        return path.GetDistanceFromStartInBounds(depth, parent_transport.targets,
+            parent_transport.total_cross_sections, parent_transport.total_decay_length);
+    }
+
+    // log of the density per unit parent depth:
+    // -t + log[(1 - eps) P_K(t) / N_P + eps / (1 - exp(-T))]
+    double LogDensityPerDepth(double depth) const {
+        double log_proposal = negative_infinity;
+        if(!pieces.empty() && std::isfinite(log_proposal_normalization)) {
+            auto piece = std::lower_bound(pieces.begin(), pieces.end(), depth,
+                [](Piece const & p, double value) { return p.depth + p.width < value; });
+            if(piece == pieces.end()) --piece;
+            double fraction = std::clamp((depth - piece->depth) / piece->width, 0.0, 1.0);
+            log_proposal = log_proposal_share + piece->log_p + piece->log_p_change * fraction
+                - log_proposal_normalization;
+        }
+        return -depth + LogAddExp(log_proposal, log_physical_share - log_physical_normalization);
+    }
+};
+
+SecondaryDecayRangePositionDistribution::
+SecondaryDecayRangePositionDistribution(
+    std::shared_ptr<siren::geometry::Geometry> fiducial_volume,
+    std::shared_ptr<siren::interactions::InteractionCollection> daughter_interactions,
+    double daughter_mass,
+    double daughter_momentum_fraction,
+    double max_length,
+    double daughter_angle_scale,
+    double physical_share)
+    : SecondaryDecayRangePositionDistribution(std::move(fiducial_volume), std::move(daughter_interactions),
+        daughter_mass, daughter_momentum_fraction, max_length, daughter_angle_scale, physical_share,
+        Vector3D(), siren::math::Matrix3D()) {
+    std::tie(fiducial_center_, fiducial_moments_) = CenterAndMoments(*fiducial_volume_);
+}
+
+SecondaryDecayRangePositionDistribution::
+SecondaryDecayRangePositionDistribution(
+    std::shared_ptr<siren::geometry::Geometry> fiducial_volume,
+    std::shared_ptr<siren::interactions::InteractionCollection> daughter_interactions,
+    double daughter_mass, double daughter_momentum_fraction, double max_length,
+    double daughter_angle_scale, double physical_share,
+    Vector3D const & fiducial_center,
+    siren::math::Matrix3D const & fiducial_moments)
+    : fiducial_volume_(std::move(fiducial_volume)),
+      daughter_interactions_(std::move(daughter_interactions)),
+      daughter_mass_(daughter_mass),
+      daughter_momentum_fraction_(daughter_momentum_fraction),
+      max_length_(max_length),
+      daughter_angle_scale_(daughter_angle_scale),
+      physical_share_(physical_share),
+      fiducial_center_(fiducial_center),
+      fiducial_moments_(fiducial_moments) {
+    CheckSettings();
+}
+
+void SecondaryDecayRangePositionDistribution::CheckSettings() const {
+    using siren::utilities::ConfigurationError;
+    char const * name = "SecondaryDecayRangePositionDistribution: ";
+    auto text = [name](char const * what, double value) {
+        std::ostringstream out;
+        out << name << what << value;
+        return out.str();
+    };
+    if(!fiducial_volume_) {
+        throw ConfigurationError(std::string(name) + "fiducial_volume is null");
+    }
+    if(!daughter_interactions_) {
+        throw ConfigurationError(std::string(name) + "daughter_interactions is null");
+    }
+    if(!(daughter_mass_ > 0.0) || !std::isfinite(daughter_mass_)) {
+        throw ConfigurationError(text("daughter_mass in GeV must be finite and positive, got ", daughter_mass_));
+    }
+    if(!(daughter_momentum_fraction_ > 0.0) || !(daughter_momentum_fraction_ <= 1.0)) {
+        throw ConfigurationError(text("daughter_momentum_fraction must be in (0, 1], got ", daughter_momentum_fraction_));
+    }
+    if(!(max_length_ > 0.0)) {
+        throw ConfigurationError(text("max_length in m must be positive, got ", max_length_));
+    }
+    if(!(daughter_angle_scale_ > 0.0) || !std::isfinite(daughter_angle_scale_)) {
+        throw ConfigurationError(text("daughter_angle_scale must be finite and positive, got ", daughter_angle_scale_));
+    }
+    if(!(physical_share_ > 0.0) || !(physical_share_ <= 1.0)) {
+        throw ConfigurationError(text("physical_share must be in (0, 1], got ", physical_share_));
+    }
+}
+
+SecondaryDecayRangePositionDistribution::DensityContext
+SecondaryDecayRangePositionDistribution::BuildDensityContext(
+    std::shared_ptr<siren::detector::DetectorModel const> detector_model,
+    std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
+    siren::dataclasses::InteractionRecord const & record) const {
+    DensityContext context;
+    context.log_proposal_share = std::log1p(-physical_share_);
+    context.log_physical_share = std::log(physical_share_);
+
+    // 1. The parent ray and its support inside the detector, up to max_length.
+    // A parent at or below the daughter mass gives no density.
+    auto const ray = FindParentRay(detector_model, interactions, record, daughter_mass_, max_length_);
+    if(!ray) {
+        return context;
+    }
+    context.ray = *ray;
+    Vector3D const & origin = ray->origin;
+    Vector3D const & direction = ray->direction;
+    double const lower = ray->lower;
+    double const upper = ray->upper;
+    context.path = detector::Path(detector_model,
+        DetectorPosition(origin + lower * direction), DetectorPosition(origin + upper * direction));
+    context.path.EnsureIntersections();
+
+    // 2. Parent depth t(s) from the support start, and its total T.
+    context.parent_transport = MakeTransportParameters(detector_model, interactions, record);
+    context.total_depth = context.path.GetInteractionDepthInBounds(context.parent_transport.targets,
+        context.parent_transport.total_cross_sections, context.parent_transport.total_decay_length);
+    if(!context.HasSupport()) {
+        return context;
+    }
+    context.log_physical_normalization = LogOneMinusExpNegative(context.total_depth);
+
+    // 3. The daughter: momentum p_d = f sqrt(E_p^2 - m_d^2), angular width theta, transport.
+    double const parent_energy = record.primary_momentum[0];
+    double const daughter_momentum = daughter_momentum_fraction_
+        * std::sqrt(parent_energy * parent_energy - daughter_mass_ * daughter_mass_);
+    siren::dataclasses::InteractionRecord daughter_record;
+    daughter_record.signature.primary_type = daughter_interactions_->GetPrimaryType();
+    daughter_record.primary_initial_position = record.primary_initial_position;
+    daughter_record.interaction_vertex = record.primary_initial_position;
+    daughter_record.primary_mass = daughter_mass_;
+    daughter_record.primary_helicity = record.primary_helicity;
+    daughter_record.primary_momentum = {
+        std::sqrt(daughter_momentum * daughter_momentum + daughter_mass_ * daughter_mass_),
+        daughter_momentum * direction.GetX(), daughter_momentum * direction.GetY(), daughter_momentum * direction.GetZ()};
+    TransportParameters daughter = MakeTransportParameters(detector_model, daughter_interactions_, daughter_record);
+    // theta is capped at 1.5 rad (about 86 degrees); a daughter that wide is already close to isotropic.
+    double const theta = std::min(1.5, daughter_angle_scale_ * std::atan2(daughter_mass_, daughter_momentum));
+    double const tan2 = std::tan(theta) * std::tan(theta);
+    double const decay_length = daughter.total_decay_length;
+    bool const decay_only = daughter.targets.empty();
+    // daughter depth along the parent ray from the support start
+    auto daughter_depth_on_ray = [&](double s) {
+        return decay_only ? (s - lower) / decay_length : context.path.GetInteractionDepthFromStartInBounds(
+            s - lower, daughter.targets, daughter.total_cross_sections, decay_length);
+    };
+
+    // 4. The volume seen from the ray: center C, moments S, transverse variance
+    // sigma_V^2 = (tr S - u.S.u) / 2, distance s_c of closest approach, impact parameter b.
+    Vector3D const & center = fiducial_center_;
+    double const trace = fiducial_moments_.GetXX() + fiducial_moments_.GetYY() + fiducial_moments_.GetZZ();
+    double const sigma_v2 = 0.5 * (trace - direction * (fiducial_moments_ * direction));
+    Vector3D const to_center = center - origin;
+    double const closest = to_center * direction;
+    double const b2 = std::max(0.0, to_center * to_center - closest * closest);
+    std::vector<Interval> intervals = FiducialIntervals(fiducial_volume_, origin, direction, lower, upper);
+    for(Interval & interval : intervals) {
+        interval.lower_depth = daughter_depth_on_ray(interval.lower);
+        interval.upper_depth = daughter_depth_on_ray(interval.upper);
+    }
+
+    // 5. Points: support ends, sector boundaries, fiducial edges, closest approach, and
+    // s_c -/+ l 2^(j/2) for j = -2..16, with l = sqrt(tr S) the rms radius of the volume.
+    std::vector<double> points{lower, upper};
+    auto add = [&](double s) { if(s > lower && s < upper && std::isfinite(s)) points.push_back(s); };
+    auto const & hits = context.path.GetIntersections();
+    double const hit_offset = (hits.position - context.path.GetGeoFirstPoint()) * context.path.GetGeoDirection();
+    for(auto const & hit : hits.intersections) add(lower + hit_offset + hit.distance);
+    for(auto const & interval : intervals) { add(interval.lower); add(interval.upper); }
+    add(closest);
+    for(int j = -2; j <= 16; ++j) {
+        double step = std::sqrt(trace) * std::exp2(0.5 * j);
+        add(closest - step);
+        add(closest + step);
+    }
+    std::sort(points.begin(), points.end());
+    double const tolerance = 1e-12 * std::max(1.0, upper - lower);
+    points.erase(std::unique(points.begin(), points.end(),
+        [tolerance](double a, double b) { return std::abs(a - b) <= tolerance; }), points.end());
+
+    // 6. At each point, the parent depth and log P = log A + log D.
+    std::vector<double> point_depth(points.size());
+    std::vector<double> point_log_p(points.size());
+    for(std::size_t k = 0; k < points.size(); ++k) {
+        double const s = points[k];
+        Vector3D const vertex = origin + s * direction;
+        Vector3D const line = center - vertex;
+        double const d = line.magnitude();
+        double const w2 = sigma_v2 + d * d * tan2;
+        double const log_c = std::log(sigma_v2 / w2);
+        double const log_one_minus_c = std::log(d * d * tan2 / w2);
+        // P_2: reach a fiducial interval ahead on the parent ray, then decay or interact in it
+        double const vertex_daughter_depth = daughter_depth_on_ray(s);
+        double log_p2 = negative_infinity;
+        for(auto const & interval : intervals) {
+            if(!(interval.upper > s)) continue;
+            double entry = interval.lower > s ? interval.lower_depth : vertex_daughter_depth;
+            log_p2 = LogAddExp(log_p2, -(entry - vertex_daughter_depth)
+                + LogOneMinusExpNegative(interval.upper_depth - entry));
+        }
+        // D_line: reach the sphere of radius r = sqrt(3 n.S.n) about C, then decay or interact in it
+        Vector3D const n = d > 0.0 ? line / d : direction;
+        double const r = std::sqrt(3.0 * (n * (fiducial_moments_ * n)));
+        double const reach = std::max(0.0, d - r);
+        double reach_depth = reach / decay_length;
+        double inside_depth = (d + r - reach) / decay_length;
+        if(!decay_only) {
+            detector::Path to_center_path(detector_model, DetectorPosition(vertex), DetectorDirection(n), d + r);
+            reach_depth = to_center_path.GetInteractionDepthFromStartInBounds(
+                reach, daughter.targets, daughter.total_cross_sections, decay_length);
+            inside_depth = to_center_path.GetInteractionDepthFromStartInBounds(
+                d + r, daughter.targets, daughter.total_cross_sections, decay_length) - reach_depth;
+        }
+        double const log_line = -reach_depth + LogOneMinusExpNegative(inside_depth);
+        // log A = log c - b^2 / (2 w^2);  log D = log[c P_2 + (1 - c) D_line]
+        double const log_a = log_c - b2 / (2.0 * w2);
+        double const log_d = LogAddExp(log_c + log_p2, log_one_minus_c + log_line);
+        point_log_p[k] = log_a + log_d;
+        point_depth[k] = context.ParentDepth(s - lower);
+    }
+    // If P = 0 everywhere, the daughter neither decays nor interacts, and the density is the physical one.
+    double const log_p_max = *std::max_element(point_log_p.begin(), point_log_p.end());
+    if(!std::isfinite(log_p_max)) {
+        context.log_physical_share = 0.0;
+        return context;
+    }
+    // Values of P below exp(-700) times the largest are raised to that floor, so every slope is finite.
+    for(double & log_p : point_log_p) log_p = std::max(log_p, log_p_max - 700.0);
+
+    // 7. Pieces: log P linear in t between points. The mass of a piece is
+    // exp(log P_k - t_k) h (exp(x) - 1) / x, with h its width and x = Delta log P - h.
+    for(std::size_t k = 0; k + 1 < points.size(); ++k) {
+        double const width = point_depth[k + 1] - point_depth[k];
+        if(!(width > 0.0)) continue;
+        double const change = point_log_p[k + 1] - point_log_p[k];
+        double const log_mass = point_log_p[k] - point_depth[k] + std::log(width) + LogExpm1OverX(change - width);
+        context.pieces.push_back({point_depth[k], width, point_log_p[k], change, log_mass, 0.0});
+        context.log_proposal_normalization = LogAddExp(context.log_proposal_normalization, log_mass);
+    }
+    double cumulative = 0.0;
+    for(Piece & piece : context.pieces) {
+        cumulative += std::exp(piece.log_mass - context.log_proposal_normalization);
+        piece.cumulative = cumulative;
+    }
+    return context;
+}
+
+void SecondaryDecayRangePositionDistribution::SampleVertex(
+    std::shared_ptr<siren::utilities::SIREN_random> rand,
+    std::shared_ptr<siren::detector::DetectorModel const> detector_model,
+    std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
+    siren::dataclasses::SecondaryDistributionRecord & record) const {
+    double parent_energy = record.record.primary_momentum[0];
+    if(!(parent_energy > daughter_mass_)) {
+        std::ostringstream message;
+        message << "The parent energy " << parent_energy
+                << " GeV does not exceed the daughter mass " << daughter_mass_
+                << " GeV, so the daughter cannot be produced";
+        throw siren::utilities::InjectionFailure(
+            siren::utilities::FailureReason::KinematicallyForbidden, message.str());
+    }
+    auto context = BuildDensityContext(detector_model, interactions, record.record);
+    if(!context.HasSupport()) {
+        throw siren::utilities::InjectionFailure(
+            siren::utilities::FailureReason::NoTargetsOnPath,
+            "The parent ray has no interaction depth in the detector");
+    }
+
+    double depth;
+    bool const physical = context.pieces.empty() || rand->Uniform() < physical_share_;
+    if(physical) {
+        // Draw t from exp(-t) on [0, T]; the bound keeps t finite if the generator returns exactly 1.
+        depth = std::min(-std::log1p(rand->Uniform() * std::expm1(-context.total_depth)), context.total_depth);
+    } else {
+        // Choose a piece by its mass, then draw t from exp(x v) on it, with v in [0, 1] and x = Delta log P - h.
+        double const draw = rand->Uniform();
+        auto chosen = std::lower_bound(context.pieces.begin(), context.pieces.end(), draw,
+            [](Piece const & p, double value) { return p.cumulative < value; });
+        Piece const * piece = chosen == context.pieces.end() ? &context.pieces.back() : &*chosen;
+        double const v = rand->Uniform();
+        double const x = piece->log_p_change - piece->width;
+        double fraction = v;
+        if(x > 1e-8) {
+            fraction = 1.0 + std::log(v + (1.0 - v) * std::exp(-x)) / x;
+        } else if(x < -1e-8) {
+            fraction = std::log1p(v * std::expm1(x)) / x;
+        }
+        depth = piece->depth + piece->width * std::clamp(fraction, 0.0, 1.0);
+    }
+    record.SetLength(context.ray.lower + context.ParentDistance(depth));
+}
+
+double SecondaryDecayRangePositionDistribution::GenerationProbability(
+    std::shared_ptr<siren::detector::DetectorModel const> detector_model,
+    std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
+    siren::dataclasses::InteractionRecord const & record) const {
+    auto context = BuildDensityContext(detector_model, interactions, record);
+    if(!context.HasSupport()) {
+        return 0.0;
+    }
+
+    Vector3D vertex(record.interaction_vertex);
+    Vector3D displacement = vertex - context.ray.origin;
+    double distance = displacement * context.ray.direction;
+    Vector3D transverse = displacement - distance * context.ray.direction;
+    if(transverse.magnitude() > 1e-6 || distance < context.ray.lower || distance > context.ray.upper) {
+        return 0.0;
+    }
+
+    // q = kappa exp(log density per depth)
+    double depth = context.ParentDepth(distance - context.ray.lower);
+    double parent_density = detector_model->GetInteractionDensity(
+        context.path.GetIntersections(), DetectorPosition(vertex),
+        context.parent_transport.targets,
+        context.parent_transport.total_cross_sections,
+        context.parent_transport.total_decay_length);
+    if(!(parent_density > 0.0) || !std::isfinite(parent_density) || !std::isfinite(depth)) {
+        return 0.0;
+    }
+    return parent_density * std::exp(context.LogDensityPerDepth(depth));
+}
+
+std::string SecondaryDecayRangePositionDistribution::Name() const {
+    return "SecondaryDecayRangePositionDistribution";
+}
+
+std::shared_ptr<SecondaryInjectionDistribution>
+SecondaryDecayRangePositionDistribution::clone() const {
+    return std::make_shared<SecondaryDecayRangePositionDistribution>(*this);
+}
+
+std::tuple<siren::math::Vector3D, siren::math::Vector3D>
+SecondaryDecayRangePositionDistribution::InjectionBounds(
+    std::shared_ptr<siren::detector::DetectorModel const> detector_model,
+    std::shared_ptr<siren::interactions::InteractionCollection const> interactions,
+    siren::dataclasses::InteractionRecord const & record) const {
+    auto const ray = FindParentRay(detector_model, interactions, record, daughter_mass_, max_length_);
+    if(!ray) {
+        return {Vector3D(), Vector3D()};
+    }
+    return {ray->origin + ray->lower * ray->direction, ray->origin + ray->upper * ray->direction};
+}
+
+bool SecondaryDecayRangePositionDistribution::equal(
+    WeightableDistribution const & other) const {
+    auto const * distribution =
+        dynamic_cast<SecondaryDecayRangePositionDistribution const *>(&other);
+    if(!distribution) {
+        return false;
+    }
+    bool same_fiducial = (!fiducial_volume_ && !distribution->fiducial_volume_)
+        || (fiducial_volume_ && distribution->fiducial_volume_
+            && *fiducial_volume_ == *distribution->fiducial_volume_);
+    // InteractionCollection has no ordering, so equal() and less() compare it by identity.
+    bool same_daughter =
+        daughter_interactions_ == distribution->daughter_interactions_;
+    return same_fiducial && same_daughter
+        && NumericalSettings() == distribution->NumericalSettings();
+}
+
+bool SecondaryDecayRangePositionDistribution::less(
+    WeightableDistribution const & other) const {
+    auto const * distribution =
+        dynamic_cast<SecondaryDecayRangePositionDistribution const *>(&other);
+    if(!distribution) {
+        return false;
+    }
+    if(NumericalSettings() != distribution->NumericalSettings()) {
+        return NumericalSettings() < distribution->NumericalSettings();
+    }
+    if(static_cast<bool>(fiducial_volume_)
+       != static_cast<bool>(distribution->fiducial_volume_)) {
+        return static_cast<bool>(fiducial_volume_)
+            < static_cast<bool>(distribution->fiducial_volume_);
+    }
+    if(fiducial_volume_ && *fiducial_volume_ != *distribution->fiducial_volume_) {
+        return *fiducial_volume_ < *distribution->fiducial_volume_;
+    }
+    return std::owner_less<
+        std::shared_ptr<siren::interactions::InteractionCollection>>()(
+            daughter_interactions_, distribution->daughter_interactions_);
+}
+
+} // namespace distributions
+} // namespace siren
+

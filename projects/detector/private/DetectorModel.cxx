@@ -837,14 +837,14 @@ double DetectorModel::GetMassDensity(Geometry::IntersectionList const & intersec
     }
     double density = std::numeric_limits<double>::quiet_NaN();
 
-    std::function<bool(std::vector<Geometry::Intersection>::const_iterator, std::vector<Geometry::Intersection>::const_iterator, double)> callback =
+    auto callback =
         [&] (std::vector<Geometry::Intersection>::const_iterator current_intersection, std::vector<Geometry::Intersection>::const_iterator intersection, double last_point) {
         // The local integration is bounded on the upper end by the intersection
         double end_point = offset + dot * intersection->distance;
         // whereas the lower end is bounded by the end of the last line segment, and the entry into the sector
         double start_point = std::max(offset + dot * current_intersection->distance, offset + dot * last_point);
         if(start_point <= 0 and end_point >= 0) {
-            DetectorSector sector = GetSector(current_intersection->hierarchy);
+            DetectorSector const & sector = SectorAt(current_intersection->hierarchy);
             density = sector.density->Evaluate(p0);
             return true;
         } else {
@@ -890,14 +890,14 @@ double DetectorModel::GetParticleDensity(Geometry::IntersectionList const & inte
     }
     double density = std::numeric_limits<double>::quiet_NaN();
 
-    std::function<bool(std::vector<Geometry::Intersection>::const_iterator, std::vector<Geometry::Intersection>::const_iterator, double)> callback =
+    auto callback =
         [&] (std::vector<Geometry::Intersection>::const_iterator current_intersection, std::vector<Geometry::Intersection>::const_iterator intersection, double last_point) {
         // The local integration is bounded on the upper end by the intersection
         double end_point = offset + dot * intersection->distance;
         // whereas the lower end is bounded by the end of the last line segment, and the entry into the sector
         double start_point = std::max(offset + dot * current_intersection->distance, offset + dot * last_point);
         if(start_point <= 0 and end_point >= 0) {
-            DetectorSector sector = GetSector(current_intersection->hierarchy);
+            DetectorSector const & sector = SectorAt(current_intersection->hierarchy);
             density = sector.density->Evaluate(p0);
             density *= materials_.GetTargetParticleFraction(sector.material_id, target);
             return true;
@@ -946,14 +946,14 @@ double DetectorModel::GetInteractionDensity(Geometry::IntersectionList const & i
 
     double interaction_density = std::numeric_limits<double>::quiet_NaN();
 
-    std::function<bool(std::vector<Geometry::Intersection>::const_iterator, std::vector<Geometry::Intersection>::const_iterator, double)> callback =
+    auto callback =
         [&] (std::vector<Geometry::Intersection>::const_iterator current_intersection, std::vector<Geometry::Intersection>::const_iterator intersection, double last_point) {
         // The local integration is bounded on the upper end by the intersection
         double end_point = offset + dot * intersection->distance;
         // whereas the lower end is bounded by the end of the last line segment, and the entry into the sector
         double start_point = std::max(offset + dot * current_intersection->distance, offset + dot * last_point);
         if(start_point <= 0 and end_point >= 0) {
-            DetectorSector sector = GetSector(current_intersection->hierarchy);
+            DetectorSector const & sector = SectorAt(current_intersection->hierarchy);
             double density = sector.density->Evaluate(p0);
             std::vector<double> particle_fractions = materials_.GetTargetParticleFraction(sector.material_id, targets.begin(), targets.end());
             interaction_density = 0.0;
@@ -1011,7 +1011,7 @@ double DetectorModel::GetColumnDepthInCGS(Geometry::IntersectionList const & int
 
     double column_depth = 0.0;
 
-    std::function<bool(std::vector<Geometry::Intersection>::const_iterator, std::vector<Geometry::Intersection>::const_iterator, double)> callback =
+    auto callback =
         [&] (std::vector<Geometry::Intersection>::const_iterator current_intersection, std::vector<Geometry::Intersection>::const_iterator intersection, double last_point) {
         // The local integration is bounded on the upper end by the intersection and the global integral boundary
         double end_point = std::min(offset + dot * intersection->distance, distance);
@@ -1019,7 +1019,7 @@ double DetectorModel::GetColumnDepthInCGS(Geometry::IntersectionList const & int
         double start_point = std::max(std::max(offset + dot * current_intersection->distance, 0.0), offset + dot * last_point);
         if(end_point > 0) {
             double segment_length = end_point - start_point;
-            DetectorSector sector = GetSector(current_intersection->hierarchy);
+            DetectorSector const & sector = SectorAt(current_intersection->hierarchy);
             double integral = sector.density->Integral(p0+start_point*direction, direction, segment_length);
             column_depth += integral;
         }
@@ -1069,7 +1069,7 @@ double DetectorModel::DistanceForColumnDepthFromPoint(Geometry::IntersectionList
 
     double total_column_depth = 0.0;
     double total_distance = 0.0;
-    std::function<bool(std::vector<Geometry::Intersection>::const_iterator, std::vector<Geometry::Intersection>::const_iterator, double)> callback =
+    auto callback =
         [&] (std::vector<Geometry::Intersection>::const_iterator current_intersection, std::vector<Geometry::Intersection>::const_iterator intersection, double last_point) {
         // The local integration is bounded on the upper end by the intersection and the global integral boundary
         double end_point = offset + dot * intersection->distance;
@@ -1078,7 +1078,7 @@ double DetectorModel::DistanceForColumnDepthFromPoint(Geometry::IntersectionList
             // whereas the lower end is bounded by the global start point, the end of the last line segment, and the entry into the sector
             double start_point = std::max(std::max(offset + dot * current_intersection->distance, 0.0), offset + dot * last_point);
             double segment_length = end_point - start_point;
-            DetectorSector sector = GetSector(current_intersection->hierarchy);
+            DetectorSector const & sector = SectorAt(current_intersection->hierarchy);
             double target = column_depth - total_column_depth;
             double distance = sector.density->InverseIntegral(p0+start_point*direction, direction, target, segment_length);
 
@@ -1135,14 +1135,14 @@ double DetectorModel::GetMassDensity(Geometry::IntersectionList const & intersec
     }
     double density = std::numeric_limits<double>::quiet_NaN();
 
-    std::function<bool(std::vector<Geometry::Intersection>::const_iterator, std::vector<Geometry::Intersection>::const_iterator, double)> callback =
+    auto callback =
         [&] (std::vector<Geometry::Intersection>::const_iterator current_intersection, std::vector<Geometry::Intersection>::const_iterator intersection, double last_point) {
         // The local integration is bounded on the upper end by the intersection
         double end_point = offset + dot * intersection->distance;
         // whereas the lower end is bounded by the end of the last line segment, and the entry into the sector
         double start_point = std::max(offset + dot * current_intersection->distance, offset + dot * last_point);
         if(start_point <= 0 and end_point >= 0) {
-            DetectorSector sector = GetSector(current_intersection->hierarchy);
+            DetectorSector const & sector = SectorAt(current_intersection->hierarchy);
             density = sector.density->Evaluate(p0);
             std::vector<double> mass_fractions = materials_.GetTargetMassFraction(sector.material_id, targets.begin(), targets.end());
             density *= std::accumulate(mass_fractions.begin(), mass_fractions.end(), 0.0);
@@ -1184,14 +1184,14 @@ std::vector<double> DetectorModel::GetParticleDensity(Geometry::IntersectionList
     double density = std::numeric_limits<double>::quiet_NaN();
     std::vector<double> particle_fractions;
 
-    std::function<bool(std::vector<Geometry::Intersection>::const_iterator, std::vector<Geometry::Intersection>::const_iterator, double)> callback =
+    auto callback =
         [&] (std::vector<Geometry::Intersection>::const_iterator current_intersection, std::vector<Geometry::Intersection>::const_iterator intersection, double last_point) {
         // The local integration is bounded on the upper end by the intersection
         double end_point = offset + dot * intersection->distance;
         // whereas the lower end is bounded by the end of the last line segment, and the entry into the sector
         double start_point = std::max(offset + dot * current_intersection->distance, offset + dot * last_point);
         if(start_point <= 0 and end_point >= 0) {
-            DetectorSector sector = GetSector(current_intersection->hierarchy);
+            DetectorSector const & sector = SectorAt(current_intersection->hierarchy);
             density = sector.density->Evaluate(p0);
             particle_fractions = materials_.GetTargetParticleFraction(sector.material_id, targets.begin(), targets.end());
             return true;
@@ -1251,7 +1251,7 @@ double DetectorModel::GetInteractionDepthInCGS(Geometry::IntersectionList const 
 
     std::vector<double> interaction_depths(targets.size(), 0.0);
 
-    std::function<bool(std::vector<Geometry::Intersection>::const_iterator, std::vector<Geometry::Intersection>::const_iterator, double)> callback =
+    auto callback =
         [&] (std::vector<Geometry::Intersection>::const_iterator current_intersection, std::vector<Geometry::Intersection>::const_iterator intersection, double last_point) {
         // The local integration is bounded on the upper end by the intersection and the global integral boundary
         double end_point = std::min(offset + dot * intersection->distance, distance);
@@ -1259,12 +1259,11 @@ double DetectorModel::GetInteractionDepthInCGS(Geometry::IntersectionList const 
         double start_point = std::max(std::max(offset + dot * current_intersection->distance, 0.0), offset + dot * last_point);
         if(end_point > 0) {
             double segment_length = end_point - start_point;
-            DetectorSector sector = GetSector(current_intersection->hierarchy);
+            DetectorSector const & sector = SectorAt(current_intersection->hierarchy);
             double integral = sector.density->Integral(p0+start_point*direction, direction, segment_length);
 
-            std::vector<double> particle_fractions = materials_.GetTargetParticleFraction(sector.material_id, targets.begin(), targets.end());
             for(unsigned int i=0; i<targets.size(); ++i) {
-                interaction_depths[i] += (integral * 100) * particle_fractions[i]; // cm^-3 * m --> cm^-2
+                interaction_depths[i] += (integral * 100) * materials_.GetTargetParticleFraction(sector.material_id, targets[i]); // cm^-3 * m --> cm^-2
             }
         }
         // last_point = end_point;
@@ -1309,7 +1308,7 @@ std::vector<double> DetectorModel::GetParticleColumnDepth(Geometry::Intersection
 
     std::vector<double> target_counts(targets.size(), 0);
 
-    std::function<bool(std::vector<Geometry::Intersection>::const_iterator, std::vector<Geometry::Intersection>::const_iterator, double)> callback =
+    auto callback =
         [&] (std::vector<Geometry::Intersection>::const_iterator current_intersection, std::vector<Geometry::Intersection>::const_iterator intersection, double last_point) {
         // The local integration is bounded on the upper end by the intersection and the global integral boundary
         double end_point = std::min(offset + dot * intersection->distance, distance);
@@ -1317,11 +1316,10 @@ std::vector<double> DetectorModel::GetParticleColumnDepth(Geometry::Intersection
         double start_point = std::max(std::max(offset + dot * current_intersection->distance, 0.0), offset + dot * last_point);
         if(end_point > 0) {
             double segment_length = end_point - start_point;
-            DetectorSector sector = GetSector(current_intersection->hierarchy);
+            DetectorSector const & sector = SectorAt(current_intersection->hierarchy);
             double integral = sector.density->Integral(p0+start_point*direction, direction, segment_length);
-            std::vector<double> particle_fractions = materials_.GetTargetParticleFraction(sector.material_id, targets.begin(), targets.end());
             for(unsigned int i=0; i<target_counts.size(); ++i) {
-                target_counts[i] += (integral * 100) * particle_fractions[i];
+                target_counts[i] += (integral * 100) * materials_.GetTargetParticleFraction(sector.material_id, targets[i]);
             }
         }
         // last_point = end_point;
@@ -1366,7 +1364,7 @@ DetectorSector DetectorModel::GetContainingSector(Geometry::IntersectionList con
 
     DetectorSector sector;
 
-    std::function<bool(std::vector<Geometry::Intersection>::const_iterator, std::vector<Geometry::Intersection>::const_iterator, double)> callback =
+    auto callback =
         [&] (std::vector<Geometry::Intersection>::const_iterator current_intersection, std::vector<Geometry::Intersection>::const_iterator intersection, double last_point) {
         double end_point = offset + dot * intersection->distance;
         double start_point = offset + dot * current_intersection->distance;
@@ -1827,97 +1825,6 @@ std::set<siren::dataclasses::ParticleType> DetectorModel::GetAvailableTargets(ge
     return std::set<siren::dataclasses::ParticleType>(particles.begin(), particles.end());
 }
 
-void DetectorModel::SectorLoop(std::function<bool(std::vector<Geometry::Intersection>::const_iterator, std::vector<Geometry::Intersection>::const_iterator, double)> callback, Geometry::IntersectionList const & intersections, bool reverse) {
-    // Keep track of the integral progress
-    double last_point;
-
-    // Keep track of the sectors our integrand is inside
-    std::map<int, std::vector<Geometry::Intersection>::const_iterator> stack;
-
-    // Keep track of the entry point to the relevant sector
-    std::vector<Geometry::Intersection>::const_iterator current_intersection = intersections.intersections.begin();
-
-    if(current_intersection == intersections.intersections.end()) {
-        return;
-    }
-
-    int start_index;
-    int end_index;
-    int increment;
-    if(reverse) {
-        end_index = -1;
-        start_index = std::max(int(intersections.intersections.size()-2), int(end_index));
-        increment = -1;
-        current_intersection = intersections.intersections.begin() + start_index + 1;
-    } else {
-        end_index = intersections.intersections.size();
-        start_index = std::min(int(1), int(end_index));
-        increment = 1;
-        current_intersection = intersections.intersections.begin() + start_index - 1;
-    }
-
-    last_point = current_intersection->distance;
-
-    // Integration only begins once we are inside a sector
-    stack.insert({current_intersection->hierarchy, current_intersection});
-
-    for(int i=start_index; i!=end_index; i += increment) {
-        // The transition point into the next sector
-        std::vector<Geometry::Intersection>::const_iterator intersection = intersections.intersections.begin() + i;
-        if(intersection == intersections.intersections.end())
-            throw(std::runtime_error("Reached end of intersections! Should never reach this point!"));
-        if(intersection->entering ^ reverse) {
-            // Entering a sector means it is added to the stack
-            stack.insert({intersection->hierarchy, intersection});
-            // A sector transition only occurs if the intersection is with a sector of larger hierarchy
-            if(intersection->hierarchy > current_intersection->hierarchy) {
-                bool done = callback(current_intersection, intersection, last_point);
-                last_point = intersection->distance;
-                if(done) {
-                    break;
-                }
-                current_intersection = intersection;
-            }
-        }
-        else {
-            if(intersection->hierarchy <= current_intersection->hierarchy) {
-                // Exiting a sector means we remove it from the stack
-                stack.erase(intersection->hierarchy);
-                // If the intersection boundary is from the same hierarchy, we perform the integral
-                if(intersection->hierarchy == current_intersection->hierarchy) {
-                    bool done = callback(current_intersection, intersection, last_point);
-                    last_point = intersection->distance;
-                    if(done) {
-                        break;
-                    }
-                    if(stack.size() > 0) {
-                        // Exiting the current sector means we need to move one level down and grab the entry to that sector
-                        auto lb = --stack.lower_bound(intersection->hierarchy);
-                        assert(lb != stack.end());
-                        current_intersection = lb->second;
-                    } else {
-                        // An empty stack means we have no intersections left to work with
-                        break;
-                    }
-                }
-                // If the intersection boundary is from a lower hierarchy,
-                // then we can wait to perform the integration,
-                // since this intersection does not represent a physical transition to a different sector
-            }
-            else {
-                // We have exited a hierarchy we never entered!
-                // Skip this exit intersection and warn
-                // This is likely an issue with the geometry intersection calculation
-                static std::atomic<bool> parity_warning_issued{false};
-                if(!parity_warning_issued.exchange(true)) {
-                    std::cerr << "SIREN DetectorModel::SectorLoop: ignoring an exit intersection for hierarchy "
-                              << intersection->hierarchy << " with no matching entry "
-                              << "(geometry seam artifact); further occurrences are silent." << std::endl;
-                }
-            }
-        }
-    }
-}
 
 double DetectorModel::DistanceForInteractionDepthFromPoint(Geometry::IntersectionList const & intersections, GeometryPosition const & p0, GeometryDirection const & dir, double interaction_depth,
         std::vector<siren::dataclasses::ParticleType> const & targets,
@@ -1947,7 +1854,7 @@ double DetectorModel::DistanceForInteractionDepthFromPoint(Geometry::Intersectio
 
     double total_interaction_depth = 0.0;
     double total_distance = 0.0;
-    std::function<bool(std::vector<Geometry::Intersection>::const_iterator, std::vector<Geometry::Intersection>::const_iterator, double)> callback =
+    auto callback =
         [&] (std::vector<Geometry::Intersection>::const_iterator current_intersection, std::vector<Geometry::Intersection>::const_iterator intersection, double last_point) {
         // The local integration is bounded on the upper end by the intersection and the global integral boundary
         double end_point = offset + dot * intersection->distance;
@@ -1956,7 +1863,7 @@ double DetectorModel::DistanceForInteractionDepthFromPoint(Geometry::Intersectio
             // whereas the lower end is bounded by the global start point, the end of the last line segment, and the entry into the sector
             double start_point = std::max(std::max(offset + dot * current_intersection->distance, 0.0), offset + dot * last_point);
             double segment_length = end_point - start_point;
-            DetectorSector sector = GetSector(current_intersection->hierarchy);
+            DetectorSector const & sector = SectorAt(current_intersection->hierarchy);
             double target = interaction_depth - total_interaction_depth;
             // Unit bookkeeping:
             //   density integrals along the ray are in g cm^-3 m,
@@ -1966,11 +1873,12 @@ double DetectorModel::DistanceForInteractionDepthFromPoint(Geometry::Intersectio
             //   Dividing the remaining depth by 100 here and by the composition below converts it
             //   into the g cm^-3 m quantity that the density distribution's InverseIntegral solves for.
             target /= 100;
-            std::vector<double> interaction_depths = materials_.GetTargetParticleFraction(sector.material_id, targets.begin(), targets.end());
+            double target_composition = 0.0; // cm^2 g^-1
             for(unsigned int i=0; i<targets.size(); ++i) {
-                interaction_depths[i] *= total_cross_sections[i];
+                // Product and sum are separate statements, so the compiler cannot fuse them and change the rounding.
+                double target_term = materials_.GetTargetParticleFraction(sector.material_id, targets[i]) * total_cross_sections[i];
+                target_composition += target_term;
             }
-            double target_composition = accumulate(interaction_depths.begin(), interaction_depths.end(), 0.0); // cm^2 g^-1
             double distance = -1.0;
             if(target_composition > 0.0) {
                 target /= target_composition;

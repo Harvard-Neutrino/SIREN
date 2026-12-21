@@ -4,6 +4,8 @@
 #include <iostream>
 #include <stdexcept>
 #include <algorithm>
+#include <limits>
+#include <random>
 
 #include <gtest/gtest.h>
 
@@ -2378,3 +2380,211 @@ int main(int argc, char** argv)
     return RUN_ALL_TESTS();
 }
 
+
+// ---------------------------------------------------------------------------
+// Depth profile: the start queries of Path against the full sector walk
+// ---------------------------------------------------------------------------
+
+namespace {
+
+using siren::dataclasses::ParticleType;
+using siren::math::Vector3D;
+
+// Nested spheres about the origin, from outside in: constant air, exponential
+// rock, polynomial ice and constant water, then a nearly empty argon sphere off-center.
+// Density in g/cm^3, radii in m.
+std::shared_ptr<DetectorModel> LayeredSphereDetector() {
+    auto model = std::make_shared<DetectorModel>();
+    MaterialModel materials;
+    materials.AddMaterial("AIR", {{static_cast<int>(ParticleType::O16Nucleus), 0.2}, {static_cast<int>(ParticleType::HNucleus), 0.8}});
+    materials.AddMaterial("ROCK", {{static_cast<int>(ParticleType::O16Nucleus), 1.0}});
+    materials.AddMaterial("ICE", {{static_cast<int>(ParticleType::O16Nucleus), 1.0 / 3.0}, {static_cast<int>(ParticleType::HNucleus), 2.0 / 3.0}});
+    materials.AddMaterial("VACUUM", {{static_cast<int>(ParticleType::Ar40Nucleus), 1.0}});
+    model->SetMaterials(materials);
+
+    auto add = [&](std::string const & name, int level, std::string const & material, Sphere const & sphere,
+            std::shared_ptr<const DensityDistribution> density) {
+        DetectorSector sector;
+        sector.name = name;
+        sector.level = level;
+        sector.material_id = model->GetMaterials().GetMaterialId(material);
+        sector.geo = sphere.create();
+        sector.density = density;
+        model->AddSector(sector);
+    };
+    Vector3D origin(0, 0, 0);
+    add("air", -1, "AIR", Sphere(origin, 1000.0, 0.0),
+        DensityDistribution1D<RadialAxis1D, ConstantDistribution1D>(RadialAxis1D(origin), ConstantDistribution1D(0.0012)).create());
+    add("rock", 0, "ROCK", Sphere(origin, 600.0, 0.0),
+        DensityDistribution1D<RadialAxis1D, ExponentialDistribution1D>(RadialAxis1D(origin), ExponentialDistribution1D(-1.0 / 400.0, 2.6, 0.0)).create());
+    add("ice", 1, "ICE", Sphere(origin, 300.0, 0.0),
+        DensityDistribution1D<RadialAxis1D, PolynomialDistribution1D>(RadialAxis1D(origin), PolynomialDistribution1D(std::vector<double>{0.95, -1e-4, 2e-7})).create());
+    add("water", 2, "ICE", Sphere(origin, 100.0, 0.0),
+        DensityDistribution1D<RadialAxis1D, ConstantDistribution1D>(RadialAxis1D(origin), ConstantDistribution1D(1.0)).create());
+    add("vacuum", 3, "VACUUM", Sphere(Vector3D(30, -20, 10), 40.0, 0.0),
+        DensityDistribution1D<RadialAxis1D, ConstantDistribution1D>(RadialAxis1D(origin), ConstantDistribution1D(1e-9)).create());
+    return model;
+}
+
+double RelativeDifference(double a, double b) {
+    if(a == b) return 0.0;
+    return std::abs(a - b) / std::max(std::abs(a), std::abs(b));
+}
+
+}
+
+// For random rays, the depth and distance queries from the start of a Path agree
+// with DetectorModel's own walk. Distances use the same arithmetic and are equal.
+// Depths differ by the walk's rounding of the length from its end points.
+TEST(DepthProfile, StartQueriesMatchTheSectorWalk) {
+    auto model = LayeredSphereDetector();
+    std::mt19937 rng(2468);
+    std::uniform_real_distribution<double> uniform(0.0, 1.0);
+    std::vector<std::vector<ParticleType>> target_sets = {
+        {ParticleType::O16Nucleus, ParticleType::HNucleus},
+        {ParticleType::HNucleus},
+        {ParticleType::Ar40Nucleus, ParticleType::O16Nucleus, ParticleType::HNucleus}};
+    std::vector<std::vector<double>> cross_section_sets = {{1e-30, 3e-31}, {2e-30}, {5e-29, 1e-30, 4e-31}};
+    std::vector<double> decay_lengths = {std::numeric_limits<double>::infinity(), 250.0, 1e5};
+
+    double largest_depth_difference = 0.0;
+    double largest_distance_difference = 0.0;
+    for(unsigned int ray = 0; ray < 300; ++ray) {
+        double cos_theta = 2 * uniform(rng) - 1;
+        double phi = 2 * M_PI * uniform(rng);
+        double sin_theta = std::sqrt(1 - cos_theta * cos_theta);
+        Vector3D direction(sin_theta * std::cos(phi), sin_theta * std::sin(phi), cos_theta);
+        Vector3D start(1200 * (uniform(rng) - 0.5), 1200 * (uniform(rng) - 0.5), 1200 * (uniform(rng) - 0.5));
+        double length = 1500 * uniform(rng) + 1.0;
+        DetectorPosition first(start);
+        DetectorDirection ray_direction(direction);
+        DetectorPosition last(start + direction * length);
+
+        Path path(model, first, ray_direction, length);
+        // the reference walk uses the path's own normalized ray and intersections
+        first = path.GetFirstPoint();
+        ray_direction = path.GetDirection();
+        last = path.GetLastPoint();
+        start = first;
+        direction = ray_direction;
+        path.EnsureIntersections();
+        auto intersections = path.GetIntersections();
+        unsigned int k = ray % 3;
+        auto const & targets = target_sets[k];
+        auto const & cross_sections = cross_section_sets[k];
+        double decay_length = decay_lengths[(ray / 3) % 3];
+
+        double total = path.GetInteractionDepthInBounds(targets, cross_sections, decay_length);
+        double expected_total = model->GetInteractionDepthInCGS(intersections, first, last, targets, cross_sections, decay_length);
+        largest_depth_difference = std::max(largest_depth_difference, RelativeDifference(total, expected_total));
+
+        for(unsigned int i = 0; i < 20; ++i) {
+            double distance = length * uniform(rng);
+            double depth = path.GetInteractionDepthFromStartInBounds(distance, targets, cross_sections, decay_length);
+            double expected = model->GetInteractionDepthInCGS(intersections, first,
+                DetectorPosition(start + direction * distance), targets, cross_sections, decay_length);
+            largest_depth_difference = std::max(largest_depth_difference, RelativeDifference(depth, expected));
+            // The two differ by summation order and by the full walk's length from rounded end points (about 1e-13 m at 1 km).
+            EXPECT_LE(std::abs(depth - expected), expected * (1e-13 + 1e-13 / distance)) << "ray " << ray << " at " << distance << " m";
+
+            double query = expected_total * uniform(rng);
+            double found = path.GetDistanceFromStartInBounds(query, targets, cross_sections, decay_length);
+            double expected_distance = std::min(length, model->DistanceForInteractionDepthFromPoint(intersections, first,
+                ray_direction, query, targets, cross_sections, decay_length));
+            EXPECT_EQ(found, expected_distance) << "ray " << ray << " depth " << query;
+            largest_distance_difference = std::max(largest_distance_difference, RelativeDifference(found, expected_distance));
+        }
+    }
+    std::cout << "largest relative difference: depth " << largest_depth_difference
+              << ", distance " << largest_distance_difference << std::endl;
+}
+
+// The profile follows changes of the targets, the decay length and the points.
+TEST(DepthProfile, FollowsChangedInputs) {
+    auto model = LayeredSphereDetector();
+    DetectorPosition first(Vector3D(-900, 5, 3));
+    DetectorDirection direction(Vector3D(1, 0, 0));
+    Path path(model, first, direction, 1800.0);
+    std::vector<ParticleType> oxygen = {ParticleType::O16Nucleus};
+    std::vector<ParticleType> hydrogen = {ParticleType::HNucleus};
+    auto expected = [&](std::vector<ParticleType> const & targets, std::vector<double> const & cross_sections,
+            double decay_length) {
+        Path fresh(model, path.GetFirstPoint(), path.GetDirection(), path.GetDistance());
+        auto intersections = model->GetIntersections(path.GetFirstPoint(), path.GetDirection());
+        return model->GetInteractionDepthInCGS(intersections, path.GetFirstPoint(), path.GetLastPoint(),
+            targets, cross_sections, decay_length);
+    };
+    double inf = std::numeric_limits<double>::infinity();
+    EXPECT_NEAR(path.GetInteractionDepthInBounds(oxygen, {1e-30}, inf), expected(oxygen, {1e-30}, inf), 1e-13 * expected(oxygen, {1e-30}, inf));
+    EXPECT_NEAR(path.GetInteractionDepthInBounds(hydrogen, {1e-30}, inf), expected(hydrogen, {1e-30}, inf), 1e-13 * expected(hydrogen, {1e-30}, inf));
+    EXPECT_NEAR(path.GetInteractionDepthInBounds(hydrogen, {2e-30}, inf), expected(hydrogen, {2e-30}, inf), 1e-13 * expected(hydrogen, {2e-30}, inf));
+    EXPECT_NEAR(path.GetInteractionDepthInBounds(hydrogen, {2e-30}, 300.0), expected(hydrogen, {2e-30}, 300.0), 1e-13 * expected(hydrogen, {2e-30}, 300.0));
+    path.ShrinkFromStartByDistance(700.0);
+    EXPECT_NEAR(path.GetInteractionDepthInBounds(hydrogen, {2e-30}, 300.0), expected(hydrogen, {2e-30}, 300.0), 1e-13 * expected(hydrogen, {2e-30}, 300.0));
+    path.ShrinkFromEndByDistance(500.0);
+    EXPECT_NEAR(path.GetInteractionDepthInBounds(hydrogen, {2e-30}, 300.0), expected(hydrogen, {2e-30}, 300.0), 1e-13 * expected(hydrogen, {2e-30}, 300.0));
+    path.SetPointsWithRay(DetectorPosition(Vector3D(5, -900, 50)), DetectorDirection(Vector3D(0, 1, 0)), 1700.0);
+    EXPECT_NEAR(path.GetInteractionDepthInBounds(hydrogen, {2e-30}, 300.0), expected(hydrogen, {2e-30}, 300.0), 1e-13 * expected(hydrogen, {2e-30}, 300.0));
+}
+
+// In the constant-density air, 700 m from the origin, the depth over 1 mm to 10 m
+// equals density * length * composition to rounding, also where the length is short.
+TEST(DepthProfile, ShortDistancesInConstantDensityAreExact) {
+    auto model = LayeredSphereDetector();
+    std::mt19937 rng(97);
+    std::uniform_real_distribution<double> uniform(0.0, 1.0);
+    std::vector<ParticleType> targets = {ParticleType::O16Nucleus, ParticleType::HNucleus};
+    std::vector<double> xs = {1e-30, 3e-31};
+    double inf = std::numeric_limits<double>::infinity();
+    int air = model->GetMaterials().GetMaterialId("AIR");
+    long double composition = (long double)model->GetMaterials().GetTargetParticleFraction(air, targets[0]) * 1e-30L
+        + (long double)model->GetMaterials().GetTargetParticleFraction(air, targets[1]) * 3e-31L;
+    double worst_profile = 0, worst_walk = 0, sum_profile = 0, sum_walk = 0;
+    int n = 0;
+    for(int r = 0; r < 2000; ++r) {
+        double phi = 2 * M_PI * uniform(rng);
+        Vector3D start(700 * std::cos(phi) + uniform(rng), 700 * std::sin(phi) + uniform(rng), 300 + uniform(rng));
+        DetectorDirection direction(Vector3D(-std::sin(phi), std::cos(phi), 0));
+        Path path(model, DetectorPosition(start), direction, 50.0);
+        path.EnsureIntersections();
+        auto intersections = path.GetIntersections();
+        for(int i = 0; i < 10; ++i) {
+            double d = std::pow(10.0, -3 + 4 * uniform(rng));
+            double profile = path.GetInteractionDepthFromStartInBounds(d, targets, xs, inf);
+            double walk = model->GetInteractionDepthInCGS(intersections, path.GetFirstPoint(),
+                DetectorPosition(Vector3D(path.GetFirstPoint()) + Vector3D(path.GetDirection()) * d), targets, xs, inf);
+            long double exact = 0.0012L * (long double)d * 100.0L * composition;
+            double ep = std::abs((long double)profile - exact) / exact;
+            double ew = std::abs((long double)walk - exact) / exact;
+            worst_profile = std::max(worst_profile, ep); worst_walk = std::max(worst_walk, ew);
+            sum_profile += ep; sum_walk += ew; ++n;
+        }
+    }
+    std::cout << "constant density, relative error to exact: profile max " << worst_profile << " mean " << sum_profile / n
+              << "; full walk max " << worst_walk << " mean " << sum_walk / n << std::endl;
+    EXPECT_LT(worst_profile, 1e-15);
+}
+
+// A parent and its daughter on one path: when their two sets of targets alternate,
+// each gets the depths of a path that saw only its set. A third set does too.
+TEST(DepthProfile, KeepsTwoSetsOfTargets) {
+    auto model = LayeredSphereDetector();
+    DetectorPosition first(Vector3D(-900, 5, 3));
+    DetectorDirection direction(Vector3D(1, 0, 0));
+    std::vector<std::vector<ParticleType>> targets = {{ParticleType::O16Nucleus}, {ParticleType::HNucleus},
+        {ParticleType::Ar40Nucleus}};
+    std::vector<double> cross_section = {1e-30};
+    double decay_length = 400.0;
+    std::vector<double> expected;
+    for(auto const & set : targets) {
+        Path alone(model, first, direction, 1800.0);
+        expected.push_back(alone.GetInteractionDepthFromStartInBounds(1234.5, set, cross_section, decay_length));
+    }
+    Path shared(model, first, direction, 1800.0);
+    for(unsigned round = 0; round < 3; ++round) {
+        for(unsigned k : {0u, 1u, 0u, 1u, 2u}) {
+            EXPECT_EQ(shared.GetInteractionDepthFromStartInBounds(1234.5, targets[k], cross_section, decay_length), expected[k])
+                << "round " << round << ", set " << k;
+        }
+    }
+}

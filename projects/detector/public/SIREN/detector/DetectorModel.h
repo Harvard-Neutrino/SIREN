@@ -311,7 +311,9 @@ public:
 
     static void SortIntersections(geometry::Geometry::IntersectionList & intersections);
     static void SortIntersections(std::vector<geometry::Geometry::Intersection> & intersections);
-    static void SectorLoop(std::function<bool(std::vector<geometry::Geometry::Intersection>::const_iterator, std::vector<geometry::Geometry::Intersection>::const_iterator, double)> callback, geometry::Geometry::IntersectionList const & intersections, bool reverse=false);
+    // Calls callback(entry, exit, last_point) for each sector crossed along the ray; stops when it returns true
+    template<typename Callback>
+    static void SectorLoop(Callback const & callback, geometry::Geometry::IntersectionList const & intersections, bool reverse=false);
 
     static geometry::Geometry::IntersectionList GetOuterBounds(geometry::Geometry::IntersectionList const & intersections);
 
@@ -323,6 +325,8 @@ public:
     static std::shared_ptr<geometry::Geometry> ParseFiducialVolume(std::string line, siren::math::Vector3D detector_origin, siren::math::Quaternion detector_quaternion);
 
 private:
+    // Sector of a hierarchy level, by reference for the walks
+    DetectorSector const & SectorAt(int level) const { return sectors_[sector_map_.at(level)]; }
     void LoadDefaultMaterials();
     void LoadDefaultSectors();
 public:

@@ -48,6 +48,18 @@ def _interaction_collection():
     return interactions.InteractionCollection(NuMu, [interactions.DummyCrossSection()])
 
 
+def test_secondary_decay_range_distribution_binding():
+    placement = siren.geometry.Placement(smath.Vector3D(0.0, 0.0, 2.0))
+    fiducial = siren.geometry.Box(placement, 2.0, 2.0, 2.0)
+    daughter = interactions.InteractionCollection(
+        dc.Particle.ParticleType.N4, [interactions.DummyCrossSection()])
+    proposal = distributions.SecondaryDecayRangePositionDistribution(
+        fiducial, daughter, 0.1, daughter_momentum_fraction=0.9, max_length=20.0)
+    assert proposal.Name() == "SecondaryDecayRangePositionDistribution"
+    with pytest.raises(siren.utilities.ConfigurationError, match="daughter_momentum_fraction must be in"):
+        distributions.SecondaryDecayRangePositionDistribution(fiducial, daughter, 0.1, daughter_momentum_fraction=1.5)
+
+
 class UniformEnergy(distributions.PrimaryEnergyDistribution):
     """Uniform energy on [emin, emax] via the SampleEnergy hook."""
 
