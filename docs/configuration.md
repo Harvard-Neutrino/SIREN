@@ -230,9 +230,12 @@ distributions of the primary.
 A secondary Vertex needs a position distribution only, because its energy and
 direction come from the parent interaction. `expand=[]` states that the
 daughters of the N4 decay end. The position distributions for secondaries are
-`siren.distributions.SecondaryBoundedVertex` and `siren.distributions.SecondaryPhysicalVertex`. In the fragment,
-the decay point of the N4 is drawn inside the fiducial volume, at most 25 m
-from where the N4 was produced.
+`siren.distributions.SecondaryBoundedVertex`,
+`siren.distributions.SecondaryPhysicalVertex` and
+`siren.distributions.SecondaryDecayRange`. The third prefers positions from
+which a daughter of given mass can reach a fiducial volume and decay or
+interact in it. In the fragment, the decay point of the N4 is drawn inside the
+fiducial volume, at most 25 m from where the N4 was produced.
 
 Each secondary vertex adds its own physical factors to the weight of the
 event. With the default weighting mode there are four:
