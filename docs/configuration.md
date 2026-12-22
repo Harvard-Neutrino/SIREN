@@ -276,14 +276,15 @@ You do not have to generate events from the flux. Choose the `distributions`
 of a Vertex for efficiency. The weights correct for the difference.
 
 ```python
-generated = siren.distributions.PowerLaw(1, 1e3, 1e6)   # more events at high energy
+# Proportional to E^-1: more events at high energy than the flux has.
+generated_spectrum = siren.distributions.PowerLaw(1, 1e3, 1e6)
 
 primary = siren.Vertex(
     "NuMu",
     processes[numu],
     distributions=[
         siren.distributions.PrimaryMass(0),
-        generated,
+        generated_spectrum,
         direction,
         siren.distributions.ColumnDepth(600, 600.0, siren.distributions.LeptonDepthFunction()),
     ],
