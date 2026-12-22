@@ -234,11 +234,11 @@ distribution.
 
 ### Particles and distributions
 
-A particle is given by a name such as `"NuMu"`, a `ParticleType`, or a PDG
-(Particle Data Group) code such as 14. The same holds for
-`siren.particles.resolve`, `siren.particles.mass` and the `primary_types` and
-`target_types` of the process loaders. The dictionaries that the loaders
-return use `ParticleType` as the key.
+A particle type can be written in three ways: a name such as `"NuMu"`, a
+`ParticleType`, or a PDG (Particle Data Group) code such as 14. A Vertex
+accepts all three. So do `siren.particles.resolve`, `siren.particles.mass`,
+and the `primary_types` and `target_types` of the process loaders. The
+dictionaries that the loaders return use `ParticleType` as the key.
 
 The `distributions` are sampled in the order given. A distribution may need a
 quantity that an earlier one sets: `ColumnDepth` needs the mass, the energy and
