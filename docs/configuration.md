@@ -99,7 +99,11 @@ numu = siren.particles.resolve("NuMu")   # the key of processes
 #    Assumed size: 1e-8 (E / GeV)^-2 per (GeV cm^2 s sr), for one year.
 spectrum = siren.distributions.PowerLaw(2, 1e3, 1e6)
 direction = siren.distributions.IsotropicDirection()
-neutrinos_per_m2 = 1e-8 * (1 / 1e3 - 1 / 1e6) * 4 * math.pi * 3.156e7 * 1e4
+energy_integral = 1e-8 * (1 / 1e3 - 1 / 1e6)    # per (cm^2 s sr), from 1 TeV to 1 PeV
+solid_angle = 4 * math.pi                       # sr
+one_year = 365.25 * 24 * 3600                   # s
+cm2_per_m2 = 1e4
+neutrinos_per_m2 = energy_integral * solid_angle * one_year * cm2_per_m2
 normalization = siren.distributions.NormalizationConstant(neutrinos_per_m2)
 
 # 3. What a muon neutrino does, and how its interactions are generated.
