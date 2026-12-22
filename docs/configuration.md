@@ -28,10 +28,16 @@ determine the answer:
 1. **The flux.** How many particles arrive, with which energy and direction.
 2. **The detector.** Its geometry and materials. They give the number density
    of each target along the path of a particle.
-3. **The interaction models.** The total cross section or the decay width
-   gives the probability to interact per unit path length. The differential
-   cross section or decay distribution gives the final state.
+3. **The interaction models.** A model gives the total cross section of a
+   scattering process, or the width of a decay mode. It also gives the
+   differential cross section or the decay distribution, which determines the
+   final state.
 4. **The chain.** What the produced particles do next.
+
+SIREN combines the detector and the models. For scattering, the probability
+to interact per unit path length is the number density of the target times
+the total cross section. For a decay it is the inverse of the decay length,
+which follows from the total width and the momentum of the particle.
 
 Drawing events from the physical densities would be inefficient, because most
 particles cross a detector without interacting. SIREN therefore draws each
@@ -55,7 +61,7 @@ Each part of a script has a physical meaning:
 | `detector` | the geometry and the materials, and so the number density of each target along a path |
 | `siren.Vertex` | one particle type, and how its interaction is generated |
 | `particle` | the particle type |
-| `interactions` | its cross sections and decay widths. The totals give the probability to interact per unit path length. The differential ones give the final state. |
+| `interactions` | the interaction models of the particle type. Each model gives a total cross section or a decay width, and the distribution of the final state. |
 | `distributions` | the generation density of the primary: its mass, energy and direction, and the position of its interaction. This is your choice. It decides the statistical precision, and the region that the result refers to. |
 | `weighting` | how the source of the particles relates to the generated region: the source gives particles at the point where they are created, particles that arrive at the detector, or interaction positions. This decides which survival and interaction probabilities the weight contains. |
 | `final_state` | the generation density of the final state, in place of the differential cross section or decay distribution |
