@@ -193,12 +193,44 @@ A table in neutrinos per m^2 per GeV per proton on target, for example, gives
 events per proton on target. Such a table holds for one detector position and
 one beam configuration.
 
-For another position distribution, print the factors of one weight with their
-units:
+To see where the area enters, print the factors of one weight:
 
 ```python
 print(weighter.engine.EventWeightWithBreakdown(trees[0]))
 ```
+
+For the first event of the script above, this prints:
+
+```text
+Event weight = 0.06514
+Vertex at depth 0: particle 14, injector 0
+  weighting convention: Scatter2to2, Unspecified
+  generation = 8.54386e-10, product of:
+      final state, P(signature) p(final state | signature)   3.53879       per the model's own variables [not declared]
+      PrimaryMass                                            1             [unit not declared]
+      ColumnDepthPositionDistribution                        2.41434e-10   [unit not declared]
+  physical = 5.56547e-08, product of:
+      interaction probability, 1 - exp(-tau)                 1.45384e-06   [1]
+      vertex position along the path                         0.000273056   per dl [m^-1]
+      survival from the creation point, exp(-tau)            1             [1]
+      final state, P(signature) p(final state | signature)   3.53879       per the model's own variables [not declared]
+      NormalizationConstant                                  1             [unit not declared]
+      normalization of the physical distributions            39.6168       [unit not declared]
+  equal on both sides, left out of both: IsotropicDirection PowerLaw
+```
+
+The weight is the physical product, divided by the 1000 attempts times the
+generation product. The energy and the direction have the same density on both
+sides, so they are left out.
+
+The factor of `ColumnDepth` is 1 / (pi (600 m)^2) times the position density
+along the path, 2.73e-4 per m. The same density along the path is a physical
+factor, so it cancels. The area of the disk remains. The normalization, 39.6
+neutrinos per m^2, removes it.
+
+The lines marked `[unit not declared]` belong to distributions that do not
+state their unit. The same printout shows the factors of any other position
+distribution.
 
 ### Particles and distributions
 
