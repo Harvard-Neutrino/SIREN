@@ -10,9 +10,10 @@ pages continue from it:
 - [weighting.md](weighting.md) defines every factor of the weight.
 - [saving.md](saving.md) describes how to save and load a run.
 - [authoring.md](authoring.md) explains how to write an interaction model in
-  Python. The script `resources/examples/authoring_vertex.py` defines a decay
-  model, generates decays in a sphere, and compares the summed weight with the
-  analytic decay probability.
+  Python. The script
+  [`resources/examples/authoring_vertex.py`](../resources/examples/authoring_vertex.py)
+  defines a decay model, generates decays in a sphere, and compares the summed
+  weight with the analytic decay probability.
 - [errors.md](errors.md) lists the exceptions.
 - [keyword_form.md](keyword_form.md) describes the form of scripts written for
   earlier versions, and lists every argument by object.
@@ -309,8 +310,9 @@ injector = siren.Injector(
 
 The fragment does not show the two models, the fiducial volume and the
 distributions of the primary. The script
-`resources/examples/example2/DipolePortal_MINERvA.py` is complete: its steps
-1 to 4 define them, and steps 5 and 6 generate and weight.
+[`resources/examples/example2/DipolePortal_MINERvA.py`](../resources/examples/example2/DipolePortal_MINERvA.py)
+is complete: its steps 1 to 4 define them, and steps 5 and 6 generate and
+weight.
 
 A secondary Vertex needs a position distribution only, because its energy and
 direction come from the parent interaction. `expand=[]` states that the
@@ -504,7 +506,9 @@ weights = siren.Weighter(
 
 The weights sum to 1 within the statistical uncertainty: every particle
 decays at its point, and the proposal changes only the photon angle.
-`resources/examples/phase_space_archive.py` is this example as a script.
+The script
+[`resources/examples/phase_space_archive.py`](../resources/examples/phase_space_archive.py)
+is this example with a save and a load added.
 
 `final_state` takes one proposal or a dictionary:
 
