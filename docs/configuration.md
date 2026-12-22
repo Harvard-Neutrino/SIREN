@@ -186,10 +186,12 @@ the exposure. In the script above it is `neutrinos_per_m2`. The area is
 perpendicular to the direction of the particle. Every weight is multiplied by
 this number, which removes the area from the unit.
 
-A flux read with `siren.load_flux(..., physically_normalized=True)` carries
-its normalization already. The NuMI flux, for example, is in neutrinos per
-m^2 per GeV per proton on target, and the summed weight is then a number of
-events per proton on target.
+A tabulated flux read with `siren.load_flux(..., physically_normalized=True)`
+carries its normalization already, so no `NormalizationConstant` is needed.
+The summed weight then has the unit of the table without its area and energy.
+A table in neutrinos per m^2 per GeV per proton on target, for example, gives
+events per proton on target. Such a table holds for one detector position and
+one beam configuration.
 
 For another position distribution, print the factors of one weight with their
 units:
