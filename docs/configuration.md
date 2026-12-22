@@ -272,10 +272,8 @@ suggests the correct name.
 
 ## Generating with another density than the flux
 
-The `distributions` of a Vertex say how events are generated. They are chosen
-for efficiency and need not follow the flux. The weight of an event contains
-the physical density of its energy and direction, divided by the generation
-density.
+You do not have to generate events from the flux. Choose the `distributions`
+of a Vertex for efficiency. The weights correct for the difference.
 
 ```python
 generated = siren.distributions.PowerLaw(1, 1e3, 1e6)   # more events at high energy
@@ -299,19 +297,19 @@ weighter = siren.Weighter(
 weights = weighter.weight_all(trees)
 ```
 
-Here the events are generated from a spectrum proportional to E^-1, and each
-weight contains the ratio of the E^-2 spectrum to it. The sum estimates the
-same number of events as before. Its statistical uncertainty is now about 4%.
-The interaction probability grows with energy, so the E^-1 generation follows
-the product of flux and interaction probability more closely.
+Here the events are generated from an E^-1 spectrum and weighted to the E^-2
+flux. The sum estimates the same number of events as before, now with a
+statistical uncertainty of about 4%. The interaction probability grows with
+energy, so the E^-1 spectrum follows the product of flux and interaction
+probability more closely.
 
-The direction is the same object on both sides, so its density cancels. SIREN
-never changes a physical range to match an injection range.
+If you generate a narrower energy range than the flux has, the result covers
+only the generated range. SIREN does not rescale the flux to it.
 
 ### Another flux for the same events
 
-The flux is not a property of the generated events, so a Vertex does not hold
-it. The same events can be weighted to another flux with another `Weighter`:
+The flux belongs to the weighter, not to the events. To weight the same
+events to another flux, create another `Weighter`:
 
 ```python
 steeper = siren.distributions.PowerLaw(3, 1e3, 1e6)
