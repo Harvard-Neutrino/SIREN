@@ -43,9 +43,9 @@ weight = P_phys / (N * P_gen)
 `P_phys` is the physical probability density of the event. `P_gen` is the
 density with which it was generated. `N` is the number of attempts. The sum of
 the weights of a sample estimates the physical expectation. It is a number of
-events when the flux carries its normalization.
-[The unit of the result](#the-unit-of-the-result) states the units.
-[Event weights](weighting.md) defines every factor.
+events when the flux carries its normalization. For the units, see
+[the unit of the result](#the-unit-of-the-result) below. For every factor of
+the weight, see [event weights](weighting.md).
 
 Each part of a script states one of these quantities:
 
