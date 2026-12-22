@@ -324,9 +324,10 @@ effective area averaged over the steeper flux, in m^2.
 
 ## What the source describes
 
-The weighting mode of a Vertex states how the source of the particles relates
-to the region where the vertex is generated. It decides which position factors
-the weight contains. Give it as `weighting`.
+A flux can describe particles where they are created, or particles that
+arrive at the detector. The weight needs to know which, because it decides
+whether the survival up to the detector is part of the weight. You state this
+with the `weighting` argument of a Vertex.
 
 | Mode | The flux describes | The weight contains |
 |---|---|---|
@@ -335,21 +336,21 @@ the weight contains. Give it as `weighting`.
 | `siren.Fixed()` | the positions themselves, for example decay points read from a table | no position factor |
 
 `siren.PropagatedFromCreation()` is the default. The first two modes differ
-only if the creation point lies before the region.
-[The position of a vertex](weighting.md#the-position-of-a-vertex) gives the
-formulas and the restrictions.
+only if the creation point lies before the region. For the formulas and the
+restrictions, see
+[the position of a vertex](weighting.md#the-position-of-a-vertex).
 
-In the first example `ColumnDepth` records the start of the generated path as
-the creation point. The survival factor is then 1, and absorption before the
-generated region is not part of the weight.
+In the first example, `ColumnDepth` records the start of the generated path
+as the creation point. The survival factor is then 1. Absorption in the Earth
+before the generated region is therefore not part of that weight.
 
 ## Adding secondary interactions
 
 A particle produced in the primary interaction can interact or decay as well.
-An example is a heavy neutral lepton, the particle type `N4` in SIREN, that
-is produced in a neutrino scattering and decays some meters downstream.
-Describe each such particle type with its own Vertex, and give these to the
-injector as `secondaries`.
+An example is a heavy neutral lepton, the particle type `N4` in SIREN. It is
+produced in a neutrino scattering and decays some meters downstream. To
+simulate this, write one Vertex for each such particle type, and pass them to
+the injector as `secondaries`.
 
 ```python
 primary = siren.Vertex("NuMu", upscattering, distributions=[...])
@@ -363,21 +364,28 @@ injector = siren.Injector(
     detector=detector, primary=primary, secondaries=[heavy], attempts=1000, seed=1)
 ```
 
-The fragment does not show the two models, the fiducial volume and the
-distributions of the primary. The script
-[`resources/examples/example2/DipolePortal_MINERvA.py`](../resources/examples/example2/DipolePortal_MINERvA.py)
-is complete: its steps 1 to 4 define them, and steps 5 and 6 generate and
+This fragment is not a complete script. It leaves out the two models, the
+fiducial volume and the distributions of the primary. For a complete script,
+see
+[`resources/examples/example2/DipolePortal_MINERvA.py`](../resources/examples/example2/DipolePortal_MINERvA.py).
+Its steps 1 to 4 define these objects, and its steps 5 and 6 generate and
 weight.
 
-A secondary Vertex needs a position distribution only, because its energy and
-direction come from the parent interaction. `expand=[]` states that the
-daughters of the N4 decay end. The position distributions for secondaries are
-`siren.distributions.SecondaryBoundedVertex`,
-`siren.distributions.SecondaryPhysicalVertex` and
-`siren.distributions.SecondaryDecayRange`. The third prefers positions from
-which a daughter of given mass can reach a fiducial volume and decay or
-interact in it. In the fragment, the decay point of the N4 is drawn inside the
-fiducial volume, at most 25 m from where the N4 was produced.
+A secondary Vertex needs only a position distribution, because its energy and
+direction come from the parent interaction. In the fragment, the decay point
+of the N4 is drawn inside the fiducial volume, at most 25 m from the point
+where the N4 was produced. `expand=[]` tells SIREN not to follow the daughters
+of the N4 decay.
+
+You can choose among three position distributions for a secondary:
+
+- `siren.distributions.SecondaryBoundedVertex` draws the point inside a
+  fiducial volume, up to a maximum distance from the production point.
+- `siren.distributions.SecondaryPhysicalVertex` draws the point along the
+  whole path in the detector.
+- `siren.distributions.SecondaryDecayRange` prefers points from which a
+  daughter of a given mass can reach a fiducial volume and decay or interact
+  in it.
 
 Each secondary vertex adds its own physical factors to the weight of the
 event. With the default weighting mode there are four:
@@ -388,59 +396,69 @@ event. With the default weighting mode there are four:
 - the probability of the decay mode or scattering process;
 - the density of the final state.
 
-A daughter continues to its own interaction if a secondary Vertex exists for
-its particle type. All other daughters end. This rule needs no argument.
+By default, SIREN follows a daughter to its own interaction if you gave a
+secondary Vertex for its particle type. It does not follow any other
+daughter.
 
-### Changing which daughters continue
+### Choosing which daughters are followed
 
-`expand` on the parent Vertex replaces the rule above.
+To change the default, set `expand` on the parent Vertex.
 
-| Argument of the parent Vertex | Daughters that continue |
+| Argument of the parent Vertex | Daughters that SIREN follows |
 |---|---|
 | not given | every daughter that has a Vertex |
 | `expand=[siren.expand.child("N4")]` | only the named daughter |
 | `expand=[siren.expand.depth_below(n)]` | every daughter that has a Vertex, while the depth of the parent is below `n`; the primary has depth 0 |
 | `expand=[]` | none |
 
-`stopping_condition(tree, parent, index)` of the injector, given together
-with `expand`, can end a daughter that the rules continue in one event. It
-returns `True` to end the daughter. It cannot continue a daughter that the
-rules end.
+If the choice depends on the event, pass a function
+`stopping_condition(tree, parent, index)` to the injector. It returns `True`
+for a daughter that should not be followed in that event. It can only remove
+a daughter that the `expand` rules allow. It cannot add one.
 
-SIREN refuses two kinds of configuration. The first has a secondary Vertex
-that can never be reached. The second has secondary Vertices that would
-continue each other without end, through `child()` rules or through Vertices
-without `expand`. End such a chain on one of its Vertices with `expand=[]` or
-with `expand=[siren.expand.depth_below(3)]`. When the primary and a
-secondary Vertex have the same particle type, each keeps its own rules.
+SIREN raises a `ConfigurationError` in two cases:
+
+- A secondary Vertex can never be reached from the primary.
+- Secondary Vertices would follow each other without end, for example a
+  particle type whose decay produces the same particle type again. Stop such
+  a chain on one of its Vertices, with `expand=[]` or with
+  `expand=[siren.expand.depth_below(3)]`.
+
+If the primary and a secondary Vertex have the same particle type, each keeps
+its own rules.
 
 ## Generating events
 
-An attempt is one draw from the injector. An event is an attempt that returned
-a tree. A failed attempt returns nothing, for example because the path of the
-particle misses the detector.
+Two words are used throughout this section. An attempt is one draw from the
+injector. An event is an attempt that returned a tree. Some attempts fail and
+return nothing, for example because the path of the particle misses the
+detector.
 
-The weight divides by the number of attempts, not by the number of events.
-The failed attempts are part of the distribution that was sampled, so leaving
+The weight is divided by the number of attempts, not by the number of events.
+The failed attempts are part of the distribution that was sampled. Leaving
 them out would overestimate every weight.
 
 ### The plan of a run
 
-The constructor of the injector takes the plan of the run:
+You choose the size of a run when you create the injector. There are two
+ways:
 
 | Plan | The run is complete | The weight divides by | Events can be weighted |
 |---|---|---|---|
 | `attempts=N` | after exactly N attempts | N | at any time |
 | `events=N` | when N events exist, or after `max_attempts` attempts (default 1000 N) | the attempts made | when the run is complete |
 
-With `events=N` the weighter refuses the events of a run that is not
-complete. A plan of events has a small bias when N is small, described in
-[weighting.md](weighting.md#the-plan-of-a-run).
+Use `attempts=N` if you want to weight events while the run is still going.
+With `events=N`, weight the events after the run is complete. The weighter
+raises an error before that, because the final number of attempts is not yet
+known.
+A plan of events has a small bias when N is small. For its size, see
+[the plan of a run](weighting.md#the-plan-of-a-run).
 
 ### The loop over the events
 
-`injector.generate()` gives the events of the run, one at a time, until the
-run is complete:
+Call `injector.generate()` in a loop. It returns the events of the run one
+at a time, until the run is complete:
 
 ```python
 for tree in injector.generate():
@@ -449,13 +467,13 @@ trees = list(injector.generate())   # all events at once
 ```
 
 `generate` is a Python generator. It makes no attempt until a loop asks for
-the first event, so `injector.generate()` alone does nothing. A loop that
-stops early can continue the same run with a second call.
+the first event, so the call `injector.generate()` alone does nothing. If
+your loop stops early, call `generate()` again to continue the same run.
 
-Two arguments say how the loop reacts to a failed attempt and to a run that
-ends with too few events. Neither changes a weight.
+Two arguments of `generate` control what happens when an attempt fails, and
+when a run ends with too few events. Neither changes a weight.
 
-| Argument | Value | The loop |
+| Argument | Value | What `generate` does |
 |---|---|---|
 | `on_failure` | `"count"` (default) | counts the failed attempt and continues |
 | `on_failure` | `"raise"` | stops with `GenerationFailure` at the first failed attempt that is not a miss of the geometry |
@@ -463,35 +481,42 @@ ends with too few events. Neither changes a weight.
 | `on_shortfall` | `"raise"` | raises `InjectionShortfall` in that case |
 | `on_shortfall` | `"ignore"` | does nothing in that case |
 
-[Errors of `Injector.generate`](errors.md#generate) gives the details of both.
+For the details of both, see
+[errors of `Injector.generate`](errors.md#generate).
 
 ### The state of a run
 
-| Name | Gives |
-|---|---|
-| `injector.plan` | the request: `attempts`, `events`, `max_attempts` |
-| `injector.progress` | what the run has made: `attempts`, `events`, `finished` |
-| `injector.total_attempts` | the number that divides the weights |
-| `injector.report()` | the failed attempts by cause |
+You can inspect a run at any time:
 
-`injector.reset(attempts=N)` or `injector.reset(events=N)` starts a new run of
-the same injector. The random number stream continues. The weights of the
-earlier run are lost unless it was weighted or saved first, and SIREN warns in
-that case. [Weighting](weighting.md#the-plan-of-a-run) explains the run number
-that each tree carries.
+| Attribute or method | What it tells you |
+|---|---|
+| `injector.plan` | what you asked for: `attempts`, `events`, `max_attempts` |
+| `injector.progress` | what has been done so far: `attempts`, `events`, `finished` |
+| `injector.total_attempts` | the number that the weights are divided by |
+| `injector.report()` | the failed attempts, counted by cause |
+
+To generate a second run with the same injector, call
+`injector.reset(attempts=N)` or `injector.reset(events=N)`. The random number
+stream continues, so the new run is independent of the first. Weight or save
+the first run before you reset. Otherwise its weights can no longer be
+computed, and SIREN warns you. Each tree carries the number of its run; see
+[the plan of a run](weighting.md#the-plan-of-a-run).
 
 ## Weighting
 
-`Weighter(injector, physical_distributions=[...])` reads the detector and the
-interaction models from the injector, and takes the flux as
-`physical_distributions`.
-`weighter.weight_all(trees)` returns all weights, and `weighter(tree)` returns
-one. The sum of the weights of the events in a selection estimates the
-expected number of events in that selection. The normalization of the flux
-sets the scale of that number.
+Create a weighter from the injector and the flux:
+`siren.Weighter(injector, physical_distributions=[...])`. The weighter takes
+the detector and the interaction models from the injector.
+`weighter.weight_all(trees)` returns the weights of all events, and
+`weighter(tree)` returns the weight of one.
 
-The injectors state how the events were generated. The `Weighter` states the
-physical side. Four additions are possible:
+To get the expected number of events that pass a selection, sum the weights
+of the selected events. The normalization of the flux sets the scale of that
+number.
+
+The injector describes how the events were generated. The weighter describes
+the physics that you weight to. Beyond the basic call, a weighter can do four
+more things:
 
 - **Several injectors.**
   `Weighter([first, second], physical_distributions=flux)` weights events from
@@ -501,9 +526,9 @@ physical side. Four additions are possible:
   raises `ConfigurationError`. See
   [several injectors in one weighter](weighting.md#several-injectors-in-one-weighter).
 - **Other physical models.** `physical_interactions={"N4": [other_decay]}`
-  weights with models that differ from the generating ones. Name only the
-  particle types that differ. Use it also when two injectors were generated
-  with different models.
+  weights the events with models that differ from the ones used to generate
+  them. Name only the particle types that differ. Use this also when two
+  injectors were generated with different models.
 - **Another flux or parameter value.** Make another `Weighter` with the same
   injectors and another `physical_distributions` or `physical_interactions`.
   The events and the injectors do not change.
@@ -513,18 +538,20 @@ physical side. Four additions are possible:
 
 ## Generating more efficiently
 
-Two arguments of a Vertex change what is generated without changing the
-physical result.
+Two arguments of a Vertex let you generate more of the events that matter to
+you. They change how events are generated. The weights compensate, so the
+physical result stays the same.
 
 ### Sampling the final state differently
 
-By default the final state is drawn from the interaction model itself, which
-means from its differential cross section or decay distribution.
-`final_state` draws it from a proposal of `siren.proposals` instead. The
-physical result is the same, because the weight contains the ratio of the
-density of the model to the density of the proposal. A good proposal lowers
-the spread of the weights. A typical use is a decay whose daughters rarely
-reach the detector under the physical distribution.
+By default, SIREN draws the final state from the interaction model itself:
+from its differential cross section or its decay distribution. With
+`final_state` you draw it from a proposal of `siren.proposals` instead. The
+weight then contains the ratio of the density of the model to the density of
+the proposal. A typical use is a decay whose daughters rarely reach the
+detector under the physical distribution. A proposal that sends more of them
+toward the detector gives a smaller statistical uncertainty for the same
+number of events.
 
 The example decays a heavy neutral lepton of mass 1 GeV and energy 2 GeV into
 a neutrino and a photon, at points inside a sphere of radius 1 m. The photon
@@ -572,13 +599,17 @@ final_state=proposals.isotropic()
 final_state={dipole_decay: proposals.isotropic()}
 ```
 
-A signature is one decay mode or one scattering process of a model: the
-parent, the target if there is one, and the list of daughters. A single
-proposal applies to every generated signature of the Vertex. A dictionary
-names signatures: a key is one signature, or a model, which stands for all
-its signatures. A signature that the dictionary does not name uses the
-sampler of its model. A key that is no signature of the Vertex, or a
-signature named twice, is an error.
+A single proposal applies to every decay mode or scattering process of the
+Vertex. Use a dictionary to give different proposals to different ones.
+
+SIREN calls one decay mode or one scattering process a signature. A signature
+is the parent, the target if there is one, and the list of daughters. A key
+of the dictionary is either one signature, or a model, which stands for all
+signatures of that model. A signature that the dictionary does not name is
+drawn from its model. SIREN raises an error if a key is not a signature of
+the Vertex, or if a signature is named twice.
+
+Three kinds of proposal are available:
 
 - `proposals.isotropic()` is a two-body final state, uniform in solid angle in
   the rest frame.
@@ -587,21 +618,25 @@ signature named twice, is an error.
   with a probability equal to its coefficient. The coefficients must sum to 1,
   for example `0.3 * proposals.isotropic() + 0.7 * proposals.physical()`.
 
-[Final-state proposals](final_state_proposals.md) describes the C++ classes.
-It also describes `ProbeMixtureDensities`, which compares the terms of a
-mixture at a vertex that you give.
+For the C++ classes behind the proposals, see
+[final-state proposals](final_state_proposals.md). That page also describes
+`ProbeMixtureDensities`, which compares the terms of a mixture at a vertex
+that you give.
 
 ### Generating only some decay modes
 
-`generated_decays` lists the decay modes that are generated. By default every
-decay mode is generated. Keep all decay models of the particle in
-`interactions`: the lifetime follows from the total width, and each event
-keeps the physical probability of its decay mode. See
+If you study one decay mode, you can generate only that mode. List it in
+`generated_decays`. By default, every decay mode is generated.
+
+Keep all decay models of the particle in `interactions`, also the ones that
+you do not generate. The lifetime follows from the total width, and each
+event keeps the physical probability of its decay mode. For the details, see
 [decay accounting](decay_accounting.md).
 
 ## Scripts written for earlier versions
 
-There are two ways to write the description of a simulation.
+This page uses the Vertex form. Earlier versions of SIREN had only the
+keyword form, which still works.
 
 | | Vertex form | Keyword form |
 |---|---|---|
@@ -609,4 +644,5 @@ There are two ways to write the description of a simulation.
 | Described in | this page | [keyword_form.md](keyword_form.md) |
 | Use it for | new scripts | scripts written for earlier versions of SIREN |
 
-One injector uses one of the two forms.
+Use one form for one injector. If you mix them in the same call, the injector
+raises a `TypeError`.
