@@ -174,16 +174,17 @@ angular distribution are probability densities, so they add no unit.
 |---|---|---|
 | not given | the effective area, integrated over the generated energies and directions | m^2 GeV sr |
 | a spectrum and an angular distribution, each normalized to one | the effective area, averaged over the flux | m^2 |
-| the same, with `NormalizationConstant(value)` | the number of events | none |
+| the same, with a `NormalizationConstant` | the number of events | none |
 
 The effective area is the area of the disk times the probability that a
 particle aimed at the disk interacts in the generated region. Averaged over
 the flux of the script above, it is about 16 m^2.
 
-`value` is the number of particles per square meter: the flux integrated over
-the energy range, over all directions and over the exposure. The area is
+The argument of `NormalizationConstant` is a number of particles per square
+meter: the flux integrated over the energy range, over all directions and over
+the exposure. In the script above it is `neutrinos_per_m2`. The area is
 perpendicular to the direction of the particle. Every weight is multiplied by
-`value`.
+this number, which removes the area from the unit.
 
 A flux read with `siren.load_flux(..., physically_normalized=True)` carries
 its normalization already. The NuMI flux, for example, is in neutrinos per
