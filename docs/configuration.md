@@ -48,9 +48,9 @@ events when the flux carries its normalization. For the units, see
 [the unit of the result](#the-unit-of-the-result) below. For every factor of
 the weight, see [event weights](weighting.md).
 
-Each part of a script states one of these quantities:
+Each part of a script has a physical meaning:
 
-| In the script | In the physics |
+| Part of the script | Physical meaning |
 |---|---|
 | `detector` | the geometry and the materials, and so the number density of each target along a path |
 | `siren.Vertex` | one particle species, and how its interaction is generated |
