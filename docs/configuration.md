@@ -53,8 +53,8 @@ Each part of a script has a physical meaning:
 | Part of the script | Physical meaning |
 |---|---|
 | `detector` | the geometry and the materials, and so the number density of each target along a path |
-| `siren.Vertex` | one particle species, and how its interaction is generated |
-| `particle` | the species |
+| `siren.Vertex` | one particle type, and how its interaction is generated |
+| `particle` | the particle type |
 | `interactions` | its cross sections and decay widths. The totals give the probability to interact per unit path length. The differential ones give the final state. |
 | `distributions` | the generation density of the primary: its mass, energy and direction, and the position of its interaction. This is your choice. It decides the statistical precision, and the region that the result refers to. |
 | `weighting` | how the source of the particles relates to the generated region: the source gives particles at the point where they are created, particles that arrive at the detector, or interaction positions. This decides which survival and interaction probabilities the weight contains. |
