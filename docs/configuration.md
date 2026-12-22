@@ -61,9 +61,9 @@ Each part of a script has a physical meaning:
 | `detector` | the geometry and the materials, and so the number density of each target along a path |
 | `siren.Vertex` | one particle type, and how its interaction is generated |
 | `particle` | the particle type |
-| `interactions` | the interaction models of the particle type. Each model gives a total cross section or a decay width, and the distribution of the final state. |
-| `distributions` | the generation density of the primary: its mass, energy and direction, and the position of its interaction. This is your choice. It decides the statistical precision, and the region that the result refers to. |
-| `weighting` | how the source of the particles relates to the generated region: the source gives particles at the point where they are created, particles that arrive at the detector, or interaction positions. This decides which survival and interaction probabilities the weight contains. |
+| `interactions` | the interaction models of the particle type: total cross sections or decay widths, and the distributions of the final state |
+| `distributions` | the generation density of the primary: mass, energy, direction and interaction position |
+| `weighting` | what the source describes, and so which survival and interaction probabilities the weight contains |
 | `final_state` | the generation density of the final state, in place of the differential cross section or decay distribution |
 | `generated_decays` | the decay modes that are generated. The lifetime still follows from the total width. |
 | `secondaries` | the later interactions and decays of the produced particles |
