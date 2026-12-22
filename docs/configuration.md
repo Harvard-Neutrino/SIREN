@@ -232,33 +232,43 @@ The lines marked `[unit not declared]` belong to distributions that do not
 state their unit. The same printout shows the factors of any other position
 distribution.
 
-### Particles and distributions
+### Naming a particle type
 
-A particle type can be written in three ways: a name such as `"NuMu"`, a
-`ParticleType`, or a PDG (Particle Data Group) code such as 14. A Vertex
-accepts all three. So do `siren.particles.resolve`, `siren.particles.mass`,
-and the `primary_types` and `target_types` of the process loaders. The
-dictionaries that the loaders return use `ParticleType` as the key.
+You can name a particle type in three ways:
 
-The `distributions` are sampled in the order given. A distribution may need a
-quantity that an earlier one sets: `ColumnDepth` needs the mass, the energy and
-the direction, so it comes last. SIREN names the missing quantity if the order
-is wrong.
+- a string, such as `"NuMu"`
+- a `siren.dataclasses.ParticleType`, such as `ParticleType.NuMu`
+- a PDG (Particle Data Group) code, such as `14`
 
-If no distribution gives the mass, SIREN adds `PrimaryMass` with the mass that
-it knows for the particle. It warns when that mass comes from
-`siren.particles.define`.
+`siren.Vertex` accepts all three. So do `siren.particles.resolve`,
+`siren.particles.mass`, and the `primary_types` and `target_types` arguments
+of the process loaders.
 
-Each class of `siren.distributions` has a short name: the long name without
-`PositionDistribution` or `Distribution`. For example,
-`siren.distributions.ColumnDepth` is
-`siren.distributions.ColumnDepthPositionDistribution`. Both names work in both
-forms. One class has no short name:
-`VertexPositionDistribution`, whose short name would be `Vertex`, the name of
-`siren.Vertex`.
+The loaders return dictionaries whose keys are `ParticleType` values. The
+example therefore converts the name once, with
+`siren.particles.resolve("NuMu")`, and uses the result as the key.
 
-A Vertex accepts no arguments other than the ones this page describes, so a
-misspelled argument is an error.
+### Listing the distributions
+
+List the distributions in the order in which they should be sampled. A
+distribution must come after the quantities that it depends on. `ColumnDepth`
+depends on the mass, the energy and the direction, so it is last in the
+example. If the order is wrong, `generate()` raises a `ConfigurationError`
+that names the missing quantity.
+
+You may leave out `PrimaryMass`. SIREN then uses the mass that it knows for
+the particle type. For a particle that you added with
+`siren.particles.define`, it also warns that it uses the mass given there.
+
+Most distributions have a long name and a short name. The short name omits
+the ending `PositionDistribution` or `Distribution`. For example,
+`siren.distributions.ColumnDepth` and
+`siren.distributions.ColumnDepthPositionDistribution` are the same class.
+This page uses the short names. `VertexPositionDistribution` has only its
+long name, because `Vertex` already means `siren.Vertex`.
+
+If you misspell an argument of `siren.Vertex`, it raises a `TypeError` that
+suggests the correct name.
 
 ## Generating with another density than the flux
 
