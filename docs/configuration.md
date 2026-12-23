@@ -15,8 +15,8 @@ pages continue from it:
   defines a decay model, generates decays in a sphere, and compares the summed
   weight with the analytic decay probability.
 - [errors.md](errors.md) lists the exceptions.
-- [keyword_form.md](keyword_form.md) describes the form of scripts written for
-  earlier versions, and lists every argument by object.
+- [injector_keyword_form.md](injector_keyword_form.md) describes the form of
+  scripts written for earlier versions, and lists every argument by object.
 
 ## What a simulation computes
 
@@ -645,7 +645,7 @@ keyword form, which still works.
 | | Vertex form | Keyword form |
 |---|---|---|
 | A particle is described by | one `siren.Vertex` object | several arguments of the `Injector` and of the `Weighter` |
-| Described in | this page | [keyword_form.md](keyword_form.md) |
+| Described in | this page | [injector_keyword_form.md](injector_keyword_form.md) |
 | Use it for | new scripts | scripts written for earlier versions of SIREN |
 
 Use one form for one injector. If you mix them in the same call, the injector
