@@ -114,7 +114,7 @@ primary = siren.Vertex(
         siren.distributions.PrimaryMass(0),
         spectrum,
         direction,
-        siren.distributions.ColumnDepth(600, 600.0, siren.distributions.LeptonDepthFunction()),
+        siren.distributions.ColumnDepth(800, 600.0, siren.distributions.LeptonDepthFunction()),
     ],
 )
 
@@ -140,12 +140,15 @@ In physical terms, the script states the following:
 - `NormalizationConstant(neutrinos_per_m2)` is the flux integrated over the
   energy range, all directions and one year: about 40 neutrinos per m^2.
 - `PrimaryMass(0)` gives the neutrino zero mass.
-- `ColumnDepth(600, 600.0, LeptonDepthFunction())` draws the interaction
-  point. The path of the neutrino crosses a disk of radius 600 m around the
-  origin at a uniformly drawn point. The interaction lies on this path, within
-  600 m on either side of the disk. On the incoming side the path is extended
-  by the range of the muon, so that muons that enter the detector from outside
-  are included. Along the path the point follows the interaction probability.
+- `ColumnDepth(800, 600.0, LeptonDepthFunction())` samples the interaction
+  vertex along the path of the neutrino in a manner proportional to the
+  interaction probability (for high-energy DIS this is roughly the column depth
+  of the material). The path of the neutrino crosses a disk of radius 800 m
+  around the origin at a uniformly drawn point. The interaction lies on this
+  path, within 600 m on either side of the disk. On the incoming side the path
+  is extended by the range of the muon, so that muons that enter the detector
+  from outside are included. Along the path the point follows the interaction
+  probability.
 
 The script has the three parts of every simulation:
 
@@ -163,12 +166,19 @@ array with one weight per event. Their sum is the expected number of
 interactions in the generated region in one year, about 700 for this assumed
 flux. With 1000 attempts the statistical uncertainty of the sum is about 10%.
 
-### The unit of the result
+### Units of the resulting weights
 
-`ColumnDepth` draws the path of the neutrino through a disk. Its generation
-density therefore contains a density per unit area of that disk. No physical
-density cancels it, so every weight carries an area. The spectrum and the
-angular distribution are probability densities, so they add no unit.
+In the weighting the usual desired unit is a dimensionless "number of events"
+per incoming particle. Obtaining a dimensionless number requires cancellation
+of all generation probability density factors with corresponding physical
+probability density factors. The example above excatly cancels the energy and
+diection density units, but the position density from `ColumnDepth` is not fully
+canceled since the generation density is per unit volume and SIREN implicitly
+compensates for this only with a physical density per unit length along the
+path. The remaining per unit area factor is removed by the
+`NormalizationConstant`, which carries the normalization of the flux integrated
+over the energy range, over all directions and over the exposure. The resulting
+summed weight is therefore dimensionless.
 
 | `physical_distributions` | The summed weight estimates | Unit |
 |---|---|---|
@@ -321,7 +331,7 @@ other_weights = siren.Weighter(
 This weighter has no normalization constant. Its summed weight is the
 effective area averaged over the steeper flux, in m^2.
 
-## What the source describes
+## What the primary source flux describes
 
 A flux can describe particles where they are created, or particles that
 arrive at the detector. The weight needs to know which, because it decides
@@ -410,7 +420,7 @@ To change the default, set `expand` on the parent Vertex.
 | `expand=[siren.expand.depth_below(n)]` | every daughter that has a Vertex, while the depth of the parent is below `n`; the primary has depth 0 |
 | `expand=[]` | none |
 
-If the choice depends on the event, pass a function
+If the choice is more complex, you can pass a function
 `stopping_condition(tree, parent, index)` to the injector. It returns `True`
 for a daughter that should not be followed in that event. It can only remove
 a daughter that the `expand` rules allow. It cannot add one.
@@ -428,14 +438,12 @@ its own rules.
 
 ## Generating events
 
-Two words are used throughout this section. An attempt is one draw from the
-injector. An event is an attempt that returned a tree. Some attempts fail and
-return nothing, for example because the path of the particle misses the
-detector.
+We define an "attempt" as one draw from the injector (whether or not it is
+successful), and we define an "event" as an attempt that returned a valid tree.
+Some attempts will fail and return nothing, for example because the path of the
+particle misses the detector.
 
-The weight is divided by the number of attempts, not by the number of events.
-The failed attempts are part of the distribution that was sampled. Leaving
-them out would overestimate every weight.
+Weights always contain a factor of `1 / attempts`
 
 ### The plan of a run
 
