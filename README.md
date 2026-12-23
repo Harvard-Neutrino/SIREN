@@ -49,7 +49,7 @@ primary = siren.Vertex(
         siren.distributions.PrimaryMass(0),
         siren.distributions.PowerLaw(2, 1e3, 1e6),
         siren.distributions.IsotropicDirection(),
-        siren.distributions.ColumnDepth(600, 600.0, siren.distributions.LeptonDepthFunction()),
+        siren.distributions.ColumnDepth(800, 600.0, siren.distributions.LeptonDepthFunction()),
     ],
 )
 
