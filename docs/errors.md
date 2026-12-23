@@ -31,6 +31,15 @@ configured. Examples:
 
 Correct the configuration before generating more events.
 
+A stated unit that SIREN does not work in also raises `ConfigurationError`.
+SIREN works in meters, GeV and steradians and does not convert values.
+`NormalizationConstant(4e-3, unit="cm^-2")` is refused, and the message gives
+the unit to use and the factor. Convert the value and state the unit in m.
+
+A value without a stated unit is accepted. The weighter then gives one
+`UnstatedUnitWarning` that names the value. See
+[Units of the resulting weights](configuration.md#units-of-the-resulting-weights).
+
 <a id="measure-compat"></a>
 ## Measure compatibility errors
 

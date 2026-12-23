@@ -104,7 +104,7 @@ solid_angle = 4 * math.pi                       # sr
 one_year = 365.25 * 24 * 3600                   # s
 cm2_per_m2 = 1e4
 neutrinos_per_m2 = energy_integral * solid_angle * one_year * cm2_per_m2
-normalization = siren.distributions.NormalizationConstant(neutrinos_per_m2)
+normalization = siren.distributions.NormalizationConstant(neutrinos_per_m2, unit="m^-2")
 
 # 3. What a muon neutrino does, and how its interactions are generated.
 primary = siren.Vertex(
@@ -137,8 +137,9 @@ In physical terms, the script states the following:
 - `PowerLaw(2, 1e3, 1e6)` is a spectrum proportional to E^-2 between 1 TeV and
   1 PeV, normalized to one.
 - `IsotropicDirection()` is uniform in solid angle, normalized to one.
-- `NormalizationConstant(neutrinos_per_m2)` is the flux integrated over the
-  energy range, all directions and one year: about 40 neutrinos per m^2.
+- `NormalizationConstant(neutrinos_per_m2, unit="m^-2")` is the flux
+  integrated over the energy range, all directions and one year: about 40
+  neutrinos per m^2.
 - `PrimaryMass(0)` gives the neutrino zero mass.
 - `ColumnDepth(800, 600.0, LeptonDepthFunction())` samples the interaction
   vertex along the path of the neutrino in a manner proportional to the
@@ -193,12 +194,40 @@ The argument of `NormalizationConstant` is a number of particles per square
 meter, `neutrinos_per_m2` in the script above. The area is perpendicular to
 the direction of the particle.
 
+SIREN works in fixed units: meters, GeV and steradians. It does not convert
+values. `unit="m^-2"` states the unit of the number you give. Each
+distribution of SIREN states the unit of its density in the same way. From
+these the weighter works out the unit of the weights:
+
+```python
+print(weighter.weight_unit)     # 1
+```
+
+`1` is a number of events. Without the `NormalizationConstant` the line
+prints `m^2`. Without any `physical_distributions` it prints `m^2 GeV sr`.
+
+Write a unit as names with whole-number powers, separated by spaces: `"m^-2"`
+or `"GeV^-1 m^-2 s^-1"`. A name that SIREN does not use itself, such as `s`
+or `POT` (protons on target), stays in the unit of the weights. A flux per
+second then gives `s^-1`, events per second.
+
+A value in another unit must be converted before you give it to SIREN.
+`NormalizationConstant(4e-3, unit="cm^-2")` raises a `ConfigurationError`.
+The message asks for the value in m^-2 and gives the factor, 1 cm^-2 = 10000
+m^-2.
+
+Stating a unit is optional. A value without a stated unit is taken as given.
+The weighter then gives an `UnstatedUnitWarning` that names the value, and
+`weight_unit` names it as well. A distribution that you write in Python
+states the unit of its density with a method `DensityUnit`, for example
+`return "GeV^-1"` for a spectrum.
+
 A tabulated flux read with `siren.load_flux(..., physically_normalized=True)`
 carries its normalization already, so no `NormalizationConstant` is needed.
 The summed weight then has the unit of the table without its area and energy.
 A table in neutrinos per m^2 per GeV per proton on target, for example, gives
-events per proton on target. Such a table holds for one detector position and
-one beam configuration.
+events per proton on target, and `weight_unit` is `POT^-1`. Such a table
+holds for one detector position and one beam configuration.
 
 To see where the area enters, print the factors of one weight:
 
@@ -210,19 +239,20 @@ For the first event of the script above, this prints:
 
 ```text
 Event weight = 0.119003
+Unit of the weight: 1
 Vertex at depth 0: particle 14, injector 0
   weighting convention: Scatter2to2, Unspecified
   generation = 4.67673e-10, product of:
       final state, P(signature) p(final state | signature)   3.53879       per the model's own variables [not declared]
-      PrimaryMass                                            1             [unit not declared]
-      ColumnDepthPositionDistribution                        1.32156e-10   [unit not declared]
+      PrimaryMass                                            1             [1]
+      ColumnDepthPositionDistribution                        1.32156e-10   [m^-3]
   physical = 5.56547e-08, product of:
       interaction probability, 1 - exp(-tau)                 1.494e-06     [1]
       vertex position along the path                         0.000265716   per dl [m^-1]
       survival from the creation point, exp(-tau)            1             [1]
       final state, P(signature) p(final state | signature)   3.53879       per the model's own variables [not declared]
-      NormalizationConstant                                  1             [unit not declared]
-      normalization of the physical distributions            39.6168       [unit not declared]
+      NormalizationConstant                                  1             [1]
+      normalization of the physical distributions            39.6168       [m^-2]
   equal on both sides, left out of both: IsotropicDirection PowerLaw
 ```
 
@@ -235,8 +265,9 @@ along the path, 2.66e-4 per m. The same density along the path is a physical
 factor, so it cancels. The area of the disk remains. The normalization, 39.6
 neutrinos per m^2, removes it.
 
-The lines marked `[unit not declared]` belong to distributions that do not
-state their unit. The same printout shows the factors of any other position
+The last column is the unit of each factor. A line marked
+`[unit not stated]` belongs to a distribution or a normalization without a
+stated unit. The same printout shows the factors of any other position
 distribution.
 
 ### Naming a particle type
