@@ -16,7 +16,7 @@ injector = siren.Injector(
         siren.distributions.PrimaryMass(0),
         spectrum,
         direction,
-        siren.distributions.ColumnDepth(600, 600.0, siren.distributions.LeptonDepthFunction()),
+        siren.distributions.ColumnDepth(800, 600.0, siren.distributions.LeptonDepthFunction()),
     ],
 )
 trees = list(injector.generate())

@@ -51,7 +51,7 @@ weight = P_phys / (N * P_gen)
 density with which it was generated. `N` is the number of attempts. The sum of
 the weights of a sample estimates the physical expectation. It is a number of
 events when the flux carries its normalization. For the units, see
-[the unit of the result](#the-unit-of-the-result) below. For every factor of
+[units of the resulting weights](#units-of-the-resulting-weights) below. For every factor of
 the weight, see [event weights](weighting.md).
 
 Each part of a script has a physical meaning:
@@ -163,7 +163,7 @@ The script has the three parts of every simulation:
 
 `trees` is a list with one `InteractionTree` per event. `weights` is a NumPy
 array with one weight per event. Their sum is the expected number of
-interactions in the generated region in one year, about 700 for this assumed
+interactions in the generated region in one year, about 1250 for this assumed
 flux. With 1000 attempts the statistical uncertainty of the sum is about 10%.
 
 ### Units of the resulting weights
@@ -171,8 +171,8 @@ flux. With 1000 attempts the statistical uncertainty of the sum is about 10%.
 In the weighting the usual desired unit is a dimensionless "number of events"
 per incoming particle. Obtaining a dimensionless number requires cancellation
 of all generation probability density factors with corresponding physical
-probability density factors. The example above excatly cancels the energy and
-diection density units, but the position density from `ColumnDepth` is not fully
+probability density factors. The example above exactly cancels the energy and
+direction density units, but the position density from `ColumnDepth` is not fully
 canceled since the generation density is per unit volume and SIREN implicitly
 compensates for this only with a physical density per unit length along the
 path. The remaining per unit area factor is removed by the
@@ -188,7 +188,7 @@ summed weight is therefore dimensionless.
 
 The effective area is the area of the disk times the probability that a
 particle aimed at the disk interacts in the generated region. Averaged over
-the flux of the script above, it is about 16 m^2.
+the flux of the script above, it is about 31 m^2.
 
 The argument of `NormalizationConstant` is a number of particles per square
 meter: the flux integrated over the energy range, over all directions and over
@@ -212,16 +212,16 @@ print(weighter.engine.EventWeightWithBreakdown(trees[0]))
 For the first event of the script above, this prints:
 
 ```text
-Event weight = 0.06514
+Event weight = 0.119003
 Vertex at depth 0: particle 14, injector 0
   weighting convention: Scatter2to2, Unspecified
-  generation = 8.54386e-10, product of:
+  generation = 4.67673e-10, product of:
       final state, P(signature) p(final state | signature)   3.53879       per the model's own variables [not declared]
       PrimaryMass                                            1             [unit not declared]
-      ColumnDepthPositionDistribution                        2.41434e-10   [unit not declared]
+      ColumnDepthPositionDistribution                        1.32156e-10   [unit not declared]
   physical = 5.56547e-08, product of:
-      interaction probability, 1 - exp(-tau)                 1.45384e-06   [1]
-      vertex position along the path                         0.000273056   per dl [m^-1]
+      interaction probability, 1 - exp(-tau)                 1.494e-06     [1]
+      vertex position along the path                         0.000265716   per dl [m^-1]
       survival from the creation point, exp(-tau)            1             [1]
       final state, P(signature) p(final state | signature)   3.53879       per the model's own variables [not declared]
       NormalizationConstant                                  1             [unit not declared]
@@ -233,8 +233,8 @@ The weight is the physical product, divided by the 1000 attempts times the
 generation product. The energy and the direction have the same density on both
 sides, so they are left out.
 
-The factor of `ColumnDepth` is 1 / (pi (600 m)^2) times the position density
-along the path, 2.73e-4 per m. The same density along the path is a physical
+The factor of `ColumnDepth` is 1 / (pi (800 m)^2) times the position density
+along the path, 2.66e-4 per m. The same density along the path is a physical
 factor, so it cancels. The area of the disk remains. The normalization, 39.6
 neutrinos per m^2, removes it.
 
@@ -296,7 +296,7 @@ primary = siren.Vertex(
         siren.distributions.PrimaryMass(0),
         generated_spectrum,
         direction,
-        siren.distributions.ColumnDepth(600, 600.0, siren.distributions.LeptonDepthFunction()),
+        siren.distributions.ColumnDepth(800, 600.0, siren.distributions.LeptonDepthFunction()),
     ],
 )
 injector = siren.Injector(
@@ -443,7 +443,7 @@ successful), and we define an "event" as an attempt that returned a valid tree.
 Some attempts will fail and return nothing, for example because the path of the
 particle misses the detector.
 
-Weights always contain a factor of `1 / attempts`
+Weights always contain a factor of `1 / attempts`.
 
 ### The plan of a run
 
