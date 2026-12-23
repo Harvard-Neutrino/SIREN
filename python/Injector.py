@@ -16,7 +16,6 @@ import copy
 import operator
 import pickle
 import warnings
-from dataclasses import dataclass
 from functools import wraps
 from typing import Callable, Dict, List, Optional, Union
 
@@ -60,26 +59,6 @@ def _positive_integer(value, name):
     if value <= 0:
         raise ValueError("{} must be a positive integer".format(name))
     return value
-
-
-@dataclass(frozen=True)
-class Plan:
-    """The plan of a run: what the user requests. It does not change during a run.
-
-    Either ``attempts`` or ``events`` is set and the other is None.
-    ``max_attempts`` is the limit of attempts of a plan of events, else None.
-    """
-    attempts: Optional[int]
-    events: Optional[int]
-    max_attempts: Optional[int]
-
-
-@dataclass(frozen=True)
-class Progress:
-    """What the present run has made. ``finished`` is true once the run is complete."""
-    attempts: int
-    events: int
-    finished: bool
 
 
 def _run_plan(attempts, events, max_attempts):
@@ -440,22 +419,27 @@ class Injector:
 
     @property
     def plan(self):
-        """The plan of the present run, a read-only Plan; None before one is given."""
-        plan = self.__injector.Plan() if self.__injector is not None else self.__plan
-        if plan is None:
-            return None
-        if plan.CountsEvents():
-            return Plan(attempts=None, events=plan.events, max_attempts=plan.max_attempts)
-        return Plan(attempts=plan.attempts, events=None, max_attempts=None)
+        """
+        The plan of the present run: what was requested. None before one is given.
+
+        A read-only ``siren.injection.RunPlan``. Either ``attempts`` or
+        ``events`` is set and the other is None. ``max_attempts`` is the limit
+        of attempts of a plan of events, else None.
+        """
+        return self.__injector.Plan() if self.__injector is not None else self.__plan
 
     @property
     def progress(self):
-        """What the present run has made, a read-only Progress."""
+        """
+        What the present run has made so far.
+
+        A read-only ``siren.injection.RunProgress`` with ``attempts``,
+        ``events`` and ``failures``. ``finished`` is true once the run has
+        reached its plan.
+        """
         if self.__injector is None:
-            return Progress(attempts=0, events=0, finished=False)
-        progress = self.__injector.Progress()
-        return Progress(attempts=progress.attempts, events=progress.events,
-                        finished=self.__injector.Finished())
+            return _injection.RunProgress()
+        return self.__injector.Progress()
 
     @property
     def total_attempts(self):

@@ -526,7 +526,7 @@ You can inspect a run at any time:
 | Attribute or method | What it tells you |
 |---|---|
 | `injector.plan` | what you asked for: `attempts`, `events`, `max_attempts` |
-| `injector.progress` | what has been done so far: `attempts`, `events`, `finished` |
+| `injector.progress` | what has been done so far: `attempts`, `events`, `failures`, `finished` |
 | `injector.total_attempts` | the number that the weights are divided by |
 | `injector.report()` | the failed attempts, counted by cause |
 

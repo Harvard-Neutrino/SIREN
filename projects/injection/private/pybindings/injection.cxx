@@ -347,16 +347,24 @@ PYBIND11_MODULE(injection,m) {
   };
 
   class_<RunPlan>(m, "RunPlan",
-      "The plan of a run: attempts=N, or events=N with max_attempts. A bare number is a plan of attempts.")
+      "The plan of a run: what the user requests. It does not change during a run.\n"
+      "Either attempts=N, or events=N with max_attempts. A bare number is a plan of attempts.")
     .def(init<unsigned int>(), arg("attempts"))
     .def_static("Attempts", &RunPlan::Attempts, arg("attempts"))
     .def_static("Events", &RunPlan::Events, arg("events"), arg("max_attempts"))
-    // attempts is 0 for a plan of events, max_attempts 0 for a plan of attempts.
-    .def_property_readonly("attempts", [](RunPlan const & plan) {
-        return plan.CountsEvents() ? 0u : plan.attempt_limit; })
-    .def_readonly("events", &RunPlan::events)
-    .def_property_readonly("max_attempts", [](RunPlan const & plan) {
-        return plan.CountsEvents() ? plan.attempt_limit : 0u; })
+    // A field that does not apply to the kind of plan is None.
+    .def_property_readonly("attempts", [](RunPlan const & plan) -> pybind11::object {
+        if(plan.CountsEvents()) return pybind11::none();
+        return pybind11::int_(plan.attempt_limit); },
+        "The number of attempts of a plan of attempts, else None.")
+    .def_property_readonly("events", [](RunPlan const & plan) -> pybind11::object {
+        if(not plan.CountsEvents()) return pybind11::none();
+        return pybind11::int_(plan.events); },
+        "The number of events of a plan of events, else None.")
+    .def_property_readonly("max_attempts", [](RunPlan const & plan) -> pybind11::object {
+        if(not plan.CountsEvents()) return pybind11::none();
+        return pybind11::int_(plan.attempt_limit); },
+        "The limit of attempts of a plan of events, else None.")
     .def("CountsEvents", &RunPlan::CountsEvents)
     .def("AttemptLimit", &RunPlan::AttemptLimit)
     .def("__eq__", &RunPlan::operator==, pybind11::is_operator())
@@ -376,14 +384,20 @@ PYBIND11_MODULE(injection,m) {
         }));
   implicitly_convertible<unsigned int, RunPlan>();
 
-  class_<RunProgress>(m, "RunProgress", "What the present run has made: attempts = events + failures.")
+  class_<RunProgress>(m, "RunProgress",
+      "What the present run has made: attempts = events + failures.\n"
+      "finished is true once the run has reached its plan.")
+    .def(init<>())
     .def_readonly("attempts", &RunProgress::attempts)
     .def_readonly("events", &RunProgress::events)
     .def_readonly("failures", &RunProgress::failures)
+    .def_readonly("finished", &RunProgress::finished)
+    .def("__eq__", &RunProgress::operator==, pybind11::is_operator())
     .def("__repr__", [](RunProgress const & progress) {
         return "RunProgress(attempts=" + std::to_string(progress.attempts)
             + ", events=" + std::to_string(progress.events)
-            + ", failures=" + std::to_string(progress.failures) + ")";
+            + ", failures=" + std::to_string(progress.failures)
+            + ", finished=" + (progress.finished ? "True" : "False") + ")";
     });
 
   class_<Injector, std::shared_ptr<Injector>>(m, "Injector")

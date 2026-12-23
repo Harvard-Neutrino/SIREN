@@ -587,7 +587,12 @@ def test_plan_of_attempts_makes_exactly_that_many_attempts():
     inj = build(attempts=7)
     assert list(inj.generate()) == []
     assert (inj.progress.attempts, inj.progress.events, inj.progress.finished) == (7, 0, True)
+    assert inj.progress.failures == 7
     assert (inj.plan.attempts, inj.plan.events, inj.plan.max_attempts) == (7, None, None)
+    # The plan and the progress are the objects of the C++ injector.
+    assert inj.plan == injection.RunPlan.Attempts(7)
+    assert inj.progress == inj.engine.Progress()
+    assert repr(inj.progress) == "RunProgress(attempts=7, events=0, failures=7, finished=True)"
     assert inj.total_attempts == 7
     with pytest.raises(RuntimeError, match="the run is complete"):
         inj.generate_event()
@@ -603,6 +608,7 @@ def test_plan_of_attempts_makes_exactly_that_many_attempts():
 def test_plan_of_events_divides_by_the_attempts_made():
     inj = _forced_failure_injector(events=3, max_attempts=20)
     assert (inj.plan.attempts, inj.plan.events, inj.plan.max_attempts) == (None, 3, 20)
+    assert inj.plan == injection.RunPlan.Events(3, 20)
     with pytest.raises(RuntimeError, match="not complete"):
         inj.total_attempts
     list(inj.generate(on_shortfall="ignore"))

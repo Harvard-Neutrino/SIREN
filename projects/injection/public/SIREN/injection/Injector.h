@@ -124,6 +124,14 @@ struct RunProgress {
     unsigned int attempts = 0;
     unsigned int events = 0;
     unsigned int failures = 0;
+    // The run has reached its plan. Injector::Progress() works it out from
+    // the plan; it is not archived.
+    bool finished = false;
+
+    bool operator==(RunProgress const & other) const {
+        return attempts == other.attempts and events == other.events
+            and failures == other.failures and finished == other.finished;
+    }
 
     template<typename Archive>
     void serialize(Archive & archive, std::uint32_t const version) {
@@ -147,6 +155,7 @@ public:
     Injector & operator=(Injector &&) = default;
 protected:
     RunPlan plan_;
+    // The counters of the run. Read `finished` from Progress() or Finished().
     RunProgress progress_;
     RunNumber run_number_;
     mutable RunRecord run_record_;
@@ -264,7 +273,12 @@ public:
     virtual std::shared_ptr<siren::interactions::InteractionCollection> GetInteractions() const;
 
     RunPlan const & Plan() const { return plan_; }
-    RunProgress const & Progress() const { return progress_; }
+    // The counters of the run, with `finished` from the plan.
+    RunProgress Progress() const {
+        RunProgress progress = progress_;
+        progress.finished = Finished();
+        return progress;
+    }
     bool Finished() const;
     // The divisor of the weight. Throws for an incomplete plan of events.
     unsigned int TotalAttempts() const;
