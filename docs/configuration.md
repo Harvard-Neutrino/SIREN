@@ -51,8 +51,8 @@ weight = P_phys / (N * P_gen)
 density with which it was generated. `N` is the number of attempts. The sum of
 the weights of a sample estimates the physical expectation. It is a number of
 events when the flux carries its normalization. For the units, see
-[units of the resulting weights](#units-of-the-resulting-weights) below. For every factor of
-the weight, see [event weights](weighting.md).
+[units of the resulting weights](#units-of-the-resulting-weights) below.
+For every factor of the weight, see [event weights](weighting.md).
 
 Each part of a script has a physical meaning:
 
@@ -147,8 +147,7 @@ In physical terms, the script states the following:
   around the origin at a uniformly drawn point. The interaction lies on this
   path, within 600 m on either side of the disk. On the incoming side the path
   is extended by the range of the muon, so that muons that enter the detector
-  from outside are included. Along the path the point follows the interaction
-  probability.
+  from outside are included.
 
 The script has the three parts of every simulation:
 
@@ -169,9 +168,9 @@ flux. With 1000 attempts the statistical uncertainty of the sum is about 10%.
 ### Units of the resulting weights
 
 In the weighting the usual desired unit is a dimensionless "number of events"
-per incoming particle. Obtaining a dimensionless number requires cancellation
-of all generation probability density factors with corresponding physical
-probability density factors. The example above exactly cancels the energy and
+per incoming particle or per exposure period. Obtaining a dimensionless number
+requires cancellation of all generation probability density factors with
+corresponding physical probability density factors. The example above exactly cancels the energy and
 direction density units, but the position density from `ColumnDepth` is not fully
 canceled since the generation density is per unit volume and SIREN implicitly
 compensates for this only with a physical density per unit length along the
@@ -191,10 +190,8 @@ particle aimed at the disk interacts in the generated region. Averaged over
 the flux of the script above, it is about 31 m^2.
 
 The argument of `NormalizationConstant` is a number of particles per square
-meter: the flux integrated over the energy range, over all directions and over
-the exposure. In the script above it is `neutrinos_per_m2`. The area is
-perpendicular to the direction of the particle. Every weight is multiplied by
-this number, which removes the area from the unit.
+meter, `neutrinos_per_m2` in the script above. The area is perpendicular to
+the direction of the particle.
 
 A tabulated flux read with `siren.load_flux(..., physically_normalized=True)`
 carries its normalization already, so no `NormalizationConstant` is needed.
