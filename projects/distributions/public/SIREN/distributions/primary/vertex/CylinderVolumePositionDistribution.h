@@ -39,6 +39,8 @@ public:
     virtual double GenerationProbability(std::shared_ptr<siren::detector::DetectorModel const> detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> interactions, siren::dataclasses::InteractionRecord const & record) const override;
     CylinderVolumePositionDistribution(siren::geometry::Cylinder);
     std::string Name() const override;
+    // A density in volume.
+    std::string DensityUnit() const override { return "m^-3"; }
     virtual std::set<DistributionVariable> ProvidedVariables() const override;
     virtual std::shared_ptr<PrimaryInjectionDistribution> clone() const override;
     virtual std::tuple<siren::math::Vector3D, siren::math::Vector3D> InjectionBounds(std::shared_ptr<siren::detector::DetectorModel const> detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> interactions, siren::dataclasses::InteractionRecord const & interaction) const override;

@@ -115,6 +115,13 @@ std::string pyPrimaryEnergyDistribution::Name() const {
     )
 }
 
+std::string pyPrimaryEnergyDistribution::DensityUnit() const {
+    SELF_OVERRIDE_DENSITY_UNIT_NOT_STATED_DEFAULT(
+        self,
+        PrimaryEnergyDistribution
+    )
+}
+
 std::shared_ptr<PrimaryInjectionDistribution> pyPrimaryEnergyDistribution::clone() const {
     SELF_OVERRIDE_CLONE_REQUIRED(
         self,

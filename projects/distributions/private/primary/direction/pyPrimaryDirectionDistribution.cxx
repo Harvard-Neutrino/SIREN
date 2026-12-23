@@ -85,6 +85,13 @@ std::string pyPrimaryDirectionDistribution::Name() const {
     )
 }
 
+std::string pyPrimaryDirectionDistribution::DensityUnit() const {
+    SELF_OVERRIDE_DENSITY_UNIT_NOT_STATED_DEFAULT(
+        self,
+        PrimaryDirectionDistribution
+    )
+}
+
 std::shared_ptr<PrimaryInjectionDistribution> pyPrimaryDirectionDistribution::clone() const {
     SELF_OVERRIDE_CLONE_REQUIRED(
         self,

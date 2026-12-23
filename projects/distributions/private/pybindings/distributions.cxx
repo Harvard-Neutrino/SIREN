@@ -77,24 +77,35 @@ PYBIND11_MODULE(distributions,m) {
     .def(init<>())
     .def(init<double>())
     .def_property("normalization",&PhysicallyNormalizedDistribution::GetNormalization,&PhysicallyNormalizedDistribution::SetNormalization)
+    .def_property("normalization_unit",&PhysicallyNormalizedDistribution::GetNormalizationUnit,&PhysicallyNormalizedDistribution::SetNormalizationUnit,
+        "The unit of the normalization as text, for example \"m^-2\" for particles\n"
+        "per square meter. Empty if no unit is stated. The value is not converted:\n"
+        "a unit that is not written in m, GeV and sr raises ConfigurationError.")
     .def("IsNormalizationSet",&PhysicallyNormalizedDistribution::IsNormalizationSet);
 
   class_<WeightableDistribution, std::shared_ptr<WeightableDistribution>, pyWeightableDistribution>(m, "WeightableDistribution",
     "Base class for weight-only distributions. Subclass in python and\n"
     "implement GenerationProbability(detector_model, interactions, record);\n"
-    "optionally override Name, DensityVariables, equal, and less.")
+    "optionally override Name, DensityVariables, DensityUnit, equal, and less.\n"
+    "DensityUnit() returns the unit of the density as text, for example\n"
+    "\"GeV^-1\", or \"1\" for a probability.")
     .def(init<>())
     .def("__eq__", [](const WeightableDistribution &self, const WeightableDistribution &other){ return self == other; })
     .def("GenerationProbability",&WeightableDistribution::GenerationProbability)
     .def("PhysicalDensity",&WeightableDistribution::PhysicalDensity)
     .def("PhysicalDensityDiffers",&WeightableDistribution::PhysicalDensityDiffers)
     .def("DensityVariables",&WeightableDistribution::DensityVariables)
+    .def("DensityUnit",&WeightableDistribution::DensityUnit)
     .def("Name",&WeightableDistribution::Name)
     .def("AreEquivalent",&WeightableDistribution::AreEquivalent)
     TrampolinePickleMethods(pyWeightableDistribution);
 
   class_<NormalizationConstant, std::shared_ptr<NormalizationConstant>, WeightableDistribution, PhysicallyNormalizedDistribution>(m, "NormalizationConstant")
-    .def(init<double>())
+    .def(init<double>(), arg("normalization"))
+    .def(init<double, std::string const &>(), arg("normalization"), arg("unit"),
+        "`unit` is the unit of the value as text, for example \"m^-2\" for particles\n"
+        "per square meter. The value is not converted: a unit that is not written\n"
+        "in m, GeV and sr raises ConfigurationError.")
     .def("GenerationProbability",&NormalizationConstant::GenerationProbability)
     .def("Name",&NormalizationConstant::Name);
 

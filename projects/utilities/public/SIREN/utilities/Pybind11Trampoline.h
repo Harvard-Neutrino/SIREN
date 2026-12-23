@@ -185,6 +185,28 @@
             return std::string(PYBIND11_STRINGIFY(BaseType)); \
         } while (false);
 
+// DensityUnit of a class written in Python: its own DensityUnit() if it has
+// one. Otherwise empty, so that the unit counts as not stated. The unit of the
+// C++ base class is not used, because the Python code may return its values
+// in another unit.
+#define SELF_OVERRIDE_DENSITY_UNIT_NOT_STATED_DEFAULT(selfname, BaseType) \
+        do { \
+            pybind11::gil_scoped_acquire gil; \
+            SELF_RECOVER(selfname, BaseType) \
+            const BaseType * ref; \
+            if(selfname) { \
+                ref = selfname.cast<BaseType *>(); \
+            } else { \
+                ref = this; \
+            } \
+            pybind11::function override \
+                = pybind11::get_override(static_cast<const BaseType *>(ref), "DensityUnit"); \
+            if (override) { \
+                return override().cast<std::string>(); \
+            } \
+            return std::string(); \
+        } while (false);
+
 // Dispatch equal() to a python override when one exists; otherwise compare
 // object identity. The framework deduplicates distributions by shared
 // pointer identity, so identity is the safe default for python subclasses.

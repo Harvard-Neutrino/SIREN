@@ -70,6 +70,13 @@ std::string pyPrimaryInjectionDistribution::Name() const {
     )
 }
 
+std::string pyPrimaryInjectionDistribution::DensityUnit() const {
+    SELF_OVERRIDE_DENSITY_UNIT_NOT_STATED_DEFAULT(
+        self,
+        PrimaryInjectionDistribution
+    )
+}
+
 std::shared_ptr<PrimaryInjectionDistribution> pyPrimaryInjectionDistribution::clone() const {
     SELF_OVERRIDE_CLONE_REQUIRED(
         self,

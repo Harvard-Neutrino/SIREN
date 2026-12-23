@@ -47,6 +47,8 @@ public:
     virtual double GenerationProbability(std::shared_ptr<siren::detector::DetectorModel const> detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> interactions, siren::dataclasses::InteractionRecord const & record) const override;
     ColumnDepthPositionDistribution(double radius, double endcap_length, std::shared_ptr<DepthFunction> depth_function);
     std::string Name() const override;
+    // A density in volume: along the path and across the disk.
+    std::string DensityUnit() const override { return "m^-3"; }
     virtual std::set<DistributionVariable> ProvidedVariables() const override;
     virtual std::set<DistributionVariable> RequiredVariables() const override;
     virtual std::shared_ptr<PrimaryInjectionDistribution> clone() const override;

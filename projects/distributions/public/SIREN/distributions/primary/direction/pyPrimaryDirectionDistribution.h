@@ -41,6 +41,7 @@ public:
     std::set<DistributionVariable> ProvidedVariables() const override;
     std::set<DistributionVariable> RequiredVariables() const override;
     std::string Name() const override;
+    std::string DensityUnit() const override;
     std::shared_ptr<PrimaryInjectionDistribution> clone() const override;
     bool AreEquivalent(std::shared_ptr<siren::detector::DetectorModel const> detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> interactions, std::shared_ptr<WeightableDistribution const> distribution, std::shared_ptr<siren::detector::DetectorModel const> second_detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> second_interactions) const override;
     bool equal(WeightableDistribution const & distribution) const override;

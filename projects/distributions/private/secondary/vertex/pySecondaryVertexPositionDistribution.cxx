@@ -79,6 +79,13 @@ std::string pySecondaryVertexPositionDistribution::Name() const {
     )
 }
 
+std::string pySecondaryVertexPositionDistribution::DensityUnit() const {
+    SELF_OVERRIDE_DENSITY_UNIT_NOT_STATED_DEFAULT(
+        self,
+        SecondaryVertexPositionDistribution
+    )
+}
+
 std::shared_ptr<SecondaryInjectionDistribution> pySecondaryVertexPositionDistribution::clone() const {
     SELF_OVERRIDE_CLONE_REQUIRED(
         self,

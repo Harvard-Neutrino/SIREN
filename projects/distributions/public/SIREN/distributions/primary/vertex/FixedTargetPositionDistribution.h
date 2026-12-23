@@ -42,6 +42,8 @@ public:
     FixedTargetPositionDistribution(siren::geometry::Cylinder cylinder, std::shared_ptr<siren::geometry::Geometry> fiducial_volume, double max_length);
     FixedTargetPositionDistribution(siren::geometry::Cylinder cylinder, double max_length);
     std::string Name() const override;
+    // A density in volume: the creation point in the target and the vertex along the path.
+    std::string DensityUnit() const override { return "m^-3"; }
     virtual std::set<DistributionVariable> ProvidedVariables() const override;
     std::set<DistributionVariable> RequiredVariables() const override;
     virtual std::shared_ptr<PrimaryInjectionDistribution> clone() const override;

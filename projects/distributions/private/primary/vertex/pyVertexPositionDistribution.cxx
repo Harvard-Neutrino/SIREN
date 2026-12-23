@@ -90,6 +90,13 @@ std::string pyVertexPositionDistribution::Name() const {
     )
 }
 
+std::string pyVertexPositionDistribution::DensityUnit() const {
+    SELF_OVERRIDE_DENSITY_UNIT_NOT_STATED_DEFAULT(
+        self,
+        VertexPositionDistribution
+    )
+}
+
 std::shared_ptr<PrimaryInjectionDistribution> pyVertexPositionDistribution::clone() const {
     SELF_OVERRIDE_CLONE_REQUIRED(
         self,
