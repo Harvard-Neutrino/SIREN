@@ -2,8 +2,8 @@
 
 The first group are the exceptions of the C++ library, which
 ``siren.utilities`` exports. The second group are raised by the Python code.
-Each exception derives from ``RuntimeError``. InjectionShortfallWarning is a
-warning.
+Each exception derives from ``RuntimeError``. InjectionShortfallWarning and
+UnstatedUnitWarning are warnings.
 """
 
 from . import utilities as _utilities
@@ -69,3 +69,14 @@ class InjectionShortfallWarning(UserWarning):
     def __init__(self, message, report=None):
         super().__init__(message)
         self.report = report
+
+
+class UnstatedUnitWarning(UserWarning):
+    """A weighter uses a density or a normalization that states no unit.
+
+    SIREN takes such a value as given, in its own units (m, GeV, sr), and
+    cannot work out the unit of the weights. State the unit with
+    ``NormalizationConstant(value, unit="m^-2")``, with ``normalization_unit``
+    on a tabulated flux, or with ``DensityUnit()`` in a distribution written
+    in Python.
+    """

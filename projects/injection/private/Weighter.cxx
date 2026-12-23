@@ -493,7 +493,7 @@ std::string VertexWeightFactors::Print() const {
         std::vector<std::vector<std::string>> rows;
         for(WeightTerm const & term : terms)
             rows.push_back({term.name, number(term.value),
-                            !term.value ? "" : term.unit.empty() ? "[unit not declared]" : term.unit});
+                            !term.value ? "" : term.unit.empty() ? "[unit not stated]" : term.unit});
         return rows;
     };
     std::string const weighting_unit = PhaseSpaceDensityUnit(weighting_convention.measure);
@@ -528,12 +528,61 @@ std::string VertexWeightFactors::Print() const {
     return out.str();
 }
 
+std::string WeightUnit::Text() const {
+    std::string text = unit;
+    for(std::size_t i = 0; i < unstated.size(); ++i)
+        text += (i == 0 ? " times the unit of " : ", ") + unstated[i];
+    return text;
+}
+
 std::string EventWeightBreakdown::Print() const {
     std::ostringstream out;
     out << "Event weight = " << total << "\n";
+    out << "Unit of the weight: " << unit.Text() << "\n";
+    for(std::string const & note : unit.notes)
+        out << "  note: " << note << "\n";
     for(VertexWeightFactors const & vertex : vertices)
         out << vertex.Print();
     return out.str();
+}
+
+WeightUnit Weighter::GetWeightUnit() const {
+    using siren::utilities::Unit;
+    WeightUnit result;
+    if(primary_process_weighters.empty())
+        return result;
+    auto add_unstated = [&result](std::vector<std::string> const & names, std::string const & where) {
+        for(std::string const & name : names) {
+            std::string const entry = name + where;
+            if(std::find(result.unstated.begin(), result.unstated.end(), entry) == result.unstated.end())
+                result.unstated.push_back(entry);
+        }
+    };
+    auto add_note = [&result](std::string const & note) {
+        if(std::find(result.notes.begin(), result.notes.end(), note) == result.notes.end())
+            result.notes.push_back(note);
+    };
+
+    // The primary vertex is in every event, so its unit is the unit of the
+    // weight. A secondary vertex should add none.
+    Unit const & first = primary_process_weighters.front()->VertexUnit();
+    result.unit = first.Text();
+    for(std::size_t idx = 0; idx < primary_process_weighters.size(); ++idx) {
+        auto const & primary = *primary_process_weighters[idx];
+        add_unstated(primary.UnstatedUnits(), "");
+        if(primary.VertexUnit() != first)
+            add_note("injector " + std::to_string(idx) + " gives the weight the unit "
+                     + primary.VertexUnit().Text() + ", injector 0 the unit " + first.Text());
+        for(auto const & [type, secondary] : secondary_process_weighter_maps[idx]) {
+            std::ostringstream particle;
+            particle << type;
+            add_unstated(secondary->UnstatedUnits(), " (vertex of " + particle.str() + ")");
+            if(secondary->VertexUnit() != Unit())
+                add_note("each vertex of " + particle.str() + " multiplies the weight by a factor"
+                         " with the unit " + secondary->VertexUnit().Text());
+        }
+    }
+    return result;
 }
 
 Weighter::WarningSink * & Weighter::ThreadWarningSink() {
@@ -559,7 +608,9 @@ double Weighter::EventWeight(siren::dataclasses::InteractionTree const & tree) c
 
 EventWeightBreakdown Weighter::EventWeightWithBreakdown(
         siren::dataclasses::InteractionTree const & tree) const {
-    return PoolEventWeight(tree, true, nullptr);
+    EventWeightBreakdown breakdown = PoolEventWeight(tree, true, nullptr);
+    breakdown.unit = GetWeightUnit();
+    return breakdown;
 }
 
 std::vector<std::shared_ptr<Injector>> const & Weighter::GetInjectors() const {

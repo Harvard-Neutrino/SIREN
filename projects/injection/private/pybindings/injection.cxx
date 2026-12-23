@@ -531,8 +531,20 @@ PYBIND11_MODULE(injection,m) {
     .def_readonly("flags", &VertexWeightFactors::flags)
     .def("__str__", &VertexWeightFactors::Print);
 
+  class_<WeightUnit>(m, "WeightUnit",
+      "The unit of the event weight, from the units that the distributions and\n"
+      "the normalizations state.")
+    .def_readonly("unit", &WeightUnit::unit,
+        "In m, GeV and sr, for example \"m^2\"; \"1\" for a number of events.")
+    .def_readonly("unstated", &WeightUnit::unstated,
+        "The densities and normalizations that state no unit.")
+    .def_readonly("notes", &WeightUnit::notes,
+        "Cases in which the unit does not hold for every event.")
+    .def("__str__", &WeightUnit::Text);
+
   class_<EventWeightBreakdown>(m, "EventWeightBreakdown")
     .def_readonly("total", &EventWeightBreakdown::total)
+    .def_readonly("unit", &EventWeightBreakdown::unit)
     .def_readonly("vertices", &EventWeightBreakdown::vertices)
     .def("__str__", &EventWeightBreakdown::Print);
 
@@ -580,6 +592,7 @@ PYBIND11_MODULE(injection,m) {
             warn_if_unfinished(*injector, false);
         return with_weighter_warnings([&]() { return weighter.EventWeightWithBreakdown(tree); });
     }, arg("tree"))
+    .def("GetWeightUnit",&Weighter::GetWeightUnit)
     .def("GetInjectors",&Weighter::GetInjectors)
     .def("GetDetectorModel",&Weighter::GetDetectorModel)
     .def("GetPrimaryPhysicalProcess",&Weighter::GetPrimaryPhysicalProcess)

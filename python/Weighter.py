@@ -739,6 +739,19 @@ class Weighter:
         return np.array(weights, dtype=float)
 
     @property
+    def weight_unit(self) -> str:
+        """
+        The unit of the weights, written in m, GeV and sr.
+
+        ``"1"`` is a number of events and ``"m^2"`` an area. A unit that passes
+        through, such as ``"s^-1"`` from a flux per second, is kept. The unit
+        follows from the units that the distributions and the normalizations
+        state. If one of them states none, the text names it, and building the
+        weighter gives an UnstatedUnitWarning. ``event_factor`` is not included.
+        """
+        return str(self.engine.GetWeightUnit())
+
+    @property
     def engine(self) -> _Weighter:
         """The raw C++ weighter, excluding the Python ``event_factor``."""
         if self.__weighter is None:
@@ -824,3 +837,19 @@ class Weighter:
             primary_process,
             secondary_processes,
         )
+
+        # Say which values are taken without a stated unit, and where the
+        # unit of the weight is not the same for every event.
+        unit = self.__weighter.GetWeightUnit()
+        if unit.unstated:
+            warnings.warn(
+                "No unit is stated for: {}. SIREN takes each such value as given, in "
+                "its own units (m, GeV, sr). The unit of the weights is then: {}. "
+                "State a unit with NormalizationConstant(value, unit=\"m^-2\"), with "
+                "normalization_unit on a tabulated flux, or with DensityUnit() in a "
+                "distribution written in Python.".format(", ".join(unit.unstated), unit),
+                _errors.UnstatedUnitWarning, stacklevel=3)
+        for note in unit.notes:
+            warnings.warn(
+                "The unit of the weights is not the same for every event: {}.".format(note),
+                _errors.UnstatedUnitWarning, stacklevel=3)

@@ -26,6 +26,7 @@
 #include "SIREN/dataclasses/InteractionTree.h"  // for InteractionT...
 #include "SIREN/dataclasses/Particle.h"         // for Particle
 #include "SIREN/dataclasses/PhaseSpaceConvention.h"
+#include "SIREN/utilities/Unit.h"
 
 namespace siren { namespace dataclasses { class InteractionRecord; } }
 namespace siren { namespace detector { class DetectorModel; } }
@@ -97,7 +98,18 @@ private:
     // Product of the normalizations set on the physical distributions;
     // multiplies the physical density.
     double normalization;
+    // Unit of this vertex's factor of the weight, physical over generation,
+    // from the units that the distributions and normalizations state.
+    siren::utilities::Unit vertex_unit;
+    // The densities and normalizations that state no unit, by name.
+    std::vector<std::string> unstated_units;
+    // Unit of `normalization` for the printout, e.g. "[m^-2]"; empty if a
+    // normalization states no unit.
+    std::string normalization_label;
+    void FindUnits();
 public:
+    siren::utilities::Unit const & VertexUnit() const { return vertex_unit; }
+    std::vector<std::string> const & UnstatedUnits() const { return unstated_units; }
     double InteractionProbability(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionRecord const & record) const;
     double InteractionDepth(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionRecord const & record) const;
     // Returns exp(-depth) between the two points of `bounds`.
@@ -133,7 +145,7 @@ struct ProposalDensity {
 };
 
 // One factor of the generation or physical probability. An empty value was
-// not evaluated; an empty unit was not declared.
+// not evaluated; an empty unit was not stated.
 struct WeightTerm {
     std::string name;
     std::optional<double> value;
@@ -174,11 +186,27 @@ struct VertexWeightFactors {
     std::string Print() const;
 };
 
+// The unit of the event weight, from the units that the distributions and
+// the normalizations state. It depends on the configuration, not on the event.
+struct WeightUnit {
+    // In meters, GeV and steradians, e.g. "m^2"; "1" for a number of events.
+    std::string unit = "1";
+    // The densities and normalizations that state no unit. Their values are
+    // taken as given, and the weight has `unit` times their units.
+    std::vector<std::string> unstated;
+    // Cases in which `unit` does not hold for every event.
+    std::vector<std::string> notes;
+
+    // `unit`, followed by what states no unit.
+    std::string Text() const;
+};
+
 // The event weight with the factors of every vertex for every pooled
 // injector. The total is NaN, with flags, for invalid probabilities, overflow
 // or an event no injector can produce, and zero without physical support.
 struct EventWeightBreakdown {
     double total = 0.0;
+    WeightUnit unit;
     std::vector<VertexWeightFactors> vertices;
 
     std::string Print() const;
@@ -248,6 +276,10 @@ public:
     // EventWeightWithBreakdown returns NaN with flags instead.
     double EventWeight(siren::dataclasses::InteractionTree const & tree) const;
     EventWeightBreakdown EventWeightWithBreakdown(siren::dataclasses::InteractionTree const & tree) const;
+    // Returns the unit of the weights of this weighter. A stated unit that is
+    // not written in meters, GeV and steradians throws ConfigurationError when
+    // the weighter is built.
+    WeightUnit GetWeightUnit() const;
     std::vector<std::shared_ptr<Injector>> const & GetInjectors() const;
     std::shared_ptr<siren::detector::DetectorModel> GetDetectorModel() const;
     std::shared_ptr<siren::injection::PhysicalProcess> GetPrimaryPhysicalProcess() const;

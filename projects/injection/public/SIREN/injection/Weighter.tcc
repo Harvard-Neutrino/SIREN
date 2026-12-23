@@ -32,6 +32,7 @@
 #include "SIREN/injection/PhaseSpaceDensity.h"
 #include "SIREN/math/Vector3D.h"                         // for Vec...
 #include "SIREN/utilities/Errors.h"
+#include "SIREN/utilities/Unit.h"
 
 #include <tuple>
 #include <fstream>
@@ -146,6 +147,56 @@ void ProcessWeighter<ProcessType>::Initialize() {
         record.signature = entry.first;
         WeightingConvention(record);
     }
+
+    FindUnits();
+}
+
+// Works out vertex_unit from the units that the distributions and the
+// normalizations state. The final state has the same convention in generation
+// and physical, so it adds no unit. Throws ConfigurationError for a stated
+// unit that is not written in meters, GeV and steradians.
+template<typename ProcessType>
+void ProcessWeighter<ProcessType>::FindUnits() {
+    using siren::utilities::Unit;
+    using siren::utilities::RequireStandardUnit;
+    vertex_unit = Unit();
+    unstated_units.clear();
+
+    // The physical density of the vertex position along the path.
+    if(inj_process->GetWeightingMode().compute_position_probability)
+        vertex_unit = vertex_unit * Unit::Parse("m^-1");
+
+    for(auto const & distribution : unique_phys_distributions) {
+        std::string const text = distribution->DensityUnit();
+        if(text.empty())
+            unstated_units.push_back(distribution->Name());
+        else
+            vertex_unit = vertex_unit * RequireStandardUnit(text, "The density of " + distribution->Name());
+    }
+    for(auto const & distribution : unique_gen_distributions) {
+        std::string const text = distribution->DensityUnit();
+        if(text.empty())
+            unstated_units.push_back(distribution->Name());
+        else
+            vertex_unit = vertex_unit / RequireStandardUnit(text, "The density of " + distribution->Name());
+    }
+
+    Unit normalization_unit;
+    bool normalization_stated = true;
+    for(auto const & distribution : phys_process->GetPhysicalDistributions()) {
+        auto const * normalized = dynamic_cast<const siren::distributions::PhysicallyNormalizedDistribution*>(distribution.get());
+        if(!normalized || !normalized->IsNormalizationSet())
+            continue;
+        std::string const & text = normalized->GetNormalizationUnit();
+        if(text.empty()) {
+            unstated_units.push_back("the normalization of " + distribution->Name());
+            normalization_stated = false;
+        } else {
+            normalization_unit = normalization_unit * Unit::Parse(text);
+        }
+    }
+    vertex_unit = vertex_unit * normalization_unit;
+    normalization_label = normalization_stated ? "[" + normalization_unit.Text() + "]" : "";
 }
 
 template<typename ProcessType>
@@ -422,13 +473,18 @@ void ProcessWeighter<ProcessType>::ListWeightTerms(
     PhaseSpaceConvention const & convention = factors.weighting_convention;
     std::string const final_state_name = "final state, P(signature) p(final state | signature)";
     std::string const final_state_unit = siren::dataclasses::PhaseSpaceDensityUnit(convention.measure);
+    // The stated unit of a distribution, e.g. "[GeV^-1]"; empty if not stated.
+    auto density_label = [](siren::distributions::WeightableDistribution const & distribution) {
+        std::string const text = distribution.DensityUnit();
+        return text.empty() ? text : "[" + siren::utilities::Unit::Parse(text).Text() + "]";
+    };
 
     auto & generation = factors.generation_terms;
     generation.push_back({final_state_name, GenerationSignatureAndFinalStateProbability(
         detector_model, *inj_process, record, convention), final_state_unit});
     for(auto const & distribution : unique_gen_distributions)
         generation.push_back({distribution->Name(), distribution->GenerationProbability(
-            detector_model, inj_process->GetInteractions(), record), ""});
+            detector_model, inj_process->GetInteractions(), record), density_label(*distribution)});
 
     if(!factors.physical) return;
     auto & physical = factors.physical_terms;
@@ -440,9 +496,9 @@ void ProcessWeighter<ProcessType>::ListWeightTerms(
         detector_model, *phys_process, record, convention), final_state_unit});
     for(auto const & distribution : unique_phys_distributions)
         physical.push_back({distribution->Name(), distribution->PhysicalDensity(
-            detector_model, phys_process->GetInteractions(), record), ""});
+            detector_model, phys_process->GetInteractions(), record), density_label(*distribution)});
     if(normalization != 1.0)
-        physical.push_back({"normalization of the physical distributions", normalization, ""});
+        physical.push_back({"normalization of the physical distributions", normalization, normalization_label});
 }
 
 template<typename ProcessType>
