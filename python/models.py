@@ -8,6 +8,11 @@ the topology from these.
 
 The measure names the coordinates of the differential rate. It does not fix
 the distribution, so each model supplies its own ``sample(record, random)``.
+
+A fixed fact about a model is a class attribute. Some values can depend on the
+parameters of a model: density_variables, threshold, partial_width and
+parent_width. Each of these is a plain attribute or a method without
+arguments.
 """
 
 from . import interactions as _interactions
@@ -34,6 +39,11 @@ def _resolve_type(name_or_type):
     if isinstance(name_or_type, Particle.ParticleType):
         return name_or_type
     return _particles.resolve(name_or_type)
+
+
+def _declared(value):
+    """The value of an item that is a plain attribute or a method without arguments."""
+    return value() if callable(value) else value
 
 
 def _normalize_density_variables(value):
@@ -75,12 +85,21 @@ class DecayModel(_interactions.Decay):
         secondaries: the final-state particles, in the order of the signature.
         measure: the coordinates of differential_width, for example
             Measure.SolidAngleRest().
-        width_unit: "GeV", the unit of the widths that the methods return.
-            SIREN works in GeV and refuses another unit. A model that states
-            none gives an UnstatedUnitWarning.
+        width_unit: "GeV", the unit of partial_width and parent_width.
+        differential_width_unit: the unit of differential_width, GeV per unit
+            of the measure: "GeV sr^-1" for Measure.SolidAngleRest().
+            SIREN refuses another unit for either. A model that states none
+            gives an UnstatedUnitWarning.
+
+    Attributes, or methods without arguments:
+        partial_width: width of this final state [GeV].
+        parent_width: the inclusive width of the parent [GeV], including
+            decays that no model describes. Zero if the model does not
+            declare it (see docs/decay_accounting.md).
+        density_variables: names of the variables of the measure, as a
+            list or as one string.
 
     Methods to supply:
-        partial_width(): width of this final state [GeV].
         differential_width(record): the width per unit of the measure, for
             the kinematics in an InteractionRecord.
         sample(record, random): draw a final state with that density and
@@ -97,6 +116,8 @@ class DecayModel(_interactions.Decay):
     primary = None
     secondaries = ()
     measure = None
+    parent_width = 0.0
+    density_variables = ()
 
     def equal(self, other):
         return type(self) is type(other) and vars(self) == vars(other)
@@ -142,12 +163,17 @@ class DecayModel(_interactions.Decay):
         return self.Measure()
 
     def DensityVariables(self):
-        return _normalize_density_variables(self.density_variables())
+        return _normalize_density_variables(_declared(self.density_variables))
 
     # ---- width overload pair from the single physics hook ----
 
     def _partial_width_value(self):
-        return float(self.partial_width())
+        return float(_declared(self.partial_width))
+
+    def ParentDecayWidth(self, parent):
+        if _resolve_type(self.primary) != parent:
+            return 0.0
+        return float(_declared(self.parent_width))
 
     def TotalDecayWidth(self, arg):
         if isinstance(arg, InteractionRecord):
@@ -208,16 +234,13 @@ class DecayModel(_interactions.Decay):
 
     def partial_width(self):
         raise NotImplementedError(
-            "%s must implement partial_width()" % type(self).__name__)
+            "%s must give partial_width, as an attribute or a method"
+            % type(self).__name__)
 
     def differential_width(self, record):
         raise NotImplementedError(
             "%s must implement differential_width(record)"
             % type(self).__name__)
-
-    def density_variables(self):
-        """Names of the sampled kinematic variables (list or comma string)."""
-        return []
 
     def sample(self, record, random):
         """Draw final-state kinematics with this model's physical density."""
@@ -233,10 +256,17 @@ class CrossSectionModel(_interactions.CrossSection):
         primary, target: the incoming particle and the target.
         secondaries: the final-state particles, in the order of the signature.
         measure: the coordinates of differential_cross_section.
+        cross_section_unit: "cm^2", the unit of total_cross_section.
+        differential_cross_section_unit: the unit of
+            differential_cross_section, cm^2 per unit of the measure:
+            "cm^2 sr^-1" for Measure.SolidAngleRest(), "cm^2 GeV^-2" for
+            Measure.Q2(). SIREN refuses another unit for either. A model that
+            states none gives an UnstatedUnitWarning.
+
+    Attributes, or methods without arguments:
         threshold: the interaction threshold [GeV], zero if not set.
-        cross_section_unit: "cm^2", the unit of the cross sections that the
-            methods return. SIREN works in cm^2 and refuses another unit. A
-            model that states none gives an UnstatedUnitWarning.
+        density_variables: names of the variables of the measure, as a
+            list or as one string.
 
     Methods to supply:
         total_cross_section(record): cross section [cm^2] for the initial
@@ -255,6 +285,7 @@ class CrossSectionModel(_interactions.CrossSection):
     secondaries = ()
     measure = None
     threshold = 0.0
+    density_variables = ()
 
     def equal(self, other):
         return type(self) is type(other) and vars(self) == vars(other)
@@ -314,10 +345,10 @@ class CrossSectionModel(_interactions.CrossSection):
         return self.Measure()
 
     def DensityVariables(self):
-        return _normalize_density_variables(self.density_variables())
+        return _normalize_density_variables(_declared(self.density_variables))
 
     def InteractionThreshold(self, record):
-        return float(self.threshold)
+        return float(_declared(self.threshold))
 
     # ---- cross-section hooks ----
 
@@ -347,9 +378,6 @@ class CrossSectionModel(_interactions.CrossSection):
     def differential_cross_section(self, record):
         raise NotImplementedError(
             "%s must implement differential_cross_section(record)" % type(self).__name__)
-
-    def density_variables(self):
-        return []
 
     def sample(self, record, random):
         """Draw final-state kinematics with this model's physical density."""

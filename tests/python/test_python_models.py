@@ -69,6 +69,45 @@ def test_density_variables_normalized_to_list():
     assert IsoDecay().DensityVariables() == ["cost"]
 
 
+class DeclaredAsAttributes(IsoDecay):
+    partial_width = 2.0
+    parent_width = 5.0
+    density_variables = ("cos_theta", "phi")
+
+
+class DeclaredAsMethods(IsoDecay):
+    """The same values, computed from a parameter of the model."""
+
+    def __init__(self, coupling):
+        super().__init__()
+        self.coupling = coupling
+
+    def partial_width(self):
+        return 2.0 * self.coupling**2
+
+    def parent_width(self):
+        return 5.0 * self.coupling**2
+
+    def density_variables(self):
+        return ["cos_theta", "phi"]
+
+
+@pytest.mark.parametrize("model", [DeclaredAsAttributes(), DeclaredAsMethods(1.0)])
+def test_a_declared_value_is_an_attribute_or_a_method(model):
+    from siren import _validation
+    _validation.audit_overrides([model])
+    assert model.TotalDecayWidth(P.N4) == 2.0
+    assert model.ParentDecayWidth(P.N4) == 5.0
+    assert model.ParentDecayWidth(P.EMinus) == 0.0
+    assert model.DensityVariables() == ["cos_theta", "phi"]
+    # The declared parent width reaches the width accounting of the collection.
+    assert siren.interactions.InteractionCollection(P.N4, [model]).ParentDecayWidth() == 5.0
+
+
+def test_a_decay_model_declares_no_parent_width_by_default():
+    assert IsoDecay().ParentDecayWidth(P.N4) == 0.0
+
+
 def test_width_overload_pair_and_fsp():
     m = IsoDecay()
     assert m.TotalDecayWidth(P.N4) == 1.0
@@ -286,6 +325,21 @@ class ElasticXS(siren.CrossSectionModel):
 
     def density_variables(self):
         return ["cost"]
+
+
+def test_a_threshold_is_an_attribute_or_a_method():
+    class ThresholdAsAttribute(ElasticXS):
+        threshold = 0.3
+
+    class ThresholdAsMethod(ElasticXS):
+        def threshold(self):
+            return 0.3
+
+    record = _template_record(ElasticXS().GetPossibleSignatures()[0])
+    assert ElasticXS().InteractionThreshold(record) == 0.0
+    assert ThresholdAsAttribute().InteractionThreshold(record) == 0.3
+    assert ThresholdAsMethod().InteractionThreshold(record) == 0.3
+    assert ElasticXS().DensityVariables() == ["cost"]
 
 
 def test_cross_section_signature_and_targets():

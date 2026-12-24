@@ -502,11 +502,12 @@ def audit_overrides(interactions):
         if not isinstance(model, python_base):
             continue
 
-        def supplied(method):
-            # The model has its own callable, not the one of the base class.
-            own = getattr(model, method, None)
-            return callable(own) and (
-                getattr(own, "__func__", own) is not getattr(python_base, method))
+        def supplied(name):
+            # The model has its own method or value, not the one of the base
+            # class. partial_width can be a plain attribute.
+            own = getattr(model, name, None)
+            return own is not None and (
+                getattr(own, "__func__", own) is not getattr(python_base, name))
 
         if not (supplied("SampleFinalState") or supplied("sample")):
             raise ConfigurationError(
