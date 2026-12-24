@@ -259,16 +259,16 @@ For the first event of the script above, this prints:
 Event weight = 0.119003
 Unit of the weight: 1
 Vertex at depth 0: particle 14, injector 0
-  weighting convention: Scatter2to2, Unspecified
+  weighting convention: Scatter2to2, BjorkenXY
   generation = 4.67673e-10, product of:
-      final state, P(signature) p(final state | signature)   3.53879       per the model's own variables [not declared]
+      final state, P(signature) p(final state | signature)   3.53879       per dx dy [1]
       PrimaryMass                                            1             [1]
       ColumnDepthPositionDistribution                        1.32156e-10   [m^-3]
   physical = 5.56547e-08, product of:
       interaction probability, 1 - exp(-tau)                 1.494e-06     [1]
       vertex position along the path                         0.000265716   per dl [m^-1]
       survival from the creation point, exp(-tau)            1             [1]
-      final state, P(signature) p(final state | signature)   3.53879       per the model's own variables [not declared]
+      final state, P(signature) p(final state | signature)   3.53879       per dx dy [1]
       NormalizationConstant                                  1             [1]
       normalization of the physical distributions            39.6168       [m^-2]
   equal on both sides, left out of both: IsotropicDirection PowerLaw

@@ -134,8 +134,17 @@ through `TopologyForSignature(signature)` and `MeasureForSignature(signature)`.
 A model that defines neither declares `Unspecified`. A model written in Python
 defines the same two methods.
 
-`HNLDipoleDecay`, `ElectroweakDecay` and the two-body decays of `HNLDecay`
-declare `CosThetaRest`. All other models in SIREN declare `Unspecified`. Their
-densities can still enter a mixture through a physical proposal that is given
-the convention, as shown in
+These models of SIREN declare a measure:
+
+| Model | Measure |
+|---|---|
+| `IsotropicTwoBodyDecay` | `SolidAngleRest` |
+| `HNLDipoleDecay`, `ElectroweakDecay`, two-body decays of `HNLDecay` | `CosThetaRest` |
+| `ElasticScattering` | `FixedMassY` |
+| `DarkNewsCrossSection` | `Q2` |
+| `DISFromSpline`, `HNLDISFromSpline` | `BjorkenXY` |
+
+All other models in SIREN declare `Unspecified`. Their densities can still
+enter a mixture through a physical proposal that is given the convention, as
+shown in
 [final-state proposals](final_state_proposals.md#the-proposals-siren-provides).
