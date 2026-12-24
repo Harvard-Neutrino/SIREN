@@ -147,9 +147,7 @@ struct PhaseSpaceMeasure {
 struct PhaseSpaceMeasureProperties {
     PhaseSpaceMeasure::Type type;
     char const * name;
-    // The differential of a density, e.g. "dOmega_rest", and the unit of the
-    // density as text (see utilities/Unit.h), e.g. "sr^-1". The unit is "1"
-    // for a density without a unit and empty for Unspecified.
+    // E.g. "dOmega_rest" and "sr^-1". The unit is empty for Unspecified.
     char const * differential;
     char const * unit;
     // The density omits an azimuth that is declared uniform.
@@ -165,12 +163,10 @@ std::vector<PhaseSpaceMeasureProperties> const & PhaseSpaceMeasureTable();
 PhaseSpaceMeasureProperties const & MeasureProperties(PhaseSpaceMeasure::Type type);
 
 std::string PhaseSpaceMeasureName(PhaseSpaceMeasure const & measure);
-// The differential and unit of a density for display, e.g.
-// "per dOmega_rest [sr^-1]".
+// For display, e.g. "per dOmega_rest [sr^-1]".
 std::string PhaseSpaceDensityUnit(PhaseSpaceMeasure const & measure);
-// The unit of a differential rate: the unit of the total rate per unit of the
-// measure, e.g. "cm^2 sr^-1" for "cm^2" and SolidAngleRest. For Unspecified
-// the variables are not declared, and the result is `total_unit` alone.
+// The unit of a differential rate, e.g. "cm^2 sr^-1" for "cm^2" and
+// SolidAngleRest; `total_unit` alone for Unspecified.
 std::string DifferentialUnit(std::string const & total_unit, PhaseSpaceMeasure const & measure);
 
 // A topology and a measure. A density value is meaningful only relative to

@@ -54,8 +54,7 @@ public:
 
     virtual double FinalStateProbability(dataclasses::InteractionRecord const & record) const override;
     virtual std::vector<std::string> DensityVariables() const override;
-    // FinalStateProbability is per y = 1 - E'/E, the fraction of the neutrino
-    // energy given to the electron, uniform in azimuth.
+    // FinalStateProbability is per y = 1 - E'/E, uniform in azimuth.
     dataclasses::PhaseSpaceMeasure MeasureForSignature(
         dataclasses::InteractionSignature const &) const override {
         return dataclasses::PhaseSpaceMeasure::FixedMassY();

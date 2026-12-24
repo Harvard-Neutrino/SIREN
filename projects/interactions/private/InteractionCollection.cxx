@@ -142,10 +142,8 @@ std::vector<std::string> InteractionCollection::UnstatedUnits() const {
     using siren::dataclasses::PhaseSpaceMeasure;
     using siren::utilities::Unit;
 
-    // Checks the unit stated for a differential rate. It must be the unit of
-    // the total rate per unit of the measure, for example "cm^2 sr^-1". The
-    // variables of an Unspecified measure are not known. There the stated
-    // unit may have further factors, written in the units SIREN works in.
+    // A differential rate is stated per unit of the measure, e.g. "cm^2 sr^-1".
+    // For an Unspecified measure any further factors in m, GeV and sr pass.
     auto require_differential_unit = [](std::string const & stated, std::string const & total_unit,
             PhaseSpaceMeasure const & measure, std::string const & what) {
         std::string required = siren::dataclasses::DifferentialUnit(total_unit, measure);

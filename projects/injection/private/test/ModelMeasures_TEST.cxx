@@ -1,7 +1,5 @@
-// The measure that a model declares must be the one in which its
-// FinalStateProbability is a density. Here the density is converted from the
-// declared measure to the solid angle in the centre-of-mass frame and
-// integrated over all directions. The result is 1 only for the right measure.
+// The density of a model, converted from its declared measure to the solid
+// angle in the centre-of-mass frame, must integrate to 1 over all directions.
 
 #include <cmath>
 
@@ -21,9 +19,8 @@ using siren::dataclasses::PhaseSpaceTopology;
 
 namespace {
 
-// A muon neutrino of `energy` [GeV] along +z scatters on an electron at rest.
-// The outgoing neutrino leaves at `cos_theta` in the centre-of-mass frame, in
-// the x-z plane.
+// A muon neutrino of `energy` [GeV] along +z on an electron at rest. The
+// outgoing neutrino has `cos_theta` in the centre-of-mass frame.
 InteractionRecord NeutrinoElectronRecord(double energy, double cos_theta) {
     double m = siren::utilities::Constants::electronMass;
     double s = m * m + 2.0 * m * energy;

@@ -98,14 +98,11 @@ private:
     // Product of the normalizations set on the physical distributions;
     // multiplies the physical density.
     double normalization;
-    // Unit of this vertex's factor of the weight, physical over generation,
-    // from the units that the distributions and normalizations state.
+    // Unit of this vertex's factor of the weight, physical over generation.
     siren::utilities::Unit vertex_unit;
-    // The densities, normalizations, cross sections and decay widths that
-    // state no unit, by name.
+    // What states no unit, by name.
     std::vector<std::string> unstated_units;
-    // Unit of `normalization` for the printout, e.g. "[m^-2]"; empty if a
-    // normalization states no unit.
+    // Unit of `normalization` for the printout, e.g. "[m^-2]"; empty if not stated.
     std::string normalization_label;
     void FindUnits();
 public:
@@ -187,20 +184,16 @@ struct VertexWeightFactors {
     std::string Print() const;
 };
 
-// The unit of the event weight, from the units that the distributions and
-// the normalizations state. It depends on the configuration, not on the event.
+// The unit of the event weight. It follows from the configuration, not the event.
 struct WeightUnit {
     // In meters, GeV and steradians, e.g. "m^2"; "1" for a number of events.
     std::string unit = "1";
-    // The densities, normalizations, cross sections and decay widths that
-    // state no unit. Their values are taken as given, and `unit` does not
-    // include their units.
+    // What states no unit, by name. `unit` does not include these.
     std::vector<std::string> unstated;
     // Cases in which `unit` does not hold for every event.
     std::vector<std::string> notes;
 
-    // `unit`, followed by what states no unit, for example
-    // "m^2; no unit is stated for the normalization of NormalizationConstant".
+    // `unit`, followed by what states no unit.
     std::string Text() const;
 };
 
@@ -279,9 +272,6 @@ public:
     // EventWeightWithBreakdown returns NaN with flags instead.
     double EventWeight(siren::dataclasses::InteractionTree const & tree) const;
     EventWeightBreakdown EventWeightWithBreakdown(siren::dataclasses::InteractionTree const & tree) const;
-    // Returns the unit of the weights of this weighter. A stated unit that is
-    // not written in meters, GeV and steradians throws ConfigurationError when
-    // the weighter is built.
     WeightUnit GetWeightUnit() const;
     std::vector<std::shared_ptr<Injector>> const & GetInjectors() const;
     std::shared_ptr<siren::detector::DetectorModel> GetDetectorModel() const;

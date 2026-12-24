@@ -185,12 +185,9 @@
             return std::string(PYBIND11_STRINGIFY(BaseType)); \
         } while (false);
 
-// The unit that a class written in Python states as a class attribute, for
-// example density_unit = "GeV^-1". Empty if the class states none, so that the
-// unit counts as not stated. The unit of the C++ base class is not used,
-// because the Python code may return its values in another unit. The base
-// class binds the same name as a property that calls this function; only text
-// counts as stated.
+// The unit that a Python class states as a class attribute, for example
+// density_unit = "GeV^-1". Empty if it states none: the unit of the C++ base
+// class does not apply to values that Python code returns.
 #define SELF_STATED_UNIT(selfname, BaseType, attribute) \
         do { \
             pybind11::gil_scoped_acquire gil; \

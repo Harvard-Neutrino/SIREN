@@ -18,9 +18,7 @@ namespace interactions {
 class Interaction {
 public:
     virtual ~Interaction() = default;
-    // The name of the model in messages: its class name without the
-    // namespace, for example "DISFromSpline". A class written in Python gives
-    // the name of the Python class.
+    // The name of the model in messages: its class name without namespace.
     virtual std::string Name() const {
         std::string const name = cereal::util::demangle(typeid(*this).name());
         // rfind gives npos if there is no namespace, and npos + 1 is 0.

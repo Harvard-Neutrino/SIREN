@@ -280,10 +280,8 @@ public:
         return progress;
     }
     bool Finished() const;
-    // The generation densities, cross sections and decay widths of this
-    // injector that state no unit, by name. SIREN takes their values as given.
-    // Throws ConfigurationError for a stated unit that SIREN does not work in
-    // (see utilities/Unit.h).
+    // The densities, cross sections and decay widths that state no unit, by
+    // name. Throws ConfigurationError for a unit SIREN does not work in.
     std::vector<std::string> UnstatedUnits() const;
     // The divisor of the weight. Throws for an incomplete plan of events.
     unsigned int TotalAttempts() const;

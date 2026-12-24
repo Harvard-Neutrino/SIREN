@@ -270,8 +270,7 @@ class Injector:
             random,
         )
 
-        # A stated unit that SIREN does not work in is refused here. A value
-        # without a stated unit is taken as given.
+        # A stated unit that SIREN does not work in is refused here.
         unstated = self.__injector.UnstatedUnits()
         if unstated:
             warnings.warn(

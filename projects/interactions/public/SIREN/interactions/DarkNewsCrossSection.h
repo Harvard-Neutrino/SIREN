@@ -64,8 +64,7 @@ public:
 
 public:
     virtual std::vector<std::string> DensityVariables() const override;
-    // FinalStateProbability is per Q^2 [GeV^2], uniform in azimuth: the Python
-    // class gives DifferentialCrossSection(primary, target, energy, Q2).
+    // FinalStateProbability is per Q^2 [GeV^2], uniform in azimuth.
     dataclasses::PhaseSpaceMeasure MeasureForSignature(
         dataclasses::InteractionSignature const &) const override {
         return dataclasses::PhaseSpaceMeasure::Q2();

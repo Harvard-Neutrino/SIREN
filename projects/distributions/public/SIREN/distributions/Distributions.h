@@ -50,8 +50,7 @@ friend cereal::access;
 protected:
     bool normalization_set = false;
     double normalization = 1.0;
-    // The unit of `normalization` as text (see utilities/Unit.h), in meters,
-    // GeV and steradians. Empty if no unit is stated.
+    // The unit of `normalization` (see utilities/Unit.h). Empty if not stated.
     std::string normalization_unit;
 public:
     PhysicallyNormalizedDistribution();
@@ -60,9 +59,8 @@ public:
     virtual void SetNormalization(double norm);
     virtual double GetNormalization() const;
     virtual bool IsNormalizationSet() const;
-    // States the unit of the normalization, for example "m^-2" for particles
-    // per square meter. The value is not converted: a unit that is not
-    // written in meters, GeV and steradians throws ConfigurationError.
+    // States the unit, e.g. "m^-2". The value is not converted: a unit not
+    // in meters, GeV and steradians throws ConfigurationError.
     void SetNormalizationUnit(std::string const & unit);
     std::string const & GetNormalizationUnit() const;
     template<class Archive>
@@ -104,11 +102,9 @@ public:
     // processes.
     virtual bool PhysicalDensityDiffers() const { return false; }
     virtual std::vector<std::string> DensityVariables() const;
-    // The unit of GenerationProbability and PhysicalDensity as text (see
+    // The unit of GenerationProbability and PhysicalDensity (see
     // utilities/Unit.h): "GeV^-1" for a density in energy, "1" for a
-    // probability. The values must be in meters, GeV and steradians. Empty if
-    // the distribution does not state its unit. A class written in Python
-    // states it as the class attribute density_unit.
+    // probability. Empty if not stated.
     virtual std::string DensityUnit() const { return ""; }
     virtual std::string Name() const = 0;
     template<class Archive>
@@ -140,8 +136,7 @@ protected:
 public:
     virtual ~NormalizationConstant() {};
     NormalizationConstant(double norm);
-    // `unit` is the unit of `norm`, for example "m^-2"; see
-    // PhysicallyNormalizedDistribution::SetNormalizationUnit.
+    // `unit` is the unit of `norm`, e.g. "m^-2".
     NormalizationConstant(double norm, std::string const & unit);
     virtual double GenerationProbability(std::shared_ptr<siren::detector::DetectorModel const> detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> interactions, siren::dataclasses::InteractionRecord const & record) const override;
     virtual std::string Name() const override;

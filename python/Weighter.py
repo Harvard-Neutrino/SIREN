@@ -743,12 +743,9 @@ class Weighter:
         """
         The unit of the weights, written in m, GeV and sr.
 
-        ``"1"`` is a number of events and ``"m^2"`` an area. A unit that passes
-        through, such as ``"s^-1"`` from a flux per second, is kept. The unit
-        follows from the units that the distributions and the normalizations
-        state. If one of them states none, or a cross section or a decay width
-        states none, the text names it, and building the weighter gives an
-        UnstatedUnitWarning. ``event_factor`` is not included.
+        ``"1"`` is a number of events and ``"m^2"`` an area. A unit such as
+        ``"s^-1"`` from a flux per second is kept. The text names each value
+        that states no unit. ``event_factor`` is not included.
         """
         return str(self.engine.GetWeightUnit())
 
@@ -839,8 +836,7 @@ class Weighter:
             secondary_processes,
         )
 
-        # Say which values are taken without a stated unit, and where the
-        # unit of the weight is not the same for every event.
+        # Warn about values without a stated unit.
         unit = self.__weighter.GetWeightUnit()
         if unit.unstated:
             warnings.warn(

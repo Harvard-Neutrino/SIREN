@@ -37,14 +37,10 @@ public:
     virtual ~CrossSection() {};
     bool operator==(CrossSection const & other) const;
     virtual bool equal(CrossSection const & other) const = 0;
-    // The unit of TotalCrossSection as text (see utilities/Unit.h). SIREN
-    // works in cm^2. A class written in Python states the unit as the class
-    // attribute cross_section_unit; empty if it states none.
+    // The unit of TotalCrossSection. Empty if a Python class states none.
     virtual std::string CrossSectionUnit() const { return "cm^2"; }
-    // The unit of DifferentialCrossSection for `signature`: cm^2 per unit of
-    // the measure of that signature, for example "cm^2 sr^-1" for
-    // SolidAngleRest. A class written in Python states it as the class
-    // attribute differential_cross_section_unit; empty if it states none.
+    // The unit of DifferentialCrossSection: cm^2 per unit of the measure of
+    // `signature`, e.g. "cm^2 sr^-1". Empty if a Python class states none.
     virtual std::string DifferentialCrossSectionUnit(dataclasses::InteractionSignature const & signature) const;
     virtual double TotalCrossSection(dataclasses::InteractionRecord const &) const = 0;
     virtual double TotalCrossSectionAllFinalStates(dataclasses::InteractionRecord const &) const;
