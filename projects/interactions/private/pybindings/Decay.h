@@ -22,6 +22,10 @@ void register_Decay(pybind11::module_ & m) {
         .def(init<>())
         .def("__eq__", [](const Decay &self, const Decay &other){ return self == other; })
         .def("equal", &Decay::equal)
+        .def_property_readonly("width_unit", &Decay::WidthUnit,
+            "The unit of the decay width as text. SIREN works in GeV. Empty if the\n"
+            "model states none. A class written in Python states it as a class\n"
+            "attribute of this name.")
         .def("ParentDecayWidth", &Decay::ParentDecayWidth)
         .def("TotalDecayWidthAllFinalStates", &Decay::TotalDecayWidthAllFinalStates)
         .def("TotalDecayWidth", (double (Decay::*)(siren::dataclasses::ParticleType) const)(&Decay::TotalDecayWidth))

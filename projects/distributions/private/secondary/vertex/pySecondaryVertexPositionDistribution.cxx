@@ -80,9 +80,10 @@ std::string pySecondaryVertexPositionDistribution::Name() const {
 }
 
 std::string pySecondaryVertexPositionDistribution::DensityUnit() const {
-    SELF_OVERRIDE_DENSITY_UNIT_NOT_STATED_DEFAULT(
+    SELF_STATED_UNIT(
         self,
-        SecondaryVertexPositionDistribution
+        SecondaryVertexPositionDistribution,
+        "density_unit"
     )
 }
 

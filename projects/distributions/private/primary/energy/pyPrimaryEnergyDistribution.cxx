@@ -116,9 +116,10 @@ std::string pyPrimaryEnergyDistribution::Name() const {
 }
 
 std::string pyPrimaryEnergyDistribution::DensityUnit() const {
-    SELF_OVERRIDE_DENSITY_UNIT_NOT_STATED_DEFAULT(
+    SELF_STATED_UNIT(
         self,
-        PrimaryEnergyDistribution
+        PrimaryEnergyDistribution,
+        "density_unit"
     )
 }
 

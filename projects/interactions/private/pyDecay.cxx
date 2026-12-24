@@ -33,6 +33,14 @@ bool pyDecay::equal(Decay const & other) const {
     )
 }
 
+std::string pyDecay::WidthUnit() const {
+    SELF_STATED_UNIT(
+        self,
+        Decay,
+        "width_unit"
+    )
+}
+
 double pyDecay::TotalDecayLengthAllFinalStates(dataclasses::InteractionRecord const & interaction) const {
     SELF_OVERRIDE(
         self,

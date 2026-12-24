@@ -107,7 +107,8 @@ public:
     // The unit of GenerationProbability and PhysicalDensity as text (see
     // utilities/Unit.h): "GeV^-1" for a density in energy, "1" for a
     // probability. The values must be in meters, GeV and steradians. Empty if
-    // the distribution does not state its unit.
+    // the distribution does not state its unit. A class written in Python
+    // states it as the class attribute density_unit.
     virtual std::string DensityUnit() const { return ""; }
     virtual std::string Name() const = 0;
     template<class Archive>

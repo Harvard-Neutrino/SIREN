@@ -101,7 +101,8 @@ private:
     // Unit of this vertex's factor of the weight, physical over generation,
     // from the units that the distributions and normalizations state.
     siren::utilities::Unit vertex_unit;
-    // The densities and normalizations that state no unit, by name.
+    // The densities, normalizations, cross sections and decay widths that
+    // state no unit, by name.
     std::vector<std::string> unstated_units;
     // Unit of `normalization` for the printout, e.g. "[m^-2]"; empty if a
     // normalization states no unit.
@@ -191,13 +192,15 @@ struct VertexWeightFactors {
 struct WeightUnit {
     // In meters, GeV and steradians, e.g. "m^2"; "1" for a number of events.
     std::string unit = "1";
-    // The densities and normalizations that state no unit. Their values are
-    // taken as given, and the weight has `unit` times their units.
+    // The densities, normalizations, cross sections and decay widths that
+    // state no unit. Their values are taken as given, and `unit` does not
+    // include their units.
     std::vector<std::string> unstated;
     // Cases in which `unit` does not hold for every event.
     std::vector<std::string> notes;
 
-    // `unit`, followed by what states no unit.
+    // `unit`, followed by what states no unit, for example
+    // "m^2; no unit is stated for the normalization of NormalizationConstant".
     std::string Text() const;
 };
 

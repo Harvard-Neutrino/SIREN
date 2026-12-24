@@ -185,26 +185,25 @@
             return std::string(PYBIND11_STRINGIFY(BaseType)); \
         } while (false);
 
-// DensityUnit of a class written in Python: its own DensityUnit() if it has
-// one. Otherwise empty, so that the unit counts as not stated. The unit of the
-// C++ base class is not used, because the Python code may return its values
-// in another unit.
-#define SELF_OVERRIDE_DENSITY_UNIT_NOT_STATED_DEFAULT(selfname, BaseType) \
+// The unit that a class written in Python states as a class attribute, for
+// example density_unit = "GeV^-1". Empty if the class states none, so that the
+// unit counts as not stated. The unit of the C++ base class is not used,
+// because the Python code may return its values in another unit. The base
+// class binds the same name as a property that calls this function; only text
+// counts as stated.
+#define SELF_STATED_UNIT(selfname, BaseType, attribute) \
         do { \
             pybind11::gil_scoped_acquire gil; \
             SELF_RECOVER(selfname, BaseType) \
-            const BaseType * ref; \
-            if(selfname) { \
-                ref = selfname.cast<BaseType *>(); \
-            } else { \
-                ref = this; \
+            if(!selfname) { \
+                return std::string(); \
             } \
-            pybind11::function override \
-                = pybind11::get_override(static_cast<const BaseType *>(ref), "DensityUnit"); \
-            if (override) { \
-                return override().cast<std::string>(); \
+            pybind11::object stated = pybind11::getattr( \
+                selfname.attr("__class__"), attribute, pybind11::none()); \
+            if(!pybind11::isinstance<pybind11::str>(stated)) { \
+                return std::string(); \
             } \
-            return std::string(); \
+            return stated.cast<std::string>(); \
         } while (false);
 
 // Dispatch equal() to a python override when one exists; otherwise compare

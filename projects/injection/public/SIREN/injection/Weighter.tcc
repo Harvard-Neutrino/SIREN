@@ -154,7 +154,8 @@ void ProcessWeighter<ProcessType>::Initialize() {
 // Works out vertex_unit from the units that the distributions and the
 // normalizations state. The final state has the same convention in generation
 // and physical, so it adds no unit. Throws ConfigurationError for a stated
-// unit that is not written in meters, GeV and steradians.
+// unit that is not written in meters, GeV and steradians, and for a cross
+// section or a decay width that is not stated in cm^2 or GeV.
 template<typename ProcessType>
 void ProcessWeighter<ProcessType>::FindUnits() {
     using siren::utilities::Unit;
@@ -197,6 +198,16 @@ void ProcessWeighter<ProcessType>::FindUnits() {
     }
     vertex_unit = vertex_unit * normalization_unit;
     normalization_label = normalization_stated ? "[" + normalization_unit.Text() + "]" : "";
+
+    // The cross sections and decay widths. SIREN takes them in cm^2 and GeV,
+    // so a stated unit adds nothing to vertex_unit.
+    for(auto const & interactions : {phys_process->GetInteractions(), inj_process->GetInteractions()}) {
+        if(!interactions)
+            continue;
+        for(std::string const & name : interactions->UnstatedUnits())
+            if(std::find(unstated_units.begin(), unstated_units.end(), name) == unstated_units.end())
+                unstated_units.push_back(name);
+    }
 }
 
 template<typename ProcessType>

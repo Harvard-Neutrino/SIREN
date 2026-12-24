@@ -91,9 +91,10 @@ std::string pyVertexPositionDistribution::Name() const {
 }
 
 std::string pyVertexPositionDistribution::DensityUnit() const {
-    SELF_OVERRIDE_DENSITY_UNIT_NOT_STATED_DEFAULT(
+    SELF_STATED_UNIT(
         self,
-        VertexPositionDistribution
+        VertexPositionDistribution,
+        "density_unit"
     )
 }
 

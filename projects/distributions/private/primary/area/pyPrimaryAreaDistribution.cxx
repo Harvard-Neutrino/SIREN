@@ -86,9 +86,10 @@ std::string pyPrimaryAreaDistribution::Name() const {
 }
 
 std::string pyPrimaryAreaDistribution::DensityUnit() const {
-    SELF_OVERRIDE_DENSITY_UNIT_NOT_STATED_DEFAULT(
+    SELF_STATED_UNIT(
         self,
-        PrimaryAreaDistribution
+        PrimaryAreaDistribution,
+        "density_unit"
     )
 }
 

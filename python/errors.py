@@ -72,11 +72,20 @@ class InjectionShortfallWarning(UserWarning):
 
 
 class UnstatedUnitWarning(UserWarning):
-    """A weighter uses a density or a normalization that states no unit.
+    """An injector or a weighter uses a value that states no unit.
 
-    SIREN takes such a value as given, in its own units (m, GeV, sr), and
-    cannot work out the unit of the weights. State the unit with
+    The value is a density, a normalization, a cross section or a decay
+    width. SIREN takes it as given, in its own units. State the unit with
     ``NormalizationConstant(value, unit="m^-2")``, with ``normalization_unit``
-    on a tabulated flux, or with ``DensityUnit()`` in a distribution written
-    in Python.
+    on a tabulated flux, or as a class attribute of a class written in
+    Python: ``density_unit``, ``cross_section_unit`` or ``width_unit``.
     """
+
+    # The part of the message that the injector and the weighter share.
+    explanation = (
+        "SIREN takes each such value as given, in its own units: m, GeV and sr "
+        "for a density, cm^2 for a cross section, GeV for a decay width. "
+        "State a unit with NormalizationConstant(value, unit=\"m^-2\"), with "
+        "normalization_unit on a tabulated flux, or as a class attribute of a "
+        "class written in Python: density_unit = \"GeV^-1\", "
+        "cross_section_unit = \"cm^2\" or width_unit = \"GeV\".")

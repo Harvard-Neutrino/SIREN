@@ -118,11 +118,6 @@ std::string Unit::Text() const {
     return text.empty() ? "1" : text;
 }
 
-bool Unit::IsStandard() const {
-    // Sizes are products of powers of ten, so rounding stays far below this.
-    return std::abs(size - 1.0) < 1e-9;
-}
-
 Unit Unit::operator*(Unit const & factor) const {
     Unit product = *this;
     product.length += factor.length;
@@ -153,16 +148,24 @@ bool Unit::operator==(Unit const & unit) const {
 }
 
 Unit RequireStandardUnit(std::string const & text, std::string const & what) {
+    return RequireUnit(text, Unit::Parse(text).Text(), what);
+}
+
+Unit RequireUnit(std::string const & text, std::string const & required, std::string const & what) {
     Unit const unit = Unit::Parse(text);
-    if(!unit.IsStandard()) {
-        std::ostringstream message;
-        message << what << ": the unit \"" << text << "\" is not a unit SIREN works in."
-                << " Give the value in " << unit.Text() << " and state that unit."
-                << " 1 " << text << " = " << unit.size << " " << unit.Text() << "."
-                << " [siren-docs: errors#configuration]";
-        throw ConfigurationError(message.str());
-    }
-    return unit;
+    Unit const wanted = Unit::Parse(required);
+    // Sizes are products of powers of ten, so rounding stays far below this.
+    bool const same_powers = unit == wanted;
+    if(same_powers && std::abs(unit.size / wanted.size - 1.0) < 1e-9)
+        return unit;
+    std::ostringstream message;
+    message << what << ": the unit \"" << text << "\" is not the unit SIREN works in."
+            << " Give the value in " << required << " and state that unit.";
+    // The factor is known only between two units of the same quantity.
+    if(same_powers)
+        message << " 1 " << text << " = " << unit.size / wanted.size << " " << required << ".";
+    message << " [siren-docs: errors#configuration]";
+    throw ConfigurationError(message.str());
 }
 
 } // namespace utilities

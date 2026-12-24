@@ -71,9 +71,10 @@ std::string pyPrimaryInjectionDistribution::Name() const {
 }
 
 std::string pyPrimaryInjectionDistribution::DensityUnit() const {
-    SELF_OVERRIDE_DENSITY_UNIT_NOT_STATED_DEFAULT(
+    SELF_STATED_UNIT(
         self,
-        PrimaryInjectionDistribution
+        PrimaryInjectionDistribution,
+        "density_unit"
     )
 }
 

@@ -454,6 +454,10 @@ PYBIND11_MODULE(injection,m) {
     .def("Plan", &Injector::Plan)
     .def("Progress", &Injector::Progress)
     .def("Finished", &Injector::Finished)
+    .def("UnstatedUnits", &Injector::UnstatedUnits,
+        "The generation densities, cross sections and decay widths of this\n"
+        "injector that state no unit, by name. Raises ConfigurationError for a\n"
+        "stated unit that SIREN does not work in.")
     .def("TotalAttempts", &Injector::TotalAttempts)
     .def("RunID", &Injector::RunID)
     .def("RunIndex", &Injector::RunIndex)
@@ -551,7 +555,8 @@ PYBIND11_MODULE(injection,m) {
     .def_readonly("unit", &WeightUnit::unit,
         "In m, GeV and sr, for example \"m^2\"; \"1\" for a number of events.")
     .def_readonly("unstated", &WeightUnit::unstated,
-        "The densities and normalizations that state no unit.")
+        "The densities, normalizations, cross sections and decay widths that\n"
+        "state no unit.")
     .def_readonly("notes", &WeightUnit::notes,
         "Cases in which the unit does not hold for every event.")
     .def("__str__", &WeightUnit::Text);

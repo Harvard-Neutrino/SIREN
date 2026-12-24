@@ -86,16 +86,19 @@ PYBIND11_MODULE(distributions,m) {
   class_<WeightableDistribution, std::shared_ptr<WeightableDistribution>, pyWeightableDistribution>(m, "WeightableDistribution",
     "Base class for weight-only distributions. Subclass in python and\n"
     "implement GenerationProbability(detector_model, interactions, record);\n"
-    "optionally override Name, DensityVariables, DensityUnit, equal, and less.\n"
-    "DensityUnit() returns the unit of the density as text, for example\n"
-    "\"GeV^-1\", or \"1\" for a probability.")
+    "optionally override Name, DensityVariables, equal, and less. State the\n"
+    "unit of the density as a class attribute, for example\n"
+    "density_unit = \"GeV^-1\", or \"1\" for a probability.")
     .def(init<>())
     .def("__eq__", [](const WeightableDistribution &self, const WeightableDistribution &other){ return self == other; })
     .def("GenerationProbability",&WeightableDistribution::GenerationProbability)
     .def("PhysicalDensity",&WeightableDistribution::PhysicalDensity)
     .def("PhysicalDensityDiffers",&WeightableDistribution::PhysicalDensityDiffers)
     .def("DensityVariables",&WeightableDistribution::DensityVariables)
-    .def("DensityUnit",&WeightableDistribution::DensityUnit)
+    .def_property_readonly("density_unit",&WeightableDistribution::DensityUnit,
+        "The unit of the density as text, for example \"GeV^-1\". Empty if the\n"
+        "distribution states none. A class written in Python states it as a class\n"
+        "attribute of this name.")
     .def("Name",&WeightableDistribution::Name)
     .def("AreEquivalent",&WeightableDistribution::AreEquivalent)
     TrampolinePickleMethods(pyWeightableDistribution);

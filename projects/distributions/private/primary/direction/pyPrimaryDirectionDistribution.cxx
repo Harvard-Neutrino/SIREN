@@ -86,9 +86,10 @@ std::string pyPrimaryDirectionDistribution::Name() const {
 }
 
 std::string pyPrimaryDirectionDistribution::DensityUnit() const {
-    SELF_OVERRIDE_DENSITY_UNIT_NOT_STATED_DEFAULT(
+    SELF_STATED_UNIT(
         self,
-        PrimaryDirectionDistribution
+        PrimaryDirectionDistribution,
+        "density_unit"
     )
 }
 

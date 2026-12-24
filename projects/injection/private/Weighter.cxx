@@ -531,7 +531,7 @@ std::string VertexWeightFactors::Print() const {
 std::string WeightUnit::Text() const {
     std::string text = unit;
     for(std::size_t i = 0; i < unstated.size(); ++i)
-        text += (i == 0 ? " times the unit of " : ", ") + unstated[i];
+        text += (i == 0 ? "; no unit is stated for " : ", ") + unstated[i];
     return text;
 }
 
@@ -551,12 +551,10 @@ WeightUnit Weighter::GetWeightUnit() const {
     WeightUnit result;
     if(primary_process_weighters.empty())
         return result;
-    auto add_unstated = [&result](std::vector<std::string> const & names, std::string const & where) {
-        for(std::string const & name : names) {
-            std::string const entry = name + where;
-            if(std::find(result.unstated.begin(), result.unstated.end(), entry) == result.unstated.end())
-                result.unstated.push_back(entry);
-        }
+    auto add_unstated = [&result](std::vector<std::string> const & names) {
+        for(std::string const & name : names)
+            if(std::find(result.unstated.begin(), result.unstated.end(), name) == result.unstated.end())
+                result.unstated.push_back(name);
     };
     auto add_note = [&result](std::string const & note) {
         if(std::find(result.notes.begin(), result.notes.end(), note) == result.notes.end())
@@ -569,14 +567,14 @@ WeightUnit Weighter::GetWeightUnit() const {
     result.unit = first.Text();
     for(std::size_t idx = 0; idx < primary_process_weighters.size(); ++idx) {
         auto const & primary = *primary_process_weighters[idx];
-        add_unstated(primary.UnstatedUnits(), "");
+        add_unstated(primary.UnstatedUnits());
         if(primary.VertexUnit() != first)
             add_note("injector " + std::to_string(idx) + " gives the weight the unit "
                      + primary.VertexUnit().Text() + ", injector 0 the unit " + first.Text());
         for(auto const & [type, secondary] : secondary_process_weighter_maps[idx]) {
             std::ostringstream particle;
             particle << type;
-            add_unstated(secondary->UnstatedUnits(), " (vertex of " + particle.str() + ")");
+            add_unstated(secondary->UnstatedUnits());
             if(secondary->VertexUnit() != Unit())
                 add_note("each vertex of " + particle.str() + " multiplies the weight by a factor"
                          " with the unit " + secondary->VertexUnit().Text());

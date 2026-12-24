@@ -41,9 +41,6 @@ struct Unit {
     // "1" for no unit. The size is not part of the text.
     std::string Text() const;
 
-    // True if the stated unit is written in meters, GeV and steradians.
-    bool IsStandard() const;
-
     Unit operator*(Unit const & factor) const;
     Unit operator/(Unit const & divisor) const;
     // Compares the powers, not the size.
@@ -56,6 +53,11 @@ struct Unit {
 // steradians. The message gives the unit to use and the factor between the
 // two.
 Unit RequireStandardUnit(std::string const & text, std::string const & what);
+
+// The same for a value that SIREN takes in one fixed unit, `required`: "cm^2"
+// for a cross section and "GeV" for a decay width. Throws ConfigurationError
+// for any other stated unit.
+Unit RequireUnit(std::string const & text, std::string const & required, std::string const & what);
 
 } // namespace utilities
 } // namespace siren

@@ -75,6 +75,9 @@ class DecayModel(_interactions.Decay):
         secondaries: the final-state particles, in the order of the signature.
         measure: the coordinates of differential_width, for example
             Measure.SolidAngleRest().
+        width_unit: "GeV", the unit of the widths that the methods return.
+            SIREN works in GeV and refuses another unit. A model that states
+            none gives an UnstatedUnitWarning.
 
     Methods to supply:
         partial_width(): width of this final state [GeV].
@@ -231,6 +234,9 @@ class CrossSectionModel(_interactions.CrossSection):
         secondaries: the final-state particles, in the order of the signature.
         measure: the coordinates of differential_cross_section.
         threshold: the interaction threshold [GeV], zero if not set.
+        cross_section_unit: "cm^2", the unit of the cross sections that the
+            methods return. SIREN works in cm^2 and refuses another unit. A
+            model that states none gives an UnstatedUnitWarning.
 
     Methods to supply:
         total_cross_section(record): cross section [cm^2] for the initial

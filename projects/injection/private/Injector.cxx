@@ -35,6 +35,7 @@
 #include "SIREN/utilities/Constants.h"
 #include "SIREN/utilities/Errors.h"
 #include "SIREN/utilities/Random.h"
+#include "SIREN/utilities/Unit.h"
 
 namespace siren {
 namespace injection {
@@ -77,6 +78,39 @@ bool Injector::Finished() const {
     if(progress_.attempts >= plan_.attempt_limit)
         return true;
     return plan_.CountsEvents() and progress_.events >= plan_.events;
+}
+
+std::vector<std::string> Injector::UnstatedUnits() const {
+    std::vector<std::string> unstated;
+    auto add = [&unstated](std::string const & name) {
+        if(std::find(unstated.begin(), unstated.end(), name) == unstated.end())
+            unstated.push_back(name);
+    };
+    auto add_density = [&add](siren::distributions::WeightableDistribution const & distribution) {
+        std::string const unit = distribution.DensityUnit();
+        if(unit.empty())
+            add(distribution.Name());
+        else
+            siren::utilities::RequireStandardUnit(unit, "The density of " + distribution.Name());
+    };
+    auto add_rates = [&add](std::shared_ptr<siren::interactions::InteractionCollection> const & interactions) {
+        if(!interactions)
+            return;
+        for(std::string const & name : interactions->UnstatedUnits())
+            add(name);
+    };
+
+    if(primary_process) {
+        for(auto const & distribution : primary_process->GetPrimaryInjectionDistributions())
+            add_density(*distribution);
+        add_rates(primary_process->GetInteractions());
+    }
+    for(auto const & process : secondary_processes) {
+        for(auto const & distribution : process->GetSecondaryInjectionDistributions())
+            add_density(*distribution);
+        add_rates(process->GetInteractions());
+    }
+    return unstated;
 }
 
 unsigned int Injector::TotalAttempts() const {

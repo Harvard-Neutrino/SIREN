@@ -33,6 +33,14 @@ bool pyCrossSection::equal(CrossSection const & other) const {
     )
 }
 
+std::string pyCrossSection::CrossSectionUnit() const {
+    SELF_STATED_UNIT(
+        self,
+        CrossSection,
+        "cross_section_unit"
+    )
+}
+
 double pyCrossSection::TotalCrossSection(dataclasses::InteractionRecord const & interaction) const {
     SELF_OVERRIDE_PURE(
         self,

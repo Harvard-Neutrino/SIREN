@@ -746,8 +746,9 @@ class Weighter:
         ``"1"`` is a number of events and ``"m^2"`` an area. A unit that passes
         through, such as ``"s^-1"`` from a flux per second, is kept. The unit
         follows from the units that the distributions and the normalizations
-        state. If one of them states none, the text names it, and building the
-        weighter gives an UnstatedUnitWarning. ``event_factor`` is not included.
+        state. If one of them states none, or a cross section or a decay width
+        states none, the text names it, and building the weighter gives an
+        UnstatedUnitWarning. ``event_factor`` is not included.
         """
         return str(self.engine.GetWeightUnit())
 
@@ -843,11 +844,9 @@ class Weighter:
         unit = self.__weighter.GetWeightUnit()
         if unit.unstated:
             warnings.warn(
-                "No unit is stated for: {}. SIREN takes each such value as given, in "
-                "its own units (m, GeV, sr). The unit of the weights is then: {}. "
-                "State a unit with NormalizationConstant(value, unit=\"m^-2\"), with "
-                "normalization_unit on a tabulated flux, or with DensityUnit() in a "
-                "distribution written in Python.".format(", ".join(unit.unstated), unit),
+                "No unit is stated for: {}. The unit of the weights without these "
+                "is: {}. {}".format(", ".join(unit.unstated), unit.unit,
+                                    _errors.UnstatedUnitWarning.explanation),
                 _errors.UnstatedUnitWarning, stacklevel=3)
         for note in unit.notes:
             warnings.warn(

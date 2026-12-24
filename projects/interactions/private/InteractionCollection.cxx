@@ -4,6 +4,7 @@
 #include <sstream>
 #include <algorithm>
 #include "SIREN/utilities/Errors.h"
+#include "SIREN/utilities/Unit.h"
 
 #include <map>                                                // for map
 #include <set>                                                // for operator==
@@ -134,6 +135,35 @@ void InteractionCollection::InitializeParentDecayWidth() {
                                     " GeV and ", declared, " GeV)");
         parent_decay_width = declared;
     }
+}
+
+std::vector<std::string> InteractionCollection::UnstatedUnits() const {
+    std::ostringstream particle;
+    particle << primary_type;
+    std::string const cross_section = "the cross section of " + particle.str();
+    std::string const width = "the decay width of " + particle.str();
+
+    bool cross_section_stated = true;
+    for (auto const & model : cross_sections) {
+        std::string const unit = model->CrossSectionUnit();
+        if (unit.empty())
+            cross_section_stated = false;
+        else
+            siren::utilities::RequireUnit(unit, "cm^2", "A model for " + cross_section);
+    }
+    bool width_stated = true;
+    for (auto const & model : decays) {
+        std::string const unit = model->WidthUnit();
+        if (unit.empty())
+            width_stated = false;
+        else
+            siren::utilities::RequireUnit(unit, "GeV", "A model for " + width);
+    }
+
+    std::vector<std::string> unstated;
+    if (!cross_section_stated) unstated.push_back(cross_section);
+    if (!width_stated) unstated.push_back(width);
+    return unstated;
 }
 
 void InteractionCollection::CheckDecayWidths(dataclasses::InteractionRecord const & record) const {

@@ -122,9 +122,10 @@ std::string pyPrimaryEnergyDirectionDistribution::Name() const {
 }
 
 std::string pyPrimaryEnergyDirectionDistribution::DensityUnit() const {
-    SELF_OVERRIDE_DENSITY_UNIT_NOT_STATED_DEFAULT(
+    SELF_STATED_UNIT(
         self,
-        PrimaryEnergyDirectionDistribution
+        PrimaryEnergyDirectionDistribution,
+        "density_unit"
     )
 }
 
