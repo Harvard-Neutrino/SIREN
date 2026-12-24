@@ -25,7 +25,8 @@ A decay model gives two kinds of width, both in GeV.
 - Optionally the **parent width**: the inclusive width of the parent,
   including decays that no model in the simulation describes. A model returns
   it from `ParentDecayWidth(parent)`, where `parent` is the particle type.
-  The default is zero, which means that the model does not declare it.
+  The default is zero, which means that the model does not declare it. A
+  `siren.DecayModel` gives it as `parent_width`, an attribute or a method.
 
 An `InteractionCollection` holds all models of one parent. It combines their
 widths by one of two rules.

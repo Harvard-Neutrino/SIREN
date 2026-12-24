@@ -232,8 +232,12 @@ class FlatSpectrum(siren.distributions.PrimaryEnergyDistribution):
 
 A cross section model states `cross_section_unit = "cm^2"` and a decay model
 states `width_unit = "GeV"`. SIREN takes cross sections in cm^2 and decay
-widths in GeV, and refuses another unit. The distributions and models of
-SIREN have the same attributes, for example
+widths in GeV, and refuses another unit. Each model also states the unit of
+its differential rate, for example
+`differential_cross_section_unit = "cm^2 sr^-1"`.
+[Python interaction models](authoring.md) describes these attributes. The
+distributions and models of SIREN have `density_unit`, `cross_section_unit`
+and `width_unit` as well, for example
 `siren.distributions.IsotropicDirection().density_unit` is `"sr^-1"`.
 
 A tabulated flux read with `siren.load_flux(..., physically_normalized=True)`

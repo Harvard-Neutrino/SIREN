@@ -37,7 +37,9 @@ SIREN works in meters, GeV and steradians and does not convert values.
 the unit to use and the factor. Convert the value and state the unit in m.
 A cross section is taken in cm^2 and a decay width in GeV: a model that
 states `cross_section_unit = "m^2"` or `width_unit = "MeV"` is refused in the
-same way.
+same way. The unit of a differential rate is that unit per unit of the
+measure. `differential_cross_section_unit = "cm^2 MeV^-2"` is refused for the
+measure `Q2`, which needs `"cm^2 GeV^-2"`.
 
 A value without a stated unit is accepted. The injector and the weighter then
 each give one `UnstatedUnitWarning` that names the value. See

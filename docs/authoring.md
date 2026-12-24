@@ -17,6 +17,7 @@ class AsymmetricDecay(siren.DecayModel):
     secondaries = ("Gamma", "NuLight")
     measure = siren.Measure.SolidAngleRest()
     width_unit = "GeV"
+    differential_width_unit = "GeV sr^-1"
 
     def partial_width(self):
         return 1e-16  # GeV
@@ -39,10 +40,15 @@ sampler. The script generates the decays and weights them.
   first used.
 - `measure` states the variables in which `differential_width` is a density.
   [Phase-space measures](phase_space_measures.md) lists the choices.
-- `width_unit` states the unit of the widths that the class returns. SIREN
-  works in GeV and does not convert values, so another unit raises
-  `ConfigurationError`. A model that states no unit is accepted, and the
-  injector and the weighter give an `UnstatedUnitWarning`.
+- `width_unit` states the unit of `partial_width()`. SIREN works in GeV and
+  does not convert values, so another unit raises `ConfigurationError`.
+- `differential_width_unit` states the unit of `differential_width`. It is GeV
+  per unit of the measure: `"GeV sr^-1"` for `SolidAngleRest`.
+  [Phase-space measures](phase_space_measures.md#measures) gives the unit of
+  each measure. A unit that does not fit the measure raises
+  `ConfigurationError`.
+- A model that states no unit is accepted. The injector and the weighter then
+  give an `UnstatedUnitWarning` that names the model.
 - `partial_width()` is the width of this final state in GeV. A particle with
   several decays needs one model for each, all given to the same Vertex. Their
   sum gives the lifetime.
@@ -72,6 +78,7 @@ class AsymmetricScattering(siren.CrossSectionModel):
     secondaries = ("NuMu", "PPlus")
     measure = siren.Measure.SolidAngleRest()
     cross_section_unit = "cm^2"
+    differential_cross_section_unit = "cm^2 sr^-1"
 
     def total_cross_section(self, record):
         return 1e-38  # cm^2
@@ -96,9 +103,12 @@ interactions and weights them.
 - `measure` states the variables in which `differential_cross_section` is a
   density. For scattering, the rest frame of `SolidAngleRest` is the
   centre-of-mass frame.
-- `cross_section_unit` states the unit of the cross sections that the class
-  returns. SIREN works in cm^2, and treats this attribute as it treats
-  `width_unit`.
+- `cross_section_unit` states the unit of `total_cross_section`. SIREN works
+  in cm^2.
+- `differential_cross_section_unit` states the unit of
+  `differential_cross_section`. It is cm^2 per unit of the measure:
+  `"cm^2 sr^-1"` here, and `"cm^2 GeV^-2"` for the measure `Q2`. SIREN checks
+  and reports these two units as it does for a decay.
 - `threshold` is the interaction threshold in GeV. It is zero if not set.
 - `total_cross_section(record)` is the cross section of this final state in
   cm^2, for the primary and the target in the record.
@@ -108,6 +118,41 @@ interactions and weights them.
 - `sample(record, random)` receives a `CrossSectionDistributionRecord` and
   writes the mass and four-momentum of each outgoing particle. The samples
   must follow `differential_cross_section`.
+
+## Attributes or methods
+
+Four values of a model can each be a plain attribute or a method without
+arguments.
+
+| Name | Model | Meaning |
+|---|---|---|
+| `partial_width` | decay | width of this final state, in GeV |
+| `parent_width` | decay | inclusive width of the parent, in GeV |
+| `threshold` | cross section | interaction threshold, in GeV |
+| `density_variables` | both | names of the variables of the measure |
+
+Use an attribute for a fixed number. Use a method for a value that depends on
+a parameter of the model:
+
+```python
+class FixedWidth(siren.DecayModel):
+    partial_width = 1e-16  # GeV
+    ...
+
+
+class WidthFromCoupling(siren.DecayModel):
+    def __init__(self, coupling):
+        super().__init__()
+        self.coupling = coupling
+
+    def partial_width(self):
+        return 1e-16 * self.coupling**2  # GeV
+    ...
+```
+
+`parent_width` is zero if the model does not declare it.
+[Decay accounting](decay_accounting.md) explains its use. The units are class
+attributes only.
 
 ## Masses
 
