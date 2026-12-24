@@ -16,6 +16,7 @@ class AsymmetricDecay(siren.DecayModel):
     primary = "N4"
     secondaries = ("Gamma", "NuLight")
     measure = siren.Measure.SolidAngleRest()
+    width_unit = "GeV"
 
     def partial_width(self):
         return 1e-16  # GeV
@@ -29,14 +30,19 @@ class AsymmetricDecay(siren.DecayModel):
         ...
 ```
 
-`resources/examples/authoring_vertex.py` contains the complete class, with the
-calculation of the angle and the sampler.
+[`resources/examples/authoring_vertex.py`](../resources/examples/authoring_vertex.py)
+contains the complete class, with the calculation of the angle and the
+sampler. The script generates the decays and weights them.
 
 - `primary` and `secondaries` are particle names, `ParticleType` values or PDG
   codes. Both are required; a model without them raises TypeError when it is
   first used.
 - `measure` states the variables in which `differential_width` is a density.
   [Phase-space measures](phase_space_measures.md) lists the choices.
+- `width_unit` states the unit of the widths that the class returns. SIREN
+  works in GeV and does not convert values, so another unit raises
+  `ConfigurationError`. A model that states no unit is accepted, and the
+  injector and the weighter give an `UnstatedUnitWarning`.
 - `partial_width()` is the width of this final state in GeV. A particle with
   several decays needs one model for each, all given to the same Vertex. Their
   sum gives the lifetime.
@@ -59,10 +65,49 @@ sampler:
 
 ## A cross section
 
-`siren.CrossSectionModel` has the same structure. The class attributes are
-`primary`, `target`, `secondaries`, `measure` and `threshold` (GeV). The methods are
-`total_cross_section(record)` and `differential_cross_section(record)`, in
-cm^2 and cm^2 per unit of the measure, and `sample(record, random)`.
+```python
+class AsymmetricScattering(siren.CrossSectionModel):
+    primary = "NuMu"
+    target = "PPlus"
+    secondaries = ("NuMu", "PPlus")
+    measure = siren.Measure.SolidAngleRest()
+    cross_section_unit = "cm^2"
+
+    def total_cross_section(self, record):
+        return 1e-38  # cm^2
+
+    def differential_cross_section(self, record):
+        # Cross section per solid angle of the outgoing neutrino in the
+        # centre-of-mass frame.
+        return 1e-38 * (1 + 0.6 * cos_theta(record)) / (4 * math.pi)
+
+    def sample(self, record, random):
+        # Write the four-momenta of the outgoing particles to the record.
+        ...
+```
+
+[`resources/examples/authoring_cross_section.py`](../resources/examples/authoring_cross_section.py)
+contains the complete class, with the calculation of the angle and the
+sampler. The script builds a detector of liquid hydrogen, generates the
+interactions and weights them.
+
+- `primary`, `target` and `secondaries` are given as for a decay. The target
+  is at rest.
+- `measure` states the variables in which `differential_cross_section` is a
+  density. For scattering, the rest frame of `SolidAngleRest` is the
+  centre-of-mass frame.
+- `cross_section_unit` states the unit of the cross sections that the class
+  returns. SIREN works in cm^2, and treats this attribute as it treats
+  `width_unit`.
+- `threshold` is the interaction threshold in GeV. It is zero if not set.
+- `total_cross_section(record)` is the cross section of this final state in
+  cm^2, for the primary and the target in the record.
+- `differential_cross_section(record)` receives an `InteractionRecord` with
+  the momenta of the primary and the outgoing particles. Its integral over the
+  measure must equal `total_cross_section(record)`.
+- `sample(record, random)` receives a `CrossSectionDistributionRecord` and
+  writes the mass and four-momentum of each outgoing particle. The samples
+  must follow `differential_cross_section`.
 
 ## Masses
 

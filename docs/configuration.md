@@ -13,7 +13,9 @@ pages continue from it:
   Python. The script
   [`resources/examples/authoring_vertex.py`](../resources/examples/authoring_vertex.py)
   defines a decay model, generates decays in a sphere, and compares the summed
-  weight with the analytic decay probability.
+  weight with the analytic decay probability. The script
+  [`resources/examples/authoring_cross_section.py`](../resources/examples/authoring_cross_section.py)
+  does the same for a cross section model.
 - [errors.md](errors.md) lists the exceptions.
 - [injector_keyword_form.md](injector_keyword_form.md) describes the form of
   scripts written for earlier versions, and lists every argument by object.
@@ -217,10 +219,22 @@ The message asks for the value in m^-2 and gives the factor, 1 cm^-2 = 10000
 m^-2.
 
 Stating a unit is optional. A value without a stated unit is taken as given.
-The weighter then gives an `UnstatedUnitWarning` that names the value, and
-`weight_unit` names it as well. A distribution that you write in Python
-states the unit of its density with a method `DensityUnit`, for example
-`return "GeV^-1"` for a spectrum.
+The injector and the weighter then give an `UnstatedUnitWarning` that names
+the value, and `weight_unit` names it as well.
+
+A class that you write in Python states its unit as a class attribute. For a
+distribution it is the unit of the density:
+
+```python
+class FlatSpectrum(siren.distributions.PrimaryEnergyDistribution):
+    density_unit = "GeV^-1"
+```
+
+A cross section model states `cross_section_unit = "cm^2"` and a decay model
+states `width_unit = "GeV"`. SIREN takes cross sections in cm^2 and decay
+widths in GeV, and refuses another unit. The distributions and models of
+SIREN have the same attributes, for example
+`siren.distributions.IsotropicDirection().density_unit` is `"sr^-1"`.
 
 A tabulated flux read with `siren.load_flux(..., physically_normalized=True)`
 carries its normalization already, so no `NormalizationConstant` is needed.
