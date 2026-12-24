@@ -33,11 +33,23 @@ bool pyDecay::equal(Decay const & other) const {
     )
 }
 
+std::string pyDecay::Name() const {
+    SELF_OVERRIDE_NAME_CLASSNAME_DEFAULT(self, Decay)
+}
+
 std::string pyDecay::WidthUnit() const {
     SELF_STATED_UNIT(
         self,
         Decay,
         "width_unit"
+    )
+}
+
+std::string pyDecay::DifferentialWidthUnit(dataclasses::InteractionSignature const &) const {
+    SELF_STATED_UNIT(
+        self,
+        Decay,
+        "differential_width_unit"
     )
 }
 

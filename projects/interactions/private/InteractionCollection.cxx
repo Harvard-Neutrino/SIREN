@@ -19,6 +19,7 @@
 #include "SIREN/dataclasses/InteractionRecord.h"     // for Interac...
 #include "SIREN/dataclasses/InteractionSignature.h"  // for Interac...
 #include "SIREN/dataclasses/Particle.h"              // for Particle
+#include "SIREN/dataclasses/PhaseSpaceConvention.h"  // for DifferentialUnit
 
 namespace siren {
 namespace interactions {
@@ -138,31 +139,65 @@ void InteractionCollection::InitializeParentDecayWidth() {
 }
 
 std::vector<std::string> InteractionCollection::UnstatedUnits() const {
+    using siren::dataclasses::PhaseSpaceMeasure;
+    using siren::utilities::Unit;
+
+    // Checks the unit stated for a differential rate. It must be the unit of
+    // the total rate per unit of the measure, for example "cm^2 sr^-1". The
+    // variables of an Unspecified measure are not known. There the stated
+    // unit may have further factors, written in the units SIREN works in.
+    auto require_differential_unit = [](std::string const & stated, std::string const & total_unit,
+            PhaseSpaceMeasure const & measure, std::string const & what) {
+        std::string required = siren::dataclasses::DifferentialUnit(total_unit, measure);
+        if (measure.type == PhaseSpaceMeasure::Type::Unspecified) {
+            std::string const further = (Unit::Parse(stated) / Unit::Parse(total_unit)).Text();
+            if (further != "1") required += " " + further;
+        }
+        siren::utilities::RequireUnit(stated, required, what);
+    };
+
+    // Each entry names the quantity, the particle and the class of the model.
+    std::vector<std::string> unstated;
+    auto add_unstated = [&unstated](std::string const & entry) {
+        if (std::find(unstated.begin(), unstated.end(), entry) == unstated.end())
+            unstated.push_back(entry);
+    };
     std::ostringstream particle;
     particle << primary_type;
-    std::string const cross_section = "the cross section of " + particle.str();
-    std::string const width = "the decay width of " + particle.str();
 
-    bool cross_section_stated = true;
     for (auto const & model : cross_sections) {
-        std::string const unit = model->CrossSectionUnit();
-        if (unit.empty())
-            cross_section_stated = false;
+        std::string const of_model = " of " + particle.str() + " (" + model->Name() + ")";
+        std::string const total = model->CrossSectionUnit();
+        if (total.empty())
+            add_unstated("the cross section" + of_model);
         else
-            siren::utilities::RequireUnit(unit, "cm^2", "A model for " + cross_section);
+            siren::utilities::RequireUnit(total, "cm^2", "The cross section" + of_model);
+        for (auto const & signature : model->GetPossibleSignatures()) {
+            if (signature.primary_type != primary_type) continue;
+            std::string const differential = model->DifferentialCrossSectionUnit(signature);
+            if (differential.empty())
+                add_unstated("the differential cross section" + of_model);
+            else
+                require_differential_unit(differential, "cm^2", model->MeasureForSignature(signature),
+                    "The differential cross section" + of_model);
+        }
     }
-    bool width_stated = true;
     for (auto const & model : decays) {
-        std::string const unit = model->WidthUnit();
-        if (unit.empty())
-            width_stated = false;
+        std::string const of_model = " of " + particle.str() + " (" + model->Name() + ")";
+        std::string const total = model->WidthUnit();
+        if (total.empty())
+            add_unstated("the decay width" + of_model);
         else
-            siren::utilities::RequireUnit(unit, "GeV", "A model for " + width);
+            siren::utilities::RequireUnit(total, "GeV", "The decay width" + of_model);
+        for (auto const & signature : model->GetPossibleSignaturesFromParent(primary_type)) {
+            std::string const differential = model->DifferentialWidthUnit(signature);
+            if (differential.empty())
+                add_unstated("the differential decay width" + of_model);
+            else
+                require_differential_unit(differential, "GeV", model->MeasureForSignature(signature),
+                    "The differential decay width" + of_model);
+        }
     }
-
-    std::vector<std::string> unstated;
-    if (!cross_section_stated) unstated.push_back(cross_section);
-    if (!width_stated) unstated.push_back(width);
     return unstated;
 }
 

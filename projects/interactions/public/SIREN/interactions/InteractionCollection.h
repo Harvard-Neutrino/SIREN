@@ -75,11 +75,13 @@ public:
     // parent of the record, is negative or not finite, or if the modeled
     // widths together exceed the declared parent width.
     void CheckDecayWidths(siren::dataclasses::InteractionRecord const & record) const;
-    // Checks the unit that each model states for its cross section or its
-    // decay width. SIREN works in cm^2 and GeV, and throws a ConfigurationError
-    // for another stated unit. Returns what states no unit: "the cross section
-    // of NuMu" or "the decay width of N4", if a model of this collection that
-    // is written in Python states none.
+    // Checks the units that each model states: cm^2 for a cross section, GeV
+    // for a decay width, and that unit per unit of the measure for the
+    // differential rate. Throws a ConfigurationError for another stated unit.
+    // Returns what states no unit, with the particle and the class of the
+    // model, for example "the cross section of NuMu (MyScattering)" or
+    // "the differential decay width of N4 (MyDecay)". Only a class written in
+    // Python can state none.
     std::vector<std::string> UnstatedUnits() const;
     double TotalDecayWidthAllFinalStates(siren::dataclasses::InteractionRecord const & record) const;
     double TotalDecayLengthAllFinalStates(siren::dataclasses::InteractionRecord const & record) const;

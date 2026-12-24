@@ -42,10 +42,14 @@ public:
     // models of one collection that declare it must give the same value.
     virtual double ParentDecayWidth(siren::dataclasses::ParticleType parent) const { return 0; }
     // The unit of the decay widths as text (see utilities/Unit.h). SIREN works
-    // in GeV, and DifferentialDecayWidth is in GeV per unit of the measure. A
-    // class written in Python states the unit as the class attribute
+    // in GeV. A class written in Python states the unit as the class attribute
     // width_unit; empty if it states none.
     virtual std::string WidthUnit() const { return "GeV"; }
+    // The unit of DifferentialDecayWidth for `signature`: GeV per unit of the
+    // measure of that signature, for example "GeV sr^-1" for SolidAngleRest.
+    // A class written in Python states it as the class attribute
+    // differential_width_unit; empty if it states none.
+    virtual std::string DifferentialWidthUnit(dataclasses::InteractionSignature const & signature) const;
     virtual double TotalDecayWidthAllFinalStates(dataclasses::InteractionRecord const &) const = 0;
     virtual double TotalDecayWidth(siren::dataclasses::ParticleType primary) const = 0;
     virtual double TotalDecayWidth(dataclasses::InteractionRecord const &) const = 0;

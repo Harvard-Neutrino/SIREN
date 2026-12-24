@@ -35,6 +35,7 @@ class AsymmetricScattering(siren.CrossSectionModel):
     secondaries = ("NuMu", "PPlus")
     measure = siren.Measure.SolidAngleRest()
     cross_section_unit = "cm^2"
+    differential_cross_section_unit = "cm^2 sr^-1"
 
     def total_cross_section(self, record):
         return CROSS_SECTION

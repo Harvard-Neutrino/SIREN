@@ -36,7 +36,9 @@ public:
     pyDecay(Decay && parent) : Decay(std::move(parent)) {}
 
     bool equal(Decay const & other) const override;
+    std::string Name() const override;
     std::string WidthUnit() const override;
+    std::string DifferentialWidthUnit(dataclasses::InteractionSignature const & signature) const override;
     double TotalDecayLengthAllFinalStates(dataclasses::InteractionRecord const & interaction) const override;
     double TotalDecayLength(dataclasses::InteractionRecord const & interaction) const override;
     double ParentDecayWidth(siren::dataclasses::ParticleType parent) const override;

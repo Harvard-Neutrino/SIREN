@@ -36,7 +36,9 @@ public:
     pyCrossSection(CrossSection && parent) : CrossSection(std::move(parent)) {}
 
     bool equal(CrossSection const & other) const override;
+    std::string Name() const override;
     std::string CrossSectionUnit() const override;
+    std::string DifferentialCrossSectionUnit(dataclasses::InteractionSignature const & signature) const override;
     double TotalCrossSection(dataclasses::InteractionRecord const & interaction) const override;
     double TotalCrossSectionAllFinalStates(siren::dataclasses::InteractionRecord const & record) const override;
     double DifferentialCrossSection(dataclasses::InteractionRecord const & interaction) const override;
