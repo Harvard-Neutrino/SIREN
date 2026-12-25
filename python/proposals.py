@@ -21,11 +21,9 @@ C++ object is made then, once per signature.
 
 import math
 
-from . import dataclasses as _dataclasses
 from . import injection as _injection
 from . import interactions as _interactions
-from ._validation import build_template_record
-from .errors import ConfigurationError, MeasureCompatibilityError
+from .errors import ConfigurationError
 
 __all__ = ["Proposal", "Mixture", "isotropic", "physical"]
 
@@ -134,36 +132,6 @@ class Mixture:
                  for _, proposal in self._entries]
         weights = [weight for weight, _ in self._entries]
         return _injection.MixtureProposal(built, weights)
-
-    def _validate(self, signature, *, models=None):
-        """Check the mixture for one signature without a detector.
-
-        Compiles the mixture, then converts a unit density from the measure of
-        each term to the common measure at one made-up kinematic point of the
-        signature. This finds measures that cannot be converted before any
-        event is generated. Returns the compiled mixture.
-        """
-        compiled = self._compile(signature, models=models)
-
-        record = build_template_record(signature)
-        topology = compiled.Topology()
-        common_measure = compiled.Measure()
-        solid_angle_lab = _dataclasses.PhaseSpaceMeasureType.SolidAngleLab
-        for term in compiled.proposals:
-            measure = term.Measure()
-            if measure == common_measure:
-                continue
-            try:
-                _injection.ConvertPhaseSpaceDensity(
-                    1.0, measure, common_measure, topology, record)
-            except MeasureCompatibilityError:
-                # A laboratory solid angle converts only for a two-body decay.
-                # For other topologies the missing conversion is expected.
-                if topology != _dataclasses.PhaseSpaceTopology.Decay2Body and solid_angle_lab in (
-                        measure.type, common_measure.type):
-                    continue
-                raise
-        return compiled
 
 
 def isotropic():

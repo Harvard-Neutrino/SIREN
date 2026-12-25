@@ -57,7 +57,7 @@ def test_derived_signature_and_topology():
     assert sig.primary_type == P.N4
     assert sig.target_type == P.Decay
     assert list(sig.secondary_types) == [P.NuLight, P.Gamma]
-    assert m.Topology() == siren.dataclasses.PhaseSpaceTopology.Decay2Body
+    assert m.TopologyForSignature(sig) == siren.dataclasses.PhaseSpaceTopology.Decay2Body
     assert m.GetPossibleSignaturesFromParent(P.N4)
     assert m.GetPossibleSignaturesFromParent(P.EMinus) == []
 
@@ -332,8 +332,8 @@ def test_cross_section_signature_and_targets():
     assert m.GetPossibleTargets() == [P.PPlus]
     assert m.GetPossibleTargetsFromPrimary(P.NuMu) == [P.PPlus]
     assert m.GetPossibleTargetsFromPrimary(P.NuE) == []
-    assert m.Topology() == siren.dataclasses.PhaseSpaceTopology.Scatter2to2
     sig = m.GetPossibleSignatures()[0]
+    assert m.TopologyForSignature(sig) == siren.dataclasses.PhaseSpaceTopology.Scatter2to2
     assert list(sig.secondary_types) == [P.NuMu, P.PPlus]
 
 
@@ -435,7 +435,7 @@ def test_cross_section_topology_follows_the_number_of_daughters():
                                 (("NuMu", "PPlus", "Gamma"), topology.Scatter2to3),
                                 (("NuMu", "PPlus", "Gamma", "Gamma"), topology.Unspecified)):
         model = type("Scatter", (ElasticXS,), {"secondaries": daughters})()
-        assert model.Topology() == expected
+        assert model.TopologyForSignature(model.GetPossibleSignatures()[0]) == expected
 
 
 def test_a_cross_section_without_target_is_refused_before_use():

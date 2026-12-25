@@ -109,13 +109,6 @@ class TestPhysical:
         mcps = mix._compile(sig, models=[xs])
         assert isinstance(mcps.proposals[0], siren.injection.PhysicalCrossSectionProposal)
 
-    def test_physical_validates_via_mixture(self):
-        sig = _scatter_signature()
-        xs = siren.interactions.DummyCrossSection()
-        mix = proposals.Mixture([(1.0, proposals.physical())])
-        mcps = mix._validate(sig, models=[xs])
-        assert isinstance(mcps.proposals[0], siren.injection.PhysicalCrossSectionProposal)
-
 
 class TestCompositionScale:
 

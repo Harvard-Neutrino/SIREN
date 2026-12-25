@@ -127,9 +127,6 @@ class DecayModel(_interactions.Decay):
             return [self._signature()]
         return []
 
-    def Topology(self):
-        return _topology_from_arity(len(self.secondaries))
-
     def Measure(self):
         if self.measure is None:
             return PhaseSpaceMeasure.Unspecified()
@@ -304,9 +301,6 @@ class CrossSectionModel(_interactions.CrossSection):
                 and _resolve_type(self.target) == target_type):
             return [self._signature()]
         return []
-
-    def Topology(self):
-        return _scatter_topology_from_arity(len(self.secondaries))
 
     def Measure(self):
         if self.measure is None:

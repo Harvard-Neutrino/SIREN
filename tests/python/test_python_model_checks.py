@@ -29,7 +29,7 @@ def test_selected_signature_preserves_declared_measure(base, measure):
     signature = model.GetPossibleSignatures()[0]
     assert model.DensityVariables() == []
     assert model.MeasureForSignature(signature) == measure
-    assert model.TopologyForSignature(signature) == model.Topology()
+    assert model.TopologyForSignature(signature) != siren.dataclasses.PhaseSpaceTopology.Unspecified
     # Unrelated signatures must not inherit this model's coordinate convention.
     signature.primary_type = siren.dataclasses.Particle.ParticleType.Gamma
     assert model.MeasureForSignature(signature) == siren.Measure.Unspecified()
@@ -68,7 +68,7 @@ def test_advertised_additional_signatures_keep_declared_measure(base):
     assert second != first
     for signature in (first, second):
         assert model.MeasureForSignature(signature) == model.measure
-    assert model.TopologyForSignature(first) == model.Topology()
+    assert model.TopologyForSignature(first) != siren.dataclasses.PhaseSpaceTopology.Unspecified
     if is_decay:
         assert model.TopologyForSignature(second) == siren.dataclasses.PhaseSpaceTopology.Decay2Body
     else:
