@@ -83,8 +83,7 @@ std::string pySecondaryVertexPositionDistribution::DensityUnit() const {
     SELF_STATED_UNIT(
         self,
         SecondaryVertexPositionDistribution,
-        "density_unit",
-        std::string()
+        "density_unit"
     )
 }
 

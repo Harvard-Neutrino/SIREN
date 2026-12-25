@@ -433,8 +433,9 @@ PYBIND11_MODULE(injection,m) {
     .def("Progress", &Injector::Progress)
     .def("Finished", &Injector::Finished)
     .def("UnstatedUnits", &Injector::UnstatedUnits,
-        "The generation densities of this injector that state no unit, by name.\n"
-        "Raises ConfigurationError for a stated unit that SIREN does not work in.")
+        "The generation densities, cross sections and decay widths of this\n"
+        "injector that state no unit, by name. Raises ConfigurationError for a\n"
+        "stated unit that SIREN does not work in.")
     .def("TotalAttempts", &Injector::TotalAttempts)
     .def("RunID", &Injector::RunID)
     .def("RunIndex", &Injector::RunIndex)

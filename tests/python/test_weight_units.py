@@ -135,10 +135,17 @@ def _flux(*more):
     return [d.PowerLaw(2.0, 0.5, 5.0), d.IsotropicDirection(), *more]
 
 
+# weight_unit states this after the unit of the weight.
+_MODEL_UNITS = "; cross sections in cm^2, decay widths in GeV"
+
+
 def _unit_without_warning(weighter):
+    """The unit at the start of weight_unit, which must give no warning."""
     with warnings.catch_warnings():
         warnings.simplefilter("error", UnstatedUnitWarning)
-        return weighter.weight_unit
+        text = weighter.weight_unit
+    assert text.endswith(_MODEL_UNITS)
+    return text[:-len(_MODEL_UNITS)]
 
 
 def test_without_a_flux_the_generated_variables_remain():
@@ -162,7 +169,11 @@ def test_a_normalization_without_a_unit_warns_and_is_named():
         _injector(), physical_distributions=_flux(d.NormalizationConstant(3.0)))
     with pytest.warns(UnstatedUnitWarning, match="the normalization of NormalizationConstant"):
         unit = weighter.weight_unit
-    assert unit == "1; no unit is stated for the normalization of NormalizationConstant"
+    assert unit == ("1" + _MODEL_UNITS
+                    + "; no unit is stated for the normalization of NormalizationConstant")
+    tree = list(weighter.injectors[0].generate(on_shortfall="raise"))[0]
+    lines = str(weighter.engine.EventWeightWithBreakdown(tree)).splitlines()
+    assert lines[3] == "No unit is stated for: the normalization of NormalizationConstant"
 
 
 def test_a_python_distribution_without_a_unit_warns_and_is_named():
@@ -170,7 +181,7 @@ def test_a_python_distribution_without_a_unit_warns_and_is_named():
         _injector(), physical_distributions=[_FlatEnergy(), d.IsotropicDirection()])
     with pytest.warns(UnstatedUnitWarning, match="_FlatEnergy"):
         unit = weighter.weight_unit
-    assert unit == "GeV; no unit is stated for _FlatEnergy"
+    assert unit == "GeV" + _MODEL_UNITS + "; no unit is stated for _FlatEnergy"
 
 
 def test_a_python_distribution_can_state_its_unit():
@@ -211,6 +222,7 @@ def test_the_breakdown_prints_the_units():
     assert breakdown.unit.unstated == [] and breakdown.unit.notes == []
     lines = str(breakdown).splitlines()
     assert lines[1] == "Unit of the weight: m^-2"
+    assert lines[2] == "Units of the models: cross sections in cm^2, decay widths in GeV"
 
     def unit_of(name):
         return [line.split()[-1] for line in lines if line.strip().startswith(name)]
@@ -284,7 +296,7 @@ def test_an_injector_refuses_a_generation_density_in_another_unit():
 # ---- Cross sections and decay widths ----
 
 class _Scattering(siren.CrossSectionModel):
-    """Muon neutrino on a proton, isotropic. States no unit: cm^2 holds."""
+    """Muon neutrino on a proton, isotropic. States no unit."""
     primary = "NuMu"
     target = "PPlus"
     secondaries = ("NuMu", "PPlus")
@@ -306,7 +318,7 @@ class _ScatteringWithUnits(_Scattering):
 
 
 class _Decay(siren.DecayModel):
-    """N4 to a photon and a light neutrino, isotropic. States no unit: GeV holds."""
+    """N4 to a photon and a light neutrino, isotropic. States no unit."""
     primary = "N4"
     secondaries = ("Gamma", "NuLight")
     measure = siren.Measure.SolidAngleRest()
@@ -345,15 +357,17 @@ def test_the_models_of_siren_state_cm2_and_gev():
     assert decay.DifferentialWidthUnit(_n4_to_photon()) == "GeV sr^-1"
 
 
-@pytest.mark.parametrize("scattering, decay", [
-    (_Scattering, _Decay), (_ScatteringWithUnits, _DecayWithUnits)])
-def test_a_python_model_has_the_units_of_siren_stated_or_not(scattering, decay):
-    assert scattering().cross_section_unit == "cm^2"
-    signature = scattering().GetPossibleSignatures()[0]
-    assert scattering().DifferentialCrossSectionUnit(signature) == "cm^2 sr^-1"
+def test_a_python_model_states_its_units_as_class_attributes():
+    assert _Scattering().cross_section_unit == ""
+    assert _ScatteringWithUnits().cross_section_unit == "cm^2"
+    signature = _Scattering().GetPossibleSignatures()[0]
+    assert _Scattering().DifferentialCrossSectionUnit(signature) == ""
+    assert _ScatteringWithUnits().DifferentialCrossSectionUnit(signature) == "cm^2 sr^-1"
 
-    assert decay().width_unit == "GeV"
-    assert decay().DifferentialWidthUnit(_n4_to_photon()) == "GeV sr^-1"
+    assert _Decay().width_unit == ""
+    assert _DecayWithUnits().width_unit == "GeV"
+    assert _Decay().DifferentialWidthUnit(_n4_to_photon()) == ""
+    assert _DecayWithUnits().DifferentialWidthUnit(_n4_to_photon()) == "GeV sr^-1"
 
 
 def test_a_model_is_named_by_its_class():
@@ -393,13 +407,48 @@ def _injector_decaying_with(model):
         events=3, max_attempts=5000, seed=74)
 
 
+@pytest.mark.parametrize("make, model, names", [
+    (_injector_scattering_with, _Scattering,
+     ["the cross section of NuMu (_Scattering)",
+      "the differential cross section of NuMu (_Scattering)"]),
+    (_injector_decaying_with, _Decay,
+     ["the decay width of N4 (_Decay)",
+      "the differential decay width of N4 (_Decay)"]),
+])
+def test_a_model_without_units_warns_in_the_injector_and_the_weighter(make, model, names):
+    listed = ", ".join(names)
+    injector = make(model())
+    with pytest.warns(UnstatedUnitWarning, match=re.escape("No unit is stated for: " + listed)):
+        engine = injector.engine
+    assert engine.UnstatedUnits() == names
+
+    weighter = siren.Weighter(injector)
+    with pytest.warns(UnstatedUnitWarning, match=re.escape(listed)):
+        unit = weighter.engine.GetWeightUnit()
+    assert unit.unstated == names
+    assert str(unit) == unit.unit + _MODEL_UNITS + "; no unit is stated for " + listed
+
+
+def test_the_total_and_the_differential_unit_are_stated_separately():
+    class OnlyTotal(_Scattering):
+        cross_section_unit = "cm^2"
+
+    class OnlyDifferential(_Decay):
+        differential_width_unit = "GeV sr^-1"
+
+    with pytest.warns(UnstatedUnitWarning):
+        scattering = _injector_scattering_with(OnlyTotal()).engine
+    assert scattering.UnstatedUnits() == ["the differential cross section of NuMu (OnlyTotal)"]
+    with pytest.warns(UnstatedUnitWarning):
+        decay = _injector_decaying_with(OnlyDifferential()).engine
+    assert decay.UnstatedUnits() == ["the decay width of N4 (OnlyDifferential)"]
+
+
 @pytest.mark.parametrize("make, model", [
-    (_injector_scattering_with, _Scattering),
-    (_injector_decaying_with, _Decay),
     (_injector_scattering_with, _ScatteringWithUnits),
     (_injector_decaying_with, _DecayWithUnits),
 ])
-def test_a_model_does_not_warn_about_its_units(make, model):
+def test_a_model_with_stated_units_does_not_warn(make, model):
     with warnings.catch_warnings():
         warnings.simplefilter("error", UnstatedUnitWarning)
         injector = make(model())
@@ -444,13 +493,9 @@ def test_a_model_in_another_unit_is_refused(make, base, attribute, unit, expecte
     (siren.Measure.Q2Phi(), "cm^2 GeV^-2 rad^-1"),
 ])
 def test_the_differential_unit_follows_the_measure(measure, unit):
-    Unstated = type("Unstated", (_Scattering,), {"measure": measure})
-    signature = Unstated().GetPossibleSignatures()[0]
-    assert Unstated().DifferentialCrossSectionUnit(signature) == unit
-
     Stated = type("Stated", (_ScatteringWithUnits,),
                   {"measure": measure, "differential_cross_section_unit": unit})
-    _injector_scattering_with(Stated()).engine
+    assert _injector_scattering_with(Stated()).engine.UnstatedUnits() == []
 
     PerMeV2 = type("PerMeV2", (_ScatteringWithUnits,),
                    {"measure": measure, "differential_cross_section_unit": "cm^2 MeV^-2"})
@@ -463,7 +508,7 @@ def test_a_model_without_a_measure_states_a_differential_unit_in_the_units_of_si
     # the stated unit is cm^2 times units it works in.
     PerGeV = type("PerGeV", (_ScatteringWithUnits,),
                   {"measure": None, "differential_cross_section_unit": "cm^2 GeV^-1"})
-    _injector_scattering_with(PerGeV()).engine
+    assert _injector_scattering_with(PerGeV()).engine.UnstatedUnits() == []
 
     PerMeV = type("PerMeV", (_ScatteringWithUnits,),
                   {"measure": None, "differential_cross_section_unit": "cm^2 MeV^-1"})

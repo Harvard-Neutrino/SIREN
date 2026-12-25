@@ -94,8 +94,7 @@ std::string pyVertexPositionDistribution::DensityUnit() const {
     SELF_STATED_UNIT(
         self,
         VertexPositionDistribution,
-        "density_unit",
-        std::string()
+        "density_unit"
     )
 }
 

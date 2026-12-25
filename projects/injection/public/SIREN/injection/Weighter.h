@@ -190,8 +190,10 @@ struct WeightUnit {
     std::vector<std::string> unstated;
     // Cases in which `unit` does not hold for every event.
     std::vector<std::string> notes;
+    // The units in which SIREN takes the values of the interaction models.
+    static constexpr char const * model_units = "cross sections in cm^2, decay widths in GeV";
 
-    // Returns `unit`, followed by what states no unit.
+    // Returns `unit`, then `model_units`, then what states no unit.
     std::string Text() const;
 };
 

@@ -202,11 +202,13 @@ distribution of SIREN states the unit of its density in the same way. From
 these the weighter works out the unit of the weights:
 
 ```python
-print(weighter.weight_unit)     # 1
+print(weighter.weight_unit)     # 1; cross sections in cm^2, decay widths in GeV
 ```
 
-`1` is a number of events. Without the `NormalizationConstant` the line
-prints `m^2`. Without any `physical_distributions` it prints `m^2 GeV sr`.
+The text starts with the unit of the weights. `1` is a number of events.
+Without the `NormalizationConstant` the unit is `m^2`. Without any
+`physical_distributions` it is `m^2 GeV sr`. The second part states the units
+in which SIREN takes every cross section and every decay width.
 
 Write a unit as names with whole-number powers, separated by spaces: `"m^-2"`
 or `"GeV^-1 m^-2 s^-1"`. A name that SIREN does not use itself, such as `s`
@@ -222,28 +224,30 @@ Stating a unit is optional. A value without a stated unit is taken as given.
 The injector and the weighter then give an `UnstatedUnitWarning` that names
 the value, and `weight_unit` names it as well.
 
-A distribution that you write in Python states the unit of its density as a
-class attribute:
+A class that you write in Python states its unit as a class attribute. For a
+distribution it is the unit of the density:
 
 ```python
 class FlatSpectrum(siren.distributions.PrimaryEnergyDistribution):
     density_unit = "GeV^-1"
 ```
 
-The distributions of SIREN have `density_unit` as well, for example
+A cross section model states `cross_section_unit = "cm^2"` and a decay model
+states `width_unit = "GeV"`. SIREN takes cross sections in cm^2 and decay
+widths in GeV, and refuses another unit. Each model also states the unit of
+its differential cross section or width, for example
+`differential_cross_section_unit = "cm^2 sr^-1"`.
+[Python interaction models](authoring.md) describes these attributes. The
+distributions and models of SIREN have `density_unit`, `cross_section_unit`
+and `width_unit` as well, for example
 `siren.distributions.IsotropicDirection().density_unit` is `"sr^-1"`.
-
-A cross section or decay model states no unit. SIREN takes every cross
-section in cm^2 and every decay width in GeV. A differential cross section or
-width is taken in that unit per unit of its measure, for example cm^2 sr^-1.
-[Python interaction models](authoring.md) describes the models.
 
 A tabulated flux read with `siren.load_flux(..., physically_normalized=True)`
 carries its normalization already, so no `NormalizationConstant` is needed.
 The summed weight then has the unit of the table without its area and energy.
 A table in neutrinos per m^2 per GeV per proton on target, for example, gives
-events per proton on target, and `weight_unit` is `POT^-1`. Such a table
-holds for one detector position and one beam configuration.
+events per proton on target, and the unit in `weight_unit` is `POT^-1`. Such a
+table holds for one detector position and one beam configuration.
 
 To see where the area enters, print the factors of one weight:
 
@@ -256,6 +260,7 @@ For the first event of the script above, this prints:
 ```text
 Event weight = 0.119003
 Unit of the weight: 1
+Units of the models: cross sections in cm^2, decay widths in GeV
 Vertex at depth 0: particle 14, injector 0
   weighting convention: Scatter2to2, BjorkenXY
   generation = 4.67673e-10, product of:

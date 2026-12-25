@@ -35,13 +35,14 @@ A stated unit that SIREN does not work in also raises `ConfigurationError`.
 SIREN works in meters, GeV and steradians and does not convert values.
 `NormalizationConstant(4e-3, unit="cm^-2")` is refused, and the message gives
 the unit to use and the factor. Convert the value and state the unit in m.
-A cross section is taken in cm^2 and a decay width in GeV, and a model does
-not need to state this. A model that does state another unit, for example
-`cross_section_unit = "m^2"` or `width_unit = "MeV"`, is refused in the same
-way.
+A cross section is taken in cm^2 and a decay width in GeV: a model that
+states `cross_section_unit = "m^2"` or `width_unit = "MeV"` is refused in the
+same way. The unit of a differential cross section or width is that unit per
+unit of the measure. `differential_cross_section_unit = "cm^2 MeV^-2"` is refused for the
+measure `Q2`, which needs `"cm^2 GeV^-2"`.
 
-A density or normalization without a stated unit is accepted. The injector and
-the weighter then each give one `UnstatedUnitWarning` that names the value. See
+A value without a stated unit is accepted. The injector and the weighter then
+each give one `UnstatedUnitWarning` that names the value. See
 [Units of the resulting weights](configuration.md#units-of-the-resulting-weights).
 
 <a id="measure-compat"></a>

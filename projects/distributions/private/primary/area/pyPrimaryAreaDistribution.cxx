@@ -89,8 +89,7 @@ std::string pyPrimaryAreaDistribution::DensityUnit() const {
     SELF_STATED_UNIT(
         self,
         PrimaryAreaDistribution,
-        "density_unit",
-        std::string()
+        "density_unit"
     )
 }
 

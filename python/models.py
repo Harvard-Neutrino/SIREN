@@ -72,11 +72,11 @@ class DecayModel(_interactions.Decay):
         secondaries: the final-state particles, in the order of the signature.
         measure: the coordinates of differential_width, for example
             Measure.SolidAngleRest().
-
-    SIREN takes the widths in GeV and differential_width in GeV per unit of
-    the measure, "GeV sr^-1" for Measure.SolidAngleRest(). It does not convert
-    values. The class attributes width_unit and differential_width_unit may
-    state these units; SIREN refuses any other unit.
+        width_unit: "GeV", the unit of partial_width and parent_width.
+        differential_width_unit: the unit of differential_width, GeV per unit
+            of the measure: "GeV sr^-1" for Measure.SolidAngleRest().
+            SIREN refuses another unit for either. A model that states none
+            gives an UnstatedUnitWarning.
 
     Attributes, or methods without arguments:
         partial_width: width of this final state [GeV].
@@ -238,12 +238,12 @@ class CrossSectionModel(_interactions.CrossSection):
         primary, target: the incoming particle and the target.
         secondaries: the final-state particles, in the order of the signature.
         measure: the coordinates of differential_cross_section.
-
-    SIREN takes total_cross_section in cm^2 and differential_cross_section in
-    cm^2 per unit of the measure: "cm^2 sr^-1" for Measure.SolidAngleRest(),
-    "cm^2 GeV^-2" for Measure.Q2(). It does not convert values. The class
-    attributes cross_section_unit and differential_cross_section_unit may
-    state these units; SIREN refuses any other unit.
+        cross_section_unit: "cm^2", the unit of total_cross_section.
+        differential_cross_section_unit: the unit of
+            differential_cross_section, cm^2 per unit of the measure:
+            "cm^2 sr^-1" for Measure.SolidAngleRest(), "cm^2 GeV^-2" for
+            Measure.Q2(). SIREN refuses another unit for either. A model that
+            states none gives an UnstatedUnitWarning.
 
     Attributes, or methods without arguments:
         threshold: the interaction threshold [GeV], zero if not set.

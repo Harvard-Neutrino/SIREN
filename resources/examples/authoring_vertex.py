@@ -32,6 +32,8 @@ class AsymmetricDecay(siren.DecayModel):
     primary = "N4"
     secondaries = ("Gamma", "NuLight")
     measure = siren.Measure.SolidAngleRest()
+    width_unit = "GeV"
+    differential_width_unit = "GeV sr^-1"
 
     def partial_width(self):
         # Width in GeV for the decay length above: Gamma = hbar c beta gamma / L.

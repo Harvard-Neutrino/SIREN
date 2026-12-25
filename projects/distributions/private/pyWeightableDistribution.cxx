@@ -48,8 +48,7 @@ std::string pyWeightableDistribution::DensityUnit() const {
     SELF_STATED_UNIT(
         self,
         WeightableDistribution,
-        "density_unit",
-        std::string()
+        "density_unit"
     )
 }
 

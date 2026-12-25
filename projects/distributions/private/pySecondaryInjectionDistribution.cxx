@@ -63,8 +63,7 @@ std::string pySecondaryInjectionDistribution::DensityUnit() const {
     SELF_STATED_UNIT(
         self,
         SecondaryInjectionDistribution,
-        "density_unit",
-        std::string()
+        "density_unit"
     )
 }
 

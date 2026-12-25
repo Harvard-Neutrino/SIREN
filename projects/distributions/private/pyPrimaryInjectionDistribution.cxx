@@ -74,8 +74,7 @@ std::string pyPrimaryInjectionDistribution::DensityUnit() const {
     SELF_STATED_UNIT(
         self,
         PrimaryInjectionDistribution,
-        "density_unit",
-        std::string()
+        "density_unit"
     )
 }
 

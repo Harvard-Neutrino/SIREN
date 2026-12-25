@@ -199,8 +199,11 @@ void ProcessWeighter<ProcessType>::FindUnits() {
 
     // Cross sections and decay widths are in cm^2 and GeV: no unit to add.
     for(auto const & interactions : {phys_process->GetInteractions(), inj_process->GetInteractions()}) {
-        if(interactions)
-            interactions->CheckUnits();
+        if(!interactions)
+            continue;
+        for(std::string const & name : interactions->UnstatedUnits())
+            if(std::find(unstated_units.begin(), unstated_units.end(), name) == unstated_units.end())
+                unstated_units.push_back(name);
     }
 }
 

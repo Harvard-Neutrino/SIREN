@@ -519,7 +519,7 @@ std::string VertexWeightFactors::Print() const {
 }
 
 std::string WeightUnit::Text() const {
-    std::string text = unit;
+    std::string text = unit + "; " + model_units;
     for(std::size_t i = 0; i < unstated.size(); ++i)
         text += (i == 0 ? "; no unit is stated for " : ", ") + unstated[i];
     return text;
@@ -528,7 +528,12 @@ std::string WeightUnit::Text() const {
 std::string EventWeightBreakdown::Print() const {
     std::ostringstream out;
     out << "Event weight = " << total << "\n";
-    out << "Unit of the weight: " << unit.Text() << "\n";
+    out << "Unit of the weight: " << unit.unit << "\n";
+    out << "Units of the models: " << WeightUnit::model_units << "\n";
+    for(std::size_t i = 0; i < unit.unstated.size(); ++i)
+        out << (i == 0 ? "No unit is stated for: " : ", ") << unit.unstated[i];
+    if(!unit.unstated.empty())
+        out << "\n";
     for(std::string const & note : unit.notes)
         out << "  note: " << note << "\n";
     for(VertexWeightFactors const & vertex : vertices)

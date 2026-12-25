@@ -186,18 +186,19 @@
         } while (false);
 
 // The unit that a Python class states as a class attribute, for example
-// density_unit = "GeV^-1". Returns `unstated` if the class states none.
-#define SELF_STATED_UNIT(selfname, BaseType, attribute, unstated) \
+// density_unit = "GeV^-1". Empty if it states none: the unit of the C++ base
+// class does not apply to values that Python code returns.
+#define SELF_STATED_UNIT(selfname, BaseType, attribute) \
         do { \
             pybind11::gil_scoped_acquire gil; \
             SELF_RECOVER(selfname, BaseType) \
             if(!selfname) { \
-                return unstated; \
+                return std::string(); \
             } \
             pybind11::object stated = pybind11::getattr( \
                 selfname.attr("__class__"), attribute, pybind11::none()); \
             if(!pybind11::isinstance<pybind11::str>(stated)) { \
-                return unstated; \
+                return std::string(); \
             } \
             return stated.cast<std::string>(); \
         } while (false);

@@ -37,22 +37,19 @@ std::string pyDecay::Name() const {
     SELF_OVERRIDE_NAME_CLASSNAME_DEFAULT(self, Decay)
 }
 
-// A Python class that states no unit returns its values in the units of SIREN.
 std::string pyDecay::WidthUnit() const {
     SELF_STATED_UNIT(
         self,
         Decay,
-        "width_unit",
-        Decay::WidthUnit()
+        "width_unit"
     )
 }
 
-std::string pyDecay::DifferentialWidthUnit(dataclasses::InteractionSignature const & signature) const {
+std::string pyDecay::DifferentialWidthUnit(dataclasses::InteractionSignature const &) const {
     SELF_STATED_UNIT(
         self,
         Decay,
-        "differential_width_unit",
-        Decay::DifferentialWidthUnit(signature)
+        "differential_width_unit"
     )
 }
 
