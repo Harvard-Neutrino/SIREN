@@ -16,8 +16,6 @@ class AsymmetricDecay(siren.DecayModel):
     primary = "N4"
     secondaries = ("Gamma", "NuLight")
     measure = siren.Measure.SolidAngleRest()
-    width_unit = "GeV"
-    differential_width_unit = "GeV sr^-1"
 
     def partial_width(self):
         return 1e-16  # GeV
@@ -40,15 +38,10 @@ sampler. The script generates the decays and weights them.
   first used.
 - `measure` states the variables in which `differential_width` is a density.
   [Phase-space measures](phase_space_measures.md) lists the choices.
-- `width_unit` states the unit of `partial_width()`. SIREN works in GeV and
-  does not convert values, so another unit raises `ConfigurationError`.
-- `differential_width_unit` states the unit of `differential_width`. It is GeV
-  per unit of the measure: `"GeV sr^-1"` for `SolidAngleRest`.
-  [Phase-space measures](phase_space_measures.md#measures) gives the unit of
-  each measure. A unit that does not fit the measure raises
-  `ConfigurationError`.
-- A model that states no unit is accepted. The injector and the weighter then
-  give an `UnstatedUnitWarning` that names the model.
+- SIREN takes `partial_width()` in GeV and `differential_width` in GeV per
+  unit of the measure, GeV sr^-1 for `SolidAngleRest`. It does not convert
+  values. [Phase-space measures](phase_space_measures.md#measures) gives the
+  unit of each measure.
 - `partial_width()` is the width of this final state in GeV. A particle with
   several decays needs one model for each, all given to the same Vertex. Their
   sum gives the lifetime.
@@ -77,8 +70,6 @@ class AsymmetricScattering(siren.CrossSectionModel):
     target = "PPlus"
     secondaries = ("NuMu", "PPlus")
     measure = siren.Measure.SolidAngleRest()
-    cross_section_unit = "cm^2"
-    differential_cross_section_unit = "cm^2 sr^-1"
 
     def total_cross_section(self, record):
         return 1e-38  # cm^2
@@ -103,12 +94,9 @@ interactions and weights them.
 - `measure` states the variables in which `differential_cross_section` is a
   density. For scattering, the rest frame of `SolidAngleRest` is the
   centre-of-mass frame.
-- `cross_section_unit` states the unit of `total_cross_section`. SIREN works
-  in cm^2.
-- `differential_cross_section_unit` states the unit of
-  `differential_cross_section`. It is cm^2 per unit of the measure:
-  `"cm^2 sr^-1"` here, and `"cm^2 GeV^-2"` for the measure `Q2`. SIREN checks
-  and reports these two units as it does for a decay.
+- SIREN takes `total_cross_section` in cm^2 and `differential_cross_section`
+  in cm^2 per unit of the measure: cm^2 sr^-1 here, and cm^2 GeV^-2 for the
+  measure `Q2`.
 - `threshold` is the interaction threshold in GeV. It is zero if not set.
 - `total_cross_section(record)` is the cross section of this final state in
   cm^2, for the primary and the target in the record.

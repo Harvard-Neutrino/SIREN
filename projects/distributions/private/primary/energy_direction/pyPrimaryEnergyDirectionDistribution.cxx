@@ -125,7 +125,8 @@ std::string pyPrimaryEnergyDirectionDistribution::DensityUnit() const {
     SELF_STATED_UNIT(
         self,
         PrimaryEnergyDirectionDistribution,
-        "density_unit"
+        "density_unit",
+        std::string()
     )
 }
 

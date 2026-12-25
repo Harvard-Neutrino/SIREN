@@ -74,23 +74,16 @@ class InjectionShortfallWarning(UserWarning):
 class UnstatedUnitWarning(UserWarning):
     """An injector or a weighter uses a value that states no unit.
 
-    The value is a density, a normalization, a cross section or a decay
-    width. SIREN takes it as given, in its own units. State the unit with
+    The value is a density or a normalization. SIREN takes it as given, in
+    m, GeV and sr. State the unit with
     ``NormalizationConstant(value, unit="m^-2")``, with ``normalization_unit``
-    on a tabulated flux, or as a class attribute of a class written in
-    Python: ``density_unit`` on a distribution, ``cross_section_unit`` and
-    ``differential_cross_section_unit`` on a cross section, ``width_unit``
-    and ``differential_width_unit`` on a decay.
+    on a tabulated flux, or as the class attribute ``density_unit`` of a
+    distribution written in Python.
     """
 
     # The part of the message that the injector and the weighter share.
     explanation = (
-        "SIREN takes each such value as given, in its own units: m, GeV and sr "
-        "for a density, cm^2 for a cross section, GeV for a decay width, and "
-        "cm^2 or GeV per unit of the measure for a differential rate. "
+        "SIREN takes each such value as given, in m, GeV and sr. "
         "State a unit with NormalizationConstant(value, unit=\"m^-2\"), with "
-        "normalization_unit on a tabulated flux, or as a class attribute of a "
-        "class written in Python: density_unit = \"GeV^-1\", "
-        "cross_section_unit = \"cm^2\", "
-        "differential_cross_section_unit = \"cm^2 sr^-1\", "
-        "width_unit = \"GeV\" or differential_width_unit = \"GeV sr^-1\".")
+        "normalization_unit on a tabulated flux, or as the class attribute "
+        "density_unit = \"GeV^-1\" of a distribution written in Python.")

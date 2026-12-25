@@ -37,19 +37,22 @@ std::string pyCrossSection::Name() const {
     SELF_OVERRIDE_NAME_CLASSNAME_DEFAULT(self, CrossSection)
 }
 
+// A Python class that states no unit returns its values in the units of SIREN.
 std::string pyCrossSection::CrossSectionUnit() const {
     SELF_STATED_UNIT(
         self,
         CrossSection,
-        "cross_section_unit"
+        "cross_section_unit",
+        CrossSection::CrossSectionUnit()
     )
 }
 
-std::string pyCrossSection::DifferentialCrossSectionUnit(dataclasses::InteractionSignature const &) const {
+std::string pyCrossSection::DifferentialCrossSectionUnit(dataclasses::InteractionSignature const & signature) const {
     SELF_STATED_UNIT(
         self,
         CrossSection,
-        "differential_cross_section_unit"
+        "differential_cross_section_unit",
+        CrossSection::DifferentialCrossSectionUnit(signature)
     )
 }
 

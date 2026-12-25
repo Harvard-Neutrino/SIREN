@@ -222,23 +222,21 @@ Stating a unit is optional. A value without a stated unit is taken as given.
 The injector and the weighter then give an `UnstatedUnitWarning` that names
 the value, and `weight_unit` names it as well.
 
-A class that you write in Python states its unit as a class attribute. For a
-distribution it is the unit of the density:
+A distribution that you write in Python states the unit of its density as a
+class attribute:
 
 ```python
 class FlatSpectrum(siren.distributions.PrimaryEnergyDistribution):
     density_unit = "GeV^-1"
 ```
 
-A cross section model states `cross_section_unit = "cm^2"` and a decay model
-states `width_unit = "GeV"`. SIREN takes cross sections in cm^2 and decay
-widths in GeV, and refuses another unit. Each model also states the unit of
-its differential rate, for example
-`differential_cross_section_unit = "cm^2 sr^-1"`.
-[Python interaction models](authoring.md) describes these attributes. The
-distributions and models of SIREN have `density_unit`, `cross_section_unit`
-and `width_unit` as well, for example
+The distributions of SIREN have `density_unit` as well, for example
 `siren.distributions.IsotropicDirection().density_unit` is `"sr^-1"`.
+
+A cross section or decay model states no unit. SIREN takes every cross
+section in cm^2 and every decay width in GeV. A differential cross section or
+width is taken in that unit per unit of its measure, for example cm^2 sr^-1.
+[Python interaction models](authoring.md) describes the models.
 
 A tabulated flux read with `siren.load_flux(..., physically_normalized=True)`
 carries its normalization already, so no `NormalizationConstant` is needed.

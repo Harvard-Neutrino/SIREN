@@ -89,7 +89,8 @@ std::string pyPrimaryDirectionDistribution::DensityUnit() const {
     SELF_STATED_UNIT(
         self,
         PrimaryDirectionDistribution,
-        "density_unit"
+        "density_unit",
+        std::string()
     )
 }
 

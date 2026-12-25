@@ -76,9 +76,9 @@ public:
     // widths together exceed the declared parent width.
     void CheckDecayWidths(siren::dataclasses::InteractionRecord const & record) const;
     // Throws ConfigurationError for a model that states a unit other than
-    // cm^2 or GeV, per unit of its measure for a differential rate. Returns
-    // what states no unit, e.g. "the cross section of NuMu (MyScattering)".
-    std::vector<std::string> UnstatedUnits() const;
+    // cm^2 for a cross section or GeV for a decay width, per unit of its
+    // measure for a differential cross section or width.
+    void CheckUnits() const;
     double TotalDecayWidthAllFinalStates(siren::dataclasses::InteractionRecord const & record) const;
     double TotalDecayLengthAllFinalStates(siren::dataclasses::InteractionRecord const & record) const;
     siren::dataclasses::ParticleType GetPrimaryType() const;

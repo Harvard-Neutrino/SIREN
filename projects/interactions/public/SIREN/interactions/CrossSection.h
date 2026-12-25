@@ -37,10 +37,10 @@ public:
     virtual ~CrossSection() {};
     bool operator==(CrossSection const & other) const;
     virtual bool equal(CrossSection const & other) const = 0;
-    // The unit of TotalCrossSection. Empty if a Python class states none.
+    // Returns the unit of TotalCrossSection. SIREN works in cm^2 and does not convert.
     virtual std::string CrossSectionUnit() const { return "cm^2"; }
-    // The unit of DifferentialCrossSection: cm^2 per unit of the measure of
-    // `signature`, e.g. "cm^2 sr^-1". Empty if a Python class states none.
+    // Returns the unit of DifferentialCrossSection: cm^2 per unit of the
+    // measure of `signature`, e.g. "cm^2 sr^-1".
     virtual std::string DifferentialCrossSectionUnit(dataclasses::InteractionSignature const & signature) const;
     virtual double TotalCrossSection(dataclasses::InteractionRecord const &) const = 0;
     virtual double TotalCrossSectionAllFinalStates(dataclasses::InteractionRecord const &) const;

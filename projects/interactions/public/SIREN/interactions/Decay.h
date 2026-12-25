@@ -41,10 +41,10 @@ public:
     // model does, the lifetime follows from the sum of the modeled widths. All
     // models of one collection that declare it must give the same value.
     virtual double ParentDecayWidth(siren::dataclasses::ParticleType parent) const { return 0; }
-    // The unit of the decay widths. Empty if a Python class states none.
+    // Returns the unit of the decay widths. SIREN works in GeV and does not convert.
     virtual std::string WidthUnit() const { return "GeV"; }
-    // The unit of DifferentialDecayWidth: GeV per unit of the measure of
-    // `signature`, e.g. "GeV sr^-1". Empty if a Python class states none.
+    // Returns the unit of DifferentialDecayWidth: GeV per unit of the measure
+    // of `signature`, e.g. "GeV sr^-1".
     virtual std::string DifferentialWidthUnit(dataclasses::InteractionSignature const & signature) const;
     virtual double TotalDecayWidthAllFinalStates(dataclasses::InteractionRecord const &) const = 0;
     virtual double TotalDecayWidth(siren::dataclasses::ParticleType primary) const = 0;
