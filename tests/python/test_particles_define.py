@@ -22,10 +22,17 @@ def test_define_is_idempotent_on_identical_values():
     assert pt1 == pt2
 
 
-def test_define_name_collision_with_different_values_raises():
-    particles.define("TestChiC", 9000050, 0.20)
-    with pytest.raises(ConfigurationError):
-        particles.define("TestChiC", 9000050, 0.99)  # same name, different mass
+def test_a_new_mass_replaces_the_old_one_with_a_warning():
+    chi = particles.define("TestChiC", 9000050, 0.20)
+    with pytest.warns(UserWarning, match="changes from 0.2 to 0.99 GeV"):
+        particles.define("TestChiC", 9000050, 0.99)
+    assert particles.mass(chi) == 0.99
+
+
+def test_a_name_keeps_its_code():
+    particles.define("TestChiF", 9000051, 0.20)
+    with pytest.raises(ConfigurationError, match="already registered with pdg=9000051"):
+        particles.define("TestChiF", 9000052, 0.20)
 
 
 def test_define_pdg_collision_under_new_name_raises():
@@ -51,17 +58,13 @@ def test_define_new_name_reusing_builtin_pdg_raises():
         particles.define("MyNuMuAlias", numu_pdg, 0.0)
 
 
-def test_define_builtin_name_records_mass_and_rejects_mismatch():
-    """A built-in name's first define() records its mass; a later different
-    mass with the same pdg is rejected, not silently dropped."""
+def test_define_builtin_name_with_its_own_mass_is_accepted():
     gamma_pdg = int(siren.dataclasses.ParticleType.Gamma)
     result = particles.define("Gamma", gamma_pdg, 0.0)
     assert result == siren.dataclasses.ParticleType.Gamma
-    # The supplied mass is now on record for the built-in name.
-    assert particles._name_to_mass.get("Gamma") == 0.0
-    # Re-registering the same pdg with a different mass is a collision.
-    with pytest.raises(ConfigurationError):
+    with pytest.raises(ConfigurationError, match="built-in particle"):
         particles.define("Gamma", gamma_pdg, 5.0)
+    assert particles.mass("Gamma") == 0.0
 
 
 def test_define_builtin_name_refuses_a_mass_other_than_the_builtin_one():

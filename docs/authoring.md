@@ -146,9 +146,10 @@ attributes only.
 
 The mass of a daughter is taken from `siren.particles.mass(type)`.
 `siren.particles.define(name, pdg, mass)` adds a new particle with its mass in
-GeV. It does not change the mass of a particle that SIREN already knows. An
-unknown mass is an error. A model whose masses are parameters overrides
-`SecondaryMasses(types)`.
+GeV. A second call with another mass replaces the mass and gives a warning.
+The mass of a particle that is built into SIREN cannot be changed, because the
+C++ models use it. An unknown mass is an error. A model whose masses are
+parameters overrides `SecondaryMasses(types)`.
 
 ## Comparing two models
 

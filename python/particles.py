@@ -14,6 +14,7 @@ on top.  The full enum remains available at
 """
 
 import math
+import warnings
 
 from .errors import ConfigurationError
 
@@ -82,7 +83,7 @@ def resolve(name_or_type):
         )
     if isinstance(name_or_type, int) and not isinstance(name_or_type, bool):
         ptype = _PT(name_or_type)
-        if ptype.name == "???" and name_or_type not in _name_to_pdg.values():
+        if ptype.name == "???" and ptype not in _defined_mass:
             raise ValueError(f"Unknown PDG code: {name_or_type}")
         return ptype
     raise TypeError(
@@ -91,20 +92,18 @@ def resolve(name_or_type):
 
 
 # ------------------------------------------------------------------ #
-#  User-defined (BSM) particle registration                            #
+#  Particles and masses added by the user                              #
 # ------------------------------------------------------------------ #
 
-# name -> pdg code and name -> mass (GeV) for particles added via define().
-_name_to_pdg = {}
-_name_to_mass = {}
+# Masses given through define() [GeV], by ParticleType.
+_defined_mass = {}
 
 
 def mass(name_or_type):
-    """Mass in GeV from ``define()``, falling back to SIREN's built-in masses."""
+    """Mass in GeV: the one given to ``define()``, else the one built into SIREN."""
     ptype = resolve(name_or_type)
-    for name, value in _name_to_mass.items():
-        if _name_to_type[name] == ptype:
-            return value
+    if ptype in _defined_mass:
+        return _defined_mass[ptype]
     try:
         return _dc.GetParticleMass(ptype)
     except ValueError as exc:
@@ -114,36 +113,20 @@ def mass(name_or_type):
 
 
 def define(name, pdg, mass):
-    """Register a named particle so ``resolve(name)`` returns a ParticleType.
+    """Add a particle, or change the mass of one added before.
 
-    The C++ ``ParticleType`` enum is PDG-coded (its members are the PDG
-    integers themselves, e.g. ``N4 = 5914``), so a new BSM particle is
-    represented by constructing ``ParticleType(pdg)`` from its PDG code --
-    no new enum member is created. ``mass`` (GeV) supplies the default
-    daughter mass in Python authoring models. The C++ mass table is unchanged,
-    so define() refuses a new mass for a built-in particle.
+    name: becomes ``siren.particles.<name>`` and a name that ``resolve`` accepts.
+    pdg: the PDG code. The particle is ``ParticleType(pdg)``.
+    mass: the mass [GeV] that the Python models and Vertex use for it.
 
-    Registering ``name``/``pdg`` with the values already on file (the exact
-    same pdg and mass) is a no-op.  Registering ``name`` or ``pdg`` with a
-    DIFFERENT pdg/mass than already registered raises ConfigurationError --
-    this catches accidental redefinition rather than silently rebinding a
-    name or code already in use.
+    Repeating a definition changes nothing. A new mass for a particle that
+    was defined before replaces the old one and gives a UserWarning.
 
-    Parameters
-    ----------
-    name : str
-        The identifier to register (becomes ``siren.particles.<name>`` and
-        resolvable via ``resolve(name)``).
-    pdg : int
-        The PDG code identifying this particle's ParticleType.
-    mass : float
-        Mass in GeV, recorded in ``_name_to_mass``.
+    Raises ConfigurationError for a name that belongs to another code, for a
+    code that has another name, and for a new mass of a particle whose mass
+    is built into SIREN, because the C++ models keep the built-in one.
 
-    Returns
-    -------
-    ParticleType
-        The resolved (constructed-from-pdg) ParticleType, also stored at
-        ``siren.particles.<name>``.
+    Returns the ParticleType.
     """
     if not isinstance(name, str):
         raise TypeError("particle name must be a string, got {}".format(type(name).__name__))
@@ -156,53 +139,34 @@ def define(name, pdg, mass):
         raise ValueError("particle mass must be finite and non-negative")
     ptype = _PT(pdg)
 
-    for other_name, other_mass in _name_to_mass.items():
-        if _name_to_type[other_name] == ptype and other_mass != mass:
+    # One name has one code, and a code gets no second name here.
+    if name in _name_to_type and _name_to_type[name] != ptype:
+        raise ConfigurationError(
+            f"particle name {name!r} is already registered with "
+            f"pdg={int(_name_to_type[name])} (requested pdg={pdg})")
+    if name not in _name_to_type:
+        other_names = sorted(n for n, t in _name_to_type.items() if t == ptype)
+        if other_names:
             raise ConfigurationError(
-                f"pdg={pdg} already has mass={other_mass} under {other_name!r} "
-                f"(requested mass={mass})")
-
-    if name in _name_to_type:
-        existing = _name_to_type[name]
-        existing_pdg = _name_to_pdg.get(name, int(existing))
-        if name in _name_to_mass:
-            # A name carrying both pdg and mass: both must match for the
-            # re-registration to be an idempotent no-op.
-            same = existing_pdg == pdg and _name_to_mass[name] == mass
-        else:
-            # A built-in enum member's own name collides here on its first
-            # define(): its pdg (the bare enum value) must match. The supplied
-            # mass is recorded so a later mismatched mass is rejected.
-            same = existing_pdg == pdg
-        if not same:
-            raise ConfigurationError(
-                f"particle name {name!r} is already registered with "
-                f"pdg={existing_pdg}, mass={_name_to_mass.get(name)} "
-                f"(requested pdg={pdg}, mass={mass})")
-        if name not in _name_to_mass:
-            # C++ processes use the built-in mass; another would hold in Python only.
-            try:
-                builtin_mass = _dc.GetParticleMass(existing)
-            except ValueError:
-                builtin_mass = None
-            if builtin_mass is not None and not math.isclose(mass, builtin_mass, rel_tol=1e-12):
-                raise ConfigurationError(
-                    f"{name!r} is a built-in particle with mass={builtin_mass}, which "
-                    f"the C++ processes use; define() cannot change it (requested mass={mass})")
-            _name_to_mass[name] = mass
-        return existing
-
-    # A pdg code already in use -- under a different define()d name or a
-    # built-in enum member -- is a conflict.
-    for other_name, other_type in _name_to_type.items():
-        other_pdg = _name_to_pdg.get(other_name, int(other_type))
-        if other_pdg == pdg and other_name != name:
-            raise ConfigurationError(
-                f"pdg={pdg} is already registered under name {other_name!r} "
+                f"pdg={pdg} is already registered under name {other_names[0]!r} "
                 f"(requested name {name!r})")
 
+    try:
+        builtin_mass = _dc.GetParticleMass(ptype)
+    except ValueError:
+        builtin_mass = None
+    if builtin_mass is not None and not math.isclose(mass, builtin_mass, rel_tol=1e-12):
+        raise ConfigurationError(
+            f"{name!r} is a built-in particle with mass={builtin_mass}, which "
+            f"the C++ processes use; define() cannot change it (requested mass={mass})")
+    previous = _defined_mass.get(ptype)
+    if previous is not None and previous != mass:
+        warnings.warn(
+            f"the mass of {name} (PDG {pdg}) changes from {previous} to {mass} GeV. "
+            "Models and injectors made before this call may keep the old mass.",
+            UserWarning, stacklevel=2)
+
     _name_to_type[name] = ptype
-    _name_to_pdg[name] = pdg
-    _name_to_mass[name] = mass
+    _defined_mass[ptype] = mass
     globals()[name] = ptype
     return ptype

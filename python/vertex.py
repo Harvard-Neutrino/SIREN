@@ -214,8 +214,7 @@ class Vertex:
         if is_primary and not any(
                 _distributions.DistributionVariable.PrimaryMass in d.ProvidedVariables()
                 for d in distributions if hasattr(d, "ProvidedVariables")):
-            defined = [mass for name, mass in _particles._name_to_mass.items()
-                       if _particles.resolve(name) == particle]
+            defined = particle in _particles._defined_mass
             try:
                 mass = _particles.mass(particle)
             except ConfigurationError:

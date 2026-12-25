@@ -58,17 +58,12 @@ def test_invalid_mass_does_not_register(mass):
         particles.resolve('InvalidMassTest')
 
 
-def test_builtin_aliases_cannot_register_conflicting_masses():
-    # Restore metadata so this test cannot change a later model's electron mass.
-    before = dict(particles._name_to_mass)
-    try:
-        electron_mass = particles.mass('Electron')
-        particles.define('Electron', int(particles.Electron), electron_mass)
-        with pytest.raises(ConfigurationError, match='already has mass'):
-            particles.define('EMinus', int(particles.Electron), 1.0)
-    finally:
-        particles._name_to_mass.clear()
-        particles._name_to_mass.update(before)
+def test_two_names_of_a_builtin_particle_share_its_mass():
+    electron_mass = particles.mass('Electron')
+    particles.define('Electron', int(particles.Electron), electron_mass)
+    with pytest.raises(ConfigurationError, match='built-in particle'):
+        particles.define('EMinus', int(particles.Electron), 1.0)
+    assert particles.mass('EMinus') == electron_mass
 
 
 @pytest.mark.parametrize('name', ['mass', 'define', '_internal', 'not a name'])
