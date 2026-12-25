@@ -1,9 +1,11 @@
-# The keyword form
+# The older keywords
 
 Earlier versions of SIREN describe the same simulation with arguments of the
-`Injector` and of the `Weighter`. This form still works. The first example of
-[configuration.md](configuration.md#a-first-simulation) reads as follows. The
-detector, the model and the flux are the objects of steps 1 and 2 there.
+`Injector` and of the `Weighter`. These keywords still work and give a
+`DeprecationWarning`. The first example of
+[configuration.md](configuration.md#a-first-simulation) reads as follows with
+them. The detector, the model and the flux are the objects of steps 1 and 2
+there.
 
 ```python
 injector = siren.Injector(
@@ -28,42 +30,47 @@ weighter = siren.Weighter(
 weights = weighter.weight_all(trees)
 ```
 
-The same arguments can be set as attributes after `Injector(attempts=N)` and
-`Weighter()` are made, as the older example scripts do. The plan is always
-given to the constructor. `number_of_events` is the older name of `attempts`
-and gives a warning, as do the older counters `injector.attempts` and
-`injector.injected_events`.
+SIREN reads the older keywords as the arguments that replace them:
 
-Each keyword corresponds to one part of the Vertex form:
-
-| Keyword form | Vertex form |
+| Older keyword | Read as |
 |---|---|
 | `Injector(primary_type=, primary_interactions=)` | `Vertex(particle, interactions)` |
 | `Injector(primary_injection_distributions=)` | `Vertex(distributions=)` |
 | `Injector(secondary_interactions=, secondary_injection_distributions=)`, two dictionaries by particle type | one Vertex per particle type in `secondaries=` |
-| `Injector(stopping_condition=)` | `Vertex(expand=)` |
-| `Injector(detector_model=)` | `Injector(detector=)`; both names are accepted |
+| `Injector(detector_model=)` | `Injector(detector=)` |
+| `Injector(number_of_events=)` | `Injector(attempts=)` |
+| `Weighter(detector_model=)` | `Weighter(detector=)` |
 | `Weighter(primary_physical_distributions=)` | `Weighter(physical_distributions=)` |
-| `Weighter(primary_interactions=, secondary_interactions=)`, a list and a dictionary by particle type | `Weighter(physical_interactions=)`, one dictionary by particle, needed only if the models differ from the generating ones |
-| `Weighter(secondary_physical_distributions=)`, a dictionary by particle type | no shorter name |
-| not available | `Vertex(final_state=, generated_decays=, weighting=)` |
+| `Weighter(primary_interactions=, secondary_interactions=)`, a list and a dictionary by particle type | `Weighter(physical_interactions=)`, one dictionary by particle type |
+| `Weighter(primary_type=)` | nothing; it must be the primary type of the injectors |
+| `Weighter(secondary_physical_distributions=)`, a dictionary by particle type | no newer name |
 
-The keyword form differs from the Vertex form in two ways:
+`Injector(stopping_condition=)` is not an older keyword. It is the
+alternative to `Vertex(expand=)`.
 
+An injector or weighter that is made with the older keywords differs in these
+points from earlier versions:
+
+- **All arguments are given when the object is made.** Earlier scripts made
+  `Injector()` or `Weighter()` and then set attributes such as
+  `injector.primary_type`. These attributes can still be read, and they cannot
+  be set. Give the values to the constructor.
 - **Daughters continue only with a stopping condition.**
   `stopping_condition(tree, parent, index)` returns `True` to end a daughter.
   Without one no daughter continues, and SIREN warns that the secondary
-  processes are not used. In the Vertex form the daughters that have a Vertex
+  processes are not used. With Vertex objects the daughters that have a Vertex
   continue.
-- **Three features are missing.** A proposal for the final state, a selection
-  of decays and a choice of the weighting mode are arguments of a Vertex only.
+- **One list of models describes a particle type in the `Weighter`.** The
+  models of `primary_interactions` also describe a secondary of the primary
+  type. If `secondary_interactions` gives other models for that type, the
+  weighter raises a `ConfigurationError`. A secondary type that
+  `secondary_interactions` does not name keeps the models of the injectors.
+- **Three features need a Vertex.** A proposal for the final state, a
+  selection of decays and a choice of the weighting mode are arguments of a
+  Vertex only.
 
-The `Weighter` is the same object in both forms. It accepts injectors of
-either form, and the names of either column above.
-
-The two forms cannot be mixed in one injector. One exception exists: an
-injector with Vertex objects accepts `stopping_condition` if no Vertex has
-`expand`. The function then decides alone, as in the keyword form.
+Older keywords for the processes and Vertex objects cannot be given to the
+same injector.
 
 # All arguments
 
@@ -81,7 +88,7 @@ Required arguments are marked. All others are optional.
 | `weighting` | the weighting mode |
 | `expand` | which daughters continue |
 
-## `siren.Injector`, Vertex form
+## `siren.Injector`
 
 | Argument | Meaning |
 |---|---|
@@ -93,21 +100,19 @@ Required arguments are marked. All others are optional.
 | `seed` | the seed of the random number generator; a random seed if not given |
 | `stopping_condition` | a function that ends daughters; not together with `expand` |
 
-## `siren.Injector`, keyword form
+## `siren.Injector`, older keywords
 
 | Argument | Meaning |
 |---|---|
-| `attempts` or `events` (one is required) | as in the Vertex form; `number_of_events` is the older name of `attempts` |
-| `detector_model` (required) | the detector model |
+| `number_of_events` | the older name of `attempts` |
+| `detector_model` | the older name of `detector` |
 | `primary_type` (required) | the particle type of the primary |
 | `primary_interactions` (required) | a list of models |
 | `primary_injection_distributions` (required) | the injection distributions, in the order they are sampled |
 | `secondary_interactions` | a dictionary from particle type to a list of models |
 | `secondary_injection_distributions` | a dictionary with the same keys, from particle type to a list of distributions |
-| `stopping_condition` | a function that ends daughters |
-| `seed` | as in the Vertex form |
 
-## `Injector.generate`, both forms
+## `Injector.generate`
 
 | Argument | Meaning |
 |---|---|
@@ -122,15 +127,17 @@ Required arguments are marked. All others are optional.
 | `physical_distributions` | the distributions of the primary in nature: the flux | the weight contains no flux |
 | `physical_interactions` | a dictionary from particle to the models for the weight | the models of the injectors, which must agree |
 | `event_factor` | a function of the tree, or a list of them, each of which multiplies its weight | no factor |
+| `detector` | the detector model for the weight | the detector of the injectors, which must agree |
 
-The older keywords state the same quantities separately for the primary and
-by secondary type. A quantity given under both names is refused.
+## `siren.Weighter`, older keywords
 
-| Older keyword | Meaning | If not given |
-|---|---|---|
-| `detector_model` | the detector model | the detector of the first injector |
-| `primary_type` | the particle type of the primary | the type of the injectors, which must agree |
-| `primary_physical_distributions` | the same as `physical_distributions` | the weight contains no flux |
-| `primary_interactions` | the physical models of the primary | the models of the injectors, which must agree |
-| `secondary_interactions` | the physical models per secondary type, as a dictionary | the models of the injectors, which must agree |
-| `secondary_physical_distributions` | physical distributions per secondary type, as a dictionary; normally empty, and SIREN warns otherwise, because the position and final state of a secondary are already weighted | none |
+A quantity given under both names is refused.
+
+| Older keyword | Meaning |
+|---|---|
+| `detector_model` | the older name of `detector` |
+| `primary_type` | the particle type of the primary; it must be the type of the injectors |
+| `primary_physical_distributions` | the older name of `physical_distributions` |
+| `primary_interactions` | the entry of `physical_interactions` for the primary type |
+| `secondary_interactions` | the entries of `physical_interactions` for the secondary types, as a dictionary |
+| `secondary_physical_distributions` | physical distributions per secondary type, as a dictionary; normally empty, and SIREN warns otherwise, because the position and final state of a secondary are already weighted |

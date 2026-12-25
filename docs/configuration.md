@@ -17,8 +17,8 @@ pages continue from it:
   [`resources/examples/authoring_cross_section.py`](../resources/examples/authoring_cross_section.py)
   does the same for a cross section model.
 - [errors.md](errors.md) lists the exceptions.
-- [injector_keyword_form.md](injector_keyword_form.md) describes the form of
-  scripts written for earlier versions, and lists every argument by object.
+- [injector_keyword_form.md](injector_keyword_form.md) describes the keywords
+  of scripts written for earlier versions, and lists every argument by object.
 
 ## What a simulation computes
 
@@ -686,14 +686,12 @@ event keeps the physical probability of its decay mode. For the details, see
 
 ## Scripts written for earlier versions
 
-This page uses the Vertex form. Earlier versions of SIREN had only the
-keyword form, which still works.
+Earlier versions of SIREN describe a particle by several arguments of the
+`Injector` and of the `Weighter`, for example `primary_type` and
+`primary_interactions`. These older keywords still work and give a
+`DeprecationWarning`. SIREN reads them as the Vertex objects of this page.
+[injector_keyword_form.md](injector_keyword_form.md) lists them with the
+argument that replaces each.
 
-| | Vertex form | Keyword form |
-|---|---|---|
-| A particle is described by | one `siren.Vertex` object | several arguments of the `Injector` and of the `Weighter` |
-| Described in | this page | [injector_keyword_form.md](injector_keyword_form.md) |
-| Use it for | new scripts | scripts written for earlier versions of SIREN |
-
-Use one form for one injector. If you mix them in the same call, the injector
-raises a `TypeError`.
+The configuration is given when the `Injector` or the `Weighter` is made.
+Attributes such as `injector.primary_type` can be read and cannot be set.

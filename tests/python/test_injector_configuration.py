@@ -63,17 +63,36 @@ def test_transport_position_requires_mass_and_energy_before_sampling(position):
         validate_ordering([source, position(), d.PrimaryMass(1), d.Monoenergetic(2)])
 
 
-@pytest.mark.parametrize("secondary", [False, True])
-def test_built_injector_refuses_distribution_replacement(secondary):
-    generator = _chain_injector() if secondary else _working_injector()
-    generator.engine
-    with pytest.raises(siren.errors.ConfigurationError, match="built|initializ"):
-        if secondary:
-            generator.secondary_injection_distributions = {
-                siren.particles.NuMu: [d.SecondaryPhysicalVertexDistribution()]}
-        else:
-            generator.primary_injection_distributions = (
-                generator.primary_injection_distributions)
+@pytest.mark.parametrize("name", [
+    "seed", "detector_model", "primary_type", "primary_interactions",
+    "primary_injection_distributions", "secondary_interactions",
+    "secondary_injection_distributions", "stopping_condition"])
+def test_the_configuration_of_an_injector_is_read_only(name):
+    generator = _chain_injector()
+    with pytest.raises(AttributeError):
+        setattr(generator, name, getattr(generator, name))
+
+
+def test_a_failed_build_leaves_the_injector_unbuilt():
+    numu = siren.particles.NuMu
+    # The primary lacks its energy, direction and position. Its expand rule
+    # is compiled before that is found.
+    primary = siren.Vertex(numu, siren.interactions.DummyCrossSection(),
+                           distributions=[d.PrimaryMass(0)],
+                           expand=[siren.expand.depth_below(1)])
+    secondary = siren.Vertex(numu, siren.interactions.DummyCrossSection(),
+                             distributions=[d.SecondaryPhysicalVertexDistribution()],
+                             expand=[])
+    generator = inj.Injector(detector=_injector(chain=False).detector_model,
+                             primary=primary, secondaries=[secondary], events=2, seed=3)
+    for attempt in range(2):
+        with pytest.raises(siren.errors.ConfigurationError, match="PrimaryEnergy"):
+            generator.engine
+        assert generator.stopping_condition is None
+    primary.distributions = _distributions(25.0)
+    trees = list(generator.generate(on_shortfall="raise"))
+    assert [len(tree.tree) for tree in trees] == [2, 2]
+    assert isinstance(generator.stopping_condition, siren.injection.SecondaryExpansion)
 
 
 def test_vertex_injector_rejects_process_keywords():

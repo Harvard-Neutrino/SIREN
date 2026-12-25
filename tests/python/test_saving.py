@@ -60,7 +60,7 @@ def test_an_existing_file_needs_overwrite(tmp_path):
 
 
 def test_a_lambda_event_factor_is_refused(tmp_path):
-    weighter = siren.Weighter(event_factor=lambda tree: 1.0)
+    weighter = siren.Weighter(_injector(chain=False), event_factor=lambda tree: 1.0)
     with pytest.raises(NotSerializableError, match="event_factor"):
         siren.save(tmp_path / "run.siren", weighter)
     assert os.listdir(tmp_path) == []
@@ -73,7 +73,7 @@ def test_a_factor_of_the_run_script_gives_a_warning(tmp_path, monkeypatch):
     factor.__qualname__ = "script_factor"
     monkeypatch.setattr(sys.modules["__main__"], "script_factor", factor, raising=False)
     with pytest.warns(UserWarning, match="run script"):
-        siren.save(tmp_path / "run.siren", siren.Weighter(event_factor=factor))
+        siren.save(tmp_path / "run.siren", siren.Weighter(_injector(chain=False), event_factor=factor))
 
 
 def test_load_warns_for_another_version(tmp_path, run, monkeypatch):

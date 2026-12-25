@@ -1,4 +1,4 @@
-"""Replacing the stopping condition of a built injector, and what files and pickles keep of it."""
+"""A stopping condition set on the C++ injector, and what files and pickles keep of it."""
 import pickle
 import pytest
 import siren
@@ -13,7 +13,7 @@ def _rules():
 def test_none_resets_built_injector_to_primary_only():
     inj = _chain_injector()
     assert all(len(t.tree) == 2 for t in list(inj.generate(on_shortfall="raise")))
-    inj.stopping_condition = None
+    inj.engine.SetStoppingCondition(None)
     assert inj.stopping_condition is None
     assert all(len(t.tree) == 1 for t in list(inj.generate(on_shortfall="raise")))
 
@@ -22,7 +22,7 @@ def test_expansion_rules_discard_previous_callback_and_injector_tracks_clear():
     inj = _chain_injector()
     inj._build()
     calls = []
-    inj.stopping_condition = lambda *args: calls.append(args) or False
+    inj.engine.SetStoppingCondition(lambda *args: calls.append(args) or False)
     inj.engine.SetSecondaryExpansion(_rules())
     assert inj.stopping_condition == _rules()
     assert all(len(t.tree) == 2 for t in list(inj.generate(on_shortfall="raise")))
@@ -37,13 +37,13 @@ def test_expansion_rules_discard_previous_callback_and_injector_tracks_clear():
 def test_raw_v2_load_replaces_control_policy(tmp_path, archived_rules):
     saved = _chain_injector()
     saved._build()
-    saved.stopping_condition = _rules() if archived_rules else None
+    saved.engine.SetSecondaryExpansion(_rules() if archived_rules else None)
     path = str(tmp_path / "policy")
     saved.engine.SaveInjector(path)
     inj = _chain_injector()
     inj._build()
     calls = []
-    inj.stopping_condition = lambda *args: calls.append(args) or False
+    inj.engine.SetStoppingCondition(lambda *args: calls.append(args) or False)
     inj.engine.LoadInjector(path)
     assert inj.stopping_condition == (_rules() if archived_rules else None)
     assert all(len(t.tree) == (2 if archived_rules else 1)
@@ -54,7 +54,7 @@ def test_raw_v2_load_replaces_control_policy(tmp_path, archived_rules):
 def test_callback_set_on_the_cpp_injector_is_visible_and_blocks_the_pickle():
     inj = _chain_injector()
     inj._build()
-    inj.stopping_condition = _rules()
+    inj.engine.SetSecondaryExpansion(_rules())
     inj.engine.SetStoppingCondition(_depth_ge_1)
     assert not isinstance(inj.stopping_condition, siren.injection.SecondaryExpansion)
     with pytest.raises(siren.errors.NotSerializableError, match="stopping condition"):

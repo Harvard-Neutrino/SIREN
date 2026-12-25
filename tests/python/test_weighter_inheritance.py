@@ -61,16 +61,30 @@ def test_without_arguments_the_weight_uses_the_generating_models_and_no_flux():
     assert w.secondary_physical_distributions == {}
 
 
-def test_older_keywords_replace_what_the_injectors_state_also_when_empty():
+def test_older_keywords_are_read_as_the_newer_arguments_with_a_warning():
+    # The primary and the secondary of this injector are both NuMu.
     inj = _injector()
     model = interactions.DummyCrossSection()
-    w = injection.Weighter(
-        inj, primary_physical_distributions=[], secondary_physical_distributions={},
-        primary_interactions=[model], secondary_interactions={})
-    assert w.primary_physical_distributions == []
+    flux = d.NormalizationConstant(0.2, unit="m^-2")
+    with pytest.warns(DeprecationWarning, match="primary_type, primary_interactions, "
+                      "primary_physical_distributions of Weighter are older keywords"):
+        w = injection.Weighter(
+            inj, primary_type=PT.NuMu, primary_interactions=[model],
+            primary_physical_distributions=[flux])
+    assert w.primary_physical_distributions == [flux]
     assert w.secondary_physical_distributions == {}
     assert w.primary_interactions[0] is model
-    assert w.secondary_interactions == {}
+    assert w.secondary_interactions[PT.NuMu][0] is model
+
+    with pytest.warns(DeprecationWarning, match="detector_model"):
+        w = injection.Weighter(inj, detector_model=inj.detector_model)
+    assert w.detector_model is inj.detector_model
+    with pytest.warns(DeprecationWarning), \
+            pytest.raises(ConfigurationError, match="the injectors generate NuMu"):
+        injection.Weighter(inj, primary_type=PT.NuE)
+    with pytest.warns(DeprecationWarning), \
+            pytest.raises(TypeError, match="detector= or detector_model=, not both"):
+        injection.Weighter(inj, detector=inj.detector_model, detector_model=inj.detector_model)
 
 
 @pytest.mark.parametrize("raw", [False, True])
@@ -111,8 +125,8 @@ def test_physical_interactions_must_name_a_particle_of_the_injectors_and_give_mo
         injection.Weighter(inj, physical_interactions={"NuE": interactions.DummyCrossSection()})
     with pytest.raises(TypeError, match="must be a Decay, a CrossSection"):
         injection.Weighter(inj, physical_interactions={"NuMu": []})
-    with pytest.raises(TypeError, match="needs the injectors"):
-        injection.Weighter(physical_interactions={"NuMu": interactions.DummyCrossSection()})
+    with pytest.raises(TypeError, match="needs an Injector or a list of Injectors"):
+        injection.Weighter(None, physical_interactions={"NuMu": interactions.DummyCrossSection()})
 
 
 def test_a_vertex_takes_no_physical_side():

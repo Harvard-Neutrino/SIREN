@@ -439,19 +439,19 @@ def test_keyword_secondaries_without_stopping_condition_continue_no_daughter(tmp
     raw, _ = make_injector_and_weighter(tmp_path, 5., True)
     process = raw.GetPrimaryProcess()
     decays = list(process.interactions.GetDecays())
-    inj = injection.Injector(
-        detector_model=raw.GetDetectorModel(),
-        attempts=20,
-        seed=1,
-        primary_type=P.N4,
-        primary_interactions=decays,
-        primary_injection_distributions=list(process.distributions),
-        secondary_interactions={P.NuMu: [interactions.DummyCrossSection()]},
-        secondary_injection_distributions={
-            P.NuMu: [distributions.SecondaryPhysicalVertexDistribution()]},
-    )
     with pytest.warns(RuntimeWarning, match="No daughter continues"):
-        trees = list(inj.generate())
+        inj = injection.Injector(
+            detector_model=raw.GetDetectorModel(),
+            attempts=20,
+            seed=1,
+            primary_type=P.N4,
+            primary_interactions=decays,
+            primary_injection_distributions=list(process.distributions),
+            secondary_interactions={P.NuMu: [interactions.DummyCrossSection()]},
+            secondary_injection_distributions={
+                P.NuMu: [distributions.SecondaryPhysicalVertexDistribution()]},
+        )
+    trees = list(inj.generate())
     assert trees
     assert all(len(tree.tree) == 1 for tree in trees)
 
@@ -553,26 +553,6 @@ def test_pickle_allows_stopping_condition():
     assert restored.stopping_condition is _depth_ge_1
 
 
-# ------------------------------------------------------------------ #
-#  seed setter on a built engine                                      #
-# ------------------------------------------------------------------ #
-
-def test_seed_setter_after_build_reseeds_and_generates():
-    """Setting .seed on a built injector must reseed generation, not raise.
-
-    The raw engine exposes only SetRandom, so the setter installs a fresh
-    engine seeded from the new value (streams restart, not resume). Data-free:
-    the forced-failure fixture draws from the RNG on every attempt, so a
-    broken setter or a missing engine would surface here."""
-    inj = _forced_failure_injector(events=2, seed=1, max_attempts=20)
-    inj._build()
-    inj.seed = 42
-    assert inj.seed == 42
-    trees = list(inj.generate(on_shortfall="ignore"))
-    assert trees == []
-    assert inj.progress.attempts == 20
-
-
 def test_plan_of_attempts_makes_exactly_that_many_attempts():
     def build(**plan):
         return injection.Injector(
@@ -642,7 +622,7 @@ def test_the_plan_is_checked_in_the_constructor():
         build(events=5, max_attempts=4)
     assert build(events=5).plan.max_attempts == 5000
     with pytest.raises(TypeError, match="needs the plan of its run"):
-        build().engine
+        build()
 
 
 def test_the_older_names_work_with_a_warning():
@@ -655,11 +635,14 @@ def test_the_older_names_work_with_a_warning():
     with pytest.warns(DeprecationWarning, match="number_of_events"):
         inj = build(number_of_events=4)
     assert inj.plan.attempts == 4
+    with pytest.warns(DeprecationWarning, match="primary_type, primary_interactions, "
+                      "primary_injection_distributions of Injector are older keywords"):
+        build(attempts=4)
+    with pytest.raises(TypeError, match="needs the primary"):
+        injection.Injector(detector=detector.DetectorModel(), attempts=4)
 
-    # The assignment form of older scripts.
-    inj = build()
     with pytest.warns(DeprecationWarning, match="number_of_events"):
-        inj.number_of_events = 3
+        inj = build(number_of_events=3)
     list(inj.generate())
     with pytest.warns(DeprecationWarning, match="progress.attempts"):
         assert inj.attempts == 3

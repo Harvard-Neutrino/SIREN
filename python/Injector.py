@@ -17,7 +17,6 @@ import operator
 import pickle
 import warnings
 from functools import wraps
-from typing import Callable, Dict, List, Optional, Union
 
 _Injector = _injection._Injector
 
@@ -67,6 +66,38 @@ def _run_plan(attempts, events, max_attempts):
     return _injection.RunPlan.Events(events, max_attempts)
 
 
+def _vertices_from_older_keywords(primary_type, primary_interactions,
+                                  primary_injection_distributions,
+                                  secondary_interactions,
+                                  secondary_injection_distributions):
+    """The primary Vertex and the secondary Vertices that the older keywords state."""
+    if primary_type is None:
+        raise TypeError("primary_type must be provided")
+    if not primary_interactions:
+        raise TypeError("primary_interactions must be provided")
+    if not primary_injection_distributions:
+        raise TypeError("primary_injection_distributions must be provided")
+    secondary_interactions = secondary_interactions or {}
+    secondary_injection_distributions = secondary_injection_distributions or {}
+    if sorted(secondary_interactions) != sorted(secondary_injection_distributions):
+        raise ConfigurationError(
+            "secondary_interactions and secondary_injection_distributions "
+            "must have the same keys")
+    primary = Vertex(primary_type, primary_interactions,
+                     distributions=primary_injection_distributions)
+    secondaries = [
+        Vertex(secondary_type, models,
+               distributions=secondary_injection_distributions[secondary_type])
+        for secondary_type, models in secondary_interactions.items()]
+    return primary, secondaries
+
+
+def _models(process):
+    """The interaction models of a C++ process: cross sections, then decays."""
+    return (list(process.interactions.GetCrossSections())
+            + list(process.interactions.GetDecays()))
+
+
 class Injector:
     """Generates interaction trees from proposal distributions.
 
@@ -80,204 +111,151 @@ class Injector:
     is one draw from the injector; an event is an attempt that returned a tree.
     The weight of an event divides by the total attempts of its run.
 
-    The older keyword form (``primary_type``, ``primary_interactions``,
-    ``primary_injection_distributions``, the two ``secondary_*`` dictionaries
-    and ``stopping_condition``) still works. It offers no proposal for the
-    final state, no choice of weighting mode and no selection of decays;
-    those are arguments of Vertex. ``number_of_events`` is the older name of
-    ``attempts`` and gives a warning.
+    ``seed`` is the seed of the random numbers. ``stopping_condition`` is a
+    function ``(tree, parent, i)`` that returns True if daughter ``i`` of
+    ``parent`` ends; give it or ``expand`` rules on the Vertex objects, not both.
 
-    ``generate()`` gives the events of the run. ``plan`` and ``progress`` are
-    the request and the state of the run, ``reset`` starts a new run,
-    ``report()`` lists the failures by cause, and ``engine`` is the C++ injector.
+    The older keywords (``detector_model``, ``primary_type``,
+    ``primary_interactions``, ``primary_injection_distributions``, the two
+    ``secondary_*`` dictionaries and ``number_of_events``) are read as the
+    Vertex objects they describe and give a DeprecationWarning.
+
+    The configuration is fixed when the injector is made. ``generate()`` gives
+    the events of the run. ``plan`` and ``progress`` are the request and the
+    state of the run, ``reset`` starts a new run, ``report()`` lists the
+    failures by cause, and ``engine`` is the C++ injector.
     """
 
-    def __init__(
-        self,
-        number_of_events: Optional[int] = None,
-        detector_model: Optional[_detector.DetectorModel] = None,
-        seed: Optional[int] = None,
-        primary_type: Optional[_dataclasses.ParticleType] = None,
-        primary_interactions: List[Union[_interactions.CrossSection, _interactions.Decay]] = None,
-        primary_injection_distributions: List[_distributions.PrimaryInjectionDistribution] = None,
-        secondary_interactions: Optional[Dict[_dataclasses.ParticleType, List[Union[_interactions.CrossSection, _interactions.Decay]]]] = None,
-        secondary_injection_distributions: Optional[Dict[_dataclasses.ParticleType, List[_distributions.SecondaryInjectionDistribution]]] = None,
-        stopping_condition: Optional[Callable[[_dataclasses.InteractionTree, _dataclasses.InteractionTreeDatum, int], bool]] = None,
-        *,
-        detector: Optional[_detector.DetectorModel] = None,
-        primary=None,
-        secondaries=(),
-        attempts: Optional[int] = None,
-        events: Optional[int] = None,
-        max_attempts: Optional[int] = None,
-    ):
-        if primary is not None:
-            keyword_form = {
-                "primary_type": primary_type, "primary_interactions": primary_interactions,
-                "primary_injection_distributions": primary_injection_distributions,
-                "secondary_interactions": secondary_interactions,
-                "secondary_injection_distributions": secondary_injection_distributions,
-            }
-            supplied = [key for key, value in keyword_form.items() if value is not None]
-            if supplied:
-                raise TypeError("Cannot give both Vertex objects and process keywords: "
-                                + ", ".join(supplied))
-        elif secondaries:
-            raise TypeError("secondaries requires a primary Vertex")
+    def __init__(self, number_of_events=None, detector_model=None, seed=None,
+                 primary_type=None, primary_interactions=None,
+                 primary_injection_distributions=None,
+                 secondary_interactions=None, secondary_injection_distributions=None,
+                 stopping_condition=None, *,
+                 detector=None, primary=None, secondaries=(),
+                 attempts=None, events=None, max_attempts=None):
+        # 1. The older keywords, read as the arguments that replace them.
+        older_processes = [name for name, value in (
+            ("primary_type", primary_type),
+            ("primary_interactions", primary_interactions),
+            ("primary_injection_distributions", primary_injection_distributions),
+            ("secondary_interactions", secondary_interactions),
+            ("secondary_injection_distributions", secondary_injection_distributions),
+        ) if value is not None]
+        if older_processes or detector_model is not None:
+            warnings.warn(
+                "{} of Injector are older keywords; give detector=, "
+                "primary=Vertex(...) and secondaries=[Vertex(...)]".format(
+                    ", ".join(older_processes + ["detector_model"] * (detector_model is not None))),
+                DeprecationWarning, stacklevel=2)
         if number_of_events is not None:
             if attempts is not None or events is not None:
                 raise TypeError("give attempts=N or events=N, not number_of_events as well")
             warnings.warn("number_of_events is the older name of attempts; "
                           "write Injector(attempts=N)", DeprecationWarning, stacklevel=2)
             attempts = number_of_events
-        if detector is not None and detector_model is not None:
-            raise TypeError("Supply detector or detector_model, not both")
-        self.__seed = seed
-        # The plan of the first run (a C++ RunPlan), until the C++ injector
-        # holds it. None when the assignment form gives it later.
-        self.__plan = None
-        if attempts is not None or events is not None or max_attempts is not None:
-            self.__plan = _run_plan(attempts, events, max_attempts)
-        self.__detector_model = detector_model if detector_model is not None else detector
-
-        # The keyword form, or the content read from the Vertex objects.
-        self.__primary_type = primary_type
-        self.__primary_interactions = primary_interactions if primary_interactions is not None else []
-        self.__primary_injection_distributions = primary_injection_distributions if primary_injection_distributions is not None else []
-        self.__secondary_interactions = secondary_interactions if secondary_interactions is not None else {}
-        self.__secondary_injection_distributions = secondary_injection_distributions if secondary_injection_distributions is not None else {}
-        self.__stopping_condition = stopping_condition
-        self.__stopping_revision = None
-
-        self.__injector = None
-
-        # The Vertex form. The keyword form leaves these empty.
-        self.__primary_vertex = primary
-        self.__secondary_vertices = list(secondaries) if primary is not None else []
-
-    def _build(self):
-        """Commit compiled state only after the complete configuration passes."""
-        if self.__injector is not None:
-            return
-        candidate = copy_state(self)
-        candidate._build_engine()
-        self.__dict__.update(candidate.__dict__)
-
-    def _build_engine(self):
-        """Check the configuration and construct the C++ injector.
-
-        Both forms of the constructor arrive here. Each process is stated as
-        one Vertex, checked, and compiled by Vertex.compile.
-        """
-        if self.__seed is None:
-            random = _utilities.SIREN_random()
-            self.__seed = random.get_seed()
-        else:
-            random = _utilities.SIREN_random(self.__seed)
-
-        if self.__plan is None:
-            raise TypeError("the injector needs the plan of its run: "
-                            "Injector(..., attempts=N) or Injector(..., events=N)")
-
-        if self.__detector_model is None:
-            raise TypeError("detector_model must be provided")
-
-        # 1. One Vertex per process. The keyword form states the same content
-        # as lists and dictionaries, so it is turned into Vertex objects here.
-        primary = self.__primary_vertex
-        secondaries = list(self.__secondary_vertices)
-        if primary is None:
-            if self.__primary_type is None:
-                raise TypeError("primary_type must be provided")
-            if len(self.__primary_interactions) == 0:
-                raise TypeError("primary_interactions must be provided")
-            if len(self.__primary_injection_distributions) == 0:
-                raise TypeError("primary_injection_distributions must be provided")
-            if sorted(self.__secondary_interactions.keys()) != sorted(
-                    self.__secondary_injection_distributions.keys()):
-                raise ConfigurationError(
-                    "secondary_interactions and secondary_injection_distributions "
-                    "must have the same keys")
-            primary = Vertex(self.__primary_type, self.__primary_interactions,
-                             distributions=self.__primary_injection_distributions)
-            secondaries = [
-                Vertex(secondary_type, models,
-                       distributions=self.__secondary_injection_distributions[secondary_type])
-                for secondary_type, models in self.__secondary_interactions.items()]
-            if secondaries and self.__stopping_condition is None:
-                # Without a stopping condition no daughter continues.
+        if detector_model is not None:
+            if detector is not None:
+                raise TypeError("Supply detector or detector_model, not both")
+            detector = detector_model
+        if older_processes:
+            if primary is not None:
+                raise TypeError("Cannot give both Vertex objects and process keywords: "
+                                + ", ".join(older_processes))
+            primary, secondaries = _vertices_from_older_keywords(
+                primary_type, primary_interactions, primary_injection_distributions,
+                secondary_interactions, secondary_injection_distributions)
+            if secondaries and stopping_condition is None:
+                # In the older form a daughter continues only if a function says so.
                 warnings.warn(
                     "secondary processes are given for {} but no stopping_condition "
                     "is set. No daughter continues, so these processes are not "
                     "used.".format(sorted(str(v._resolved_particle) for v in secondaries)),
-                    RuntimeWarning)
-        else:
-            self._read_vertices(primary, secondaries)
+                    RuntimeWarning, stacklevel=2)
+                stopping_condition = _injection.SecondaryExpansion([])
 
-        # A Python model that leaves a required method to the abstract C++ base
-        # would abort inside C++ without a message.
-        for vertex in [primary] + secondaries:
+        # 2. The configuration. The C++ injector is built from it at the first use.
+        if primary is None:
+            raise TypeError("the injector needs the primary: Injector(primary=Vertex(...), ...)")
+        if detector is None:
+            raise TypeError("the injector needs the detector: Injector(detector=..., ...)")
+        if attempts is None and events is None:
+            raise TypeError("the injector needs the plan of its run: "
+                            "Injector(..., attempts=N) or Injector(..., events=N)")
+        self.__seed = seed
+        self.__plan = _run_plan(attempts, events, max_attempts)  # a C++ RunPlan
+        self.__detector_model = detector
+        self.__primary_vertex = primary
+        self.__secondary_vertices = list(secondaries)
+        # The function given here. After the build, what the C++ injector holds.
+        self.__stopping_condition = stopping_condition
+        self.__stopping_revision = None
+        self.__injector = None
+
+    def _build(self):
+        """Check the configuration and construct the C++ injector.
+
+        The object changes only after the last check, so a failed build
+        leaves the injector unbuilt.
+        """
+        if self.__injector is not None:
+            return
+        primary = self.__primary_vertex
+        secondaries = self.__secondary_vertices
+        vertices = [primary] + secondaries
+        detector = self.__detector_model
+
+        # 1. Which daughters continue: a stopping_condition function decides
+        # alone. Without one, the expand rules of the Vertex objects do, and a
+        # Vertex without `expand` continues every daughter that has a Vertex.
+        secondary_types = [vertex._resolved_particle for vertex in secondaries]
+        for ptype in secondary_types:
+            if secondary_types.count(ptype) > 1:
+                raise ConfigurationError(
+                    "two secondary vertices have the same particle type {!r}; "
+                    "one vertex per secondary type is allowed".format(str(ptype)))
+        condition = self.__stopping_condition
+        if condition is None:
+            specs = [vertex.as_vertex_spec(secondary_types) for vertex in vertices]
+            _expand.check_expansion(specs)
+            if any(spec.expand for spec in specs):
+                condition = _expand.compile_expansion(specs)
+        elif any(vertex.expand is not None for vertex in vertices):
+            raise ConfigurationError(
+                "give expand rules on the Vertex objects or a stopping_condition "
+                "function, not both")
+
+        # 2. A Python model that leaves a required method to the abstract C++
+        # base would abort inside C++ without a message.
+        for vertex in vertices:
             _validation.audit_overrides(vertex.interactions)
 
-        # 2. One process per Vertex, then the C++ injector.
-        primary_process = primary.compile(is_primary=True, detector=self.__detector_model)
+        # 3. One C++ process per Vertex, then the C++ injector.
+        primary_process = primary.compile(is_primary=True, detector=detector)
         _validation.validate_injection_distributions(list(primary_process.distributions))
-        secondary_processes = [
-            vertex.compile(is_primary=False, detector=self.__detector_model)
-            for vertex in secondaries]
+        secondary_processes = [vertex.compile(is_primary=False, detector=detector)
+                               for vertex in secondaries]
+        seed = self.__seed
+        if seed is None:
+            random = _utilities.SIREN_random()
+            seed = random.get_seed()
+        else:
+            random = _utilities.SIREN_random(seed)
+        engine = _Injector(self.__plan, detector, primary_process, secondary_processes, random)
+        if condition is not None:
+            _set_stopping_condition(engine, condition)
 
-        self.__injector = _Injector(
-            self.__plan,
-            self.__detector_model,
-            primary_process,
-            secondary_processes,
-            random,
-        )
-
-        # A stated unit that SIREN does not work in is refused here.
-        unstated = self.__injector.UnstatedUnits()
+        # A stated unit that SIREN does not work in is refused by the C++ injector.
+        unstated = engine.UnstatedUnits()
         if unstated:
             warnings.warn(
                 "No unit is stated for: {}. {}".format(
                     ", ".join(unstated), _errors.UnstatedUnitWarning.explanation),
                 _errors.UnstatedUnitWarning)
 
-        if self.__stopping_condition is not None:
-            self.stopping_condition = self.__stopping_condition
-
-    def _read_vertices(self, primary, secondaries):
-        """Take the expansion rules and the read-only properties from the Vertices.
-
-        New secondary dictionaries let a failed build leave the injector as it was.
-        """
-        all_vertices = [primary] + secondaries
-        self.__primary_type = primary._resolved_particle
-        self.__primary_interactions = list(primary.interactions)
-        self.__primary_injection_distributions = list(primary.distributions)
-        self.__secondary_interactions = {}
-        self.__secondary_injection_distributions = {}
-        for vertex in secondaries:
-            ptype = vertex._resolved_particle
-            if ptype in self.__secondary_interactions:
-                raise ConfigurationError(
-                    "two secondary vertices have the same particle type {!r}; "
-                    "one vertex per secondary type is allowed".format(str(ptype)))
-            self.__secondary_interactions[ptype] = list(vertex.interactions)
-            self.__secondary_injection_distributions[ptype] = list(vertex.distributions)
-
-        # A stopping_condition function decides alone, as in the keyword form.
-        if self.__stopping_condition is not None:
-            if any(vertex.expand is not None for vertex in all_vertices):
-                raise ConfigurationError(
-                    "give expand rules on the Vertex objects or a stopping_condition "
-                    "function, not both")
-            return
-        # A Vertex without `expand` continues every daughter that has a Vertex.
-        specs = [vertex.as_vertex_spec(self.__secondary_interactions.keys())
-                 for vertex in all_vertices]
-        _expand.check_expansion(specs)
-        if any(spec.expand for spec in specs):
-            self.__stopping_condition = _expand.compile_expansion(specs)
+        self.__seed = seed
+        self.__stopping_condition = condition
+        self.__stopping_revision = engine.GetStoppingConditionRevision()
+        self.__injector = engine
 
     # ------------------------------------------------------------------ #
     #  Generation                                                          #
@@ -388,7 +366,7 @@ class Injector:
     @property
     def plan(self):
         """
-        The plan of the present run: what was requested. None before one is given.
+        The plan of the present run: what was requested.
 
         A read-only ``siren.injection.RunPlan``. Either ``attempts`` or
         ``events`` is set and the other is None. ``max_attempts`` is the limit
@@ -444,8 +422,8 @@ class Injector:
                 "a stopping_condition function is set, which a saved weighter "
                 "cannot hold; use Vertex(expand=[...])")
         offenders.extend(_validation.python_subclass_offenders(
-            self.__primary_interactions, self.__primary_injection_distributions,
-            self.__secondary_interactions, self.__secondary_injection_distributions))
+            self.primary_interactions, self.primary_injection_distributions,
+            self.secondary_interactions, self.secondary_injection_distributions))
         if offenders:
             raise _errors.NotSerializableError(
                 "this injector cannot be saved without silently changing "
@@ -469,10 +447,7 @@ class Injector:
         result = copy_state(self)
         memo[id(self)] = result
         result.__injector = copy.deepcopy(self.__injector, memo)
-        # Read the copied models back; keep the plan and the Vertex objects.
-        kept = (self.__plan, self.__primary_vertex, self.__secondary_vertices)
-        result._restore_engine_configuration()
-        result.__plan, result.__primary_vertex, result.__secondary_vertices = kept
+        result.__stopping_revision = result.__injector.GetStoppingConditionRevision()
         return result
 
     # ------------------------------------------------------------------ #
@@ -494,8 +469,8 @@ class Injector:
                 raise _errors.NotSerializableError(
                     "the stopping condition cannot be pickled ({}: {}). A callback "
                     "set directly with injector.engine.SetStoppingCondition loses "
-                    "its Python identity; set it through Injector.stopping_condition "
-                    "with a picklable function, or use Vertex(expand=[...])."
+                    "its Python identity; give a picklable function as "
+                    "Injector(stopping_condition=...), or use Vertex(expand=[...])."
                     .format(type(error).__name__, error),
                     offenders=["stopping condition is not picklable"]) from error
         return (self.__seed, condition, self.__injector._getstate_without_callback())
@@ -503,57 +478,92 @@ class Injector:
     def __setstate__(self, state):
         if len(state) != 3:
             raise ValueError("Unsupported Injector pickle state")
-        self.__seed, self.__stopping_condition, injector_state = state
+        self.__seed, condition, injector_state = state
         self.__injector = _Injector.__new__(_Injector)
         if self.__injector is None:
             raise TypeError("Failed to create C++ Injector object")
         self.__injector.__setstate__(injector_state)
-        self._restore_engine_configuration()
-        if self.__stopping_condition is not None:
-            self.stopping_condition = self.__stopping_condition
-
-    def _restore_engine_configuration(self):
-        """Read the configuration back from the C++ injector after a load."""
-        self.__stopping_revision = self.__injector.GetStoppingConditionRevision()
+        # A loaded injector has the C++ injector and no Vertex objects.
         self.__plan = None
-        self.__detector_model = self.__injector.GetDetectorModel()
-        primary_process = self.__injector.GetPrimaryProcess()
-        self.__primary_type = primary_process.primary_type
-        self.__primary_interactions = list(primary_process.interactions.GetCrossSections()) + list(primary_process.interactions.GetDecays())
-        self.__primary_injection_distributions = list(primary_process.distributions)
-        self.__secondary_interactions = {}
-        self.__secondary_injection_distributions = {}
+        self.__detector_model = None
         self.__primary_vertex = None
         self.__secondary_vertices = []
-        for secondary_type, secondary_process in self.__injector.GetSecondaryProcessMap().items():
-            self.__secondary_interactions[secondary_type] = list(secondary_process.interactions.GetCrossSections()) + list(secondary_process.interactions.GetDecays())
-            self.__secondary_injection_distributions[secondary_type] = list(secondary_process.distributions)
+        if condition is not None:
+            _set_stopping_condition(self.__injector, condition)
+        self.__stopping_condition = condition
+        self.__stopping_revision = self.__injector.GetStoppingConditionRevision()
 
     # ------------------------------------------------------------------ #
-    #  Properties                                                          #
+    #  Properties (read only)                                              #
     # ------------------------------------------------------------------ #
 
     @property
     def primary(self):
-        """The primary Vertex. None for the keyword form and for a loaded injector."""
+        """The primary Vertex. None for a loaded injector."""
         return self.__primary_vertex
 
     @property
     def secondaries(self):
-        """The secondary Vertices, in declaration order."""
+        """The secondary Vertices, in the order given. Empty for a loaded injector."""
         return tuple(self.__secondary_vertices)
 
     @property
     def seed(self):
+        """The seed of the random numbers. None until the build draws one."""
         return self.__seed
 
-    @seed.setter
-    def seed(self, seed):
-        self.__seed = seed
+    @property
+    def detector_model(self):
+        """The detector model."""
         if self.__injector is not None:
-            # The engine exposes only SetRandom; install a fresh engine
-            # seeded from the new value (streams restart, not resume).
-            self.__injector.SetRandom(_utilities.SIREN_random(seed))
+            return self.__injector.GetDetectorModel()
+        return self.__detector_model
+
+    @property
+    def stopping_condition(self):
+        """What ends daughters: the function, or the compiled expand rules.
+
+        None if no rule continues a daughter. Before the build it is the
+        function given to the constructor.
+        """
+        if self.__injector is not None:
+            # A condition set directly on the C++ injector is read back from it.
+            revision = self.__injector.GetStoppingConditionRevision()
+            if revision != self.__stopping_revision:
+                condition = self.__injector.GetSecondaryExpansion()
+                if condition is None and self.__injector.HasStoppingCondition():
+                    condition = self.__injector.GetStoppingCondition()
+                self.__stopping_condition = condition
+                self.__stopping_revision = revision
+        return self.__stopping_condition
+
+    # The processes as the C++ injector holds them. Reading one builds the injector.
+    @property
+    def primary_type(self):
+        """The particle type of the primary."""
+        return self.engine.GetPrimaryProcess().primary_type
+
+    @property
+    def primary_interactions(self):
+        """The interaction models of the primary: cross sections, then decays."""
+        return _models(self.engine.GetPrimaryProcess())
+
+    @property
+    def primary_injection_distributions(self):
+        """The injection distributions of the primary, in the order they are sampled."""
+        return list(self.engine.GetPrimaryProcess().distributions)
+
+    @property
+    def secondary_interactions(self):
+        """The interaction models of each secondary particle type, as a dictionary."""
+        return {secondary_type: _models(process)
+                for secondary_type, process in self.engine.GetSecondaryProcessMap().items()}
+
+    @property
+    def secondary_injection_distributions(self):
+        """The injection distributions of each secondary particle type, as a dictionary."""
+        return {secondary_type: list(process.distributions)
+                for secondary_type, process in self.engine.GetSecondaryProcessMap().items()}
 
     # Deprecated names of the plan and the progress. Each gives a DeprecationWarning.
     @property
@@ -561,16 +571,7 @@ class Injector:
         """The older name of the limit of attempts of the plan."""
         warnings.warn("number_of_events is the older name of attempts; read injector.plan",
                       DeprecationWarning, stacklevel=2)
-        plan = self.__injector.Plan() if self.__injector is not None else self.__plan
-        return plan.AttemptLimit() if plan is not None else 0
-
-    @number_of_events.setter
-    def number_of_events(self, number_of_events):
-        warnings.warn("number_of_events is the older name of attempts; "
-                      "write Injector(attempts=N)", DeprecationWarning, stacklevel=2)
-        if self.__injector is not None:
-            raise ValueError("Cannot change the number of events after initialization")
-        self.__plan = _run_plan(number_of_events, None, None)
+        return self.plan.AttemptLimit()
 
     @property
     def attempts(self):
@@ -593,129 +594,15 @@ class Injector:
         if self.__injector is not None:
             self.__injector.Reset(self.__injector.Plan())
 
-    @property
-    def detector_model(self):
-        if self.__injector is not None:
-            return self.__injector.GetDetectorModel()
-        return self.__detector_model
-
-    @detector_model.setter
-    def detector_model(self, detector_model):
-        if self.__injector is not None:
-            self.__injector.SetDetectorModel(detector_model)
-        self.__detector_model = detector_model
-
-    @property
-    def primary_type(self):
-        return self.__primary_type
-
-    @primary_type.setter
-    def primary_type(self, primary_type):
-        if self.__injector is not None:
-            primary_process = self.__injector.GetPrimaryProcess()
-            primary_process.primary_type = primary_type
-        self.__primary_type = primary_type
-
-    @property
-    def primary_interactions(self):
-        return self.__primary_interactions
-
-    @primary_interactions.setter
-    def primary_interactions(self, primary_interactions):
-        if self.__injector is not None:
-            primary_process = self.__injector.GetPrimaryProcess()
-            primary_interaction_collection = _interactions.InteractionCollection(
-                self.primary_type, primary_interactions
-            )
-            # The signature list of the process must hold for the new models.
-            previous = primary_process.interactions
-            primary_process.interactions = primary_interaction_collection
-            try:
-                primary_process.ValidateGeneratedSignatures()
-            except Exception:
-                primary_process.interactions = previous
-                raise
-        self.__primary_interactions = primary_interactions
-
-    @property
-    def primary_injection_distributions(self):
-        return self.__primary_injection_distributions
-
-    @primary_injection_distributions.setter
-    def primary_injection_distributions(self, primary_injection_distributions):
-        if self.__injector is not None:
-            raise ConfigurationError(
-                "Cannot replace distributions on a built Injector; construct a new Injector")
-        self.__primary_injection_distributions = primary_injection_distributions
-
-    @property
-    def secondary_interactions(self):
-        return self.__secondary_interactions
-
-    @secondary_interactions.setter
-    def secondary_interactions(self, secondary_interactions):
-        if self.__injector is not None:
-            secondary_processes = self.__injector.GetSecondaryProcessMap()
-            current_secondary_types = sorted(list(secondary_processes.keys()))
-            new_secondary_types = sorted(list(secondary_interactions.keys()))
-            if current_secondary_types != new_secondary_types:
-                raise ValueError("Cannot change the secondary types after initialization")
-            # A rejected update must leave every process and the Python model
-            # references unchanged, even when a later signature list is bad.
-            previous = {secondary_type: secondary_process.interactions
-                        for secondary_type, secondary_process in secondary_processes.items()}
-            try:
-                for secondary_type, secondary_process in secondary_processes.items():
-                    secondary_process.interactions = _interactions.InteractionCollection(
-                        secondary_type, secondary_interactions[secondary_type])
-                    secondary_process.ValidateGeneratedSignatures()
-            except Exception:
-                for secondary_type, secondary_process in secondary_processes.items():
-                    secondary_process.interactions = previous[secondary_type]
-                raise
-        self.__secondary_interactions = secondary_interactions
-
-    @property
-    def secondary_injection_distributions(self):
-        return self.__secondary_injection_distributions
-
-    @secondary_injection_distributions.setter
-    def secondary_injection_distributions(self, secondary_injection_distributions):
-        if self.__injector is not None:
-            raise ConfigurationError(
-                "Cannot replace distributions on a built Injector; construct a new Injector")
-        self.__secondary_injection_distributions = secondary_injection_distributions
-
-    @property
-    def stopping_condition(self):
-        if self.__injector is not None:
-            revision = self.__injector.GetStoppingConditionRevision()
-            if revision != self.__stopping_revision:
-                condition = self.__injector.GetSecondaryExpansion()
-                if condition is None and self.__injector.HasStoppingCondition():
-                    condition = self.__injector.GetStoppingCondition()
-                self.__stopping_condition = condition
-                self.__stopping_revision = revision
-        return self.__stopping_condition
-
-    @stopping_condition.setter
-    def stopping_condition(self, stopping_condition):
-        if self.__injector is not None:
-            _set_stopping_condition(self.__injector, stopping_condition)
-            self.__stopping_revision = self.__injector.GetStoppingConditionRevision()
-        self.__stopping_condition = stopping_condition
-
     @wraps(_Injector.NewRecord)
     def new_record(self):
-        return self.__injector.NewRecord()
+        return self.engine.NewRecord()
     new_record.__name__ = "new_record"
     new_record.__doc__ = _Injector.NewRecord.__doc__.replace("NewRecord", "new_record")
 
     @wraps(_Injector.GenerateEvent)
     def generate_event(self):
-        if self.__injector is None:
-            self._build()
-        return self.__injector.GenerateEvent()
+        return self.engine.GenerateEvent()
     generate_event.__name__ = "generate_event"
     generate_event.__doc__ = _Injector.GenerateEvent.__doc__.replace("GenerateEvent", "generate_event")
 

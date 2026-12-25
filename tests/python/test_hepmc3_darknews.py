@@ -75,30 +75,27 @@ def _build_darknews_ccm(primary_type, events_to_inject=2):
         for st in secondary_processes.keys()
     }
 
-    injector = siren.injection.Injector(events=events_to_inject)
-    injector.detector_model = detector_model
-    injector.primary_type = primary_type
-    injector.primary_interactions = primary_processes[primary_type]
-    injector.primary_injection_distributions = primary_injection_distributions
-    injector.secondary_interactions = secondary_processes
-    injector.secondary_injection_distributions = secondary_injection_distributions
     # Decay the HNL (the only parent with an entry in secondary_processes); every
     # other secondary ends its branch of the tree
-    injector.stopping_condition = (
-        lambda tree, datum, i: datum.record.signature.secondary_types[i] not in secondary_processes)
+    injector = siren.injection.Injector(
+        detector=detector_model,
+        primary=siren.Vertex(primary_type, primary_processes[primary_type],
+                             distributions=primary_injection_distributions),
+        secondaries=[
+            siren.Vertex(secondary_type, models,
+                         distributions=secondary_injection_distributions[secondary_type])
+            for secondary_type, models in secondary_processes.items()],
+        stopping_condition=(
+            lambda tree, datum, i:
+            datum.record.signature.secondary_types[i] not in secondary_processes),
+        events=events_to_inject)
 
     # An HNL whose ray misses the fiducial volume fails the attempt (about 99.5%
     # of attempts here), so generate() retries until the events are made.
     events = list(injector.generate(on_shortfall="raise"))
 
-    weighter = siren.injection.Weighter()
-    weighter.injectors = [injector]
-    weighter.detector_model = detector_model
-    weighter.primary_type = primary_type
-    weighter.primary_interactions = primary_processes[primary_type]
-    weighter.secondary_interactions = secondary_processes
-    weighter.primary_physical_distributions = primary_physical_distributions
-    weighter.secondary_physical_distributions = {}
+    weighter = siren.injection.Weighter(
+        injector, physical_distributions=primary_physical_distributions)
     return events, weighter
 
 
