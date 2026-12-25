@@ -121,7 +121,7 @@ interactions and weights them.
 
 ## Attributes or methods
 
-Four values of a model can each be a plain attribute or a method without
+Three values of a model can each be a plain attribute or a method without
 arguments.
 
 | Name | Model | Meaning |
@@ -129,7 +129,6 @@ arguments.
 | `partial_width` | decay | width of this final state, in GeV |
 | `parent_width` | decay | inclusive width of the parent, in GeV |
 | `threshold` | cross section | interaction threshold, in GeV |
-| `density_variables` | both | names of the variables of the measure |
 
 Use an attribute for a fixed number. Use a method for a value that depends on
 a parameter of the model:

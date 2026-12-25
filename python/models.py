@@ -10,9 +10,8 @@ The measure names the coordinates of the differential rate. It does not fix
 the distribution, so each model supplies its own ``sample(record, random)``.
 
 A fixed fact about a model is a class attribute. Some values can depend on the
-parameters of a model: density_variables, threshold, partial_width and
-parent_width. Each of these is a plain attribute or a method without
-arguments.
+parameters of a model: threshold, partial_width and parent_width. Each of
+these is a plain attribute or a method without arguments.
 """
 
 from . import interactions as _interactions
@@ -44,19 +43,6 @@ def _resolve_type(name_or_type):
 def _declared(value):
     """The value of an item that is a plain attribute or a method without arguments."""
     return value() if callable(value) else value
-
-
-def _normalize_density_variables(value):
-    """Coerce a DensityVariables result to a list of strings.
-
-    Accepts a list/tuple of names or a single comma-or-space-separated string.
-    """
-    if value is None:
-        return []
-    if isinstance(value, str):
-        parts = value.replace(",", " ").split()
-        return list(parts)
-    return [str(v) for v in value]
 
 
 def _topology_from_arity(n_finals):
@@ -96,8 +82,6 @@ class DecayModel(_interactions.Decay):
         parent_width: the inclusive width of the parent [GeV], including
             decays that no model describes. Zero if the model does not
             declare it (see docs/decay_accounting.md).
-        density_variables: names of the variables of the measure, as a
-            list or as one string.
 
     Methods to supply:
         differential_width(record): the width per unit of the measure, for
@@ -117,7 +101,6 @@ class DecayModel(_interactions.Decay):
     secondaries = ()
     measure = None
     parent_width = 0.0
-    density_variables = ()
 
     def equal(self, other):
         return type(self) is type(other) and vars(self) == vars(other)
@@ -163,7 +146,8 @@ class DecayModel(_interactions.Decay):
         return self.Measure()
 
     def DensityVariables(self):
-        return _normalize_density_variables(_declared(self.density_variables))
+        # The measure names the coordinates; SIREN reads no names from here.
+        return []
 
     # ---- width overload pair from the single physics hook ----
 
@@ -265,8 +249,6 @@ class CrossSectionModel(_interactions.CrossSection):
 
     Attributes, or methods without arguments:
         threshold: the interaction threshold [GeV], zero if not set.
-        density_variables: names of the variables of the measure, as a
-            list or as one string.
 
     Methods to supply:
         total_cross_section(record): cross section [cm^2] for the initial
@@ -285,7 +267,6 @@ class CrossSectionModel(_interactions.CrossSection):
     secondaries = ()
     measure = None
     threshold = 0.0
-    density_variables = ()
 
     def equal(self, other):
         return type(self) is type(other) and vars(self) == vars(other)
@@ -345,7 +326,8 @@ class CrossSectionModel(_interactions.CrossSection):
         return self.Measure()
 
     def DensityVariables(self):
-        return _normalize_density_variables(_declared(self.density_variables))
+        # The measure names the coordinates; SIREN reads no names from here.
+        return []
 
     def InteractionThreshold(self, record):
         return float(_declared(self.threshold))

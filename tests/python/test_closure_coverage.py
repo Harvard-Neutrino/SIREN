@@ -323,18 +323,6 @@ def test_record_copy_preserves_helicities_times_and_parameters():
     assert list(source.signature.secondary_types) != list(clone.signature.secondary_types)
 
 
-def test_report_does_not_claim_unmeasured_density_variables():
-    class ExtraVariables(AngularDecay):
-        def density_variables(self):
-            return ["s_pair", "cos_theta_sub", "phi_sub"]
-
-    model = ExtraVariables()
-    report = siren.closure.check_closure(model, template(model), samples=2000, seed=7)
-    assert report.ok, str(report)
-    assert set(report.moment_z) == {"costheta_secondary0_rest",
-                                    "cosphi_secondary0_rest", "sinphi_secondary0_rest"}
-
-
 @pytest.mark.parametrize('correlation', [False, True])
 def test_sampler_cached_density_cannot_certify_an_isotropic_mismatch(correlation):
     class CachedAngle(AngularDecay):

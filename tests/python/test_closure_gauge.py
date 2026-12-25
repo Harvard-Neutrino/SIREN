@@ -32,9 +32,6 @@ class GoodIsoDecay(siren.DecayModel):
     def differential_width(self, record):
         return 1.0 / (4.0 * math.pi)
 
-    def density_variables(self):
-        return "cost"
-
 
 def record_of(model):
     """An N4 of 20 MeV at rest, decaying into two massless daughters."""
@@ -87,9 +84,6 @@ class SkewedDensityDecay(siren.DecayModel):
         # Strongly cos-theta-weighted density while the sampler stays isotropic.
         return (1.0 + 1.5 * cost) / (4.0 * math.pi)
 
-    def density_variables(self):
-        return "cost"
-
 
 def test_broken_density_fails_closure():
     report = siren.closure.check_closure(SkewedDensityDecay(), record_of(SkewedDensityDecay()), samples=4000, seed=0)
@@ -128,9 +122,6 @@ class ScaledDensityDecay(siren.DecayModel):
     def differential_width(self, record):
         # Correct density would be 1/(4*pi); this is uniformly doubled.
         return 2.0 / (4.0 * math.pi)
-
-    def density_variables(self):
-        return "cost"
 
 
 def test_uniform_scale_error_fails_via_normalization():
@@ -188,9 +179,6 @@ class ScaleParamDecay(siren.DecayModel):
 
     def differential_width(self, record):
         return self._scale / (4.0 * math.pi)
-
-    def density_variables(self):
-        return "cost"
 
 
 def test_distinct_model_state_is_rechecked():
