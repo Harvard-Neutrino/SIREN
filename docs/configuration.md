@@ -468,8 +468,8 @@ To change the default, set `expand` on the parent Vertex.
 
 If the choice is more complex, you can pass a function
 `stopping_condition(tree, parent, index)` to the injector. It returns `True`
-for a daughter that should not be followed in that event. It can only remove
-a daughter that the `expand` rules allow. It cannot add one.
+for a daughter that should not be followed in that event. Use it in place of
+the `expand` rules: an injector does not accept both.
 
 SIREN raises a `ConfigurationError` in two cases:
 

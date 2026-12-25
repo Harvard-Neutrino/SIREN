@@ -263,12 +263,11 @@ def test_removed_members_are_gone():
 
 
 # ------------------------------------------------------------------ #
-#  save() round-trip guard                                            #
+#  What a saved injector holds                                        #
 # ------------------------------------------------------------------ #
 
 def test_save_on_fixed_mode_succeeds(tmp_path):
-    """save() archives a Fixed weighting mode with the process instead of
-    refusing it; the reloaded injector carries the same mode."""
+    """A saved injector keeps a Fixed weighting mode with its process."""
     _skip_unless_ccm_data()
     dm = _load_ccm_detector()
     inj = injection.Injector(
@@ -278,9 +277,8 @@ def test_save_on_fixed_mode_succeeds(tmp_path):
             distributions=_distributions(25.0),
             weighting=injection.VertexWeightingMode.Fixed()),
     )
-    path = str(tmp_path / "inj")
-    inj.save(path)   # no NotSerializableError: the mode rides with the process
-    loaded = injection.Injector.load(path)
+    siren.save(tmp_path / "inj.siren", inj)
+    loaded = siren.load(tmp_path / "inj.siren")
     assert loaded.engine.GetPrimaryProcess().weighting_mode == (
         injection.VertexWeightingMode.Fixed())
 
@@ -348,13 +346,10 @@ class _PySecondaryCrossSection(interactions.CrossSection):
 
 
 def test_save_secondary_trampoline_raises_not_serializable(tmp_path):
-    """save() refuses a Python-subclassed SECONDARY interaction (not just primary).
+    """siren.save refuses a secondary interaction model written in Python.
 
-    A bare detector suffices: the guard reads the Python-side secondary
-    interaction dict before the engine's own archiving is reached. A
-    stopping_condition is supplied so _build() succeeds on its own terms;
-    without one, secondaries with no expansion control are rejected before
-    save() is ever reached.
+    A bare detector suffices: the check reads the secondary models of the
+    Python Injector before the C++ injector is archived.
     """
     dm = detector.DetectorModel()
     inj = injection.Injector(
@@ -371,12 +366,13 @@ def test_save_secondary_trampoline_raises_not_serializable(tmp_path):
     )
     inj._build()
     with pytest.raises(siren.errors.NotSerializableError) as exc:
-        inj.save(str(tmp_path / "inj"))
+        siren.save(tmp_path / "inj.siren", inj)
     assert any("secondary" in o for o in exc.value.offenders)
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_save_stopping_condition_raises_not_serializable(tmp_path):
-    """save() refuses an injector with a stopping condition (not archived)."""
+    """siren.save refuses a stopping condition that a pickle cannot store."""
     dm = detector.DetectorModel()
     inj = injection.Injector(
         detector=dm,
@@ -389,7 +385,7 @@ def test_save_stopping_condition_raises_not_serializable(tmp_path):
     )
     inj._build()
     with pytest.raises(siren.errors.NotSerializableError) as exc:
-        inj.save(str(tmp_path / "inj"))
+        siren.save(tmp_path / "inj.siren", inj)
     assert any("stopping condition" in o for o in exc.value.offenders)
 
 

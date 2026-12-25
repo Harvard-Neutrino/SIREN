@@ -176,24 +176,22 @@ def test_weighter_keeps_its_own_lists_and_keeps_python_models_alive():
     assert ref().TotalCrossSection(None) == 1.0
     assert len(w.primary_physical_distributions) == 1
     with pytest.raises(NotSerializableError, match="Python subclass"):
-        w._guard_serializable(siren.errors)
+        w._guard_serializable()
 
 
 def test_an_injector_made_from_vertices_can_be_saved(tmp_path):
     inj = _injector(chain=False)
-    inj.save(str(tmp_path / "injector"))
-    assert (tmp_path / "injector").exists()
+    siren.save(tmp_path / "injector.siren", inj)
+    assert (tmp_path / "injector.siren").exists()
 
 
-def test_weighter_archive_keeps_the_physical_side(tmp_path):
+def test_a_saved_weighter_keeps_the_physical_side(tmp_path):
     inj = _injector(chain=False)
     trees = list(inj.generate(on_shortfall="raise", on_failure="raise"))
     w = injection.Weighter(inj, physical_distributions=[d.NormalizationConstant(0.2)])
     expected = w.weight_all(trees)
-    filename = str(tmp_path / "weighter")
-    w.save(filename)
-    restored = injection.Weighter()
-    restored.load(filename)
+    siren.save(tmp_path / "weighter.siren", w)
+    restored = siren.load(tmp_path / "weighter.siren")
     np.testing.assert_allclose(restored.weight_all(trees), expected, rtol=1e-12, atol=0)
     assert len(restored.primary_physical_distributions) == 1
 

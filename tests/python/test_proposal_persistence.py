@@ -112,11 +112,19 @@ def _raw_injector_with_shared_maps(events=10, seed=13):
     return raw, signature, mixture
 
 
-def _secondary_injector(tmp_path):
+def _secondary_injector():
+    """The Python Injector of the C++ injector, made as a pickle makes it."""
     raw, signature, mixture = _raw_injector_with_shared_maps()
-    seed_archive = str(tmp_path / "secondary_seed.siren_injector")
-    raw.SaveInjector(seed_archive)
-    return injection.Injector.load(seed_archive), signature, mixture
+    wrapped = injection.Injector.__new__(injection.Injector)
+    wrapped.__setstate__(
+        (raw.GetRandom().get_seed(), None, raw._getstate_without_callback()))
+    return wrapped, signature, mixture
+
+
+def _save_and_load(obj, path):
+    """A round trip through a file of siren.save."""
+    siren.save(path, obj)
+    return siren.load(path)
 
 
 def _assert_same_proposals(injector, signature, secondary=False):
@@ -133,17 +141,15 @@ def _assert_same_proposals(injector, signature, secondary=False):
 
 
 def test_save_load_roundtrips_shared_phase_space_maps(tmp_path):
-    source, signature, _mixture = _secondary_injector(tmp_path)
-    archive = str(tmp_path / "roundtrip.siren_injector")
+    source, signature, _mixture = _secondary_injector()
 
-    source.save(archive)
-    loaded = injection.Injector.load(archive)
+    loaded = _save_and_load(source, tmp_path / "roundtrip.siren")
 
     _assert_same_proposals(loaded, signature, secondary=True)
 
 
-def test_pickle_roundtrips_shared_phase_space_maps(tmp_path):
-    source, signature, _mixture = _secondary_injector(tmp_path)
+def test_pickle_roundtrips_shared_phase_space_maps():
+    source, signature, _mixture = _secondary_injector()
 
     restored = pickle.loads(
         pickle.dumps(source, protocol=pickle.HIGHEST_PROTOCOL))
@@ -155,11 +161,8 @@ def test_weighter_save_load_accepts_channel_carrying_injector(tmp_path):
     source, signature, _mixture = _primary_injector()
     weighter = injection.Weighter(
         source, primary_physical_distributions=_physical_distributions())
-    archive = str(tmp_path / "weighter")
 
-    weighter.save(archive)
-    loaded = injection.Weighter()
-    loaded.load(archive)
+    loaded = _save_and_load(weighter, tmp_path / "weighter.siren")
 
     loaded_injectors = loaded.engine.GetInjectors()
     assert len(loaded_injectors) == 1
@@ -177,11 +180,11 @@ def test_forced_failure_resume_preserves_rng_and_phase_space_map(tmp_path):
     engine = source.engine.GetRandom()
     for _ in range(20):
         engine.Uniform(0.0, 1.0)
-    archive = str(tmp_path / "forced_resume.siren_injector")
-    source.save(archive)
+    archive = tmp_path / "forced_resume.siren"
+    siren.save(archive, source)
     continuation = [engine.Uniform(0.0, 1.0) for _ in range(8)]
 
-    loaded = injection.Injector.load(archive)
+    loaded = siren.load(archive)
     resumed = [
         loaded.engine.GetRandom().Uniform(0.0, 1.0) for _ in range(8)]
     assert resumed == continuation
@@ -247,10 +250,7 @@ def test_ccm_weighter_event_weight_matches_after_save_load(tmp_path):
     reference = weighter(event)
     assert math.isfinite(reference) and reference > 0.0
 
-    archive = str(tmp_path / "ccm_weighter")
-    weighter.save(archive)
-    loaded = injection.Weighter()
-    loaded.load(archive)
+    loaded = _save_and_load(weighter, tmp_path / "ccm_weighter.siren")
 
     assert loaded(event) == pytest.approx(reference, rel=1e-12)
     loaded_mixture = (
@@ -267,8 +267,8 @@ def test_ccm_generation_continues_exactly_with_phase_space_map(tmp_path):
     for _ in range(3):
         source.generate_event()
 
-    archive = str(tmp_path / "ccm_continuation.siren_injector")
-    source.save(archive)
+    archive = tmp_path / "ccm_continuation.siren"
+    siren.save(archive, source)
 
     expected = []
     for _ in range(100):
@@ -278,7 +278,7 @@ def test_ccm_generation_continues_exactly_with_phase_space_map(tmp_path):
             break
     assert expected and pickle.loads(expected[-1]).tree
 
-    loaded = injection.Injector.load(archive)
+    loaded = siren.load(archive)
     actual = [
         _physics_bytes(loaded.generate_event())
         for _ in range(len(expected))]

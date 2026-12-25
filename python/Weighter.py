@@ -293,10 +293,9 @@ class Weighter:
         """One function or a list of functions that multiply the weight of a tree; ``None`` for none.
 
         siren.save and pickle keep a function or a callable object of an
-        importable module; a lambda function cannot be kept. The deprecated
-        Weighter.save refuses any factor. Shallow copies retain the callback;
-        deep copies copy it with the remaining state, subject to the contained
-        objects' copy support.
+        importable module; a lambda function cannot be kept. Shallow copies
+        retain the callback; deep copies copy it with the remaining state,
+        subject to the contained objects' copy support.
         """
         return self.__event_factor
 
@@ -544,35 +543,6 @@ class Weighter:
             self.__initialize_weighter()
         return list(self.__weighter.GetSurvivalProbabilities(interaction_tree, i_inj))
 
-    def save(self, filename: str):
-        """
-        Serialize the weighter to ``<filename>.siren_weighter``.
-
-        The file holds the physical processes and the injectors with their
-        final-state proposals. A model or distribution written in Python, a
-        stopping function of an injector, and ``event_factor`` cannot be
-        stored; each raises ``NotSerializableError``.
-
-        Args:
-            filename: Base path; the ".siren_weighter" suffix is added.
-
-        Deprecated: use siren.save(path, weighter).
-        """
-        warnings.warn("Weighter.save is deprecated; use siren.save(path, weighter)",
-                      DeprecationWarning, stacklevel=2)
-        self._guard_event_factor_serializable()
-        if self.__weighter is None:
-            self.__initialize_weighter()
-        # Building spec injectors resolves their models and expansion callbacks.
-        self._guard_serializable()
-        self.__weighter.SaveWeighter(filename)
-
-    def _guard_event_factor_serializable(self):
-        if self.event_factor is not None:
-            raise _errors.NotSerializableError(
-                "Weighter serialization does not support event_factor.",
-                offenders=["event_factor"])
-
     def __getstate__(self):
         slots = [(base, name, value) for base, name, _, value in slot_values(self)]
         # A pickle stores a function or a callable object of an importable
@@ -588,7 +558,7 @@ class Weighter:
         engine = None
         if self.__weighter is not None or self.__injectors is not None:
             engine = self.engine
-            self._guard_serializable(for_pickle=True)
+            self._guard_serializable()
         return ("siren.Weighter", 1, {
             "engine": engine.__getstate__() if engine is not None else None,
             "python": {key: value for key, value in self.__dict__.items()
@@ -628,13 +598,8 @@ class Weighter:
     def __deepcopy__(self, memo):
         return copy_state(self, memo)
 
-    def _guard_serializable(self, for_pickle=False):
-        """Raise NotSerializableError for what a weighter file cannot hold.
-
-        A pickle holds the event factors; a weighter file does not.
-        """
-        if not for_pickle:
-            self._guard_event_factor_serializable()
+    def _guard_serializable(self):
+        """Raise NotSerializableError for what the pickle of a weighter cannot hold."""
         offenders = []
         for injector in (self.__injectors or []):
             if isinstance(injector, _PyInjector):
@@ -650,37 +615,6 @@ class Weighter:
                 "this weighter cannot be saved without silently changing "
                 "physics on reload:\n  - " + "\n  - ".join(offenders),
                 offenders=offenders)
-
-    def load(self, filename: str):
-        """
-        Restore the weighter from ``<filename>.siren_weighter``.
-
-        Constructs the underlying C++ weighter via its ``(injectors, filename)``
-        constructor, which loads the detector model and physical processes from
-        the file. The detector / interactions / distributions therefore do NOT
-        need to be configured first (unlike a freshly built weighter). Only the
-        injectors are used -- to bind the weighter to your live injection
-        processes for the generation-probability cancellation; if they were not
-        set, the injectors serialized in the file are used instead.
-
-        Load with ``event_factor=None``; a factor can be attached after loading.
-
-        Args:
-            filename: Base path; the ".siren_weighter" suffix is added.
-
-        Deprecated: use siren.load(path) on a file written by siren.save.
-        """
-        warnings.warn("Weighter.load is deprecated; use siren.load(path) on a file "
-                      "written by siren.save", DeprecationWarning, stacklevel=2)
-        self._guard_event_factor_serializable()
-        if self.__injectors is not None:
-            injectors = [injector.engine if isinstance(injector, _PyInjector) else injector
-                         for injector in self.__injectors]
-        else:
-            injectors = []
-        self.__weighter = _Weighter(injectors, filename)
-        self.__injectors = list(self.__weighter.GetInjectors())
-        self._restore_engine_configuration()
 
     def _restore_engine_configuration(self):
         self.__detector_model = self.__weighter.GetDetectorModel()

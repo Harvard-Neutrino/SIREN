@@ -43,6 +43,6 @@ objects. A model or distribution written in Python cannot yet be saved inside
 an injector or a weighter. SIREN then raises `NotSerializableError` and names
 what could not be stored.
 
-The methods `injector.save(path)`, `Injector.load(path)`, `weighter.save(path)`
-and `weighter.load(path)` are deprecated. They still read and write their own
-files, which hold no `event_factor` and no `stopping_condition` function.
+A saved injector keeps a `stopping_condition` function that a pickle can
+store, which means a function of an importable module. A saved weighter cannot
+hold an injector with such a function. Use the `expand` rules there.

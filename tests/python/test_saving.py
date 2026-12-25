@@ -116,12 +116,6 @@ def test_the_header_names_the_classes_of_a_dictionary(tmp_path, run):
                                 "weighter": "siren.Weighter.Weighter"}
 
 
-def test_the_older_methods_are_deprecated(tmp_path, run):
-    injector, _, _ = run
-    with pytest.warns(DeprecationWarning, match="siren.save"):
-        injector.save(str(tmp_path / "injector"))
-    with pytest.warns(DeprecationWarning, match="siren.load"):
-        siren.Injector.load(str(tmp_path / "injector"))
 
 
 def test_cpp_state_is_raw_bytes_and_hex_text_still_loads(run):

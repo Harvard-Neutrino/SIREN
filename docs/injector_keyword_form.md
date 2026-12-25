@@ -62,9 +62,8 @@ The `Weighter` is the same object in both forms. It accepts injectors of
 either form, and the names of either column above.
 
 The two forms cannot be mixed in one injector. One exception exists: an
-injector with Vertex objects accepts `stopping_condition`. Without `expand` on
-any Vertex it decides alone, as in the keyword form. With `expand` it can end
-daughters that the rules continue.
+injector with Vertex objects accepts `stopping_condition` if no Vertex has
+`expand`. The function then decides alone, as in the keyword form.
 
 # All arguments
 
@@ -92,7 +91,7 @@ Required arguments are marked. All others are optional.
 | `attempts` or `events` (one is required) | the plan of the run |
 | `max_attempts` | the limit of attempts of a plan of events; default 1000 N |
 | `seed` | the seed of the random number generator; a random seed if not given |
-| `stopping_condition` | a function that ends daughters; with `expand`, of those that the rules continue |
+| `stopping_condition` | a function that ends daughters; not together with `expand` |
 
 ## `siren.Injector`, keyword form
 

@@ -36,19 +36,6 @@ SecondaryInjectionProcess = _injection.SecondaryInjectionProcess
 InteractionTreeDatum = _dataclasses.InteractionTreeDatum
 
 
-class _ArchiveLoader:
-    """Class loading constructs an injector; instance loading replaces it."""
-    def __get__(self, instance, owner):
-        def load(filename):
-            warnings.warn("Injector.load is deprecated; use siren.load(path) on a file "
-                          "written by siren.save", DeprecationWarning, stacklevel=2)
-            target = owner() if instance is None else instance
-            target._load_archive(filename)
-            return target
-        load.__doc__ = owner._load_archive.__doc__
-        return load
-
-
 def _positive_integer(value, name):
     """value as an int: TypeError if not an integer, ValueError if not positive."""
     try:
@@ -278,23 +265,20 @@ class Injector:
             self.__secondary_interactions[ptype] = list(vertex.interactions)
             self.__secondary_injection_distributions[ptype] = list(vertex.distributions)
 
-        # A stopping condition without any `expand` decides alone, as in the
-        # keyword form. With `expand` it can also end daughters that the rules
-        # continue.
-        condition = self.__stopping_condition
-        if condition is not None and all(vertex.expand is None for vertex in all_vertices):
+        # A stopping_condition function decides alone, as in the keyword form.
+        if self.__stopping_condition is not None:
+            if any(vertex.expand is not None for vertex in all_vertices):
+                raise ConfigurationError(
+                    "give expand rules on the Vertex objects or a stopping_condition "
+                    "function, not both")
             return
         # A Vertex without `expand` continues every daughter that has a Vertex.
         specs = [vertex.as_vertex_spec(self.__secondary_interactions.keys())
                  for vertex in all_vertices]
         _validation.validate_expansion_wiring(specs)
         _validation.check_expansion_ends(specs)
-        self.__stopping_condition = None
         if any(spec.expand for spec in specs):
             self.__stopping_condition = _expand.compile_expansion(specs)
-            if condition is not None:
-                self.__stopping_condition = _expand.ExpansionWithStoppingCondition(
-                    self.__stopping_condition, condition)
 
     # ------------------------------------------------------------------ #
     #  Generation                                                          #
@@ -447,35 +431,19 @@ class Injector:
             self._build()
         return self.__injector
 
-    def save(self, filename):
-        """Write the injector to a file.
+    def _guard_serializable(self, keeps_stopping_function=False):
+        """Raise NotSerializableError for what a pickle cannot hold.
 
-        The file holds the processes with their weighting modes and final-state
-        proposals, the `expand` rules and the state of the random number
-        generator. It cannot hold a model or distribution written in Python,
-        or a stopping_condition function. Each of these raises
-        NotSerializableError. Use pickle to keep a stopping function. The
-        physical side of the weight is saved with the Weighter.
-
-        Deprecated: use siren.save(path, injector).
+        The pickle of the Injector keeps a stopping function beside the C++
+        state. The pickle of a Weighter holds only the C++ injector, which
+        cannot keep one.
         """
-        warnings.warn("Injector.save is deprecated; use siren.save(path, injector)",
-                      DeprecationWarning, stacklevel=2)
-        if self.__injector is None:
-            self._build()
-        self._guard_serializable()
-        self.__injector.SaveInjector(filename)
-
-    def _guard_serializable(self, for_pickle=False):
-        """Raise NotSerializableError for what a file of the injector cannot hold."""
         offenders = []
-        # The stopping condition rides along in the pickle state tuple, so
-        # pickle preserves it; the standalone C++ archive cannot.
-        if (self.stopping_condition is not None and not for_pickle
+        if (self.stopping_condition is not None and not keeps_stopping_function
                 and not isinstance(self.stopping_condition, _injection.SecondaryExpansion)):
             offenders.append(
-                "a stopping condition is set (not archived; use pickle, which "
-                "preserves it)")
+                "a stopping_condition function is set, which a saved weighter "
+                "cannot hold; use Vertex(expand=[...])")
         offenders.extend(_validation.python_subclass_offenders(
             self.__primary_interactions, self.__primary_injection_distributions,
             self.__secondary_interactions, self.__secondary_injection_distributions))
@@ -484,29 +452,6 @@ class Injector:
                 "this injector cannot be saved without silently changing "
                 "physics on reload:\n  - " + "\n  - ".join(offenders),
                 offenders=offenders)
-
-    load = _ArchiveLoader()
-
-    def _load_archive(self, filename):
-        """Read an injector from a file written by save().
-
-        The loaded injector continues the random number stream where the saved
-        one stopped, and keeps the `expand` rules. A file of version 0 has no
-        generator state; the loaded injector then starts a new unseeded stream.
-        """
-        condition = self.stopping_condition
-        if self.__injector is None:
-            random = (_utilities.SIREN_random() if self.__seed is None
-                      else _utilities.SIREN_random(self.__seed))
-            # The archive holds the plan; the one given here is not used.
-            self.__injector = _Injector(1, filename, random)
-        else:
-            self.__injector.LoadInjector(filename)
-        self.__seed = self.__injector.GetRandom().get_seed()
-        self.__stopping_condition = self.__injector.GetSecondaryExpansion()
-        if self.__injector.HasStoppingCondition():
-            self.__stopping_condition = condition
-        self._restore_engine_configuration()
 
     # ------------------------------------------------------------------ #
     #  Copies                                                              #
@@ -538,7 +483,7 @@ class Injector:
     def __getstate__(self):
         if self.__injector is None:
             self._build()
-        self._guard_serializable(for_pickle=True)
+        self._guard_serializable(keeps_stopping_function=True)
         condition = self.stopping_condition
         if condition is not None and not isinstance(condition, _injection.SecondaryExpansion):
             # A callback set directly on the engine comes back as a pybind

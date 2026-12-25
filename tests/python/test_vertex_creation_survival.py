@@ -33,9 +33,8 @@ def test_selected_external_source_survives_archive_and_pickle(tmp_path):
         assert list(event.tree[0].record.primary_initial_position) == [0, 0, 0]
         assert weights(event) == pytest.approx(expected, rel=2e-12, abs=0)
 
-    path = str(tmp_path / "source-origin")
-    generator.save(path)
-    loaded = inj.Injector.load(path)
+    siren.save(tmp_path / "source-origin.siren", generator)
+    loaded = siren.load(tmp_path / "source-origin.siren")
     copied = pickle.loads(pickle.dumps(generator))
     for restored in (loaded, copied):
         assert restored.engine.GetPrimaryProcess().weighting_mode.survival_from_creation

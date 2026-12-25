@@ -13,9 +13,8 @@ condition of the injector, a ``siren.injection.SecondaryExpansion``: called as
 ``(tree, parent, i)``, it returns True if daughter ``i`` of ``parent`` ends. An
 injector file can hold it.
 
-A ``stopping_condition(tree, parent, i)`` given to the Injector together with
-``expand`` can end a daughter that the rules continue. It cannot continue a
-daughter that the rules end.
+An Injector takes ``expand`` rules or a ``stopping_condition(tree, parent, i)``
+function, not both.
 
 The functions here read a ``VertexSpec`` for each Vertex, the primary first.
 ``Vertex.as_vertex_spec`` builds it.
@@ -169,17 +168,3 @@ def _archivable_rules(by_particle):
                 rules.append(Rule(parent, any_child=True,
                                   max_parent_depth=-1 if n >= 2**63 else math.ceil(n)))
     return rules
-
-
-class ExpansionWithStoppingCondition:
-    """The rules of the Vertices together with a stopping condition.
-
-    A daughter ends if the rules end it or the stopping condition returns
-    True for it. It can be pickled if the stopping condition can.
-    """
-    def __init__(self, expansion, stopping_condition):
-        self.expansion = expansion
-        self.stopping_condition = stopping_condition
-
-    def __call__(self, tree, parent, i):
-        return self.expansion(tree, parent, i) or bool(self.stopping_condition(tree, parent, i))

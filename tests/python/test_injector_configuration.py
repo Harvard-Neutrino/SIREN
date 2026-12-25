@@ -27,17 +27,16 @@ def test_a_run_in_two_loops_weights_as_a_run_in_one():
         inj.Weighter(split).weight_all(a), inj.Weighter(single).weight_all(b))
 
 
-@pytest.mark.parametrize("round_trip", ["live", "pickle", "archive"])
+@pytest.mark.parametrize("round_trip", ["live", "pickle", "file"])
 def test_plan_and_progress_survive_a_round_trip(round_trip, tmp_path):
     generator = _working_injector(events=5)
     list(itertools.islice(generator.generate(on_shortfall="raise"), 2))
     attempts = generator.progress.attempts
     if round_trip == "pickle":
         generator = pickle.loads(pickle.dumps(generator))
-    elif round_trip == "archive":
-        path = str(tmp_path / "count")
-        generator.save(path)
-        generator = inj.Injector.load(path)
+    elif round_trip == "file":
+        siren.save(tmp_path / "count.siren", generator)
+        generator = siren.load(tmp_path / "count.siren")
     assert (generator.plan.attempts, generator.plan.events) == (None, 5)
     assert (generator.progress.attempts, generator.progress.events) == (attempts, 2)
     assert len(list(generator.generate(on_shortfall="raise"))) == 3
@@ -118,18 +117,6 @@ def test_weighter_pickle_retains_declared_physical_target():
     weighter = inj.Weighter(generator)
     restored = pickle.loads(pickle.dumps(weighter))
     np.testing.assert_array_equal(restored.weight_all(trees), weighter.weight_all(trees))
-
-
-def test_instance_load_replaces_configuration(tmp_path):
-    source = _working_injector(events=7)
-    list(itertools.islice(source.generate(on_shortfall="raise"), 2))
-    filename = str(tmp_path / "instance-load")
-    source.save(filename)
-    target = _working_injector(events=3)
-    target.engine
-    assert target.load(filename) is target
-    assert target.plan.events == 7
-    assert target.progress == source.progress
 
 
 @pytest.mark.parametrize("positional_list", [False, True])

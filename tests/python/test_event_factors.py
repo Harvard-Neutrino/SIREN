@@ -127,17 +127,9 @@ def test_batch_validates_subclass_results_and_identifies_event(cascade, value):
 
 
 
-@pytest.mark.parametrize("factor", [_kinematic_factor, lambda tree: 1.0, _Factor(1.0)])
-def test_a_weighter_file_cannot_hold_a_factor(tmp_path, factor):
-    w = injection.Weighter(event_factor=factor)
-    with pytest.raises(NotSerializableError, match="event_factor"):
-        w.save(str(tmp_path / "weight"))
-    assert list(tmp_path.iterdir()) == []
-
-
 def test_a_pickle_holds_a_factor_of_an_importable_module():
-    # Without secondaries the injector has no stopping condition, which a
-    # weighter file and its pickle cannot hold.
+    # Without secondaries the injector has no stopping function, which the
+    # pickle of a weighter cannot hold.
     inj = _injector(chain=False)
     trees = list(inj.generate(on_shortfall="raise"))
     w = injection.Weighter(inj, event_factor=[_kinematic_factor, _Factor(2.0)])
@@ -155,7 +147,7 @@ def test_a_pickle_cannot_hold_a_lambda_factor():
 
 @pytest.mark.parametrize("offender", ["expansion", "primary_interaction", "primary_distribution",
                                       "secondary_interaction", "secondary_distribution"])
-def test_save_checks_lazy_injector_state_after_compilation(tmp_path, offender):
+def test_the_pickle_checks_lazy_injector_state_after_compilation(offender):
     class PythonMass(d.PrimaryMass):
         pass
 
@@ -165,13 +157,8 @@ def test_save_checks_lazy_injector_state_after_compilation(tmp_path, offender):
     chain = offender == "expansion" or offender.startswith("secondary")
     inj = _injector(chain=chain)
     if offender == "expansion":
-        inj.stopping_condition = None
-        for vertex in [inj.primary, *inj.secondaries]:
-            vertex.expand = [siren.expand.depth_below(1)]
-        # expand rules alone can be stored in a file. A Python stopping
-        # condition together with them cannot.
-        inj.stopping_condition = lambda tree, parent, i: False
-        expected = "stopping condition"
+        # expand rules can be stored with a weighter. A stopping function cannot.
+        expected = "stopping_condition function"
     else:
         vertex = inj.secondaries[0] if chain else inj.primary
         if offender.endswith("interaction"):
@@ -191,8 +178,7 @@ def test_save_checks_lazy_injector_state_after_compilation(tmp_path, offender):
         secondary_interactions={siren.particles.NuMu: [siren.interactions.DummyCrossSection()]}
         if chain else {})
     with pytest.raises(NotSerializableError, match=expected):
-        w.save(str(tmp_path / "weight"))
-    assert list(tmp_path.iterdir()) == []
+        pickle.dumps(w)
 
 
 @pytest.mark.parametrize("factor", [_kinematic_factor, lambda tree: 1.0, _Factor(2.0)])
@@ -213,9 +199,6 @@ def test_shallow_copy_preserves_factor_weights_and_subclass_state(cascade, tmp_p
     clone.event_factor = _Factor(0.0)
     np.testing.assert_array_equal(clone.weight_all(trees), np.zeros(len(trees)))
     np.testing.assert_allclose(w.weight_all(trees), expected, rtol=1e-12, atol=0)
-    with pytest.raises(NotSerializableError, match="event_factor"):
-        clone.save(str(tmp_path / "weight"))
-    assert list(tmp_path.iterdir()) == []
 
 
 @pytest.mark.parametrize("kind", ["function", "lambda", "instance"])
@@ -246,25 +229,6 @@ def test_deepcopy_preserves_callback_and_python_subclass_state(cascade, kind):
     if kind == "lambda":
         with pytest.raises(NotSerializableError, match="event_factor"):
             pickle.dumps(clone)
-
-
-def test_loading_a_base_archive_requires_an_unconfigured_factor(tmp_path):
-    inj = _injector(chain=False)
-    trees = list(inj.generate(on_failure="raise", on_shortfall="raise"))
-    base = injection.Weighter(inj)
-    filename = str(tmp_path / "weight")
-    base.save(filename)
-    w = injection.Weighter(event_factor=_kinematic_factor)
-    with pytest.raises(NotSerializableError, match="event_factor"):
-        w.load(filename)
-    assert w.event_factor is _kinematic_factor
-    w.event_factor = None
-    w.load(filename)
-    np.testing.assert_allclose(w.weight_all(trees), base.weight_all(trees), rtol=1e-12, atol=0)
-    w.event_factor = _kinematic_factor
-    np.testing.assert_allclose(w.weight_all(trees),
-                               base.weight_all(trees) * [_kinematic_factor(t) for t in trees],
-                               rtol=1e-12, atol=0)
 
 
 def test_pickle_without_factor_and_pre_factor_state_remain_supported():

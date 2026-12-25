@@ -39,7 +39,7 @@ def test_raw_v2_load_replaces_control_policy(tmp_path, archived_rules):
     saved._build()
     saved.stopping_condition = _rules() if archived_rules else None
     path = str(tmp_path / "policy")
-    saved.save(path)
+    saved.engine.SaveInjector(path)
     inj = _chain_injector()
     inj._build()
     calls = []
@@ -51,12 +51,12 @@ def test_raw_v2_load_replaces_control_policy(tmp_path, archived_rules):
     assert not calls
 
 
-def test_callback_set_on_the_cpp_injector_is_visible_and_blocks_save(tmp_path):
+def test_callback_set_on_the_cpp_injector_is_visible_and_blocks_the_pickle():
     inj = _chain_injector()
     inj._build()
     inj.stopping_condition = _rules()
     inj.engine.SetStoppingCondition(_depth_ge_1)
     assert not isinstance(inj.stopping_condition, siren.injection.SecondaryExpansion)
-    with pytest.raises(siren.errors.NotSerializableError):
-        inj.save(str(tmp_path / "callback"))
+    with pytest.raises(siren.errors.NotSerializableError, match="stopping condition"):
+        pickle.dumps(inj)
     assert all(len(t.tree) == 2 for t in list(inj.generate(on_shortfall="raise")))

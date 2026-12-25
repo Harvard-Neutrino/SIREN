@@ -82,19 +82,6 @@ def test_depth_below_expands_while_shallow():
     assert stopping_condition(tree, deep_parent, 0) is True
 
 
-def test_stopping_condition_can_end_a_matched_child():
-    """With expand, a stopping condition still ends a daughter that a rule continues."""
-    from siren.expand import ExpansionWithStoppingCondition
-    tree, parent = _tree_with_root(PT.N4, [PT.NuLight])
-    vertices = [VertexSpec(particle=PT.N4, expand=(child("NuLight"),))]
-    rules = compile_expansion(vertices)
-    assert rules(tree, parent, 0) is False
-    combined = ExpansionWithStoppingCondition(rules, lambda tree, parent, i: True)
-    assert combined(tree, parent, 0) is True
-    combined = ExpansionWithStoppingCondition(rules, lambda tree, parent, i: False)
-    assert combined(tree, parent, 0) is False
-
-
 def test_unregistered_parent_type_prunes():
     """A parent whose primary_type has no registered vertex always prunes."""
     tree, parent = _tree_with_root(PT.MuMinus, [PT.NuLight])
