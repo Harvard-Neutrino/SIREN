@@ -113,7 +113,6 @@ class Weighter:
     # Defaults for pickles without event_factor and for a weighter not loaded.
     __event_factor = None
     __event_factors = ()
-    __built_from = None
 
     def __init__(self, injectors=None, *,
                  physical_distributions=None, physical_interactions=None, event_factor=None,
@@ -349,16 +348,6 @@ class Weighter:
         if not all(isinstance(injector, (_Injector, _PyInjector)) for injector in injectors):
             raise TypeError("All injectors must be of type Injector.")
         self.__injectors = injectors
-
-    @property
-    def built_from(self):
-        """For each injector, the description of the Vertex objects it was
-        built from (Injector.built_from), kept through a save and a load.
-        None for an injector given as a C++ object."""
-        if self.__injectors and any(isinstance(i, _PyInjector) for i in self.__injectors):
-            return [i.built_from if isinstance(i, _PyInjector) else None
-                    for i in self.__injectors]
-        return self.__built_from
 
     @property
     def detector_model(self) -> DetectorModel:
@@ -606,7 +595,6 @@ class Weighter:
                        if engine is None or not key.startswith("_Weighter__")},
             "slots": slots,
             "event_factor": self.__event_factor,
-            "built_from": self.built_from,
         })
 
     def __setstate__(self, state):
@@ -632,7 +620,6 @@ class Weighter:
         for base, name, value in state.get("slots", []):
             vars(base)[name].__set__(self, value)
         self.event_factor = state.get("event_factor")
-        self.__built_from = state.get("built_from")
 
     # A copy does not pickle, so it skips the save check.
     def __copy__(self):

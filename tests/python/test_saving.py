@@ -180,18 +180,6 @@ def test_a_damaged_file_is_refused_before_unpickling(tmp_path, run, damage):
         siren.load(path)
 
 
-def test_the_header_describes_the_vertex_objects_of_each_injector(tmp_path, run):
-    injector, weighter, _ = run
-    [description] = injector.built_from
-    assert description["particle"].endswith("NuMu")
-    assert description["interactions"] == ["siren.interactions.DummyCrossSection"]
-    siren.save(tmp_path / "w.siren", weighter)
-    [record] = siren.load(tmp_path / "w.siren", header_only=True)["runs"]
-    assert record["built_from"] == injector.built_from
-    # It is kept through a load, and written again by the next save.
-    siren.save(tmp_path / "again.siren", siren.load(tmp_path / "w.siren"))
-    [record] = siren.load(tmp_path / "again.siren", header_only=True)["runs"]
-    assert record["built_from"] == injector.built_from
 
 
 @pytest.mark.xfail(strict=True, raises=NotSerializableError,
@@ -207,12 +195,3 @@ def test_an_injector_with_a_python_model_survives_save_and_load(tmp_path):
     assert isinstance(model, ElasticXS)
     assert model.differential_cross_section(None) == ElasticXS().differential_cross_section(None)
 
-
-def test_the_description_tells_weighting_modes_apart():
-    from siren.Injector import _describe_vertex
-    mode = siren.injection.VertexWeightingMode
-    texts = [_describe_vertex(siren.Vertex(
-        siren.particles.NuMu, siren.interactions.DummyCrossSection(), weighting=weighting))["weighting"]
-        for weighting in (mode.Fixed(), mode.Propagated(), mode.PropagatedFromCreation())]
-    assert len(set(texts)) == 3
-    assert "survival_from_creation=True" in texts[2]

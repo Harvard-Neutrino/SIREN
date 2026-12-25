@@ -124,13 +124,11 @@ def save(path, obj, *, overwrite=False):
     runs = []
     for name, item in named:
         if isinstance(item, _injection.Injector):
-            runs.append(_run_record(name, item.engine, item.built_from))
+            runs.append(_run_record(name, item.engine))
         elif isinstance(item, _injection.Weighter):
-            built_from = item.built_from or [None] * len(item.injectors or [])
             for i, injector in enumerate(item.injectors or []):
                 runs.append(_run_record("%s.injectors[%d]" % (name, i),
-                                        getattr(injector, "engine", injector),
-                                        built_from[i]))
+                                        getattr(injector, "engine", injector)))
     header = {
         "format_version": _FORMAT_VERSION,
         "object": contents,
@@ -197,7 +195,7 @@ def load(path, *, header_only=False):
     return obj
 
 
-def _run_record(where, engine, built_from=None):
+def _run_record(where, engine):
     """The run of one C++ injector. The 64-bit run_id is a hexadecimal string,
     because JSON readers keep only 53 bits of an integer exactly."""
     plan, progress = engine.Plan(), engine.Progress()
@@ -214,7 +212,6 @@ def _run_record(where, engine, built_from=None):
         "progress": {"attempts": progress.attempts, "events": progress.events,
                      "finished": progress.finished},
         "total_attempts": total,
-        "built_from": built_from,
     }
 
 
