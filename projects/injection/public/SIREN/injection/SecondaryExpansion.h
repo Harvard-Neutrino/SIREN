@@ -64,7 +64,7 @@ public:
         : rules_(std::move(rules)), primary_rules_(std::move(primary_rules)),
           has_primary_rules_(true) { Validate(); }
 
-    // True if daughter `index` of `parent` ends, false if it continues.
+    // Returns true if daughter `index` of `parent` ends, false if it continues.
     bool ShouldStop(siren::dataclasses::InteractionTree const & tree,
                     std::shared_ptr<siren::dataclasses::InteractionTreeDatum> parent,
                     std::size_t index) const {

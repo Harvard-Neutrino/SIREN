@@ -163,10 +163,10 @@ std::vector<PhaseSpaceMeasureProperties> const & PhaseSpaceMeasureTable();
 PhaseSpaceMeasureProperties const & MeasureProperties(PhaseSpaceMeasure::Type type);
 
 std::string PhaseSpaceMeasureName(PhaseSpaceMeasure const & measure);
-// For display, e.g. "per dOmega_rest [sr^-1]".
+// Returns the measure and its unit for display, e.g. "per dOmega_rest [sr^-1]".
 std::string PhaseSpaceDensityUnit(PhaseSpaceMeasure const & measure);
-// The unit of a differential rate, e.g. "cm^2 sr^-1" for "cm^2" and
-// SolidAngleRest; `total_unit` alone for Unspecified.
+// Returns the unit of a differential cross section or width, e.g.
+// "cm^2 sr^-1" for "cm^2" and SolidAngleRest; `total_unit` alone for Unspecified.
 std::string DifferentialUnit(std::string const & total_unit, PhaseSpaceMeasure const & measure);
 
 // A topology and a measure. A density value is meaningful only relative to

@@ -29,7 +29,7 @@ def main():
     axes.set_title("Interaction points")
     figure.savefig("output/interaction_vertices_3d.png")
 
-    # 3. The neutrino energy, weighted by the physical rate.
+    # 3. The neutrino energy, with the weight of each event.
     figure, axes = plt.subplots()
     axes.hist(energies, bins=BINS, weights=weights)
     axes.set_xlabel("Neutrino energy [GeV]")

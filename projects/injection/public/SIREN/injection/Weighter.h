@@ -191,7 +191,7 @@ struct WeightUnit {
     // Cases in which `unit` does not hold for every event.
     std::vector<std::string> notes;
 
-    // `unit`, followed by what states no unit.
+    // Returns `unit`, followed by what states no unit.
     std::string Text() const;
 };
 

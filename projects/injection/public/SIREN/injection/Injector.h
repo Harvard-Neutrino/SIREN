@@ -201,8 +201,9 @@ public:
         ++stopping_condition_revision_;
     }
     bool HasStoppingCondition() const { return bool(stopping_condition); }
-    // An archive cannot hold the stopping callback: take it out before and put
-    // it back after. SecondaryExpansion rules are archived and stay in place.
+    // Removes and returns the stopping callback, which an archive cannot
+    // hold. PutStoppingCallback restores it after the archive is written.
+    // SecondaryExpansion rules are archived and stay in place.
     std::function<bool(siren::dataclasses::InteractionTree const &, std::shared_ptr<siren::dataclasses::InteractionTreeDatum>, size_t)> TakeStoppingCallback() {
         auto callback = std::move(stopping_condition);
         stopping_condition = {};
@@ -273,7 +274,7 @@ public:
     virtual std::shared_ptr<siren::interactions::InteractionCollection> GetInteractions() const;
 
     RunPlan const & Plan() const { return plan_; }
-    // The counters of the run, with `finished` from the plan.
+    // Returns the counters of the run, with `finished` from the plan.
     RunProgress Progress() const {
         RunProgress progress = progress_;
         progress.finished = Finished();

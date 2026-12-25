@@ -3,7 +3,8 @@
 A decay or a cross section that SIREN does not provide can be written as a
 Python class. `siren.DecayModel` and `siren.CrossSectionModel` are the base
 classes. The class states the particles and the variables of its differential
-rate, and implements the total rate, the differential rate and a sampler.
+width or cross section. It implements the total and the differential width or
+cross section, and a sampler.
 
 ## A decay
 
@@ -144,9 +145,10 @@ attributes only.
 ## Masses
 
 The mass of a daughter is taken from `siren.particles.mass(type)`.
-`siren.particles.define(name, pdg, mass)` adds a new particle or replaces a
-mass, in GeV. An unknown mass is an error. A model whose masses are parameters
-overrides `SecondaryMasses(types)`.
+`siren.particles.define(name, pdg, mass)` adds a new particle with its mass in
+GeV. It does not change the mass of a particle that SIREN already knows. An
+unknown mass is an error. A model whose masses are parameters overrides
+`SecondaryMasses(types)`.
 
 ## Comparing two models
 
@@ -157,8 +159,8 @@ if the parameters of a model are not its instance attributes.
 
 ## Checking a model
 
-`siren.closure.check_closure` tests that the sampler and the differential rate
-of a model agree.
+`siren.closure.check_closure` tests that the sampler of a model follows its
+differential width or cross section.
 
 ```python
 report = siren.closure.check_closure(model, record, samples=20000, seed=7)
@@ -209,6 +211,7 @@ passes holds for the momentum, the model parameters and the bin size that
 were tested. It shows that the sampler and the density agree, not that
 either is the correct physics.
 
-The differential rate must be computed from the momenta in the record. A
-rate that reads a value stored by the sampler in `interaction_parameters`
-cannot be compared with the reference, and the report says so.
+The differential width or cross section must be computed from the momenta in
+the record. One that reads a value stored by the sampler in
+`interaction_parameters` cannot be compared with the reference, and the report
+says so.

@@ -70,7 +70,7 @@ public:
             archive(::cereal::make_nvp("Normalization", normalization));
             archive(::cereal::make_nvp("NormalizationUnit", normalization_unit));
         } else {
-            throw std::runtime_error("PhysicallyNormalizedDistribution only saves version 1!");
+            throw std::runtime_error("PhysicallyNormalizedDistribution only supports version <= 1!");
         }
     }
     // Version 0 has no stated unit.
@@ -102,7 +102,7 @@ public:
     // processes.
     virtual bool PhysicalDensityDiffers() const { return false; }
     virtual std::vector<std::string> DensityVariables() const;
-    // The unit of GenerationProbability and PhysicalDensity (see
+    // Returns the unit of GenerationProbability and PhysicalDensity (see
     // utilities/Unit.h): "GeV^-1" for a density in energy, "1" for a
     // probability. Empty if not stated.
     virtual std::string DensityUnit() const { return ""; }

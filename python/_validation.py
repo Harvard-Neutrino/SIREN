@@ -251,10 +251,10 @@ def validate_reweighting_compatibility(
 
 
 def validate_expansion_wiring(vertices):
-    """Validate declarations and reachability from the primary vertex.
+    """Check the expand rules and that the primary reaches every secondary Vertex.
 
-    Empty expansion terminates a vertex. A stopping condition can end a
-    reachable daughter at runtime; it cannot make an undeclared daughter reachable.
+    `vertices` are the expand.VertexSpec records, the primary first. An empty
+    list of rules ends a Vertex.
     """
     from .expand import _ChildRule, _DepthBelowRule
     vertices = list(vertices)
@@ -459,8 +459,8 @@ def audit_overrides(interactions):
     without a message, so the check is made before the injector is built.
 
     A subclass of siren.DecayModel or siren.CrossSectionModel must also supply
-    its sampler, its rate and its differential rate: the versions of the base
-    class only raise.
+    its sampler and its total and differential cross section or width: the
+    versions of the base class only raise.
     """
     from . import interactions as _interactions
     from . import models as _models
@@ -473,11 +473,11 @@ def audit_overrides(interactions):
         if isinstance(model, _interactions.CrossSection):
             cpp_base, required = _interactions.CrossSection, _REQUIRED_CROSS_SECTION_METHODS
             python_base = _models.CrossSectionModel
-            rates = ("total_cross_section", "differential_cross_section")
+            physics = ("total_cross_section", "differential_cross_section")
         elif isinstance(model, _interactions.Decay):
             cpp_base, required = _interactions.Decay, _REQUIRED_DECAY_METHODS
             python_base = _models.DecayModel
-            rates = ("partial_width", "differential_width")
+            physics = ("partial_width", "differential_width")
         else:
             continue
         name = type(model).__name__
@@ -512,8 +512,8 @@ def audit_overrides(interactions):
             raise ConfigurationError(
                 "%s must implement sample(record, random); a measure does not "
                 "determine the sampling density" % name)
-        for rate in rates:
-            if not supplied(rate):
+        for method in physics:
+            if not supplied(method):
                 raise ConfigurationError(
                     "%s does not implement the required physics hook '%s'; "
-                    "define it" % (name, rate))
+                    "define it" % (name, method))

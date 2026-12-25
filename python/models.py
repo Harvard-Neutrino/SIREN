@@ -1,13 +1,14 @@
 """Base classes for interaction models written in Python.
 
 A subclass of DecayModel or CrossSectionModel declares its particles and its
-phase-space measure, and supplies three functions: the rate, the differential
-rate, and a sampler that follows the differential rate. The base class derives
-the signature methods, FinalStateProbability (differential rate over rate) and
-the topology from these.
+phase-space measure, and supplies three functions: the total width or cross
+section, the differential one, and a sampler that follows the differential
+one. The base class derives the signature methods, FinalStateProbability
+(differential over total) and the topology from these.
 
-The measure names the coordinates of the differential rate. It does not fix
-the distribution, so each model supplies its own ``sample(record, random)``.
+The measure names the coordinates of the differential width or cross section.
+It does not fix the distribution, so each model supplies its own
+``sample(record, random)``.
 
 A fixed fact about a model is a class attribute. Some values can depend on the
 parameters of a model: threshold, partial_width and parent_width. Each of

@@ -20,7 +20,7 @@ PythonImplementationError = _utilities.PythonImplementationError
 
 # ---- Errors raised by the Python code ----
 class ClosureError(RuntimeError):
-    """The sampler of a model does not follow its differential rate.
+    """The sampler of a model does not follow its differential cross section or width.
 
     Raised by ``check_closure(...).raise_if_failed()``.
     """

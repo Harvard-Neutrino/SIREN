@@ -25,11 +25,12 @@ struct Unit {
     // Size in meters, GeV and steradians: 1e4 for "cm^-2".
     double size = 1.0;
 
-    // Throws ConfigurationError for text that is not of the form above, or
-    // for a known name in another letter case.
+    // Reads a unit from text. Throws ConfigurationError for text that is not
+    // of the form above, or for a known name in another letter case.
     static Unit Parse(std::string const & text);
 
-    // The unit in meters, GeV and steradians, without the size; "1" for none.
+    // Returns the unit in meters, GeV and steradians, without the size; "1"
+    // for none.
     std::string Text() const;
 
     Unit operator*(Unit const & factor) const;
@@ -43,7 +44,7 @@ struct Unit {
 // to use, if it is not written in meters, GeV and steradians.
 Unit RequireStandardUnit(std::string const & text, std::string const & what);
 
-// The same for a value taken in one fixed unit, e.g. "cm^2" or "GeV".
+// Does the same for a value taken in one fixed unit, e.g. "cm^2" or "GeV".
 Unit RequireUnit(std::string const & text, std::string const & required, std::string const & what);
 
 } // namespace utilities

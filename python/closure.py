@@ -1,4 +1,4 @@
-"""check_closure: test that the sampler of a model follows its differential rate.
+"""check_closure: test that a sampler follows the differential cross section or width.
 
     report = siren.closure.check_closure(model, record, samples=20000, seed=7)
     report.raise_if_failed()
@@ -118,7 +118,7 @@ class ClosureReport:
 
 
 def check_closure(model, record, *, samples=20000, seed=0, tol_sigma=4.0):
-    """Compare the sampler of a model with its differential rate.
+    """Compare the sampler of a model with its differential cross section or width.
 
     model: a Decay or a CrossSection, for example a siren.DecayModel.
     record: an InteractionRecord with the signature, the masses and the

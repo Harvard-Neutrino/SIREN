@@ -109,7 +109,7 @@ that factor.
 With `Fixed()`, note the following:
 
 - The weight does not contain the probability that the particle reaches the
-  vertex and interacts there. The weighted sum is an event rate only if the
+  vertex and interacts there. The weighted sum is a number of events only if the
   supplied positions already account for that probability.
 - A primary vertex read from an external table (`PrimaryExternalDistribution`)
   requires `Fixed()`. The weighter raises a `ConfigurationError` for any other
@@ -158,7 +158,7 @@ With a plan of events, an event can be weighted only when the run is complete.
 The summed weight is slightly too large, because the run stops on an event. For
 an event probability `p = 0.5` the excess is about 16% at `n = 3`; for large
 `n` it is about `(1-p)/n`. Use a plan of attempts when `n` is small and the
-rate matters.
+summed weight matters.
 
 `injector.reset(attempts=n)` or `injector.reset(events=n)` starts a new run of
 the same injector. It warns when the run that ends was neither saved nor
