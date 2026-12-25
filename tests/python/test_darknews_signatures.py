@@ -21,4 +21,4 @@ def test_darknews_signature_metadata_matches_generation(target_pdg,target_type,s
     assert advertised==generated
     assert list(advertised[0].secondary_types)==[siren.particles.N4,siren.dataclasses.Particle.ParticleType(target_pdg)]
     vertex=siren.Vertex('NuMu',model)
-    assert siren.particles.N4 in vertex.as_vertex_spec().secondary_types
+    assert siren.particles.N4 in vertex.as_vertex_spec().secondary_signatures[0]

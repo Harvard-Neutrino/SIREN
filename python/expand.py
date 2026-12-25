@@ -8,46 +8,36 @@
 below ``n``; the primary interaction has depth 0. A daughter continues if one
 rule of its parent matches it. ``expand=[]`` continues no daughter.
 
-``compile_expansion`` turns the rules of all Vertices into the stopping
-condition of the injector, a ``siren.injection.SecondaryExpansion``: called as
-``(tree, parent, i)``, it returns True if daughter ``i`` of ``parent`` ends. An
-injector file can hold it.
-
 An Injector takes ``expand`` rules or a ``stopping_condition(tree, parent, i)``
 function, not both.
 
-The functions here read a ``VertexSpec`` for each Vertex, the primary first.
-``Vertex.as_vertex_spec`` builds it.
+The Injector describes each Vertex by a ``VertexSpec``, the primary first.
+``check_expansion`` refuses rules that cannot work. ``compile_expansion`` turns
+the rules into the stopping condition of the injector, a
+``siren.injection.SecondaryExpansion``, which an injector file can hold.
 """
 
 from collections import namedtuple
-import math
+import operator
 
 from . import particles as _particles
+from .errors import ConfigurationError
 
 __all__ = [
     "child",
     "depth_below",
+    "check_expansion",
     "compile_expansion",
     "VertexSpec",
 ]
 
 
-_VertexSpecBase = namedtuple(
-    "VertexSpec", ["particle", "expand", "secondary_types", "secondary_signatures"]
-)
-_VertexSpecBase.__new__.__defaults__ = (None, None)
-
-
-class VertexSpec(_VertexSpecBase):
-    """What the expansion needs to know about one Vertex.
-
-    particle: the particle type of the Vertex.
-    expand: its rules, made by child() and depth_below().
-    secondary_types: the daughter types of all its signatures (optional).
-    secondary_signatures: the daughter types of each signature, in order
-        (optional). The last two are used only to check the rules.
-    """
+# What the expansion needs to know about one Vertex.
+#   particle: the ParticleType of the Vertex.
+#   expand: its rules, made by child() and depth_below().
+#   secondary_signatures: the daughter types of each signature that the Vertex
+#       generates, in the order of the signature.
+VertexSpec = namedtuple("VertexSpec", ["particle", "expand", "secondary_signatures"])
 
 
 class _ChildRule:
@@ -56,13 +46,16 @@ class _ChildRule:
     __slots__ = ("name", "index")
 
     def __init__(self, name, index=None):
+        if index is not None:
+            index = operator.index(index)
+            if index < 0:
+                raise ValueError("child(): index must not be negative, got {}".format(index))
         self.name = name
         self.index = index
 
-    def _matches(self, ptype, i):
-        if self.index is not None and i != self.index:
-            return False
-        return ptype == _particles.resolve(self.name)
+    def matches(self, ptype, i, depth):
+        """True if this rule continues daughter `i` of type `ptype`."""
+        return (self.index is None or i == self.index) and ptype == _particles.resolve(self.name)
 
     def __repr__(self):
         if self.index is None:
@@ -76,9 +69,13 @@ class _DepthBelowRule:
     __slots__ = ("n",)
 
     def __init__(self, n):
+        n = operator.index(n)
+        if n < 0:
+            raise ValueError("depth_below(): the depth must not be negative, got {}".format(n))
         self.n = n
 
-    def _matches_depth(self, depth):
+    def matches(self, ptype, i, depth):
+        """True if the parent, at `depth`, is above the limit of this rule."""
         return depth < self.n
 
     def __repr__(self):
@@ -97,74 +94,112 @@ def child(name, index=None):
 def depth_below(n):
     """Continue every daughter while the depth of the parent is below `n`.
 
-    The primary interaction has depth 0.
+    The primary interaction has depth 0, so `n` is a whole number and
+    ``depth_below(0)`` continues nothing.
     """
     return _DepthBelowRule(n)
 
 
-def _index_vertices_by_particle(vertices):
-    """The Vertex of each particle type, and the primary if a secondary has its type.
+def check_expansion(vertices):
+    """Raise ConfigurationError for expand rules that cannot work.
 
-    Returns (by_particle, primary). `primary` is None unless a secondary
-    Vertex has the particle type of the primary; then the primary keeps its
-    own rules, which hold at depth 0 only.
+    `vertices` are VertexSpec records, the primary first. A Vertex without
+    `expand` arrives here with one child() rule per daughter that has a Vertex.
     """
-    by_particle = {}
-    for vertex in vertices[1:]:
-        ptype = _particles.resolve(vertex.particle)
-        if ptype in by_particle:
-            from .errors import ConfigurationError
-            raise ConfigurationError("Duplicate secondary vertex for {!r}".format(ptype))
-        by_particle[ptype] = vertex
-    primary = None
-    if vertices:
-        ptype = _particles.resolve(vertices[0].particle)
-        if ptype in by_particle:
-            primary = vertices[0]
-        else:
-            by_particle[ptype] = vertices[0]
-    return by_particle, primary
+    # The position in `vertices` of the secondary Vertex of each particle type.
+    secondary = {}
+    for position, vertex in enumerate(vertices[1:], 1):
+        if vertex.particle in secondary:
+            raise ConfigurationError("Duplicate secondary vertex for {!r}".format(vertex.particle))
+        secondary[vertex.particle] = position
+
+    # 1. A child() rule names a daughter of its Vertex that has a Vertex of
+    # its own. A depth_below() rule needs at least one secondary Vertex.
+    for vertex in vertices:
+        daughters = {ptype for signature in vertex.secondary_signatures for ptype in signature}
+        for rule in vertex.expand:
+            if isinstance(rule, _DepthBelowRule):
+                if rule.n > 0 and not secondary:
+                    raise ConfigurationError("Expansion requires a registered secondary Vertex")
+            elif isinstance(rule, _ChildRule):
+                if _particles.resolve(rule.name) not in daughters:
+                    raise ConfigurationError(
+                        "Vertex {!r} does not produce the declared daughter {!r}".format(
+                            vertex.particle, rule.name))
+                if _particles.resolve(rule.name) not in secondary:
+                    raise ConfigurationError(
+                        "Vertex {!r} names child {!r}, but no secondary Vertex is registered".format(
+                            vertex.particle, rule.name))
+            else:
+                raise TypeError("expand entries must be child() or depth_below() rules")
+
+    def continued(vertex, depth, rules):
+        """The daughter types of `vertex` that one of `rules` continues at `depth`."""
+        return {ptype for signature in vertex.secondary_signatures
+                for i, ptype in enumerate(signature)
+                if any(rule.matches(ptype, i, depth) for rule in rules)}
+
+    # 2. The rules lead from the primary to every secondary Vertex. Each
+    # Vertex is visited at the smallest depth at which it can occur.
+    reached = {0}
+    pending = [(0, 0)]
+    for position, depth in pending:
+        vertex = vertices[position]
+        for ptype in continued(vertex, depth, vertex.expand):
+            if ptype in secondary and secondary[ptype] not in reached:
+                reached.add(secondary[ptype])
+                pending.append((secondary[ptype], depth + 1))
+    for position, vertex in enumerate(vertices):
+        if position not in reached:
+            raise ConfigurationError(
+                "Vertex {!r} is unreachable from the primary expand rules".format(vertex.particle))
+
+    # 3. No chain of child() rules returns to the secondary Vertex it started
+    # from. A depth_below() rule ends by itself.
+    children = {
+        vertex.particle: continued(
+            vertex, 0, [rule for rule in vertex.expand if isinstance(rule, _ChildRule)])
+        for vertex in vertices[1:]}
+    for start in children:
+        pending = list(children[start])
+        seen = set()
+        while pending:
+            ptype = pending.pop()
+            if ptype == start:
+                raise ConfigurationError(
+                    "The secondary Vertex for {!r} would continue its own daughters "
+                    "without end, through child() rules or Vertices without expand. "
+                    "End the chain with expand=[] or expand=[siren.expand.depth_below(n)] "
+                    "on one of its Vertices.".format(str(start)))
+            if ptype not in seen:
+                seen.add(ptype)
+                pending.extend(children.get(ptype, ()))
 
 
 def compile_expansion(vertices):
     """The stopping condition of the injector for the rules of `vertices`.
 
-    `vertices` are VertexSpec records, the primary first. The result is called
-    as (tree, parent, i) and returns True if daughter i of parent ends. It can
-    be given to the Injector as stopping_condition.
+    `vertices` are VertexSpec records, the primary first, which
+    check_expansion has accepted. The result is called as (tree, parent, i)
+    and returns True if daughter i of parent ends.
     """
-    vertices = list(vertices)
-    from .errors import ConfigurationError
-    for vertex in vertices:
-        if any(not isinstance(rule, (_ChildRule, _DepthBelowRule)) for rule in vertex.expand):
-            raise TypeError("expand entries must be child() or depth_below() rules")
-    by_particle, primary = _index_vertices_by_particle(vertices)
-
-    from . import injection
-    rules = _archivable_rules(by_particle)
-    if primary is None:
-        return injection.SecondaryExpansion(rules)
-    return injection.SecondaryExpansion(
-        rules, _archivable_rules({_particles.resolve(primary.particle): primary}))
-
-
-def _archivable_rules(by_particle):
-    """The rules of each Vertex as siren.injection.SecondaryExpansion.Rule objects."""
     from . import injection
     Rule = injection.SecondaryExpansion.Rule
-    rules = []
-    for parent, vertex in by_particle.items():
+
+    def rules_of(vertex):
+        rules = []
         for rule in vertex.expand:
             if isinstance(rule, _ChildRule):
-                index = -1 if rule.index is None else rule.index
-                if rule.index is not None and (not 0 <= index < 2**63 or index != int(index)):
-                    continue  # no daughter position matches this rule
-                rules.append(Rule(parent, child=_particles.resolve(rule.name),
-                                  child_index=int(index)))
-            else:
-                n = rule.n
-                if not n > 0:  # also NaN: no depth is below it
-                    continue
-                rules.append(Rule(parent, any_child=True,
-                                  max_parent_depth=-1 if n >= 2**63 else math.ceil(n)))
-    return rules
+                rules.append(Rule(vertex.particle, child=_particles.resolve(rule.name),
+                                  child_index=-1 if rule.index is None else rule.index))
+            elif rule.n > 0:
+                rules.append(Rule(vertex.particle, any_child=True, max_parent_depth=rule.n))
+        return rules
+
+    primary, secondaries = vertices[0], vertices[1:]
+    secondary_rules = [rule for vertex in secondaries for rule in rules_of(vertex)]
+    # A secondary Vertex of the primary's type serves that type below the
+    # primary interaction. The rules of the primary then hold at depth 0 only.
+    if any(vertex.particle == primary.particle for vertex in secondaries):
+        return injection.SecondaryExpansion(secondary_rules, rules_of(primary))
+    return injection.SecondaryExpansion(secondary_rules + rules_of(primary))

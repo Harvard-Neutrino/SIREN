@@ -4,8 +4,7 @@ import pickle
 import pytest
 import siren
 
-from siren._validation import validate_expansion_wiring
-from siren.expand import VertexSpec, child, depth_below
+from siren.expand import VertexSpec, check_expansion, child, depth_below
 from test_injector_api import _distributions, _load_ccm_detector
 
 
@@ -88,15 +87,14 @@ def test_explicit_expansion_that_never_ends_is_rejected():
 def test_cycle_of_two_secondary_vertices_is_rejected():
     # The secondary NuE continues NuMu and the secondary NuMu continues NuE.
     # A Vertex without expand gets child() rules, so this covers mixed cycles.
-    from siren._validation import check_expansion_ends
     numu, nue = siren.particles.NuMu, siren.particles.NuE
-    specs = [VertexSpec(particle=numu, expand=(child("NuE"),)),
-             VertexSpec(particle=nue, expand=(child("NuMu"),)),
-             VertexSpec(particle=numu, expand=(child("NuE"),))]
+    specs = [VertexSpec(numu, (child("NuE"),), ((nue,),)),
+             VertexSpec(nue, (child("NuMu"),), ((numu,),)),
+             VertexSpec(numu, (child("NuE"),), ((nue,),))]
     with pytest.raises(siren.errors.ConfigurationError, match="without end"):
-        check_expansion_ends(specs)
-    specs[2] = VertexSpec(particle=numu, expand=(depth_below(4),))
-    check_expansion_ends(specs)
+        check_expansion(specs)
+    specs[2] = VertexSpec(numu, (depth_below(4),), ((nue,),))
+    check_expansion(specs)
 
 
 def test_empty_expansion_on_the_primary_leaves_the_secondary_unreachable():
@@ -108,22 +106,22 @@ def test_empty_expansion_on_the_primary_leaves_the_secondary_unreachable():
 def test_named_expansion_requires_an_advertised_daughter():
     pt = siren.particles
     vertices = [
-        VertexSpec(pt.NuMu, (child(pt.N4),), [pt.NuMu, pt.Nucleon]),
-        VertexSpec(pt.N4, (), [pt.NuLight, pt.Gamma]),
+        VertexSpec(pt.NuMu, (child(pt.N4),), ((pt.NuMu, pt.Nucleon),)),
+        VertexSpec(pt.N4, (), ((pt.NuLight, pt.Gamma),)),
     ]
     with pytest.raises(siren.errors.ConfigurationError, match="daughter|produce"):
-        validate_expansion_wiring(vertices)
+        check_expansion(vertices)
 
 
 def test_secondary_cycle_must_be_reachable_from_primary():
     pt = siren.particles
     vertices = [
-        VertexSpec(pt.N4, (), [pt.NuLight, pt.Gamma]),
-        VertexSpec(pt.NuLight, (child(pt.Gamma),), [pt.Gamma]),
-        VertexSpec(pt.Gamma, (child(pt.NuLight),), [pt.NuLight]),
+        VertexSpec(pt.N4, (), ((pt.NuLight, pt.Gamma),)),
+        VertexSpec(pt.NuLight, (child(pt.Gamma),), ((pt.Gamma,),)),
+        VertexSpec(pt.Gamma, (child(pt.NuLight),), ((pt.NuLight,),)),
     ]
     with pytest.raises(siren.errors.ConfigurationError, match="unreachable"):
-        validate_expansion_wiring(vertices)
+        check_expansion(vertices)
 
 
 def test_a_picklable_stopping_condition_survives_the_pickle_of_the_injector():
@@ -135,11 +133,9 @@ def test_a_picklable_stopping_condition_survives_the_pickle_of_the_injector():
 
 @pytest.mark.parametrize("bad", ["NuMu", object()])
 def test_invalid_rule_is_rejected(bad):
-    vertex = VertexSpec(siren.particles.NuMu, (bad,))
+    vertex = VertexSpec(siren.particles.NuMu, (bad,), ())
     with pytest.raises(TypeError, match="rules"):
-        validate_expansion_wiring([vertex])
-    with pytest.raises(TypeError, match="rules"):
-        siren.expand.compile_expansion([vertex])
+        check_expansion([vertex])
 
 
 @pytest.mark.parametrize("rules", [
@@ -157,13 +153,12 @@ def test_orphaned_primary_expansion_is_rejected(rules):
         ).engine
 
 
-@pytest.mark.parametrize("index", [1, 100, 0.5])
+@pytest.mark.parametrize("index", [1, 100])
 def test_child_index_must_reach_the_declared_secondary(index):
     pt = siren.particles
     vertices = [
-        VertexSpec(pt.N4, (child(pt.NuLight, index=index),),
-                   [pt.NuLight, pt.Gamma], ((pt.NuLight, pt.Gamma),)),
-        VertexSpec(pt.NuLight, (), [pt.Gamma]),
+        VertexSpec(pt.N4, (child(pt.NuLight, index=index),), ((pt.NuLight, pt.Gamma),)),
+        VertexSpec(pt.NuLight, (), ((pt.Gamma,),)),
     ]
     with pytest.raises(siren.errors.ConfigurationError, match="unreachable"):
-        validate_expansion_wiring(vertices)
+        check_expansion(vertices)

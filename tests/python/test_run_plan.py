@@ -275,7 +275,7 @@ def test_workers_are_weighted_by_one_weighter_of_all_their_injectors():
 def test_copies_and_pickles_keep_the_secondary_expansion():
     from siren.expand import child, compile_expansion, VertexSpec
     injector, _ = make_injector(4)
-    rules = compile_expansion([VertexSpec(particle=P.N4, expand=(child("NuLight"),))])
+    rules = compile_expansion([VertexSpec(particle=P.N4, expand=(child("NuLight"),), secondary_signatures=())])
     injector.SetSecondaryExpansion(rules)
     wrapper = inj.Injector.__new__(inj.Injector)
     wrapper.__setstate__((3, None, injector.__getstate__()))

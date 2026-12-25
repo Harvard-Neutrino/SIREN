@@ -9,7 +9,6 @@ distribution with these methods needs no change here.
 from collections import Counter
 
 from . import distributions as _d
-from . import particles as _particles
 from .errors import ConfigurationError
 
 DV = _d.DistributionVariable
@@ -248,112 +247,6 @@ def validate_reweighting_compatibility(
             "density variables (including downstream weighting factors): "
             f"{_format_density_variables(phys_density)}"
         )
-
-
-def validate_expansion_wiring(vertices):
-    """Check the expand rules and that the primary reaches every secondary Vertex.
-
-    `vertices` are the expand.VertexSpec records, the primary first. An empty
-    list of rules ends a Vertex.
-    """
-    from .expand import _ChildRule, _DepthBelowRule
-    vertices = list(vertices)
-    if not vertices:
-        return
-    secondary = {}
-    for index, vertex in enumerate(vertices[1:], 1):
-        particle = _particles.resolve(vertex.particle)
-        if particle in secondary:
-            raise ConfigurationError("Duplicate secondary vertex for {!r}".format(particle))
-        secondary[particle] = index
-
-    for vertex in vertices:
-        daughters = getattr(vertex, "secondary_types", None)
-        if daughters is not None:
-            daughters = {_particles.resolve(t) for t in daughters}
-        for rule in vertex.expand:
-            if isinstance(rule, _ChildRule):
-                particle = _particles.resolve(rule.name)
-                if daughters is not None and particle not in daughters:
-                    raise ConfigurationError(
-                        "Vertex {!r} does not produce the declared daughter {!r}".format(
-                            vertex.particle, rule.name))
-                if particle not in secondary:
-                    raise ConfigurationError(
-                        "Vertex {!r} names child {!r}, but no secondary Vertex is registered".format(
-                            vertex.particle, rule.name))
-            elif not isinstance(rule, _DepthBelowRule):
-                raise TypeError("expand entries must be child() or depth_below() rules")
-        if len(vertices) == 1 and any(
-                isinstance(rule, _DepthBelowRule) and rule.n > 0 for rule in vertex.expand):
-            raise ConfigurationError("Expansion requires a registered secondary Vertex")
-
-    pending = [(0, 0)]
-    reached = {0}
-    for index, depth in pending:
-        vertex = vertices[index]
-        daughters = getattr(vertex, "secondary_types", None)
-        candidates = (set(secondary) if daughters is None
-                      else {_particles.resolve(t) for t in daughters})
-        signatures = getattr(vertex, "secondary_signatures", None)
-        for rule in vertex.expand:
-            if isinstance(rule, _ChildRule):
-                particle = _particles.resolve(rule.name)
-                if signatures is None:
-                    matches = (rule.index is None or
-                               (0 <= rule.index < 2**63 and rule.index == int(rule.index)))
-                else:
-                    matches = any(rule._matches(t, i) for signature in signatures
-                                  for i, t in enumerate(signature))
-                permitted = {particle} if matches else set()
-            else:
-                permitted = candidates if rule.n > depth else set()
-            for particle in permitted:
-                child_index = secondary.get(particle)
-                if child_index is not None and child_index not in reached:
-                    reached.add(child_index)
-                    pending.append((child_index, depth + 1))
-    for index, vertex in enumerate(vertices[1:], 1):
-        if index not in reached:
-            raise ConfigurationError(
-                "Vertex {!r} is unreachable from the primary expand rules".format(vertex.particle))
-
-
-def check_expansion_ends(vertices):
-    """Raise if secondary Vertices would continue each other without end.
-
-    `vertices` are the expand.VertexSpec records, the primary first, with the
-    default rules filled in. A chain of child() rules that returns to its
-    start never ends; depth_below(n) ends by itself.
-    """
-    from .expand import _ChildRule
-    children = {}
-    for vertex in vertices[1:]:
-        signatures = getattr(vertex, "secondary_signatures", None)
-        continued = []
-        for rule in vertex.expand:
-            if not isinstance(rule, _ChildRule):
-                continue
-            daughter = _particles.resolve(rule.name)
-            # A rule that no signature of the Vertex can match continues nothing.
-            if signatures is None or any(rule._matches(t, i) for signature in signatures
-                                         for i, t in enumerate(signature)):
-                continued.append(daughter)
-        children[_particles.resolve(vertex.particle)] = continued
-    for start in children:
-        pending = list(children[start])
-        seen = set()
-        while pending:
-            particle = pending.pop()
-            if particle == start:
-                raise ConfigurationError(
-                    "The secondary Vertex for {!r} would continue its own daughters "
-                    "without end, through child() rules or Vertices without expand. "
-                    "End the chain with expand=[] or expand=[siren.expand.depth_below(n)] "
-                    "on one of its Vertices.".format(str(start)))
-            if particle not in seen:
-                seen.add(particle)
-                pending.extend(children.get(particle, ()))
 
 
 def model_secondary_masses(model, secondary_types):

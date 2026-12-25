@@ -180,23 +180,18 @@ class Vertex:
         `secondary_particles` are the particle types that have a secondary
         Vertex. Without `expand`, each daughter type among them continues.
         """
-        signatures = [signature for _, signature in self._generated_signatures()]
-        daughters = []
-        for signature in signatures:
-            for daughter in signature.secondary_types:
-                if daughter not in daughters:
-                    daughters.append(daughter)
+        signatures = tuple(tuple(signature.secondary_types)
+                           for _, signature in self._generated_signatures())
         expand = self.expand
         if expand is None:
-            expand = tuple(_expand.child(daughter) for daughter in daughters
-                           if daughter in secondary_particles)
+            daughters = []
+            for signature in signatures:
+                for daughter in signature:
+                    if daughter in secondary_particles and daughter not in daughters:
+                        daughters.append(daughter)
+            expand = tuple(_expand.child(daughter) for daughter in daughters)
         return _expand.VertexSpec(
-            particle=self._resolved_particle,
-            expand=expand,
-            secondary_types=daughters,
-            secondary_signatures=tuple(
-                tuple(signature.secondary_types) for signature in signatures),
-        )
+            particle=self._resolved_particle, expand=expand, secondary_signatures=signatures)
 
     def compile(self, *, is_primary, detector=None):
         """Build the C++ injection process of this Vertex.

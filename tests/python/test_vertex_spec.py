@@ -343,5 +343,5 @@ class TestVertexSpec:
 
         assert spec.particle == sig.primary_type
         assert spec.expand == (rule,)
-        assert sig.primary_type in spec.secondary_types
-        assert siren.particles.Nucleon in spec.secondary_types
+        assert spec.secondary_signatures == (tuple(sig.secondary_types),)
+        assert siren.particles.Nucleon in spec.secondary_signatures[0]

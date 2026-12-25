@@ -275,8 +275,7 @@ class Injector:
         # A Vertex without `expand` continues every daughter that has a Vertex.
         specs = [vertex.as_vertex_spec(self.__secondary_interactions.keys())
                  for vertex in all_vertices]
-        _validation.validate_expansion_wiring(specs)
-        _validation.check_expansion_ends(specs)
+        _expand.check_expansion(specs)
         if any(spec.expand for spec in specs):
             self.__stopping_condition = _expand.compile_expansion(specs)
 
