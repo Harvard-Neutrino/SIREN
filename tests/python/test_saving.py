@@ -38,7 +38,7 @@ def test_round_trip_keeps_the_weights(tmp_path, run):
     assert sorted(os.listdir(tmp_path)) == ["run.siren"]
 
 
-def test_header_records_versions_and_the_python_code(tmp_path, run):
+def test_header_records_the_class_and_the_versions(tmp_path, run):
     _, weighter, _ = run
     path = tmp_path / "run.siren"
     siren.save(path, weighter)
@@ -48,12 +48,6 @@ def test_header_records_versions_and_the_python_code(tmp_path, run):
     assert header["object"] == "siren.Weighter.Weighter"
     assert header["siren"] == siren.__version__
     assert header["python"] and header["numpy"]
-    [record] = header["python_code"]
-    assert record["name"] == "test_saving._factor"
-    assert record["source"].startswith("def _factor(tree):")
-    assert len(record["source_sha256"]) == len(record["file_sha256"]) == 64
-    assert record["source_path"].endswith("test_saving.py")
-    assert "git_commit" in record and "git_uncommitted" in record
 
 
 def test_an_existing_file_needs_overwrite(tmp_path):
@@ -82,17 +76,13 @@ def test_a_factor_of_the_run_script_gives_a_warning(tmp_path, monkeypatch):
         siren.save(tmp_path / "run.siren", siren.Weighter(event_factor=factor))
 
 
-def test_load_warns_for_another_version_and_a_changed_source(tmp_path, run, monkeypatch):
+def test_load_warns_for_another_version(tmp_path, run, monkeypatch):
     _, weighter, _ = run
     path = tmp_path / "run.siren"
     siren.save(path, weighter)
     monkeypatch.setattr(saving, "_package_version", lambda name: "0.0.1")
-    monkeypatch.setattr(saving, "_source_text", lambda module, name: "def _factor(tree): return 3.0\n")
-    with pytest.warns(UserWarning) as caught:
+    with pytest.warns(UserWarning, match="SIREN.*0.0.1"):
         siren.load(path)
-    messages = [str(w.message) for w in caught]
-    assert any("SIREN" in m and "0.0.1" in m for m in messages)
-    assert any("source of test_saving._factor differs" in m for m in messages)
 
 
 class _RunsOnLoad:

@@ -9,11 +9,7 @@ saved = siren.load("run.siren")
 or dictionary of objects. The file has three parts: the line
 `SIREN-SAVE 1`, a header of one line of JSON text, and the pickle of the
 object. The header records the class of the object, the run of each
-injector, and the versions of SIREN, Python and NumPy. It also describes each
-interaction model and each `event_factor` written in Python: the module, the
-source file and its git commit, the source text with its SHA-256, and the
-parameter values. The
-source text is a record only. It is never executed.
+injector, and the versions of SIREN, Python and NumPy.
 
 - An existing file is replaced only with `overwrite=True`.
 - The file is written under a temporary name and then renamed. A failed save
@@ -23,7 +19,7 @@ source text is a record only. It is never executed.
   gives a warning. Only a script that defines the same name can read such a
   file.
 - `siren.load(path)` warns when the file was written by another version of
-  SIREN, or when the source of a model or a factor has changed since.
+  SIREN.
 - `siren.load(path, header_only=True)` returns the header as a dictionary
   and does not read the object. `head -2 run.siren` shows it as well.
 - The entry `runs` of the header lists each injector of the saved object,
