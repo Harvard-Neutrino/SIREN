@@ -302,7 +302,6 @@ EventWeightBreakdown Weighter::PoolEventWeight(
 
     double inv_weight = 0.0;
     bool zero_weight = false;
-    bool weight_underflow = false;  // an event weight below the smallest double was set to 0
     bool any_generating = false;
     // First injector that could produce the tree but whose run has no attempts.
     std::string idle_injector;
@@ -392,7 +391,6 @@ EventWeightBreakdown Weighter::PoolEventWeight(
                 reject(flag + " for " + where(factors) + ": " + std::to_string(vertex_physical));
             } else if(factors.survival_underflow) {
                 factors.flags.push_back("survival from the creation point below the smallest double (weight 0)");
-                weight_underflow = true;
             } else if(vertex_physical == 0.0) {
                 factors.flags.push_back("outside physical support (weight 0)");
             }
@@ -419,7 +417,6 @@ EventWeightBreakdown Weighter::PoolEventWeight(
                && std::isfinite(generation) && attempts > 0.0) {
                 // Positive finite factors: the weight is below about 5.6e-309, zero as a double.
                 breakdown.vertices.back().flags.push_back("weight below the smallest double (weight 0)");
-                weight_underflow = true;
                 zero_weight = true;
             } else {
                 breakdown.vertices.back().flags.push_back("inverse weight overflow");
@@ -445,13 +442,6 @@ EventWeightBreakdown Weighter::PoolEventWeight(
     }
     breakdown.total = first_problem.empty()
         ? weight : std::numeric_limits<double>::quiet_NaN();
-    if(weight_underflow && weight_underflow_warned.Claim()) {
-        std::string const text = WeightUnderflowWarning();
-        if(WarningSink * sink = ThreadWarningSink())
-            (*sink)(text);
-        else
-            std::cerr << "SIREN Weighter: " << text << std::endl;
-    }
     if(first_problem.empty()) {
         for(auto const & injector : injectors)
             injector->MarkWeighted();
@@ -581,17 +571,6 @@ WeightUnit Weighter::GetWeightUnit() const {
         }
     }
     return result;
-}
-
-Weighter::WarningSink * & Weighter::ThreadWarningSink() {
-    static thread_local WarningSink * sink = nullptr;
-    return sink;
-}
-
-std::string Weighter::WeightUnderflowWarning() {
-    return "the weight of an event is below the smallest double and is set to zero."
-           " This is expected when the creation point lies many decay lengths before"
-           " the vertex. Later events of this weighter are not reported.";
 }
 
 double Weighter::EventWeight(siren::dataclasses::InteractionTree const & tree) const {

@@ -324,28 +324,6 @@ PYBIND11_MODULE(injection,m) {
           throw pybind11::error_already_set();
   };
 
-  // Given once per weighter when an event weight underflows to zero.
-  static PyObject * const weight_underflow_warning = PyErr_NewExceptionWithDoc(
-      "siren.injection.WeightUnderflowWarning",
-      "The weight of an event is below the smallest double and is set to zero.",
-      PyExc_RuntimeWarning, nullptr);
-  m.attr("WeightUnderflowWarning") = pybind11::reinterpret_borrow<pybind11::object>(weight_underflow_warning);
-  // Runs a Weighter call and gives its warnings as Python warnings.
-  auto with_weighter_warnings = [](auto && call) {
-      std::vector<std::string> texts;
-      Weighter::WarningSink sink = [&texts](std::string const & text) { texts.push_back(text); };
-      struct Restore {
-          Weighter::WarningSink * previous;
-          ~Restore() { Weighter::ThreadWarningSink() = previous; }
-      } restore{Weighter::ThreadWarningSink()};
-      Weighter::ThreadWarningSink() = &sink;
-      auto result = call();
-      for(auto const & text : texts)
-          if(PyErr_WarnEx(weight_underflow_warning, text.c_str(), 1) == -1)
-              throw pybind11::error_already_set();
-      return result;
-  };
-
   class_<RunPlan>(m, "RunPlan",
       "The plan of a run: what the user requests. It does not change during a run.\n"
       "Either attempts=N, or events=N with max_attempts. A bare number is a plan of attempts.")
@@ -601,15 +579,15 @@ PYBIND11_MODULE(injection,m) {
     .def(init<std::vector<std::shared_ptr<Injector>>, std::shared_ptr<siren::detector::DetectorModel>, std::shared_ptr<PhysicalProcess>, std::vector<std::shared_ptr<PhysicalProcess>>>(), keep_alive<1, 2>(), keep_alive<1, 4>(), keep_alive<1, 5>())
     .def(init<std::vector<std::shared_ptr<Injector>>, std::shared_ptr<siren::detector::DetectorModel>, std::shared_ptr<PhysicalProcess>>(), keep_alive<1, 2>(), keep_alive<1, 4>())
     .def(init<std::vector<std::shared_ptr<Injector>>, std::string>(), keep_alive<1, 2>())
-    .def("EventWeight", [warn_if_unfinished, with_weighter_warnings](Weighter const & weighter, siren::dataclasses::InteractionTree const & tree) {
+    .def("EventWeight", [warn_if_unfinished](Weighter const & weighter, siren::dataclasses::InteractionTree const & tree) {
         for(auto const & injector : weighter.GetInjectors())
             warn_if_unfinished(*injector, false);
-        return with_weighter_warnings([&]() { return weighter.EventWeight(tree); });
+        return weighter.EventWeight(tree);
     }, arg("tree"))
-    .def("EventWeightWithBreakdown", [warn_if_unfinished, with_weighter_warnings](Weighter const & weighter, siren::dataclasses::InteractionTree const & tree) {
+    .def("EventWeightWithBreakdown", [warn_if_unfinished](Weighter const & weighter, siren::dataclasses::InteractionTree const & tree) {
         for(auto const & injector : weighter.GetInjectors())
             warn_if_unfinished(*injector, false);
-        return with_weighter_warnings([&]() { return weighter.EventWeightWithBreakdown(tree); });
+        return weighter.EventWeightWithBreakdown(tree);
     }, arg("tree"))
     .def("GetWeightUnit",&Weighter::GetWeightUnit)
     .def("GetInjectors",&Weighter::GetInjectors)

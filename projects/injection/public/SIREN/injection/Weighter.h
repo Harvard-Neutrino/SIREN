@@ -2,8 +2,6 @@
 #ifndef SIREN_Weighter_H
 #define SIREN_Weighter_H
 
-#include <atomic>
-#include <functional>
 #include <map>                                           // for map
 #include <optional>
 #include <string>                                        // for string
@@ -211,23 +209,8 @@ struct EventWeightBreakdown {
 // Parent class for calculating event weights
 // Assumes there is a unique secondary physical process for each particle type
 class Weighter {
-public:
-    // Receives the warning texts of the Weighter; without one they go to std::cerr.
-    using WarningSink = std::function<void(std::string const &)>;
-    static WarningSink * & ThreadWarningSink();
-    static std::string WeightUnderflowWarning();
 private:
     Weighter() = default;
-
-    // Set once this weighter has warned of a weight set to zero; a copy warns again.
-    struct OnceFlag {
-        std::atomic<bool> done{false};
-        OnceFlag() = default;
-        OnceFlag(OnceFlag const &) {}
-        OnceFlag & operator=(OnceFlag const &) { return *this; }
-        bool Claim() { return !done.load(std::memory_order_relaxed) && !done.exchange(true); }
-    };
-    mutable OnceFlag weight_underflow_warned;
 
     // Supplied by constructor
     std::vector<std::shared_ptr<Injector>> injectors;

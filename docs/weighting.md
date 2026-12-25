@@ -71,8 +71,8 @@ between the bounds.
 
 Beyond about 708 lengths, `exp(-d / L)` is below the smallest double. A little
 before that, the weight itself can fall below the smallest double. In both
-cases the weight of the event is zero. Each weighter warns the first time this
-happens; in Python the warning is a `WeightUnderflowWarning`.
+cases the weight of the event is zero. `EventWeightWithBreakdown` marks the
+event in the `flags` of the vertex.
 
 The two modes differ only if the creation point lies before the first
 bound. This is the case for a fiducial volume downstream of the creation

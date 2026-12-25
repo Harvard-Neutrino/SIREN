@@ -61,8 +61,8 @@ could have produced the event; a probability is negative or not finite; the
 event is the empty tree of a failed attempt; or the weight overflows. A zero physical density
 is valid and gives weight zero. So is a weight below the smallest double, from a
 survival from the creation point or from a product of positive finite factors.
-It gives one `WeightUnderflowWarning` per weighter.
-`EventWeightWithBreakdown` reports an unusable total as NaN.
+`EventWeightWithBreakdown` marks such an event in the `flags` of the vertex,
+and reports an unusable total as NaN.
 
 <a id="injection-failure"></a>
 ## Injection failures
