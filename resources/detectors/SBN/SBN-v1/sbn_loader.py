@@ -146,17 +146,18 @@ _MB_FOOT = 0.3048
 
 # Tank and access portal (TDR Fig. 3.4 and 3.6).
 _MB_TANK_INNER_R = 240.0 * _MB_INCH       # 6.096 m
-# Steel wall: gives a shell of 37 t, the "approximately 37" t of DP.
-_MB_TANK_WALL = 0.010
+# Steel wall: average thickness of 0.447 inch. The shell then weighs 41.7 t at
+# the density used here. DP quotes "approximately 37" t, which would be 1.0 cm.
+_MB_TANK_WALL = 0.447 * _MB_INCH
 _MB_PORTAL_INNER_R = 4.0 * _MB_FOOT       # "8 feet in diameter"
 # The portal stands 39.25 inches high on the sphere (TDR Fig. 4.8), so its
 # top is 274.4 inches above the tank centre. TDR Fig. 3.4 labels the top with
 # 277 inches but draws it at about 273.
 _MB_PORTAL_TOP_Y = np.sqrt(_MB_TANK_INNER_R**2 - _MB_PORTAL_INNER_R**2) + 39.25 * _MB_INCH
-_MB_PORTAL_WALL = 0.010                   # assumed equal to the tank wall
-# Oil level: the lower edge of the overflow slot, 14 inches below the portal
-# top (TDR Fig. 3.6), at 6.61 m. Nitrogen fills the portal above the oil.
-_MB_OIL_LEVEL_Y = _MB_PORTAL_TOP_Y - 14.0 * _MB_INCH
+_MB_PORTAL_WALL = 0.010                   # assumed
+# Oil level. The lower edge of the overflow slot in the drawing TDR Fig. 3.6
+# is 5 cm higher, at 6.61 m. Nitrogen fills the portal above the oil.
+_MB_OIL_LEVEL_Y = 6.56
 _MB_PORTAL_BOTTOM_Y = 5.90                # the portal solids start here, inside the sphere
 _MB_OIL_DENSITY = 0.845                   # Marcol 7, DP Table 1
 
@@ -173,7 +174,7 @@ _MB_BARRIER_INNER_R = _MB_BARRIER_OUTER_R - _MB_INCH / 16.0
 # radius, seen 10 degrees from one leg, give these positions.
 _MB_LEG_AXIS_R = 5.94
 _MB_LEG_R = 0.365
-_MB_LEG_WALL = 0.010                      # assumed equal to the tank wall
+_MB_LEG_WALL = 0.008                      # the six legs then weigh 5.0 t
 _MB_LEG_FIRST_AZIMUTH_DEG = 20.0          # TDR Fig. 4.4; counted from +z towards +x (assumed)
 
 # Vault and room.
