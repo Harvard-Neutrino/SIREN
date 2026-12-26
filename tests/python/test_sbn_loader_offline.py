@@ -9,6 +9,7 @@ import hashlib
 import importlib.util
 import os
 import sys
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
@@ -633,6 +634,31 @@ def test_detector_center_is_lar(
     model = sbn_detector_module.load_detector(detector_name, earth_model=True)
     rho = model.GetMassDensity(DetectorPosition(Vector3D(0, 0, 0)))
     assert abs(rho - LAR_DENSITY) < 1e-12
+
+
+@pytest.mark.parametrize("detector_name", ["ICARUS", "MiniBooNE"])
+def test_ground_below_the_site(
+        sbn_detector_module, offline_sbn_cache, monkeypatch, detector_name):
+    """Soil from the grade down to 20 m, then dolomite, 60 m beside MiniBooNE."""
+    import siren.download as download
+    monkeypatch.setattr(download, "download_file", _forbid_download)
+    monkeypatch.setattr(sbn_detector_module, "_ABS_DIR", str(offline_sbn_cache))
+
+    model = sbn_detector_module.load_detector(detector_name)
+    grade = _bnb_ground_level(sbn_detector_module)
+    for height, density in ((0.1, 0.001225), (-0.1, 2.15), (-19.9, 2.15), (-20.1, 2.6)):
+        assert _geo_density(model, 60.0, grade + height, 541.34) == pytest.approx(density, rel=1e-9)
+
+
+def test_soil_composition(sbn_detector_module):
+    """The mass fractions add up, and both materials for soil are the same."""
+    sbn_loader = sbn_detector_module.sbn_loader
+    till = [m for m in sbn_loader._MATERIALS if m[0] == "env_GlacialTill"][0]
+    assert sum(till[3].values()) == pytest.approx(1.0, abs=1e-9)
+    tank = ET.fromstring(sbn_loader._build_miniboone_gdml().split("?>", 1)[1])
+    overburden = tank.find("materials/material[@name='MB_DIRT']")
+    assert float(overburden.find("D").get("value")) == till[2]
+    assert sorted(float(f.get("n")) for f in overburden.findall("fraction")) == sorted(till[3].values())
 
 
 @pytest.mark.parametrize("detector_name", ["ICARUS"])

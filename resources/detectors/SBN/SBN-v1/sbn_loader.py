@@ -38,9 +38,11 @@ _ISOTOPES = [
     (6,  12,  12.0),
     (7,  14,  14.0),
     (8,  16,  16.0),
+    (11, 23,  22.990),
     (12, 24,  24.0),
     (13, 27,  26.982),
     (14, 28,  28.086),
+    (19, 39,  39.098),
     (20, 40,  40.0),
     (26, 56,  55.845),
 ]
@@ -49,10 +51,21 @@ _ISOTOPES = [
 # element_key is (Z, A) referencing an entry in _ISOTOPES.
 _MATERIALS = [
     # -- Site geology (used by GDML volumes) --
-    ("env_GlacialTill", "solid", 1.9, {
-        (14, 28): 0.303830, (8, 16): 0.534889, (13, 27): 0.079387,
-        (26, 56): 0.034971, (20, 40): 0.035734, (1, 1): 0.011190,
+    # Glacial till: mean density of four soil samples from the Fermilab site
+    # and measured mass fractions (FERMILAB-TM-2083, Tables 1 and 2, from
+    # Borak et al., Health Phys. 23 (1972) 679). Hydrogen is that of the mean
+    # moisture, 13.15% by weight. The oxygen of Table 2 (64%) is more than
+    # minerals and water can bind. Assumed: the 13.4% of the weight that this
+    # leaves unexplained is quartz (Table 2 has 14.5% silicon). Other
+    # Fermilab values of the density: 2.25 (same report) and 2.29 (overburden
+    # of the MINOS near detector, arXiv:1012.3391).
+    ("env_GlacialTill", "solid", 2.15, {
+        (8, 16): 0.5717, (14, 28): 0.2075, (20, 40): 0.0700, (6, 12): 0.0512,
+        (12, 24): 0.0379, (13, 27): 0.0244, (1, 1): 0.0147, (26, 56): 0.0111,
+        (19, 39): 0.0081, (11, 23): 0.0034,
     }),
+    # Silurian dolomite, CaMg(CO3)2. Fermilab documents give densities from
+    # 2.41 (72 m of dolomite and shale, arXiv:1012.3391) to 2.8 (TM-2083).
     ("env_Dolomite", "solid", 2.6, {
         (20, 40): 0.2171, (12, 24): 0.1318,
         (6, 12): 0.1304, (8, 16): 0.5207,
@@ -444,10 +457,14 @@ def _build_miniboone_gdml():
     <element name="mb_O"><fraction n="1.0" ref="mb_O16"/></element>
     <isotope N="23" Z="11" name="mb_Na23"><atom unit="g/mole" value="22.99"/></isotope>
     <element name="mb_Na"><fraction n="1.0" ref="mb_Na23"/></element>
+    <isotope N="24" Z="12" name="mb_Mg24"><atom unit="g/mole" value="24.0"/></isotope>
+    <element name="mb_Mg"><fraction n="1.0" ref="mb_Mg24"/></element>
     <isotope N="27" Z="13" name="mb_Al27"><atom unit="g/mole" value="26.98"/></isotope>
     <element name="mb_Al"><fraction n="1.0" ref="mb_Al27"/></element>
     <isotope N="28" Z="14" name="mb_Si28"><atom unit="g/mole" value="28.09"/></isotope>
     <element name="mb_Si"><fraction n="1.0" ref="mb_Si28"/></element>
+    <isotope N="39" Z="19" name="mb_K39"><atom unit="g/mole" value="39.098"/></isotope>
+    <element name="mb_K"><fraction n="1.0" ref="mb_K39"/></element>
     <isotope N="40" Z="20" name="mb_Ca40"><atom unit="g/mole" value="40.08"/></isotope>
     <element name="mb_Ca"><fraction n="1.0" ref="mb_Ca40"/></element>
     <isotope N="56" Z="26" name="mb_Fe56"><atom unit="g/mole" value="55.845"/></isotope>
@@ -476,7 +493,7 @@ def _build_miniboone_gdml():
       <fraction n="1.0" ref="mb_N"/>
     </material>
     <material name="MB_CONCRETE" state="solid">
-      <D unit="g/cm3" value="2.30"/>
+      <D unit="g/cm3" value="2.40"/>
       <fraction n="0.52" ref="mb_O"/>
       <fraction n="0.325" ref="mb_Si"/>
       <fraction n="0.06" ref="mb_Ca"/>
@@ -485,9 +502,17 @@ def _build_miniboone_gdml():
       <fraction n="0.04" ref="mb_Al"/>
     </material>
     <material name="MB_DIRT" state="solid">
-      <D unit="g/cm3" value="1.90"/>
-      <fraction n="0.5326" ref="mb_O"/>
-      <fraction n="0.4674" ref="mb_Si"/>
+      <D unit="g/cm3" value="2.15"/>
+      <fraction n="0.5717" ref="mb_O"/>
+      <fraction n="0.2075" ref="mb_Si"/>
+      <fraction n="0.0700" ref="mb_Ca"/>
+      <fraction n="0.0512" ref="mb_C"/>
+      <fraction n="0.0379" ref="mb_Mg"/>
+      <fraction n="0.0244" ref="mb_Al"/>
+      <fraction n="0.0147" ref="mb_H"/>
+      <fraction n="0.0111" ref="mb_Fe"/>
+      <fraction n="0.0081" ref="mb_K"/>
+      <fraction n="0.0034" ref="mb_Na"/>
     </material>
   </materials>
   <solids>
