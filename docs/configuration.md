@@ -553,7 +553,9 @@ You can inspect a run at any time:
 
 To generate a second run with the same injector, call
 `injector.reset(attempts=N)` or `injector.reset(events=N)`. The random number
-stream continues, so the new run is independent of the first. Weight or save
+stream continues, so the new run is independent of the first. To start the new
+run from a seed of your choice, add it: `injector.reset(events=N, seed=2)`.
+The seed of an earlier run would repeat the events of that run. Weight or save
 the first run before you reset. Otherwise its weights can no longer be
 computed, and SIREN warns you. Each tree carries the number of its run; see
 [the plan of a run](weighting.md#the-plan-of-a-run).

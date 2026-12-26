@@ -335,19 +335,27 @@ class Injector:
                    in self.__injector.GetFailureLedger().entries().items()
                    if reason in _GEOMETRY_MISSES)
 
-    def reset(self, *, attempts=None, events=None, max_attempts=None):
+    def reset(self, *, attempts=None, events=None, max_attempts=None, seed=None):
         """Start a new run with a new plan: ``reset(attempts=N)`` or ``reset(events=N)``.
 
-        The progress and the failure record return to zero, the run index
-        increases by one, and the random number stream continues. The trees
-        of the earlier run keep their weights only if the run was weighted or
-        saved before the reset; otherwise a RuntimeWarning says so.
+        The progress and the failure record return to zero and the run index
+        increases by one. The random number stream continues; with ``seed`` it
+        starts again from that seed. A seed used for an earlier run repeats
+        the events of that run. The trees of the earlier run keep their
+        weights only if the run was weighted or saved before the reset;
+        otherwise a RuntimeWarning says so.
         """
+        # An invalid plan or seed raises here, before the present run ends.
         plan = _run_plan(attempts, events, max_attempts)
+        random = _utilities.SIREN_random(seed) if seed is not None else None
         if self.__injector is None:
             self.__plan = plan
         else:
             self.__injector.Reset(plan)
+            if random is not None:
+                self.__injector.SetRandom(random)
+        if seed is not None:
+            self.__seed = seed
 
     def report(self):
         """The failures of the present run by cause, as an InjectionReport."""
@@ -509,7 +517,10 @@ class Injector:
 
     @property
     def seed(self):
-        """The seed of the random numbers. None until the build draws one."""
+        """The seed of the random numbers. None until the build draws one.
+
+        ``reset(..., seed=S)`` starts a new run from another seed.
+        """
         return self.__seed
 
     @property

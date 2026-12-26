@@ -246,6 +246,45 @@ def test_reset_starts_a_new_run_with_a_new_plan():
     assert {tree.header.run_index for tree in second} == {1}
 
 
+def _primary_momenta(injector):
+    return [tuple(tree.tree[0].record.primary_momentum)
+            for tree in injector.generate(on_shortfall="raise")]
+
+
+@pytest.mark.filterwarnings("ignore:.*neither saved nor weighted:RuntimeWarning")
+def test_reset_with_a_seed_starts_the_random_numbers_from_that_seed():
+    inj = _working_injector(events=5)
+    first_seed = inj.seed
+    first = _primary_momenta(inj)
+
+    # Without a seed the stream continues, so the events are new.
+    inj.reset(events=5)
+    assert inj.seed == first_seed
+    assert _primary_momenta(inj) != first
+
+    # The first seed gives the first run again; another seed gives other events.
+    inj.reset(events=5, seed=first_seed)
+    assert _primary_momenta(inj) == first
+    inj.reset(events=5, seed=first_seed + 1)
+    assert inj.seed == first_seed + 1
+    assert _primary_momenta(inj) != first
+
+    # An invalid seed raises before the run ends.
+    with pytest.raises(TypeError):
+        inj.reset(events=5, seed="two")
+    assert (inj.seed, inj.progress.events) == (first_seed + 1, 5)
+
+
+def test_reset_with_a_seed_before_the_build():
+    inj = _working_injector(events=5)
+    inj.reset(events=4, seed=901)
+    assert inj.seed == 901
+    momenta = _primary_momenta(inj)
+    assert len(momenta) == 4
+    inj.reset(events=4, seed=901)
+    assert _primary_momenta(inj) == momenta
+
+
 # ------------------------------------------------------------------ #
 #  Removed members                                                    #
 # ------------------------------------------------------------------ #
