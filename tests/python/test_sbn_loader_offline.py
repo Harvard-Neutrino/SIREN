@@ -445,7 +445,7 @@ def test_concurrent_compositions_load_requested_geometry(
     monkeypatch.setattr(loader, "build_composite", build_before_read)
     if detector_name == "MiniBooNE":
         # Force both callers past the missing-file check on a cold cache.
-        assert not (offline_sbn_cache / "gdml/miniboone_tank.gdml").exists()
+        assert not (offline_sbn_cache / "gdml/miniboone_enclosure.gdml").exists()
         atomic_output = download.atomic_output_path
         tank_writers_met = Event()
         tank_writers = Barrier(2, action=tank_writers_met.set)
@@ -453,7 +453,7 @@ def test_concurrent_compositions_load_requested_geometry(
         @contextmanager
         def simultaneous_tank_writes(path):
             with atomic_output(path) as tmp:
-                if Path(path).name == "miniboone_tank.gdml":
+                if Path(path).name == "miniboone_enclosure.gdml":
                     tank_writers.wait(timeout=15)
                 yield tmp
 

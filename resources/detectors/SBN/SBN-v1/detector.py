@@ -135,15 +135,17 @@ _DETECTOR_SPECS = {
         "url": f"{_DATA_BASE}/SBND/sbnd_v02_06.gdml",
         "sha256": "224a0efa55e66b1fb3b527937e4a899854c2bbab367db3659e55466c4e7f013a",
     },
-    # MiniBooNE: spherical mineral-oil tank (inner oil + veto shell + steel
-    # shell, in an air vault), generated locally by
+    # MiniBooNE: steel tank with main oil, optical barrier, veto oil and
+    # access portal, on six legs in the concrete vault, with the room above,
+    # the entrance corridor, its utility pit and the earth overburden.
+    # Generated locally by
     # sbn_loader.ensure_miniboone_gdml (no remote URL). Placed at the G4BNB
     # bsim::Location (0, 1.896, 541.34) m via the MiniBooNE_local frame.
     # unwrap=True: the MB_AIR bounding world box is dropped (as_assembly) so
     # the enclosure volumes sit directly in the site geology; keeping it as a
     # real sector would carve an air box out of the surrounding glacial till.
     "MiniBooNE": {
-        "file": "gdml/miniboone_tank.gdml",
+        "file": "gdml/miniboone_enclosure.gdml",
         "prefix": "miniboone",
         "unwrap": True,
         "url": None,
