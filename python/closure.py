@@ -556,9 +556,16 @@ def _compare_shape(actual, reference, weights, axes, label):
         observed_t, target_t, squared_t = observed_t[:-1], target_t[:-1], squared_t[:-1]
 
     probability = target_t / weights.sum()
-    w2 = float(np.sum(weights**2))
-    ref_var = (squared_t * (1-probability)**2 + (w2-squared_t) * probability**2)
-    ref_var /= n * (n-1) * float(weights.mean())**2
+    # Covariance of the bin probabilities of the reference. Draw j contributes
+    # w_j * (one_hot(bin_j) - probability) / mean weight; this is the sum of
+    # the outer products.
+    reference_covariance = (
+        np.diag(squared_t)
+        - np.outer(squared_t, probability)
+        - np.outer(probability, squared_t)
+        + squared_t.sum() * np.outer(probability, probability)
+    ) / (n * (n-1) * float(weights.mean())**2)
+    ref_var = np.diag(reference_covariance)
     observed_probability = observed_t / n
     # Binomial variance of the larger of the two bin-probability estimates,
     # times 1 + the design factor of the weighted reference (the Kish factor
@@ -567,7 +574,7 @@ def _compare_shape(actual, reference, weights, axes, label):
     larger = np.maximum(observed_probability, probability)
     binomial = larger * (1-larger) / (n-1)
     own = probability * (1-probability) / (n-1)
-    kish = n * w2 / float(weights.sum())**2
+    kish = n * float(np.sum(weights**2)) / float(weights.sum())**2
     design = np.divide(ref_var, own, out=np.full_like(own, kish), where=own > 0)
     variance = binomial * (1 + design)
     deviation = observed_probability - probability
@@ -599,7 +606,7 @@ def _compare_shape(actual, reference, weights, axes, label):
     result['worst'] = (float(abs(z[worst])), '%s: %s, z=%.2f' % (label, where, z[worst]))
     try:
         result['joint'] = _joint_shape_test(
-            observed_probability, probability, squared_t, n, float(weights.mean()))
+            observed_probability, probability, reference_covariance, n)
     except np.linalg.LinAlgError:
         result['unresolved'] = True
         result['notes'].append('Joint covariance of (%s) could not be resolved.' % names)
@@ -615,30 +622,24 @@ def _compare_shape(actual, reference, weights, axes, label):
     return result
 
 
-def _joint_shape_test(observed, reference, squared_weights, n, mean_weight):
+def _joint_shape_test(observed, reference, reference_covariance, n):
     """Wald test for two independent, normalized histogram estimates.
 
-    The model contributes the multinomial sample-mean covariance. For the
-    reference, the influence of draw j is w_j * (one_hot(bin_j) - reference)
-    divided by the mean weight; summing its outer products gives the second
-    term below. This retains bin correlations and importance-weight variance.
+    observed, reference: the probability of each bin in the n model draws and
+    in the weighted reference draws. The covariance of `observed` is that of
+    a multinomial sample mean; `reference_covariance` is that of `reference`.
     Constant reference weights recover an exchange-symmetric two-sample test.
     """
     active = (observed + reference) > 0
     observed, reference = observed[active], reference[active]
-    squared_weights = squared_weights[active]
+    reference_covariance = reference_covariance[np.ix_(active, active)]
     # Empty-probability bins add no degrees of freedom. The remaining vector
     # sums to one, so omit its last component to remove the redundant equation.
     degrees = len(observed) - 1
     if degrees <= 0:
         return (0.0, 0, 1.0)
     covariance = (np.diag(observed) - np.outer(observed, observed)) / (n-1)
-    covariance += (
-        np.diag(squared_weights)
-        - np.outer(squared_weights, reference)
-        - np.outer(reference, squared_weights)
-        + squared_weights.sum() * np.outer(reference, reference)
-    ) / (n * (n-1) * mean_weight**2)
+    covariance += reference_covariance
     deviation = (observed - reference)[:-1]
     statistic = float(deviation @ np.linalg.solve(covariance[:-1, :-1], deviation))
     if not math.isfinite(statistic) or statistic < 0:
