@@ -125,6 +125,8 @@ def test_physical_interactions_must_name_a_particle_of_the_injectors_and_give_mo
         injection.Weighter(inj, physical_interactions={"NuE": interactions.DummyCrossSection()})
     with pytest.raises(TypeError, match="must be a Decay, a CrossSection"):
         injection.Weighter(inj, physical_interactions={"NuMu": []})
+    with pytest.raises(TypeError, match="needs an Injector or a list.*injector_keyword_form.md"):
+        injection.Weighter()
     with pytest.raises(TypeError, match="needs an Injector or a list of Injectors"):
         injection.Weighter(None, physical_interactions={"NuMu": interactions.DummyCrossSection()})
 

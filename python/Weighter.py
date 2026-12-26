@@ -89,7 +89,7 @@ class Weighter:
     __event_factor = None
     __event_factors = ()
 
-    def __init__(self, injectors, *,
+    def __init__(self, injectors=None, *,
                  physical_distributions=None, physical_interactions=None,
                  event_factor=None, detector=None,
                  detector_model=None, primary_type=None, primary_interactions=None,
@@ -147,7 +147,10 @@ class Weighter:
         injectors = list(injectors)
         if not injectors or not all(
                 isinstance(injector, (_Injector, _PyInjector)) for injector in injectors):
-            raise TypeError("Weighter needs an Injector or a list of Injectors")
+            raise TypeError("Weighter needs an Injector or a list of Injectors: "
+                            "Weighter(injector, physical_distributions=[...]). "
+                            "All arguments are given here, not set as attributes later; "
+                            "see docs/injector_keyword_form.md in the SIREN repository.")
         engines = [injector.engine if isinstance(injector, _PyInjector) else injector
                    for injector in injectors]
 

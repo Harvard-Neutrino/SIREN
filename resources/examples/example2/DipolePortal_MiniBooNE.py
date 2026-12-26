@@ -1,8 +1,9 @@
 """Heavy neutral leptons of the dipole portal in the MiniBooNE detector.
 
 Booster Neutrino Beam muon neutrinos scatter into N4 through a transition
-magnetic moment (DarkNews), and N4 decays into a neutrino and a photon. SIREN
-has no MiniBooNE detector model yet, so the script stops at load_detector.
+magnetic moment (DarkNews), and N4 decays into a neutrino and a photon. The
+detector is the simple MiniBooNE tank of the SBN site model. The first run
+calculates tables for about 50 nuclei, which takes several minutes.
 """
 
 import os
@@ -12,7 +13,7 @@ from siren._util import SaveEvents
 
 ATTEMPTS = 100_000
 SEED = 1
-EXPERIMENT = "MiniBooNE"
+FIDUCIAL_RADIUS = 5.0               # m, sphere around the center of the tank
 DARKNEWS_MODEL = {
     "m4": 0.47,               # GeV, mass of N4
     "mu_tr_mu4": 2.5e-6,      # GeV^-1, transition magnetic moment
@@ -34,7 +35,7 @@ OUTPUT = "output/MiniBooNE_Dipole"
 
 def main():
     # 1. The detector and the DarkNews model; its tables are kept for later runs.
-    detector = siren.load_detector(EXPERIMENT)
+    detector = siren.load_detector("SBN", detector="MiniBooNE")
     table_name = "DarkNewsTables-v%s/Dipole_M%2.2e_mu%2.2e" % (
         siren.darknews_version(), DARKNEWS_MODEL["m4"], DARKNEWS_MODEL["mu_tr_mu4"])
     table_dir = os.path.join(
@@ -69,7 +70,7 @@ def main():
     )
 
     # 4. N4, and its antiparticle if the model makes one, decays in the fiducial volume.
-    fiducial_volume = siren.utilities.get_fiducial_volume(EXPERIMENT)
+    fiducial_volume = siren.geometry.Sphere(siren.geometry.Placement(), FIDUCIAL_RADIUS, 0.0)
     heavy = [
         siren.Vertex(
             particle,
@@ -92,7 +93,7 @@ def main():
 
     # 7. Write the events and store the tables.
     os.makedirs(os.path.dirname(OUTPUT), exist_ok=True)
-    SaveEvents(trees, weighter, output_filename=OUTPUT)
+    SaveEvents(trees, weighter, fid_vol=fiducial_volume, output_filename=OUTPUT)
     siren.resources.processes.DarkNewsTables.SaveDarkNewsProcesses(
         table_dir, upscattering, upscattering_keys, decays, decay_keys)
 

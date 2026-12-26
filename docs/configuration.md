@@ -480,7 +480,9 @@ SIREN raises a `ConfigurationError` in two cases:
 - Secondary Vertices would follow each other without end, for example a
   particle type whose decay produces the same particle type again. Stop such
   a chain on one of its Vertices, with `expand=[]` or with
-  `expand=[siren.expand.depth_below(3)]`.
+  `expand=[siren.expand.depth_below(3)]`. If the physics ends the chain, as for
+  a D meson that loses energy until it decays, give the injector a
+  `stopping_condition` that returns `False`.
 
 If the primary and a secondary Vertex have the same particle type, each keeps
 its own rules.

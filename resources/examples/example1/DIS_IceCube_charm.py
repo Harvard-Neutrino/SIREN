@@ -82,9 +82,11 @@ def main():
         for meson in D_MESONS
     ]
 
-    # 4. Generate. A failed attempt gives no event but counts in the weight.
+    # 4. Generate. Every D meson is followed: it loses energy until it decays.
+    #    A failed attempt gives no event but counts in the weight.
     injector = siren.Injector(
         detector=detector, primary=primary, secondaries=mesons,
+        stopping_condition=lambda tree, parent, index: False,
         attempts=ATTEMPTS, seed=SEED)
     trees = list(injector.generate())
     print("%d events from %d attempts" % (len(trees), ATTEMPTS))

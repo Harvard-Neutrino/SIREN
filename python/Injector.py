@@ -175,7 +175,9 @@ class Injector:
 
         # 2. The configuration. The C++ injector is built from it at the first use.
         if primary is None:
-            raise TypeError("the injector needs the primary: Injector(primary=Vertex(...), ...)")
+            raise TypeError("the injector needs the primary: Injector(primary=Vertex(...), ...). "
+                            "All arguments are given here, not set as attributes later; "
+                            "see docs/injector_keyword_form.md in the SIREN repository.")
         if detector is None:
             raise TypeError("the injector needs the detector: Injector(detector=..., ...)")
         if attempts is None and events is None:

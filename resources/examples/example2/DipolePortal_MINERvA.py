@@ -91,7 +91,7 @@ def main():
 
     # 7. Write the events and store the tables.
     os.makedirs(os.path.dirname(OUTPUT), exist_ok=True)
-    SaveEvents(trees, weighter, output_filename=OUTPUT)
+    SaveEvents(trees, weighter, fid_vol=fiducial_volume, output_filename=OUTPUT)
     siren.resources.processes.DarkNewsTables.SaveDarkNewsProcesses(
         table_dir, upscattering, upscattering_keys, decays, decay_keys)
 

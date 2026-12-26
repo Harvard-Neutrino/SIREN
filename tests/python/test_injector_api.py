@@ -677,8 +677,10 @@ def test_the_older_names_work_with_a_warning():
     with pytest.warns(DeprecationWarning, match="primary_type, primary_interactions, "
                       "primary_injection_distributions of Injector are older keywords"):
         build(attempts=4)
-    with pytest.raises(TypeError, match="needs the primary"):
-        injection.Injector(detector=detector.DetectorModel(), attempts=4)
+    # An empty constructor was the form of earlier scripts; the error names the page.
+    for arguments in ({}, dict(detector=detector.DetectorModel(), attempts=4)):
+        with pytest.raises(TypeError, match="needs the primary.*injector_keyword_form.md"):
+            injection.Injector(**arguments)
 
     with pytest.warns(DeprecationWarning, match="number_of_events"):
         inj = build(number_of_events=3)

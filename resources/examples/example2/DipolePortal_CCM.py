@@ -93,7 +93,8 @@ def main():
 
     # 6. Write the events, also as HepMC3 (NuHepMC), and store the tables.
     os.makedirs(os.path.dirname(OUTPUT), exist_ok=True)
-    SaveEvents(trees, weighter, output_filename=OUTPUT, save_hepmc3=True)
+    SaveEvents(trees, weighter, fid_vol=fiducial_volume, output_filename=OUTPUT,
+               save_hepmc3=True)
     siren.resources.processes.DarkNewsTables.SaveDarkNewsProcesses(
         table_dir, upscattering, upscattering_keys, decays, decay_keys)
 

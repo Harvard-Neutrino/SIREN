@@ -191,9 +191,9 @@ SIREN includes detector geometry definitions for the following experiments:
 | [IceCube](https://icecube.wisc.edu/) | `IceCube` |
 | [KM3NeT/ORCA](https://www.km3net.org/) | `KM3NeTORCA` |
 | [MINERvA](https://minerva.fnal.gov/) | `MINERvA` |
-| [MiniBooNE](https://www-boone.fnal.gov/) | `MiniBooNE` |
 | [ND280](https://t2k-experiment.org/) | `ND280` |
 | [ND280 Upgrade](https://t2k-experiment.org/) | `ND280UPGRD` |
+| [SBN](https://sbn.fnal.gov/): ICARUS, MicroBooNE, MiniBooNE, SBND | `SBN`, with for example `detector="MiniBooNE"` |
 | [SINE](https://journals.aps.org/prd/abstract/10.1103/z4f4-wdc3) | `SINE` |
 | [UNDINE](https://journals.aps.org/prd/abstract/10.1103/z4f4-wdc3) | `UNDINE` |
 
