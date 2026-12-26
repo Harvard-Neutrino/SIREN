@@ -249,7 +249,7 @@ VertexWeightFactors Weighter::ComputeVertexFactors(unsigned int idx,
     auto evaluate_physical = [&](auto const & weighter) {
         return weighter.PhysicalProbability(
             bounds, datum->record, weighter.WeightingConvention(datum->record),
-            with_diagnostics ? &factors : nullptr);
+            with_diagnostics ? &factors : nullptr, &factors.survival_underflow);
     };
     if(datum->is_root()) {
         factors.depth = 0;
@@ -389,6 +389,8 @@ EventWeightBreakdown Weighter::PoolEventWeight(
                     ? "physical density negative" : "physical density non-finite";
                 factors.flags.push_back(flag);
                 reject(flag + " for " + where(factors) + ": " + std::to_string(vertex_physical));
+            } else if(factors.survival_underflow) {
+                factors.flags.push_back("survival from the creation point below the smallest double (weight 0)");
             } else if(vertex_physical == 0.0) {
                 factors.flags.push_back("outside physical support (weight 0)");
             }
@@ -411,8 +413,15 @@ EventWeightBreakdown Weighter::PoolEventWeight(
         }
         inv_weight += attempts * generation / physical;
         if(!std::isfinite(inv_weight)) {
-            breakdown.vertices.back().flags.push_back("inverse weight overflow");
-            reject("inverse weight overflow at " + injector_name() + values());
+            if(std::isinf(inv_weight) && physical > 0.0 && generation > 0.0
+               && std::isfinite(generation) && attempts > 0.0) {
+                // Positive finite factors: the weight is below about 5.6e-309, zero as a double.
+                breakdown.vertices.back().flags.push_back("weight below the smallest double (weight 0)");
+                zero_weight = true;
+            } else {
+                breakdown.vertices.back().flags.push_back("inverse weight overflow");
+                reject("inverse weight overflow at " + injector_name() + values());
+            }
         }
     }
     if(!tree.tree.empty() && !any_generating) {
@@ -474,7 +483,7 @@ std::string VertexWeightFactors::Print() const {
         std::vector<std::vector<std::string>> rows;
         for(WeightTerm const & term : terms)
             rows.push_back({term.name, number(term.value),
-                            !term.value ? "" : term.unit.empty() ? "[unit not declared]" : term.unit});
+                            !term.value ? "" : term.unit.empty() ? "[unit not stated]" : term.unit});
         return rows;
     };
     std::string const weighting_unit = PhaseSpaceDensityUnit(weighting_convention.measure);
@@ -509,12 +518,64 @@ std::string VertexWeightFactors::Print() const {
     return out.str();
 }
 
+std::string WeightUnit::Text() const {
+    std::string text = unit + "; " + model_units;
+    for(std::size_t i = 0; i < unstated.size(); ++i)
+        text += (i == 0 ? "; no unit is stated for " : ", ") + unstated[i];
+    return text;
+}
+
 std::string EventWeightBreakdown::Print() const {
     std::ostringstream out;
     out << "Event weight = " << total << "\n";
+    out << "Unit of the weight: " << unit.unit << "\n";
+    out << "Units of the models: " << WeightUnit::model_units << "\n";
+    for(std::size_t i = 0; i < unit.unstated.size(); ++i)
+        out << (i == 0 ? "No unit is stated for: " : ", ") << unit.unstated[i];
+    if(!unit.unstated.empty())
+        out << "\n";
+    for(std::string const & note : unit.notes)
+        out << "  note: " << note << "\n";
     for(VertexWeightFactors const & vertex : vertices)
         out << vertex.Print();
     return out.str();
+}
+
+WeightUnit Weighter::GetWeightUnit() const {
+    using siren::utilities::Unit;
+    WeightUnit result;
+    if(primary_process_weighters.empty())
+        return result;
+    auto add_unstated = [&result](std::vector<std::string> const & names) {
+        for(std::string const & name : names)
+            if(std::find(result.unstated.begin(), result.unstated.end(), name) == result.unstated.end())
+                result.unstated.push_back(name);
+    };
+    auto add_note = [&result](std::string const & note) {
+        if(std::find(result.notes.begin(), result.notes.end(), note) == result.notes.end())
+            result.notes.push_back(note);
+    };
+
+    // The primary vertex is in every event, so its unit is the unit of the
+    // weight. A secondary vertex should add none.
+    Unit const & first = primary_process_weighters.front()->VertexUnit();
+    result.unit = first.Text();
+    for(std::size_t idx = 0; idx < primary_process_weighters.size(); ++idx) {
+        auto const & primary = *primary_process_weighters[idx];
+        add_unstated(primary.UnstatedUnits());
+        if(primary.VertexUnit() != first)
+            add_note("injector " + std::to_string(idx) + " gives the weight the unit "
+                     + primary.VertexUnit().Text() + ", injector 0 the unit " + first.Text());
+        for(auto const & [type, secondary] : secondary_process_weighter_maps[idx]) {
+            std::ostringstream particle;
+            particle << type;
+            add_unstated(secondary->UnstatedUnits());
+            if(secondary->VertexUnit() != Unit())
+                add_note("each vertex of " + particle.str() + " multiplies the weight by a factor"
+                         " with the unit " + secondary->VertexUnit().Text());
+        }
+    }
+    return result;
 }
 
 double Weighter::EventWeight(siren::dataclasses::InteractionTree const & tree) const {
@@ -529,7 +590,9 @@ double Weighter::EventWeight(siren::dataclasses::InteractionTree const & tree) c
 
 EventWeightBreakdown Weighter::EventWeightWithBreakdown(
         siren::dataclasses::InteractionTree const & tree) const {
-    return PoolEventWeight(tree, true, nullptr);
+    EventWeightBreakdown breakdown = PoolEventWeight(tree, true, nullptr);
+    breakdown.unit = GetWeightUnit();
+    return breakdown;
 }
 
 std::vector<std::shared_ptr<Injector>> const & Weighter::GetInjectors() const {

@@ -372,20 +372,21 @@ def test_decay_archive_and_pickle_continue_rng_and_weights(tmp_path, record_stat
 
 
 def test_archive_example_runs_and_closes(tmp_path, monkeypatch):
-    # The example writes its archives to the working directory.
+    # The example writes its file to the working directory.
     example = (pathlib.Path(__file__).parents[2]
                / 'resources' / 'examples' / 'phase_space_archive.py')
     monkeypatch.chdir(tmp_path)
-    result = runpy.run_path(str(example))
-    n = result['N_EVENTS']
-    assert all(len(event.tree) == 1 for event in result['events'])
+    module = runpy.run_path(str(example))
+    trees, weights, saved = module['main']()
+    n = module['ATTEMPTS']
+    assert len(trees) == n
+    assert all(len(event.tree) == 1 for event in trees)
     # The weights estimate one decay per parent. With the 0.3 / 0.7 mixture
     # the standard deviation of the sum is 0.42 / sqrt(n).
-    assert sum(result['weights']) == pytest.approx(1.0, abs=4 * 0.42 / math.sqrt(n))
-    assert (tmp_path / 'decay.injector').exists()
-    assert (tmp_path / 'decay.siren_weighter').exists()
-    assert result['restored_injector'].InjectionAttempts() == n
-    assert result['restored_weight'] == result['weights'][0]
+    assert sum(weights) == pytest.approx(1.0, abs=4 * 0.42 / math.sqrt(n))
+    assert (tmp_path / module['ARCHIVE']).exists()
+    assert saved['injector'].progress.attempts == n
+    assert saved['weighter'](trees[0]) == weights[0]
 
 
 def test_failed_load_preserves_live_configuration(tmp_path, record_state):

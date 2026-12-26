@@ -95,6 +95,11 @@ std::string DecayRangePositionDistribution::Name() const {
     return "DecayRangePositionDistribution";
 }
 
+// The sampled start point becomes the creation point of the primary.
+std::set<DistributionVariable> DecayRangePositionDistribution::ProvidedVariables() const {
+    return {DistributionVariable::InitialPosition, DistributionVariable::InteractionVertex};
+}
+
 std::shared_ptr<PrimaryInjectionDistribution> DecayRangePositionDistribution::clone() const {
     return std::shared_ptr<PrimaryInjectionDistribution>(new DecayRangePositionDistribution(*this));
 }
@@ -153,6 +158,10 @@ bool DecayRangePositionDistribution::less(WeightableDistribution const & other) 
 
 bool DecayRangePositionDistribution::AreEquivalent(std::shared_ptr<siren::detector::DetectorModel const> detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> interactions, std::shared_ptr<WeightableDistribution const> distribution, std::shared_ptr<siren::detector::DetectorModel const> second_detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> second_interactions) const {
     return this->operator==(*distribution);
+}
+
+std::set<DistributionVariable> DecayRangePositionDistribution::RequiredVariables() const {
+    return {DistributionVariable::PrimaryDirection, DistributionVariable::PrimaryEnergy};
 }
 
 } // namespace distributions

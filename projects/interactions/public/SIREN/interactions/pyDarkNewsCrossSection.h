@@ -37,6 +37,7 @@ public:
     using DarkNewsCrossSection::DarkNewsCrossSection;
     pyDarkNewsCrossSection(DarkNewsCrossSection && parent);
     pyDarkNewsCrossSection(DarkNewsCrossSection const & parent);
+    std::string Name() const override;
     bool equal(CrossSection const & other) const override;
     double TotalCrossSectionAllFinalStates(siren::dataclasses::InteractionRecord const & record) const override;
     double TotalCrossSection(dataclasses::InteractionRecord const & interaction) const override;

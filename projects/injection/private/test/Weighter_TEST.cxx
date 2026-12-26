@@ -276,9 +276,24 @@ TEST(WeighterGuards, FinitePositiveProbabilitiesGiveExpectedWeight) {
     EXPECT_DOUBLE_EQ(fixture.weighter->EventWeight(fixture.tree), 2.0 / 25.0);
 }
 
-TEST(WeighterGuards, InverseWeightOverflowThrowsInsteadOfReturningZero) {
+// Positive finite factors whose inverse weight overflows give a weight of zero.
+TEST(WeighterGuards, InverseWeightOverflowOfPositiveFactorsGivesZero) {
     auto fixture = BuildWeighterGuardFixture(1, 1e-308, 1e100);
-    EXPECT_THROW(fixture.weighter->EventWeight(fixture.tree),
+    double weight = -1.0;
+    EXPECT_NO_THROW(weight = fixture.weighter->EventWeight(fixture.tree));
+    EXPECT_EQ(weight, 0.0);
+    auto breakdown = fixture.weighter->EventWeightWithBreakdown(fixture.tree);
+    EXPECT_EQ(breakdown.total, 0.0);
+}
+
+// The same overflow with a NaN physical or zero generation density is an error.
+TEST(WeighterGuards, InverseWeightOverflowWithAnInvalidFactorThrows) {
+    auto nan_physical = BuildWeighterGuardFixture(
+        1, std::numeric_limits<double>::quiet_NaN(), 1e100);
+    EXPECT_THROW(nan_physical.weighter->EventWeight(nan_physical.tree),
+                 siren::utilities::WeightCalculationError);
+    auto zero_generation = BuildWeighterGuardFixture(1, 1e-308, 0.0);
+    EXPECT_THROW(zero_generation.weighter->EventWeight(zero_generation.tree),
                  siren::utilities::WeightCalculationError);
 }
 
@@ -292,15 +307,15 @@ TEST(WeighterGuards, WeightOverflowThrows) {
     }
 }
 
-TEST(WeighterGuards, PooledInverseWeightOverflowThrows) {
+// A pooled inverse weight above the largest double gives a weight of zero.
+TEST(WeighterGuards, PooledInverseWeightOverflowGivesZero) {
     auto first = BuildWeighterGuardFixture(1, 1.0, 1e308);
     auto second = BuildWeighterGuardFixture(1, 1.0, 1e308);
     EXPECT_GT(first.weighter->EventWeight(first.tree), 0.0);
     Weighter pooled({first.injector, second.injector},
                     first.weighter->GetDetectorModel(),
                     first.weighter->GetPrimaryPhysicalProcess());
-    EXPECT_THROW(pooled.EventWeight(first.tree),
-                 siren::utilities::WeightCalculationError);
+    EXPECT_EQ(pooled.EventWeight(first.tree), 0.0);
 }
 
 TEST(WeighterGuards, PooledInjectorThatCannotProduceTheEventContributesNothing) {
@@ -456,9 +471,10 @@ TEST(WeighterBreakdown, InvalidGenerationProbabilityIsFlaggedEvenWithZeroPhysica
     }
 }
 
+// A weight that overflows is unusable: NaN with a flag.
 TEST(WeighterBreakdown, OverflowProducesNaNWithDiagnosticFlag) {
     for(auto const & probabilities : std::vector<std::pair<double, double>>{
-            {1e-308, 1e100}, {1e308, 0.01}, {1e308, 1e-102}}) {
+            {1e308, 0.01}, {1e308, 1e-102}}) {
         auto fixture = BuildWeighterGuardFixture(1, probabilities.first, probabilities.second);
         auto breakdown = fixture.weighter->EventWeightWithBreakdown(fixture.tree);
         EXPECT_TRUE(std::isnan(breakdown.total));
@@ -467,16 +483,25 @@ TEST(WeighterBreakdown, OverflowProducesNaNWithDiagnosticFlag) {
     }
 }
 
-TEST(WeighterBreakdown, PooledInverseWeightOverflowProducesNaN) {
+// A weight below the smallest double, alone or pooled, is zero with a flag.
+TEST(WeighterBreakdown, InverseWeightOverflowGivesZeroWithFlag) {
+    auto fixture = BuildWeighterGuardFixture(1, 1e-308, 1e100);
+    auto breakdown = fixture.weighter->EventWeightWithBreakdown(fixture.tree);
+    EXPECT_EQ(breakdown.total, 0.0);
+    ASSERT_EQ(breakdown.vertices.size(), 1u);
+    ASSERT_TRUE(breakdown.vertices.front().physical.has_value());
+    EXPECT_DOUBLE_EQ(*breakdown.vertices.front().physical, 1e-308);
+    EXPECT_FALSE(breakdown.vertices.front().flags.empty());
+
     auto first = BuildWeighterGuardFixture(1, 1.0, 1e308);
     auto second = BuildWeighterGuardFixture(1, 1.0, 1e308);
     Weighter pooled({first.injector, second.injector},
                     first.weighter->GetDetectorModel(),
                     first.weighter->GetPrimaryPhysicalProcess());
-    auto breakdown = pooled.EventWeightWithBreakdown(first.tree);
-    EXPECT_TRUE(std::isnan(breakdown.total));
-    ASSERT_EQ(breakdown.vertices.size(), 2u);
-    EXPECT_FALSE(breakdown.vertices.back().flags.empty());
+    auto pooled_breakdown = pooled.EventWeightWithBreakdown(first.tree);
+    EXPECT_EQ(pooled_breakdown.total, 0.0);
+    ASSERT_EQ(pooled_breakdown.vertices.size(), 2u);
+    EXPECT_FALSE(pooled_breakdown.vertices.back().flags.empty());
 }
 
 TEST(WeighterBreakdown, ZeroSupportDoesNotHideInvalidPooledInjector) {

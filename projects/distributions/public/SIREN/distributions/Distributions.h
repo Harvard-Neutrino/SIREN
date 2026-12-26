@@ -50,6 +50,8 @@ friend cereal::access;
 protected:
     bool normalization_set = false;
     double normalization = 1.0;
+    // The unit of `normalization` (see utilities/Unit.h). Empty if not stated.
+    std::string normalization_unit;
 public:
     PhysicallyNormalizedDistribution();
     virtual ~PhysicallyNormalizedDistribution() {};
@@ -57,22 +59,30 @@ public:
     virtual void SetNormalization(double norm);
     virtual double GetNormalization() const;
     virtual bool IsNormalizationSet() const;
+    // States the unit, e.g. "m^-2". The value is not converted: a unit not
+    // in meters, GeV and steradians throws ConfigurationError.
+    void SetNormalizationUnit(std::string const & unit);
+    std::string const & GetNormalizationUnit() const;
     template<class Archive>
     void save(Archive & archive, std::uint32_t const version) const {
-        if(version == 0) {
+        if(version == 1) {
             archive(::cereal::make_nvp("NormalizationSet", normalization_set));
             archive(::cereal::make_nvp("Normalization", normalization));
+            archive(::cereal::make_nvp("NormalizationUnit", normalization_unit));
         } else {
-            throw std::runtime_error("PhysicallyNormalizedDistribution only supports version <= 0!");
+            throw std::runtime_error("PhysicallyNormalizedDistribution only supports version <= 1!");
         }
     }
+    // Version 0 has no stated unit.
     template<class Archive>
     void load(Archive & archive, std::uint32_t const version) {
-        if(version == 0) {
+        if(version == 0 || version == 1) {
             archive(::cereal::make_nvp("NormalizationSet", normalization_set));
             archive(::cereal::make_nvp("Normalization", normalization));
+            if(version == 1)
+                archive(::cereal::make_nvp("NormalizationUnit", normalization_unit));
         } else {
-            throw std::runtime_error("PhysicallyNormalizedDistribution only supports version <= 0!");
+            throw std::runtime_error("PhysicallyNormalizedDistribution only supports version <= 1!");
         }
     }
 };
@@ -92,6 +102,10 @@ public:
     // processes.
     virtual bool PhysicalDensityDiffers() const { return false; }
     virtual std::vector<std::string> DensityVariables() const;
+    // Returns the unit of GenerationProbability and PhysicalDensity (see
+    // utilities/Unit.h): "GeV^-1" for a density in energy, "1" for a
+    // probability. Empty if not stated.
+    virtual std::string DensityUnit() const { return ""; }
     virtual std::string Name() const = 0;
     template<class Archive>
     void save(Archive & archive, std::uint32_t const version) const {
@@ -122,8 +136,12 @@ protected:
 public:
     virtual ~NormalizationConstant() {};
     NormalizationConstant(double norm);
+    // `unit` is the unit of `norm`, e.g. "m^-2".
+    NormalizationConstant(double norm, std::string const & unit);
     virtual double GenerationProbability(std::shared_ptr<siren::detector::DetectorModel const> detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> interactions, siren::dataclasses::InteractionRecord const & record) const override;
     virtual std::string Name() const override;
+    // The normalization is a separate factor; the density itself is 1.
+    virtual std::string DensityUnit() const override { return "1"; }
     template<class Archive>
     void save(Archive & archive, std::uint32_t const version) const {
         if(version == 0) {
@@ -156,6 +174,7 @@ public:
     virtual std::shared_ptr<PrimaryInjectionDistribution> clone() const = 0;
     // Returns the record fields that Sample sets.
     virtual std::set<DistributionVariable> ProvidedVariables() const { return {}; }
+    virtual std::set<DistributionVariable> RequiredVariables() const;
     template<class Archive>
     void save(Archive & archive, std::uint32_t const version) const {
         if(version == 0) {
@@ -206,7 +225,7 @@ public:
 } // namespace distributions
 } // namespace siren
 
-CEREAL_CLASS_VERSION(siren::distributions::PhysicallyNormalizedDistribution, 0);
+CEREAL_CLASS_VERSION(siren::distributions::PhysicallyNormalizedDistribution, 1);
 
 CEREAL_CLASS_VERSION(siren::distributions::WeightableDistribution, 0);
 

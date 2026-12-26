@@ -35,6 +35,7 @@
 #include "SIREN/utilities/Constants.h"
 #include "SIREN/utilities/Errors.h"
 #include "SIREN/utilities/Random.h"
+#include "SIREN/utilities/Unit.h"
 
 namespace siren {
 namespace injection {
@@ -77,6 +78,39 @@ bool Injector::Finished() const {
     if(progress_.attempts >= plan_.attempt_limit)
         return true;
     return plan_.CountsEvents() and progress_.events >= plan_.events;
+}
+
+std::vector<std::string> Injector::UnstatedUnits() const {
+    std::vector<std::string> unstated;
+    auto add = [&unstated](std::string const & name) {
+        if(std::find(unstated.begin(), unstated.end(), name) == unstated.end())
+            unstated.push_back(name);
+    };
+    auto add_density = [&add](siren::distributions::WeightableDistribution const & distribution) {
+        std::string const unit = distribution.DensityUnit();
+        if(unit.empty())
+            add(distribution.Name());
+        else
+            siren::utilities::RequireStandardUnit(unit, "The density of " + distribution.Name());
+    };
+    auto add_interactions = [&add](std::shared_ptr<siren::interactions::InteractionCollection> const & interactions) {
+        if(!interactions)
+            return;
+        for(std::string const & name : interactions->UnstatedUnits())
+            add(name);
+    };
+
+    if(primary_process) {
+        for(auto const & distribution : primary_process->GetPrimaryInjectionDistributions())
+            add_density(*distribution);
+        add_interactions(primary_process->GetInteractions());
+    }
+    for(auto const & process : secondary_processes) {
+        for(auto const & distribution : process->GetSecondaryInjectionDistributions())
+            add_density(*distribution);
+        add_interactions(process->GetInteractions());
+    }
+    return unstated;
 }
 
 unsigned int Injector::TotalAttempts() const {
@@ -223,12 +257,16 @@ std::shared_ptr<distributions::SecondaryVertexPositionDistribution> Injector::Fi
 }
 
 void Injector::SetPrimaryProcess(std::shared_ptr<siren::injection::PrimaryInjectionProcess> primary) {
+    if(!primary) throw siren::utilities::AddProcessFailure("Primary process cannot be null");
     std::shared_ptr<distributions::VertexPositionDistribution> vtx_dist = FindPrimaryVertexDistribution(primary);
     primary_process = primary;
     primary_position_distribution = vtx_dist;
 }
 
 void Injector::AddSecondaryProcess(std::shared_ptr<siren::injection::SecondaryInjectionProcess> secondary) {
+    if(!secondary) throw siren::utilities::AddProcessFailure("Secondary process cannot be null");
+    if(secondary_process_map.count(secondary->GetPrimaryType()))
+        throw siren::utilities::AddProcessFailure("Duplicate secondary particle type");
     std::shared_ptr<distributions::SecondaryVertexPositionDistribution> vtx_dist = FindSecondaryVertexDistribution(secondary);
     secondary_processes.push_back(secondary);
     secondary_position_distributions.push_back(vtx_dist);
@@ -237,13 +275,16 @@ void Injector::AddSecondaryProcess(std::shared_ptr<siren::injection::SecondaryIn
 }
 
 void Injector::SetSecondaryProcesses(std::vector<std::shared_ptr<siren::injection::SecondaryInjectionProcess>> secondaries) {
-    secondary_processes.clear();
-    secondary_position_distributions.clear();
-    secondary_process_map.clear();
-    secondary_position_distribution_map.clear();
-    for(auto secondary : secondaries) {
-        AddSecondaryProcess(secondary);
-    }
+    Injector candidate(*this);
+    candidate.secondary_processes.clear();
+    candidate.secondary_position_distributions.clear();
+    candidate.secondary_process_map.clear();
+    candidate.secondary_position_distribution_map.clear();
+    for(auto const & secondary : secondaries) candidate.AddSecondaryProcess(secondary);
+    secondary_processes.swap(candidate.secondary_processes);
+    secondary_position_distributions.swap(candidate.secondary_position_distributions);
+    secondary_process_map.swap(candidate.secondary_process_map);
+    secondary_position_distribution_map.swap(candidate.secondary_position_distribution_map);
 }
 
 siren::dataclasses::InteractionRecord Injector::NewRecord() const {
@@ -494,7 +535,8 @@ siren::dataclasses::InteractionTree Injector::GenerateEvent() {
                 unregistered_secondary_count_ += 1;
                 continue;
             }
-            if(!stopping_condition || stopping_condition(tree, parent, i)) {
+            if(secondary_expansion_ ? secondary_expansion_->ShouldStop(tree, parent, i)
+                    : (!stopping_condition || stopping_condition(tree, parent, i))) {
                 continue;
             }
             secondaries.emplace_back(
@@ -699,6 +741,8 @@ void Injector::LoadInjector(std::string const & filename) {
     }
     auto preserved_random = random;
     auto preserved_stopping_condition = stopping_condition;
+    auto preserved_expansion = secondary_expansion_;
+    auto next_revision = stopping_condition_revision_ + 1;
     {
         std::ifstream is(filename, std::ios::binary);
         ::cereal::BinaryInputArchive archive(is);
@@ -715,6 +759,11 @@ void Injector::LoadInjector(std::string const & filename) {
                 archive(version);
                 Injector temp;
                 temp.load(archive, version);
+                if(version < 2) {
+                    temp.stopping_condition = preserved_stopping_condition;
+                    temp.secondary_expansion_ = preserved_expansion;
+                }
+                temp.stopping_condition_revision_ = next_revision;
                 *this = std::move(temp);
             } catch(std::exception const & e) {
                 throw std::runtime_error(
@@ -722,7 +771,6 @@ void Injector::LoadInjector(std::string const & filename) {
                     + "': the headered parse failed: " + e.what());
             }
             if(!random) random = preserved_random;
-            stopping_condition = preserved_stopping_condition;
             return;
         }
     }
@@ -732,6 +780,9 @@ void Injector::LoadInjector(std::string const & filename) {
         ::cereal::BinaryInputArchive archive(is);
         Injector temp;
         temp.load(archive, 0);
+        temp.stopping_condition = preserved_stopping_condition;
+        temp.secondary_expansion_ = preserved_expansion;
+        temp.stopping_condition_revision_ = next_revision;
         *this = std::move(temp);
     } catch(std::exception const & e) {
         throw std::runtime_error(

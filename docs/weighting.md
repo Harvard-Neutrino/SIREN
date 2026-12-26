@@ -12,7 +12,7 @@ An event is a tree of vertices: the primary interaction or decay, and any
 secondary ones. The weight of an event from a single injector is
 
 ```
-weight = P_phys / (N × P_gen)
+weight = P_phys / (N * P_gen)
 ```
 
 - `P_phys` is the physical probability density of the event. It is evaluated
@@ -49,9 +49,9 @@ cannot read this from the events, so choose the mode that matches the source.
 
 | Mode | The source gives | Position factors on the physical side |
 |---|---|---|
-| `PropagatedFromCreation()` | particles at the point where they are created | survival up to the first injection bound; probability to interact or decay between the bounds; density of the position along that path |
-| `Propagated()` | particles that arrive at the first injection bound, for example a flux at the detector | probability to interact or decay between the bounds; density of the position along that path |
-| `Fixed()` | the position itself, for example a decay point read from a table | none |
+| `siren.PropagatedFromCreation()` | particles at the point where they are created | survival up to the first injection bound; probability to interact or decay between the bounds; density of the position along that path |
+| `siren.Propagated()` | particles that arrive at the first injection bound, for example a flux at the detector | probability to interact or decay between the bounds; density of the position along that path |
+| `siren.Fixed()` | the position itself, for example a decay point read from a table | none |
 
 `PropagatedFromCreation()` is the default. The weight keeps the signature
 factor and the final-state factor in every mode.
@@ -69,21 +69,27 @@ If the particle can scatter, the interaction depth along each path takes the
 place of `d / L` and `l / L`. The detector model then needs target material
 between the bounds.
 
+Beyond about 708 lengths, `exp(-d / L)` is below the smallest double. A little
+before that, the weight itself can fall below the smallest double. In both
+cases the weight of the event is zero. `EventWeightWithBreakdown` marks the
+event in the `flags` of the vertex.
+
 The two modes differ only if the creation point lies before the first
 bound. This is the case for a fiducial volume downstream of the creation
 point, for a fixed target, and for a point source outside the detector model.
 The column depth, range, decay range and volume position distributions start
 the path at the first bound, so `d = 0` for them.
 
-Set the mode on the injection process:
+Set the mode on the Vertex of the particle:
 
 ```python
-from siren import injection as inj
-
-injection_process.weighting_mode = inj.VertexWeightingMode.Propagated()
+primary = siren.Vertex(siren.particles.NuMu, cross_sections,
+                       distributions=distributions, weighting=siren.Propagated())
 ```
 
-The weighter reads the mode there. A physical process has no mode. Set the
+The injector stores the mode on the injection process of that particle, and
+the weighter reads it there. In C++, or on `injector.engine`, set
+`weighting_mode` of the injection process. A physical process has no mode. Set the
 mode separately for the primary process and for each secondary process.
 Injectors that are pooled in one weighter must state the same mode for the
 primary and for each secondary type. Otherwise the weighter raises a
@@ -103,7 +109,7 @@ that factor.
 With `Fixed()`, note the following:
 
 - The weight does not contain the probability that the particle reaches the
-  vertex and interacts there. The weighted sum is an event rate only if the
+  vertex and interacts there. The weighted sum is a number of events only if the
   supplied positions already account for that probability.
 - A primary vertex read from an external table (`PrimaryExternalDistribution`)
   requires `Fixed()`. The weighter raises a `ConfigurationError` for any other
@@ -117,9 +123,11 @@ With `Fixed()`, note the following:
 
 ## Attempts and failures
 
-Each call of `GenerateEvent()` is one attempt. An attempt can fail, for
-example when a sampled ray misses the detector or a final state is
-kinematically closed. A failed attempt returns an empty tree. It is not
+Each draw of the injector is one attempt: one step of `injector.generate()`,
+one call of `injector.generate_event()`, or one call of `GenerateEvent()` in
+C++. An attempt can fail, for example when a sampled ray misses the detector
+or a final state is kinematically closed. `generate()` gives no event for a
+failed attempt; the other two return an empty tree. A failed attempt is not
 replaced by another draw.
 
 Weights are normalized by the number of attempts, including the failed ones.
@@ -129,16 +137,17 @@ and `SaveEvents` skips empty trees.
 
 ## The plan of a run
 
-The first argument of the injector is the plan of its run. The plan fixes the
-number `N` that divides every weight of the run.
+The plan of a run fixes the number `N` that divides every weight of the run.
+Give it when the injector is made, as `attempts=n` or as `events=n`.
 
 | Plan | The run makes | `N` |
 |---|---|---|
-| `RunPlan.Attempts(n)`, or a bare number `n` | exactly `n` attempts | `n`, known from the start |
-| `RunPlan.Events(n, max_attempts)` | attempts until `n` events exist, at most `max_attempts` | the attempts made, known when the run is complete |
+| `attempts=n` | exactly `n` attempts | `n`, known from the start |
+| `events=n, max_attempts=m` | attempts until `n` events exist, at most `m` (default `1000 n`) | the attempts made, known when the run is complete |
 
-`TotalAttempts()` returns `N`, and `Finished()` states whether the run is
-complete.
+`injector.total_attempts` is `N`, and `injector.progress.finished` states
+whether the run is complete. The C++ injector, `injector.engine`, gives the
+same numbers as `TotalAttempts()` and `Finished()`.
 
 With a plan of attempts, an event can be weighted while the run continues, and
 its weight does not change. A run that stops early is still divided by `n`, so
@@ -149,11 +158,12 @@ With a plan of events, an event can be weighted only when the run is complete.
 The summed weight is slightly too large, because the run stops on an event. For
 an event probability `p = 0.5` the excess is about 16% at `n = 3`; for large
 `n` it is about `(1-p)/n`. Use a plan of attempts when `n` is small and the
-rate matters.
+summed weight matters.
 
-`Reset(plan)` starts a new run of the same injector. It warns when the run that
-ends was neither saved nor weighted, because its `N` is then lost. A weighter
-refuses a tree from an earlier run of one of its injectors for the same reason.
+`injector.reset(attempts=n)` or `injector.reset(events=n)` starts a new run of
+the same injector. It warns when the run that ends was neither saved nor
+weighted, because its `N` is then lost. A weighter refuses a tree from an
+earlier run of one of its injectors for the same reason.
 
 A copy of an injector is a new injector with a run of its own. A saved or
 pickled injector stays the same injector, so that it still matches its trees.
@@ -164,22 +174,23 @@ seed. A weighter built from one worker's injector divides by the attempts of
 that worker alone. The summed weight of the events of `k` workers is then `k`
 times too large.
 
-The injector keeps a record of its progress and its failures:
+`injector.report()` lists the failed attempts of the present run:
 
 ```python
-injector.Plan()                # the plan of the present run
-injector.Progress()            # attempts, events and failures made so far
-for (depth, pdg, reason), (count, first_message) in \
-        injector.GetFailureLedger().entries().items():
-    print(depth, pdg, reason, count, first_message)
+report = injector.report()
+print(report)                      # attempts, events and failures by cause
+for row in report.by_vertex:
+    print(row.depth, row.particle, row.reason_name, row.count, row.exemplar)
 ```
 
-`depth` is zero for the primary vertex and counts up for secondaries. `pdg` is
-the particle code of the primary at depth zero, and of the parent particle
-deeper in the tree. `reason` is one of `NoPathThroughVolume`,
-`NoTargetsOnPath`, `NoColumnDepthSolution`, `KinematicallyForbidden` or
-`Unspecified`. `GetLastFailedTree()` returns the partial tree of the most
-recent failure.
+`depth` is zero for the primary vertex and counts up for secondaries. At depth
+zero `particle` is the primary. Deeper it reads "daughter of" the parent,
+because the failure record keeps the parent of the secondary that failed.
+`reason_name` is one of `NoPathThroughVolume`, `NoTargetsOnPath`,
+`NoColumnDepthSolution`, `KinematicallyForbidden` or `Unspecified`.
+`report.last_failed_tree` is the tree of the most recent failed attempt, as
+far as it got. In C++ the same record is `GetFailureLedger()` and
+`GetLastFailedTree()`.
 
 ## Several injectors in one weighter
 
@@ -188,7 +199,7 @@ event in different ways, for example in different energy ranges or volumes.
 The weight of an event then pools them:
 
 ```
-weight = 1 / Σ_i ( N_i × P_gen,i / P_phys,i )
+weight = 1 / sum_i ( N_i * P_gen,i / P_phys,i )
 ```
 
 The sum runs over the injectors. The physical density carries an index

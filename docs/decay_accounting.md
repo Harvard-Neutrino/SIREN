@@ -25,7 +25,8 @@ A decay model gives two kinds of width, both in GeV.
 - Optionally the **parent width**: the inclusive width of the parent,
   including decays that no model in the simulation describes. A model returns
   it from `ParentDecayWidth(parent)`, where `parent` is the particle type.
-  The default is zero, which means that the model does not declare it.
+  The default is zero, which means that the model does not declare it. A
+  `siren.DecayModel` gives it as `parent_width`, an attribute or a method.
 
 An `InteractionCollection` holds all models of one parent. It combines their
 widths by one of two rules.
@@ -152,8 +153,9 @@ same for every signature. The weighting mode decides whether the weight
 contains this factor for the path before the injection bounds. See
 [The position of a vertex](weighting.md#the-position-of-a-vertex).
 
-SIREN raises a `WeightCalculationError` if this survival is below the smallest
-normal double-precision number, about 2.2e-308.
+If this survival, or the weight that contains it, is below the smallest
+double-precision number, the weight of the event is zero. Each weighter warns
+once when this happens.
 
 ## Saving and loading
 

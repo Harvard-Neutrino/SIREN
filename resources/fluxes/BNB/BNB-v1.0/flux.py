@@ -67,5 +67,8 @@ def load_flux(tag=None, min_energy=None, max_energy=None, physically_normalized=
         table = siren.distributions.TabulatedFluxDistribution(min_energy, max_energy, energies, flux, physically_normalized)
     else:
         table = siren.distributions.TabulatedFluxDistribution(energies, flux, physically_normalized)
+    if physically_normalized:
+        # The table integrated over energy: neutrinos per m^2 per proton on target.
+        table.normalization_unit = "m^-2 POT^-1"
 
     return table

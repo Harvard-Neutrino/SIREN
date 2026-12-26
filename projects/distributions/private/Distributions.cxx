@@ -5,6 +5,8 @@
 #include <typeinfo>   // for type_info
 #include <typeindex>  // for type_index
 
+#include "SIREN/utilities/Unit.h"
+
 namespace siren {
 namespace distributions {
 
@@ -29,6 +31,14 @@ double PhysicallyNormalizedDistribution::GetNormalization() const {
 
 bool PhysicallyNormalizedDistribution::IsNormalizationSet() const {
     return normalization_set;
+}
+
+void PhysicallyNormalizedDistribution::SetNormalizationUnit(std::string const & unit) {
+    normalization_unit = siren::utilities::RequireStandardUnit(unit, "The normalization").Text();
+}
+
+std::string const & PhysicallyNormalizedDistribution::GetNormalizationUnit() const {
+    return normalization_unit;
 }
 
 
@@ -67,6 +77,11 @@ NormalizationConstant::NormalizationConstant(double norm) {
     SetNormalization(norm);
 }
 
+NormalizationConstant::NormalizationConstant(double norm, std::string const & unit) {
+    SetNormalization(norm);
+    normalization_unit = siren::utilities::RequireStandardUnit(unit, "NormalizationConstant").Text();
+}
+
 double NormalizationConstant::GenerationProbability(std::shared_ptr<siren::detector::DetectorModel const> detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> interactions, siren::dataclasses::InteractionRecord const & record) const {
     return 1.0;
 }
@@ -85,6 +100,10 @@ bool NormalizationConstant::less(WeightableDistribution const & distribution) co
     const PhysicallyNormalizedDistribution* dist = dynamic_cast<const PhysicallyNormalizedDistribution*>(&distribution);
     if(!dist) return false;
     return normalization<dist->GetNormalization();
+}
+
+std::set<DistributionVariable> PrimaryInjectionDistribution::RequiredVariables() const {
+    return {};
 }
 
 } // namespace distributions

@@ -24,6 +24,7 @@
 #include "SIREN/dataclasses/InteractionTree.h"  // for InteractionT...
 #include "SIREN/dataclasses/Particle.h"         // for Particle
 #include "SIREN/dataclasses/PhaseSpaceConvention.h"
+#include "SIREN/utilities/Unit.h"
 
 namespace siren { namespace dataclasses { class InteractionRecord; } }
 namespace siren { namespace detector { class DetectorModel; } }
@@ -84,7 +85,8 @@ private:
         std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds,
         siren::dataclasses::InteractionRecord const & record,
         siren::dataclasses::PhaseSpaceConvention const & convention,
-        VertexWeightFactors * factors = nullptr) const;
+        VertexWeightFactors * factors = nullptr,
+        bool * survival_underflow = nullptr) const;
     double GenerationProbability(
         siren::dataclasses::InteractionTreeDatum const & datum,
         siren::dataclasses::PhaseSpaceConvention const & convention) const;
@@ -94,7 +96,16 @@ private:
     // Product of the normalizations set on the physical distributions;
     // multiplies the physical density.
     double normalization;
+    // Unit of this vertex's factor of the weight, physical over generation.
+    siren::utilities::Unit vertex_unit;
+    // What states no unit, by name.
+    std::vector<std::string> unstated_units;
+    // Unit of `normalization` for the printout, e.g. "[m^-2]"; empty if not stated.
+    std::string normalization_label;
+    void FindUnits();
 public:
+    siren::utilities::Unit const & VertexUnit() const { return vertex_unit; }
+    std::vector<std::string> const & UnstatedUnits() const { return unstated_units; }
     double InteractionProbability(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionRecord const & record) const;
     double InteractionDepth(std::tuple<siren::math::Vector3D, siren::math::Vector3D> const & bounds, siren::dataclasses::InteractionRecord const & record) const;
     // Returns exp(-depth) between the two points of `bounds`.
@@ -130,7 +141,7 @@ struct ProposalDensity {
 };
 
 // One factor of the generation or physical probability. An empty value was
-// not evaluated; an empty unit was not declared.
+// not evaluated; an empty unit was not stated.
 struct WeightTerm {
     std::string name;
     std::optional<double> value;
@@ -153,6 +164,8 @@ struct VertexWeightFactors {
     std::optional<double> interaction_prob;  // 1 - exp(-tau) between the bounds
     std::optional<double> position_prob;     // vertex density along the path, m^-1
     std::optional<double> survival_from_creation;  // exp(-tau) from the creation point to the first bound
+    // That survival is below the smallest normal double, so it and the weight are 0.
+    bool survival_underflow = false;
     // Factors of generation and physical, in the order they are multiplied.
     std::vector<WeightTerm> generation_terms;
     std::vector<WeightTerm> physical_terms;
@@ -169,11 +182,27 @@ struct VertexWeightFactors {
     std::string Print() const;
 };
 
+// The unit of the event weight. It follows from the configuration, not the event.
+struct WeightUnit {
+    // In meters, GeV and steradians, e.g. "m^2"; "1" for a number of events.
+    std::string unit = "1";
+    // What states no unit, by name. `unit` does not include these.
+    std::vector<std::string> unstated;
+    // Cases in which `unit` does not hold for every event.
+    std::vector<std::string> notes;
+    // The units in which SIREN takes the values of the interaction models.
+    static constexpr char const * model_units = "cross sections in cm^2, decay widths in GeV";
+
+    // Returns `unit`, then `model_units`, then what states no unit.
+    std::string Text() const;
+};
+
 // The event weight with the factors of every vertex for every pooled
 // injector. The total is NaN, with flags, for invalid probabilities, overflow
 // or an event no injector can produce, and zero without physical support.
 struct EventWeightBreakdown {
     double total = 0.0;
+    WeightUnit unit;
     std::vector<VertexWeightFactors> vertices;
 
     std::string Print() const;
@@ -228,6 +257,7 @@ public:
     // EventWeightWithBreakdown returns NaN with flags instead.
     double EventWeight(siren::dataclasses::InteractionTree const & tree) const;
     EventWeightBreakdown EventWeightWithBreakdown(siren::dataclasses::InteractionTree const & tree) const;
+    WeightUnit GetWeightUnit() const;
     std::vector<std::shared_ptr<Injector>> const & GetInjectors() const;
     std::shared_ptr<siren::detector::DetectorModel> GetDetectorModel() const;
     std::shared_ptr<siren::injection::PhysicalProcess> GetPrimaryPhysicalProcess() const;

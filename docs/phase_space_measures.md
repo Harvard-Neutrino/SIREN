@@ -33,19 +33,19 @@ decay, and the centre-of-mass frame for scattering.
 
 | Measure | Coordinates | Unit of the density | Particles chosen by |
 |---|---|---|---|
-| `SolidAngleRest` | direction of a daughter in the rest frame | sr⁻¹ | none |
-| `CosThetaRest` | cos θ of that direction to the polar axis of the model, azimuth omitted | 1 | none |
-| `SolidAngleLab` | direction of one daughter in the laboratory frame | sr⁻¹ | `daughter` |
-| `Recursive2Body` | *s* of a pair, direction of the pair, direction of one pair member in the pair rest frame | GeV⁻² sr⁻² | `spectator`, `pair_first`, `pair_second` |
-| `DalitzPair` | *s* of the pair, *s* of the spectator with the first pair member, direction of the pair, azimuth within the pair | GeV⁻⁴ sr⁻¹ rad⁻¹ | `spectator`, `pair_first`, `pair_second` |
-| `Q2` | Q², azimuth omitted | GeV⁻² | none |
-| `Q2Phi` | Q² and azimuth | GeV⁻² rad⁻¹ | none |
-| `FixedMassY` | *y* for fixed final-state masses, azimuth omitted | 1 | none |
-| `FixedMassYPhi` | *y* for fixed final-state masses, and azimuth | rad⁻¹ | none |
-| `BjorkenXY` | *x* and *y*, azimuth omitted | 1 | none |
-| `BjorkenXYPhi` | *x*, *y* and azimuth | rad⁻¹ | none |
-| `Q2Y` | Q² and *y*, azimuth omitted | GeV⁻² | none |
-| `Q2YPhi` | Q², *y* and azimuth | GeV⁻² rad⁻¹ | none |
+| `SolidAngleRest` | direction of a daughter in the rest frame | `sr^-1` | none |
+| `CosThetaRest` | cos θ of that direction to the polar axis of the model, azimuth omitted | `1` | none |
+| `SolidAngleLab` | direction of one daughter in the laboratory frame | `sr^-1` | `daughter` |
+| `Recursive2Body` | *s* of a pair, direction of the pair, direction of one pair member in the pair rest frame | `GeV^-2 sr^-2` | `spectator`, `pair_first`, `pair_second` |
+| `DalitzPair` | *s* of the pair, *s* of the spectator with the first pair member, direction of the pair, azimuth within the pair | `GeV^-4 sr^-1 rad^-1` | `spectator`, `pair_first`, `pair_second` |
+| `Q2` | Q², azimuth omitted | `GeV^-2` | none |
+| `Q2Phi` | Q² and azimuth | `GeV^-2 rad^-1` | none |
+| `FixedMassY` | *y* for fixed final-state masses, azimuth omitted | `1` | none |
+| `FixedMassYPhi` | *y* for fixed final-state masses, and azimuth | `rad^-1` | none |
+| `BjorkenXY` | *x* and *y*, azimuth omitted | `1` | none |
+| `BjorkenXYPhi` | *x*, *y* and azimuth | `rad^-1` | none |
+| `Q2Y` | Q² and *y*, azimuth omitted | `GeV^-2` | none |
+| `Q2YPhi` | Q², *y* and azimuth | `GeV^-2 rad^-1` | none |
 | `Unspecified` | the model's own variables | not declared | none |
 
 The last column names the arguments that select particles by their position
@@ -134,8 +134,17 @@ through `TopologyForSignature(signature)` and `MeasureForSignature(signature)`.
 A model that defines neither declares `Unspecified`. A model written in Python
 defines the same two methods.
 
-`HNLDipoleDecay`, `ElectroweakDecay` and the two-body decays of `HNLDecay`
-declare `CosThetaRest`. All other models in SIREN declare `Unspecified`. Their
-densities can still enter a mixture through a physical proposal that is given
-the convention, as shown in
+These models of SIREN declare a measure:
+
+| Model | Measure |
+|---|---|
+| `IsotropicTwoBodyDecay` | `SolidAngleRest` |
+| `HNLDipoleDecay`, `ElectroweakDecay`, two-body decays of `HNLDecay` | `CosThetaRest` |
+| `ElasticScattering` | `FixedMassY` |
+| `DarkNewsCrossSection` | `Q2` |
+| `DISFromSpline`, `HNLDISFromSpline` | `BjorkenXY` |
+
+All other models in SIREN declare `Unspecified`. Their densities can still
+enter a mixture through a physical proposal that is given the convention, as
+shown in
 [final-state proposals](final_state_proposals.md#the-proposals-siren-provides).

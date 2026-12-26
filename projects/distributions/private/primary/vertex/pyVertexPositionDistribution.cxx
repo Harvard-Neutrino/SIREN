@@ -90,6 +90,14 @@ std::string pyVertexPositionDistribution::Name() const {
     )
 }
 
+std::string pyVertexPositionDistribution::DensityUnit() const {
+    SELF_STATED_UNIT(
+        self,
+        VertexPositionDistribution,
+        "density_unit"
+    )
+}
+
 std::shared_ptr<PrimaryInjectionDistribution> pyVertexPositionDistribution::clone() const {
     SELF_OVERRIDE_CLONE_REQUIRED(
         self,
@@ -141,6 +149,16 @@ bool pyVertexPositionDistribution::less(WeightableDistribution const & distribut
         VertexPositionDistribution,
         WeightableDistribution,
         distribution
+    )
+}
+
+std::set<DistributionVariable> pyVertexPositionDistribution::RequiredVariables() const {
+    SELF_OVERRIDE(
+        self,
+        VertexPositionDistribution,
+        std::set<DistributionVariable>,
+        RequiredVariables,
+        "RequiredVariables"
     )
 }
 

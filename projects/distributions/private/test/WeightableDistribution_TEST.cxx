@@ -8,6 +8,10 @@
 #include "SIREN/distributions/primary/energy/Monoenergetic.h"
 #include "SIREN/distributions/primary/energy/PowerLaw.h"
 #include "SIREN/distributions/primary/direction/IsotropicDirection.h"
+#include "SIREN/utilities/Errors.h"
+
+#include <sstream>
+#include <cereal/archives/json.hpp>
 
 using namespace siren::distributions;
 
@@ -82,6 +86,58 @@ TEST(WeightableDistribution, FixedTargetIdentityIncludesBounds) {
         EXPECT_FALSE(a == *other);
         EXPECT_NE(a < *other, *other < a);
     }
+}
+
+TEST(StatedUnits, BuiltInDistributionsStateTheirDensityUnit) {
+    EXPECT_EQ(PowerLaw(2.0, 1.0, 100.0).DensityUnit(), "GeV^-1");
+    // One energy is a probability, not a density.
+    EXPECT_EQ(PowerLaw(2.0, 3.0, 3.0).DensityUnit(), "1");
+    EXPECT_EQ(Monoenergetic(10.0).DensityUnit(), "1");
+    EXPECT_EQ(IsotropicDirection().DensityUnit(), "sr^-1");
+    EXPECT_EQ(NormalizationConstant(2.0).DensityUnit(), "1");
+}
+
+TEST(StatedUnits, NormalizationKeepsItsUnitAndIsNotConverted) {
+    NormalizationConstant stated(2.5, "s^-1 m^-2");
+    EXPECT_EQ(stated.GetNormalization(), 2.5);
+    EXPECT_EQ(stated.GetNormalizationUnit(), "m^-2 s^-1");
+    EXPECT_EQ(NormalizationConstant(2.5).GetNormalizationUnit(), "");
+}
+
+TEST(StatedUnits, NormalizationInAnotherUnitIsRefused) {
+    EXPECT_THROW(NormalizationConstant(2.5, "cm^-2"), siren::utilities::ConfigurationError);
+    PowerLaw spectrum(2.0, 1.0, 100.0);
+    spectrum.SetNormalization(4.0);
+    spectrum.SetNormalizationUnit("m^-2");
+    EXPECT_THROW(spectrum.SetNormalizationUnit("cm^-2"), siren::utilities::ConfigurationError);
+    EXPECT_EQ(spectrum.GetNormalizationUnit(), "m^-2");
+}
+
+TEST(StatedUnits, ArchiveKeepsTheUnit) {
+    PhysicallyNormalizedDistribution saved(2.5);
+    saved.SetNormalizationUnit("m^-2 POT^-1");
+    std::stringstream stream;
+    { cereal::JSONOutputArchive archive(stream); saved.save(archive, 1); }
+    PhysicallyNormalizedDistribution loaded;
+    { cereal::JSONInputArchive archive(stream); loaded.load(archive, 1); }
+    EXPECT_TRUE(loaded.IsNormalizationSet());
+    EXPECT_EQ(loaded.GetNormalization(), 2.5);
+    EXPECT_EQ(loaded.GetNormalizationUnit(), "m^-2 POT^-1");
+}
+
+// Version 0, written before units could be stated, has no unit field.
+TEST(StatedUnits, Version0ArchiveLoadsWithoutAUnit) {
+    std::stringstream stream;
+    {
+        cereal::JSONOutputArchive archive(stream);
+        archive(cereal::make_nvp("NormalizationSet", true));
+        archive(cereal::make_nvp("Normalization", 2.5));
+    }
+    PhysicallyNormalizedDistribution loaded;
+    { cereal::JSONInputArchive archive(stream); loaded.load(archive, 0); }
+    EXPECT_TRUE(loaded.IsNormalizationSet());
+    EXPECT_EQ(loaded.GetNormalization(), 2.5);
+    EXPECT_EQ(loaded.GetNormalizationUnit(), "");
 }
 
 int main(int argc, char** argv) {

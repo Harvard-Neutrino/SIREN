@@ -38,6 +38,8 @@ public:
     virtual std::vector<std::string> DensityVariables() const override;
     virtual std::set<DistributionVariable> ProvidedVariables() const override;
     virtual std::string Name() const override = 0;
+    // A density in energy.
+    std::string DensityUnit() const override { return "GeV^-1"; }
     virtual std::shared_ptr<PrimaryInjectionDistribution> clone() const override = 0;
     template<typename Archive>
     void save(Archive & archive, std::uint32_t const version) const {

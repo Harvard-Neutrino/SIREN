@@ -39,6 +39,10 @@ namespace interactions {
     }
     //pybind11::object self;
 
+std::string pyDarkNewsDecay::Name() const {
+    SELF_OVERRIDE_NAME_CLASSNAME_DEFAULT(self, DarkNewsDecay)
+}
+
 bool pyDarkNewsDecay::equal(Decay const & other) const {
     SELF_OVERRIDE(self, DarkNewsDecay, bool, equal, "equal", other)
 }

@@ -266,19 +266,14 @@ def _hydrogen_injector(channel, n_events):
     sector.density = siren.detector.ConstantDensityDistribution(1.0)
     detector.AddSector(sector)
 
-    injector = siren.injection.Injector()
-    injector.number_of_events = n_events
-    injector.seed = 234
-    injector.detector_model = detector
-    injector.primary_type = ParticleType.NuMu
-    injector.primary_interactions = [channel]
-    injector.primary_injection_distributions = [
+    primary = siren.Vertex(ParticleType.NuMu, [channel], distributions=[
         siren.distributions.PrimaryMass(0),
         siren.distributions.Monoenergetic(3.0),
         siren.distributions.FixedDirection(siren.math.Vector3D(0, 0, 1)),
         siren.distributions.PointSourcePositionDistribution(siren.math.Vector3D(0, 0, 0), 25.0),
-    ]
-    return injector
+    ])
+    return siren.injection.Injector(
+        detector=detector, primary=primary, attempts=n_events, seed=234)
 
 
 def test_sampler_failure_reaches_the_caller_of_the_generator():
@@ -294,4 +289,4 @@ def test_sampler_failure_reaches_the_caller_of_the_generator():
     injector = _hydrogen_injector(SliverChannel(), n_events=5)
     with pytest.raises(RuntimeError, match="the Q2 chain took [0-9]+ of 41 steps"):
         GenerateEvents(injector)
-    assert injector.injected_events == 0
+    assert injector.progress.events == 0

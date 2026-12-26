@@ -59,6 +59,14 @@ std::string pySecondaryInjectionDistribution::Name() const {
     )
 }
 
+std::string pySecondaryInjectionDistribution::DensityUnit() const {
+    SELF_STATED_UNIT(
+        self,
+        SecondaryInjectionDistribution,
+        "density_unit"
+    )
+}
+
 std::shared_ptr<SecondaryInjectionDistribution> pySecondaryInjectionDistribution::clone() const {
     SELF_OVERRIDE_CLONE_REQUIRED(
         self,

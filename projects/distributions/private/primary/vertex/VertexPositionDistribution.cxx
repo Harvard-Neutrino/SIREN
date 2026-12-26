@@ -23,6 +23,9 @@ void VertexPositionDistribution::Sample(std::shared_ptr<siren::utilities::SIREN_
     record.SetInteractionVertex((std::array<double, 3>)pos);
 }
 
+// A sampler that keeps the initial position of an earlier distribution
+// provides the vertex only. A sampler that computes its own start point
+// overrides this and adds InitialPosition.
 std::set<DistributionVariable> VertexPositionDistribution::ProvidedVariables() const {
     return {DistributionVariable::InteractionVertex};
 }
@@ -37,6 +40,10 @@ std::tuple<siren::math::Vector3D, siren::math::Vector3D> VertexPositionDistribut
 
 bool VertexPositionDistribution::AreEquivalent(std::shared_ptr<siren::detector::DetectorModel const> detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> interactions, std::shared_ptr<WeightableDistribution const> distribution, std::shared_ptr<siren::detector::DetectorModel const> second_detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> second_interactions) const {
     return this->operator==(*distribution) and detector_model->operator==(*second_detector_model) and interactions->operator==(*second_interactions);
+}
+
+std::set<DistributionVariable> VertexPositionDistribution::RequiredVariables() const {
+    return {DistributionVariable::PrimaryDirection};
 }
 
 } // namespace distributions

@@ -37,20 +37,6 @@ std::vector<char> to_byte_string(std::shared_ptr<T const> obj) {
     return vec;
 }
 
-std::string bytes_to_hex_string(std::vector<char> const & bytes) {
-    std::ostringstream oss;
-    oss << std::hex << std::setfill('0');
-    for (char const & byte : bytes) {
-        oss << std::setw(2) << (unsigned int)std::uint8_t(byte);
-    }
-    std::string s = oss.str();
-    if(not (s.size() % 2 == 0))
-        throw std::runtime_error("s.size() % 2 != 0");
-    if(not (s.size() == 2 * bytes.size()))
-        throw std::runtime_error("s.size() != 2 * bytes.size()");
-    return s;
-}
-
 template<typename T>
 std::shared_ptr<T> from_byte_string(std::vector<char> const & byte_string) {
     std::string str(byte_string.begin(), byte_string.end());
@@ -80,11 +66,11 @@ std::vector<char> hex_string_to_bytes(std::string const & hex_string) {
     return bytes;
 }
 
+// The pickle state of a C++ object is its binary cereal archive as Python bytes.
 template<typename T>
 pybind11::tuple pickle_save(std::shared_ptr<T const> cpp_obj) {
     std::vector<char> byte_string = to_byte_string(cpp_obj);
-    std::string hex_string = bytes_to_hex_string(byte_string);
-    return pybind11::make_tuple(hex_string);
+    return pybind11::make_tuple(pybind11::bytes(byte_string.data(), byte_string.size()));
 }
 
 template<typename T>
@@ -92,10 +78,15 @@ std::shared_ptr<T> pickle_load(pybind11::tuple t) {
     if (t.size() != 1) {
         throw std::runtime_error("Invalid state!");
     }
-    std::string hex_string = t[0].cast<std::string>();
-    std::vector<char> byte_string = hex_string_to_bytes(hex_string);
-    std::shared_ptr<T> res = from_byte_string<T>(byte_string);
-    return res;
+    // Pickles of released versions hold the archive as hexadecimal text.
+    std::vector<char> byte_string;
+    if (pybind11::isinstance<pybind11::bytes>(t[0])) {
+        std::string raw = t[0].cast<std::string>();
+        byte_string.assign(raw.begin(), raw.end());
+    } else {
+        byte_string = hex_string_to_bytes(t[0].cast<std::string>());
+    }
+    return from_byte_string<T>(byte_string);
 }
 
 } // namespace serialization

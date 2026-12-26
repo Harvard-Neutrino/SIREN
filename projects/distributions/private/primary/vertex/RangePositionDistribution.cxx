@@ -170,6 +170,11 @@ std::string RangePositionDistribution::Name() const {
     return "RangePositionDistribution";
 }
 
+// The sampled start point becomes the creation point of the primary.
+std::set<DistributionVariable> RangePositionDistribution::ProvidedVariables() const {
+    return {DistributionVariable::InitialPosition, DistributionVariable::InteractionVertex};
+}
+
 std::shared_ptr<PrimaryInjectionDistribution> RangePositionDistribution::clone() const {
     return std::shared_ptr<PrimaryInjectionDistribution>(new RangePositionDistribution(*this));
 }
@@ -223,6 +228,10 @@ bool RangePositionDistribution::less(WeightableDistribution const & other) const
         std::tie(radius, endcap_length, f, target_types)
         <
         std::tie(radius, x->endcap_length, range_less, x->target_types);
+}
+
+std::set<DistributionVariable> RangePositionDistribution::RequiredVariables() const {
+    return {DistributionVariable::PrimaryDirection, DistributionVariable::PrimaryEnergy, DistributionVariable::PrimaryMass};
 }
 
 } // namespace distributions

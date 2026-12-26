@@ -115,6 +115,14 @@ std::string pyPrimaryEnergyDistribution::Name() const {
     )
 }
 
+std::string pyPrimaryEnergyDistribution::DensityUnit() const {
+    SELF_STATED_UNIT(
+        self,
+        PrimaryEnergyDistribution,
+        "density_unit"
+    )
+}
+
 std::shared_ptr<PrimaryInjectionDistribution> pyPrimaryEnergyDistribution::clone() const {
     SELF_OVERRIDE_CLONE_REQUIRED(
         self,
@@ -153,6 +161,16 @@ bool pyPrimaryEnergyDistribution::less(WeightableDistribution const & distributi
         PrimaryEnergyDistribution,
         WeightableDistribution,
         distribution
+    )
+}
+
+std::set<DistributionVariable> pyPrimaryEnergyDistribution::RequiredVariables() const {
+    SELF_OVERRIDE(
+        self,
+        PrimaryEnergyDistribution,
+        std::set<DistributionVariable>,
+        RequiredVariables,
+        "RequiredVariables"
     )
 }
 

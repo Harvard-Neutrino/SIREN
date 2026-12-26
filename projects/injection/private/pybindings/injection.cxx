@@ -74,6 +74,13 @@ PYBIND11_MODULE(injection,m) {
     .def_readonly("survival_from_creation", &VWM::survival_from_creation)
     .def("__eq__", &VWM::operator==)
     .def("__ne__", &VWM::operator!=)
+    .def("__repr__", [](VWM const & mode) {
+        auto flag = [](bool value) { return value ? std::string("True") : std::string("False"); };
+        return "VertexWeightingMode(compute_interaction_probability="
+            + flag(mode.compute_interaction_probability) + ", compute_position_probability="
+            + flag(mode.compute_position_probability) + ", survival_from_creation="
+            + flag(mode.survival_from_creation) + ")";
+    })
     .def_static("PropagatedFromCreation", &VWM::PropagatedFromCreation)
     .def_static("Propagated", &VWM::Propagated)
     .def_static("Fixed", &VWM::Fixed)
@@ -182,6 +189,41 @@ PYBIND11_MODULE(injection,m) {
     ))
     ;
 
+  // SecondaryExpansion(rules) and SecondaryExpansion(rules, primary_rules).
+  // Calling it gives True for a daughter that ends.
+  class_<SecondaryExpansion, std::shared_ptr<SecondaryExpansion>> expansion(m, "SecondaryExpansion",
+      "Rules that state which daughters continue to an interaction of their own.");
+  class_<SecondaryExpansion::Rule>(expansion, "Rule",
+      "The matching daughters of `parent` continue.")
+    .def(init([](siren::dataclasses::ParticleType parent, siren::dataclasses::ParticleType child,
+                 std::int64_t child_index, std::int64_t max_parent_depth, bool any_child) {
+        SecondaryExpansion::Rule rule;
+        rule.parent = parent;
+        rule.child = child;
+        rule.child_index = child_index;
+        rule.max_parent_depth = max_parent_depth;
+        rule.any_child = any_child;
+        return rule;
+    }), arg("parent"), arg("child") = siren::dataclasses::ParticleType::unknown,
+        arg("child_index") = -1, arg("max_parent_depth") = -1, arg("any_child") = false)
+    .def_readonly("parent", &SecondaryExpansion::Rule::parent)
+    .def_readonly("child", &SecondaryExpansion::Rule::child)
+    .def_readonly("child_index", &SecondaryExpansion::Rule::child_index)
+    .def_readonly("max_parent_depth", &SecondaryExpansion::Rule::max_parent_depth)
+    .def_readonly("any_child", &SecondaryExpansion::Rule::any_child)
+    .def("__eq__", &SecondaryExpansion::Rule::operator==, pybind11::is_operator());
+  expansion
+    .def(init<std::vector<SecondaryExpansion::Rule>>(), arg("rules"))
+    .def(init<std::vector<SecondaryExpansion::Rule>, std::vector<SecondaryExpansion::Rule>>(),
+         arg("rules"), arg("primary_rules"))
+    .def("__call__", &SecondaryExpansion::ShouldStop)
+    .def_property_readonly("rules", &SecondaryExpansion::GetRules)
+    .def_property_readonly("primary_rules", &SecondaryExpansion::GetPrimaryRules)
+    .def("__eq__", &SecondaryExpansion::operator==, pybind11::is_operator())
+    .def(pybind11::pickle(
+        &(siren::serialization::pickle_save<SecondaryExpansion>),
+        &(siren::serialization::pickle_load<SecondaryExpansion>)));
+
   // Process
 
   // The keep_alive policies below tie python-defined distributions, cross
@@ -283,16 +325,24 @@ PYBIND11_MODULE(injection,m) {
   };
 
   class_<RunPlan>(m, "RunPlan",
-      "The plan of a run: attempts=N, or events=N with max_attempts. A bare number is a plan of attempts.")
+      "The plan of a run: what the user requests. It does not change during a run.\n"
+      "Either attempts=N, or events=N with max_attempts. A bare number is a plan of attempts.")
     .def(init<unsigned int>(), arg("attempts"))
     .def_static("Attempts", &RunPlan::Attempts, arg("attempts"))
     .def_static("Events", &RunPlan::Events, arg("events"), arg("max_attempts"))
-    // attempts is 0 for a plan of events, max_attempts 0 for a plan of attempts.
-    .def_property_readonly("attempts", [](RunPlan const & plan) {
-        return plan.CountsEvents() ? 0u : plan.attempt_limit; })
-    .def_readonly("events", &RunPlan::events)
-    .def_property_readonly("max_attempts", [](RunPlan const & plan) {
-        return plan.CountsEvents() ? plan.attempt_limit : 0u; })
+    // A field that does not apply to the kind of plan is None.
+    .def_property_readonly("attempts", [](RunPlan const & plan) -> pybind11::object {
+        if(plan.CountsEvents()) return pybind11::none();
+        return pybind11::int_(plan.attempt_limit); },
+        "The number of attempts of a plan of attempts, else None.")
+    .def_property_readonly("events", [](RunPlan const & plan) -> pybind11::object {
+        if(not plan.CountsEvents()) return pybind11::none();
+        return pybind11::int_(plan.events); },
+        "The number of events of a plan of events, else None.")
+    .def_property_readonly("max_attempts", [](RunPlan const & plan) -> pybind11::object {
+        if(not plan.CountsEvents()) return pybind11::none();
+        return pybind11::int_(plan.attempt_limit); },
+        "The limit of attempts of a plan of events, else None.")
     .def("CountsEvents", &RunPlan::CountsEvents)
     .def("AttemptLimit", &RunPlan::AttemptLimit)
     .def("__eq__", &RunPlan::operator==, pybind11::is_operator())
@@ -312,14 +362,20 @@ PYBIND11_MODULE(injection,m) {
         }));
   implicitly_convertible<unsigned int, RunPlan>();
 
-  class_<RunProgress>(m, "RunProgress", "What the present run has made: attempts = events + failures.")
+  class_<RunProgress>(m, "RunProgress",
+      "What the present run has made: attempts = events + failures.\n"
+      "finished is true once the run has reached its plan.")
+    .def(init<>())
     .def_readonly("attempts", &RunProgress::attempts)
     .def_readonly("events", &RunProgress::events)
     .def_readonly("failures", &RunProgress::failures)
+    .def_readonly("finished", &RunProgress::finished)
+    .def("__eq__", &RunProgress::operator==, pybind11::is_operator())
     .def("__repr__", [](RunProgress const & progress) {
         return "RunProgress(attempts=" + std::to_string(progress.attempts)
             + ", events=" + std::to_string(progress.events)
-            + ", failures=" + std::to_string(progress.failures) + ")";
+            + ", failures=" + std::to_string(progress.failures)
+            + ", finished=" + (progress.finished ? "True" : "False") + ")";
     });
 
   class_<Injector, std::shared_ptr<Injector>>(m, "Injector")
@@ -328,6 +384,26 @@ PYBIND11_MODULE(injection,m) {
     .def(init<RunPlan, std::shared_ptr<siren::detector::DetectorModel>, std::shared_ptr<PrimaryInjectionProcess>, std::shared_ptr<siren::utilities::SIREN_random>>(), keep_alive<1, 4>())
     .def(init<RunPlan, std::shared_ptr<siren::detector::DetectorModel>, std::shared_ptr<PrimaryInjectionProcess>, std::vector<std::shared_ptr<SecondaryInjectionProcess>>, std::shared_ptr<siren::utilities::SIREN_random>>(), keep_alive<1, 4>(), keep_alive<1, 5>())
     .def("SetStoppingCondition",&Injector::SetStoppingCondition)
+    .def("SetSecondaryExpansion", &Injector::SetSecondaryExpansion)
+    .def("GetSecondaryExpansion", &Injector::GetSecondaryExpansion)
+    .def("HasStoppingCondition", &Injector::HasStoppingCondition)
+    .def("GetStoppingConditionRevision", &Injector::GetStoppingConditionRevision)
+    .def("SetSecondaryProcesses", &Injector::SetSecondaryProcesses, keep_alive<1, 2>())
+    // For the Python Injector pickle, which keeps the callback itself. Counts as a save.
+    .def("_getstate_without_callback", [warn_if_unfinished](std::shared_ptr<Injector> injector) {
+        warn_if_unfinished(*injector, true);
+        auto callback = injector->TakeStoppingCallback();
+        pybind11::tuple state;
+        try {
+            state = siren::serialization::pickle_save<Injector>(injector);
+        } catch(...) {
+            injector->PutStoppingCallback(callback);
+            throw;
+        }
+        injector->PutStoppingCallback(callback);
+        injector->MarkSaved();
+        return state;
+    })
     .def("GetStoppingCondition",&Injector::GetStoppingCondition)
     .def("SetPrimaryProcess",&Injector::SetPrimaryProcess, keep_alive<1, 2>())
     .def("AddSecondaryProcess",&Injector::AddSecondaryProcess, keep_alive<1, 2>())
@@ -346,8 +422,8 @@ PYBIND11_MODULE(injection,m) {
     .def("GetInteractions",&Injector::GetInteractions)
     .def("InjectedEvents",&Injector::InjectedEvents)
     .def("InjectionAttempts",&Injector::InjectionAttempts)
-    .def("EventsToInject",&Injector::EventsToInject)
     .def("FailedEvents",&Injector::FailedEvents)
+    .def("EventsToInject",&Injector::EventsToInject)
     .def("UnregisteredSecondaryCount",&Injector::UnregisteredSecondaryCount)
     .def("GetLastFailedTree",&Injector::GetLastFailedTree, pybind11::return_value_policy::reference_internal)
     .def("GetFailureLedger",&Injector::GetFailureLedger, pybind11::return_value_policy::reference_internal)
@@ -356,6 +432,10 @@ PYBIND11_MODULE(injection,m) {
     .def("Plan", &Injector::Plan)
     .def("Progress", &Injector::Progress)
     .def("Finished", &Injector::Finished)
+    .def("UnstatedUnits", &Injector::UnstatedUnits,
+        "The generation densities, cross sections and decay widths of this\n"
+        "injector that state no unit, by name. Raises ConfigurationError for a\n"
+        "stated unit that SIREN does not work in.")
     .def("TotalAttempts", &Injector::TotalAttempts)
     .def("RunID", &Injector::RunID)
     .def("RunIndex", &Injector::RunIndex)
@@ -395,18 +475,17 @@ PYBIND11_MODULE(injection,m) {
         return std::make_shared<Injector>(injector);
     })
     .def("__deepcopy__", [](std::shared_ptr<Injector> injector, pybind11::dict) {
-        auto callback = injector->GetStoppingCondition();
-        injector->SetStoppingCondition({});
+        auto callback = injector->TakeStoppingCallback();
         std::vector<char> bytes;
         try {
             bytes = siren::serialization::to_byte_string<Injector>(injector);
         } catch(...) {
-            injector->SetStoppingCondition(callback);
+            injector->PutStoppingCallback(callback);
             throw;
         }
-        injector->SetStoppingCondition(callback);
+        injector->PutStoppingCallback(callback);
         auto copy = std::make_shared<Injector>(*siren::serialization::from_byte_string<Injector>(bytes));
-        copy->SetStoppingCondition(callback);
+        copy->PutStoppingCallback(callback);
         return copy;
     }, arg("memo"))
     ;
@@ -438,6 +517,7 @@ PYBIND11_MODULE(injection,m) {
     .def_readonly("interaction_prob", &VertexWeightFactors::interaction_prob)
     .def_readonly("position_prob", &VertexWeightFactors::position_prob)
     .def_readonly("survival_from_creation", &VertexWeightFactors::survival_from_creation)
+    .def_readonly("survival_underflow", &VertexWeightFactors::survival_underflow)
     .def_readonly("weighting_convention", &VertexWeightFactors::weighting_convention)
     .def_readonly("generation_terms", &VertexWeightFactors::generation_terms)
     .def_readonly("physical_terms", &VertexWeightFactors::physical_terms)
@@ -447,8 +527,21 @@ PYBIND11_MODULE(injection,m) {
     .def_readonly("flags", &VertexWeightFactors::flags)
     .def("__str__", &VertexWeightFactors::Print);
 
+  class_<WeightUnit>(m, "WeightUnit",
+      "The unit of the event weight, from the units that the distributions and\n"
+      "the normalizations state.")
+    .def_readonly("unit", &WeightUnit::unit,
+        "In m, GeV and sr, for example \"m^2\"; \"1\" for a number of events.")
+    .def_readonly("unstated", &WeightUnit::unstated,
+        "The densities, normalizations, cross sections and decay widths that\n"
+        "state no unit.")
+    .def_readonly("notes", &WeightUnit::notes,
+        "Cases in which the unit does not hold for every event.")
+    .def("__str__", &WeightUnit::Text);
+
   class_<EventWeightBreakdown>(m, "EventWeightBreakdown")
     .def_readonly("total", &EventWeightBreakdown::total)
+    .def_readonly("unit", &EventWeightBreakdown::unit)
     .def_readonly("vertices", &EventWeightBreakdown::vertices)
     .def("__str__", &EventWeightBreakdown::Print);
 
@@ -496,6 +589,7 @@ PYBIND11_MODULE(injection,m) {
             warn_if_unfinished(*injector, false);
         return weighter.EventWeightWithBreakdown(tree);
     }, arg("tree"))
+    .def("GetWeightUnit",&Weighter::GetWeightUnit)
     .def("GetInjectors",&Weighter::GetInjectors)
     .def("GetDetectorModel",&Weighter::GetDetectorModel)
     .def("GetPrimaryPhysicalProcess",&Weighter::GetPrimaryPhysicalProcess)

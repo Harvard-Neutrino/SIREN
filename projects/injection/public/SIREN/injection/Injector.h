@@ -34,6 +34,7 @@
 #include "SIREN/dataclasses/Particle.h"           // for Particle
 #include "SIREN/distributions/secondary/vertex/SecondaryVertexPositionDistribution.h" // for Secondary...
 #include "SIREN/injection/FailureLedger.h"
+#include "SIREN/injection/SecondaryExpansion.h"
 #include "SIREN/interactions/pyDarkNewsCrossSection.h"
 
 namespace siren { namespace interactions { class Interaction; } }
@@ -123,6 +124,14 @@ struct RunProgress {
     unsigned int attempts = 0;
     unsigned int events = 0;
     unsigned int failures = 0;
+    // The run has reached its plan. Injector::Progress() works it out from
+    // the plan; it is not archived.
+    bool finished = false;
+
+    bool operator==(RunProgress const & other) const {
+        return attempts == other.attempts and events == other.events
+            and failures == other.failures and finished == other.finished;
+    }
 
     template<typename Archive>
     void serialize(Archive & archive, std::uint32_t const version) {
@@ -146,6 +155,7 @@ public:
     Injector & operator=(Injector &&) = default;
 protected:
     RunPlan plan_;
+    // The counters of the run. Read `finished` from Progress() or Finished().
     RunProgress progress_;
     RunNumber run_number_;
     mutable RunRecord run_record_;
@@ -153,6 +163,8 @@ protected:
     unsigned int unregistered_secondary_count_ = 0;
     FailureLedger failure_ledger_;
     std::string last_failure_message_;
+    std::shared_ptr<SecondaryExpansion> secondary_expansion_;
+    std::size_t stopping_condition_revision_ = 0;
     siren::dataclasses::InteractionTree last_failed_tree_;
     std::shared_ptr<siren::utilities::SIREN_random> random;
     std::shared_ptr<siren::detector::DetectorModel> detector_model;
@@ -178,8 +190,42 @@ public:
     Injector(RunPlan plan, std::shared_ptr<siren::detector::DetectorModel> detector_model, std::shared_ptr<injection::PrimaryInjectionProcess> primary_process, std::shared_ptr<siren::utilities::SIREN_random> random);
     Injector(RunPlan plan, std::shared_ptr<siren::detector::DetectorModel> detector_model, std::shared_ptr<injection::PrimaryInjectionProcess> primary_process, std::vector<std::shared_ptr<injection::SecondaryInjectionProcess>> secondary_processes, std::shared_ptr<siren::utilities::SIREN_random> random);
 
-    void SetStoppingCondition(std::function<bool(siren::dataclasses::InteractionTree const &, std::shared_ptr<siren::dataclasses::InteractionTreeDatum>, size_t)> f_in) {stopping_condition = f_in;}
-    std::function<bool(siren::dataclasses::InteractionTree const &, std::shared_ptr<siren::dataclasses::InteractionTreeDatum>, size_t)> GetStoppingCondition() {return stopping_condition;}
+    void SetStoppingCondition(std::function<bool(siren::dataclasses::InteractionTree const &, std::shared_ptr<siren::dataclasses::InteractionTreeDatum>, size_t)> f_in) {
+        secondary_expansion_.reset();
+        stopping_condition = std::move(f_in);
+        ++stopping_condition_revision_;
+    }
+    void SetSecondaryExpansion(std::shared_ptr<SecondaryExpansion> rules) {
+        stopping_condition = {};
+        secondary_expansion_ = std::move(rules);
+        ++stopping_condition_revision_;
+    }
+    bool HasStoppingCondition() const { return bool(stopping_condition); }
+    // Removes and returns the stopping callback, which an archive cannot
+    // hold. PutStoppingCallback restores it after the archive is written.
+    // SecondaryExpansion rules are archived and stay in place.
+    std::function<bool(siren::dataclasses::InteractionTree const &, std::shared_ptr<siren::dataclasses::InteractionTreeDatum>, size_t)> TakeStoppingCallback() {
+        auto callback = std::move(stopping_condition);
+        stopping_condition = {};
+        return callback;
+    }
+    void PutStoppingCallback(std::function<bool(siren::dataclasses::InteractionTree const &, std::shared_ptr<siren::dataclasses::InteractionTreeDatum>, size_t)> callback) {
+        stopping_condition = std::move(callback);
+    }
+    std::size_t GetStoppingConditionRevision() const { return stopping_condition_revision_; }
+    std::shared_ptr<SecondaryExpansion> GetSecondaryExpansion() const { return secondary_expansion_; }
+    std::function<bool(siren::dataclasses::InteractionTree const &, std::shared_ptr<siren::dataclasses::InteractionTreeDatum>, size_t)> GetStoppingCondition() {
+        if (secondary_expansion_) {
+            auto rules = secondary_expansion_;
+            return [rules](siren::dataclasses::InteractionTree const & tree,
+                std::shared_ptr<siren::dataclasses::InteractionTreeDatum> parent, size_t index) {
+                return rules->ShouldStop(tree, parent, index);
+            };
+        }
+        if (stopping_condition) return stopping_condition;
+        return [](siren::dataclasses::InteractionTree const &,
+                  std::shared_ptr<siren::dataclasses::InteractionTreeDatum>, size_t) { return true; };
+    }
     std::shared_ptr<distributions::VertexPositionDistribution> FindPrimaryVertexDistribution(std::shared_ptr<siren::injection::PrimaryInjectionProcess> process);
     std::shared_ptr<distributions::SecondaryVertexPositionDistribution> FindSecondaryVertexDistribution(std::shared_ptr<siren::injection::SecondaryInjectionProcess> process);
     void SetPrimaryProcess(std::shared_ptr<siren::injection::PrimaryInjectionProcess> primary);
@@ -228,8 +274,17 @@ public:
     virtual std::shared_ptr<siren::interactions::InteractionCollection> GetInteractions() const;
 
     RunPlan const & Plan() const { return plan_; }
-    RunProgress const & Progress() const { return progress_; }
+    // Returns the counters of the run, with `finished` from the plan.
+    RunProgress Progress() const {
+        RunProgress progress = progress_;
+        progress.finished = Finished();
+        return progress;
+    }
     bool Finished() const;
+    // Returns the names of the densities, cross sections and decay widths
+    // that state no unit. Throws ConfigurationError for a stated unit that
+    // SIREN does not work in.
+    std::vector<std::string> UnstatedUnits() const;
     // The divisor of the weight. Throws for an incomplete plan of events.
     unsigned int TotalAttempts() const;
     std::uint64_t RunID() const { return run_number_.id; }
@@ -282,6 +337,7 @@ public:
             archive(::cereal::make_nvp("SIRENRandom", random));
             archive(::cereal::make_nvp("PrimaryProcess", primary_process));
             archive(::cereal::make_nvp("SecondaryProcesses", secondary_processes));
+            archive(::cereal::make_nvp("SecondaryExpansion", secondary_expansion_));
         } else {
             throw std::runtime_error("Injector only saves version 2!");
         }
@@ -320,10 +376,13 @@ public:
         }
         archive(::cereal::make_nvp("PrimaryProcess", _primary_process));
         archive(::cereal::make_nvp("SecondaryProcesses", _secondary_processes));
+        secondary_expansion_.reset();
+        if(version >= 2)
+            archive(::cereal::make_nvp("SecondaryExpansion", secondary_expansion_));
+        stopping_condition = {};
+        ++stopping_condition_revision_;
         SetPrimaryProcess(_primary_process);
-        for(auto secondary_process : _secondary_processes) {
-            AddSecondaryProcess(secondary_process);
-        }
+        SetSecondaryProcesses(_secondary_processes);
         run_record_.saved = true;
     }
 };

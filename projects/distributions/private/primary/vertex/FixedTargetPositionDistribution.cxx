@@ -192,6 +192,11 @@ std::string FixedTargetPositionDistribution::Name() const {
     return "FixedTargetPositionDistribution";
 }
 
+// The sampled start point becomes the creation point of the primary.
+std::set<DistributionVariable> FixedTargetPositionDistribution::ProvidedVariables() const {
+    return {DistributionVariable::InitialPosition, DistributionVariable::InteractionVertex};
+}
+
 std::shared_ptr<PrimaryInjectionDistribution> FixedTargetPositionDistribution::clone() const {
     return std::shared_ptr<PrimaryInjectionDistribution>(new FixedTargetPositionDistribution(*this));
 }
@@ -248,6 +253,11 @@ bool FixedTargetPositionDistribution::less(WeightableDistribution const & other)
 
 bool FixedTargetPositionDistribution::AreEquivalent(std::shared_ptr<siren::detector::DetectorModel const> detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> interactions, std::shared_ptr<WeightableDistribution const> distribution, std::shared_ptr<siren::detector::DetectorModel const> second_detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> second_interactions) const {
     return this->operator==(*distribution);
+}
+
+std::set<DistributionVariable> FixedTargetPositionDistribution::RequiredVariables() const {
+    return {DistributionVariable::PrimaryDirection, DistributionVariable::PrimaryEnergy,
+            DistributionVariable::PrimaryMass};
 }
 
 } // namespace distributions

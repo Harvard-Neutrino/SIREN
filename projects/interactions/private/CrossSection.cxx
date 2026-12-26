@@ -47,6 +47,10 @@ std::vector<double> CrossSection::SecondaryHelicities(dataclasses::InteractionRe
     return std::vector<double>(record.signature.secondary_types.size(), 0.0);
 }
 
+std::string CrossSection::DifferentialCrossSectionUnit(dataclasses::InteractionSignature const & signature) const {
+    return siren::dataclasses::DifferentialUnit("cm^2", MeasureForSignature(signature));
+}
+
 bool CrossSection::operator==(CrossSection const & other) const {
     if(this == &other)
         return true;

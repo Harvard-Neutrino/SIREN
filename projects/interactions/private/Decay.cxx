@@ -52,6 +52,10 @@ std::vector<double> Decay::SecondaryHelicities(dataclasses::InteractionRecord co
     return std::vector<double>(record.signature.secondary_types.size(), 0.0);
 }
 
+std::string Decay::DifferentialWidthUnit(dataclasses::InteractionSignature const & signature) const {
+    return siren::dataclasses::DifferentialUnit("GeV", MeasureForSignature(signature));
+}
+
 siren::dataclasses::PhaseSpaceTopology Decay::TopologyForSignature(
     siren::dataclasses::InteractionSignature const & signature) const
 {

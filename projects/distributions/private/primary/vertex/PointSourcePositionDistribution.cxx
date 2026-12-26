@@ -151,6 +151,11 @@ std::string PointSourcePositionDistribution::Name() const {
     return "PointSourcePositionDistribution";
 }
 
+// The sampled start point becomes the creation point of the primary.
+std::set<DistributionVariable> PointSourcePositionDistribution::ProvidedVariables() const {
+    return {DistributionVariable::InitialPosition, DistributionVariable::InteractionVertex};
+}
+
 std::shared_ptr<PrimaryInjectionDistribution> PointSourcePositionDistribution::clone() const {
     return std::shared_ptr<PrimaryInjectionDistribution>(new PointSourcePositionDistribution(*this));
 }
@@ -187,6 +192,10 @@ bool PointSourcePositionDistribution::less(WeightableDistribution const & other)
         std::tie(origin, max_distance)
         <
         std::tie(origin, x->max_distance);
+}
+
+std::set<DistributionVariable> PointSourcePositionDistribution::RequiredVariables() const {
+    return {DistributionVariable::PrimaryDirection, DistributionVariable::PrimaryEnergy, DistributionVariable::PrimaryMass};
 }
 
 } // namespace distributions

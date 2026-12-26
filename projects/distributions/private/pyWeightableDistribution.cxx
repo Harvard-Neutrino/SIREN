@@ -44,6 +44,14 @@ std::string pyWeightableDistribution::Name() const {
     )
 }
 
+std::string pyWeightableDistribution::DensityUnit() const {
+    SELF_STATED_UNIT(
+        self,
+        WeightableDistribution,
+        "density_unit"
+    )
+}
+
 bool pyWeightableDistribution::AreEquivalent(std::shared_ptr<siren::detector::DetectorModel const> detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> interactions, std::shared_ptr<WeightableDistribution const> distribution, std::shared_ptr<siren::detector::DetectorModel const> second_detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> second_interactions) const {
     SELF_OVERRIDE(
         self,

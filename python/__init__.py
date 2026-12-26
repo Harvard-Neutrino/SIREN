@@ -57,6 +57,19 @@ del Weighter
 
 dataclasses.Particle.ParticleType = dataclasses.ParticleType
 
+
+# The bindings define equality of models, which removes their hash. Equal
+# models have the same class, so the class is a valid hash; it lets a model be
+# the key of a dictionary, as in Vertex(final_state={model: proposal}).
+def _hash_by_class(self):
+    return hash(type(self))
+
+
+for _model_class in vars(interactions).values():
+    if isinstance(_model_class, type) and issubclass(_model_class, interactions.Interaction):
+        _model_class.__hash__ = _hash_by_class
+del _model_class
+
 # SIREN's DarkNews processes follow the decay-rate conventions of DarkNews 1.1.0.
 DARKNEWS_REQUIRED = "1.1.0"
 
@@ -90,3 +103,37 @@ def darknews_version():
         return None
     return _util.normalize_version(DarkNews.__version__)
 utilities.darknews_version = darknews_version
+
+
+# Short names in siren.distributions: the long name without
+# "PositionDistribution" or "Distribution", for example ColumnDepth for
+# ColumnDepthPositionDistribution. VertexPositionDistribution keeps its long
+# name only, so that "Vertex" means siren.Vertex.
+for _long_name in dir(distributions):
+    _class = getattr(distributions, _long_name)
+    if not isinstance(_class, type) or _long_name == "VertexPositionDistribution":
+        continue
+    for _suffix in ("PositionDistribution", "Distribution"):
+        if _long_name.endswith(_suffix) and _long_name != _suffix:
+            setattr(distributions, _long_name[:-len(_suffix)], _class)
+            break
+del _long_name, _class, _suffix
+
+# The names that a script needs at the top level. The families of classes
+# stay in their modules: siren.distributions, siren.interactions,
+# siren.dataclasses.PhaseSpaceTopology. The three weighting modes are an
+# exception, since every Vertex that states its weighting uses one.
+from . import errors, particles, proposals, expand, closure
+from .vertex import Vertex
+from .models import DecayModel, CrossSectionModel, Measure
+from .saving import save, load
+Injector = injection.Injector
+Weighter = injection.Weighter
+# The weighting modes of a Vertex: siren.Fixed() for siren.injection.
+# VertexWeightingMode.Fixed(), and so on.
+Fixed = injection.VertexWeightingMode.Fixed
+Propagated = injection.VertexWeightingMode.Propagated
+PropagatedFromCreation = injection.VertexWeightingMode.PropagatedFromCreation
+load_flux = _util.load_flux
+load_detector = _util.load_detector
+load_processes = _util.load_processes

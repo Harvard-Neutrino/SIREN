@@ -39,6 +39,8 @@ public:
     virtual std::set<DistributionVariable> ProvidedVariables() const override;
     virtual std::vector<std::string> DensityVariables() const override;
     virtual std::string Name() const override = 0;
+    // A density in area.
+    std::string DensityUnit() const override { return "m^-2"; }
     virtual std::shared_ptr<PrimaryInjectionDistribution> clone() const override = 0;
     virtual bool AreEquivalent(std::shared_ptr<siren::detector::DetectorModel const> detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> interactions, std::shared_ptr<WeightableDistribution const> distribution, std::shared_ptr<siren::detector::DetectorModel const> second_detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> second_interactions) const override;
     template<typename Archive>

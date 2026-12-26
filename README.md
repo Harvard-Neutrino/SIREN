@@ -23,59 +23,48 @@ are installed automatically. Download the [datasets](#dataset-download) needed
 by your simulation before running the example. For source builds and C++ use,
 see [Installation](#installation).
 
-The following example injects 1e4 muon-neutrino DIS events in IceCube and computes their physical weights:
+The following example generates charged-current interactions of muon
+neutrinos in IceCube and computes their weights. Energies are in GeV and
+lengths in meters.
 
 ```python
 import siren
 
-# Load detector geometry and interaction cross sections
-detector_model = siren.utilities.load_detector("IceCube")
-primary_type = siren.dataclasses.Particle.ParticleType.NuMu
-primary_processes, _ = siren.utilities.load_processes(
+# 1. The detector and the interaction model.
+detector = siren.load_detector("IceCube")
+processes, _ = siren.load_processes(
     "CSMSDISSplines",
-    primary_types=[primary_type],
-    target_types=[siren.dataclasses.Particle.ParticleType.Nucleon],
+    primary_types=["NuMu"],     # muon neutrino, ParticleType.NuMu
+    target_types=["Nucleon"],   # isoscalar nucleon, ParticleType.Nucleon
     isoscalar=True,
     process_types=["CC"],
 )
+numu = siren.particles.resolve("NuMu")   # the key of processes
 
-# Configure the injector: energy spectrum, direction, and position
-injector = siren.injection.Injector()
-injector.number_of_events = int(1e4)
-injector.detector_model = detector_model
-injector.primary_type = primary_type
-injector.primary_interactions = primary_processes[primary_type]
-injector.primary_injection_distributions = [
-    siren.distributions.PrimaryMass(0),
-    siren.distributions.PowerLaw(2, 1e3, 1e6),
-    siren.distributions.IsotropicDirection(),
-    siren.distributions.ColumnDepthPositionDistribution(
-        600, 600.0, siren.distributions.LeptonDepthFunction()
-    ),
-]
+# 2. What a muon neutrino does, and how its interactions are generated.
+primary = siren.Vertex(
+    "NuMu",                     # muon neutrino
+    processes[numu],
+    distributions=[
+        siren.distributions.PrimaryMass(0),
+        siren.distributions.PowerLaw(2, 1e3, 1e6),
+        siren.distributions.IsotropicDirection(),
+        siren.distributions.ColumnDepth(800, 600.0, siren.distributions.LeptonDepthFunction()),
+    ],
+)
 
-# Generate events
-from siren._util import GenerateEvents, SaveEvents
-events, gen_times = GenerateEvents(injector)
-
-# Weight events using physical distributions
-weighter = siren.injection.Weighter()
-weighter.injectors = [injector]
-weighter.detector_model = detector_model
-weighter.primary_type = primary_type
-weighter.primary_interactions = primary_processes[primary_type]
-weighter.primary_physical_distributions = [
-    siren.distributions.PowerLaw(2, 1e3, 1e6),
-    siren.distributions.IsotropicDirection(),
-]
-
-weights = [weighter(event) for event in events]
-
-# Save results to HDF5 and Parquet
-SaveEvents(events, weighter, gen_times, output_filename="my_output")
+# 3. Generate and weight.
+injector = siren.Injector(
+    detector=detector, primary=primary, attempts=1000, seed=1)
+trees = list(injector.generate())
+weights = siren.Weighter(injector).weight_all(trees)
 ```
 
-More examples — including BSM dipole-portal injection and MARLEY low-energy interactions — are in [`resources/examples/`](https://github.com/Harvard-Neutrino/SIREN/tree/main/resources/examples/).
+[docs/configuration.md](docs/configuration.md) explains each step, the
+physical flux of the weighter, secondary particles, and saving a run.
+[docs/weighting.md](docs/weighting.md) explains the weights.
+
+More examples, including BSM dipole-portal injection and MARLEY low-energy interactions, are in [`resources/examples/`](https://github.com/Harvard-Neutrino/SIREN/tree/main/resources/examples/).
 
 ## How it works
 

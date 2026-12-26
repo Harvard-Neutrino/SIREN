@@ -40,6 +40,8 @@ public:
     virtual std::vector<std::string> DensityVariables() const override;
 
     virtual std::string Name() const override = 0;
+    // A density along the path.
+    std::string DensityUnit() const override { return "m^-1"; }
     virtual std::shared_ptr<SecondaryInjectionDistribution> clone() const override = 0;
     virtual std::tuple<siren::math::Vector3D, siren::math::Vector3D> InjectionBounds(std::shared_ptr<siren::detector::DetectorModel const> detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> interactions, siren::dataclasses::InteractionRecord const & interaction) const = 0;
 

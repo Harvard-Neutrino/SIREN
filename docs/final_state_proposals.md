@@ -99,11 +99,11 @@ Used alone, a physical proposal gives the same events as no proposal. Its use
 is as one component of a mixture. There it guarantees that every physical
 final state can be drawn.
 
-A physical proposal takes its measure from the model. `HNLDipoleDecay`,
-`ElectroweakDecay` and the two-body decays of `HNLDecay` declare
-`CosThetaRest`. All other models declare `Unspecified`. To use one of them in
-a mixture, give the convention of its density when you build the physical
-proposal:
+A physical proposal takes its measure from the model. For the models of SIREN
+that declare a measure, see
+[the measure of an interaction model](phase_space_measures.md#the-measure-of-an-interaction-model).
+All other models declare `Unspecified`. To use one of them in a mixture, give
+the convention of its density when you build the physical proposal:
 
 ```python
 from siren import dataclasses as dc

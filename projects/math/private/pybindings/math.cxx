@@ -1,4 +1,7 @@
+#include <cmath>
 #include <vector>
+#include <optional>
+#include "SIREN/math/FourMomentum.h"
 
 #include "../../public/SIREN/math/Vector3D.h"
 #include "../../public/SIREN/math/Quaternion.h"
@@ -48,6 +51,39 @@ PYBIND11_MODULE(math,m) {
         .def_static("scalar_product", [](Vector3D const & a, Vector3D const & b)->double{return scalar_product(a, b);})
         .def_static("vector_product", [](Vector3D const & a, Vector3D const & b)->Vector3D{return vector_product(a, b);})
         .def_static("cross_product", [](Vector3D const & a, Vector3D const & b)->Vector3D{return cross_product(a, b);});
+
+    class_<FourMomentum>(m, "FourMomentum")
+        .def_static("from_components", &FourMomentum::FromComponents, arg("components"))
+        .def_static("from_mass", &FourMomentum::FromMass,
+                    arg("mass"), arg("momentum"), arg("negative_energy") = false)
+        .def("components", &FourMomentum::Components)
+        .def("energy", &FourMomentum::Energy)
+        .def("momentum", &FourMomentum::Momentum)
+        .def("mass", &FourMomentum::Mass)
+        .def("mass_squared", &FourMomentum::MassSquared)
+        .def("has_known_mass", &FourMomentum::HasKnownMass)
+        .def("boost_to_lab", &FourMomentum::BoostToLab, arg("frame"))
+        .def("boost_to_rest", &FourMomentum::BoostToRest, arg("frame"))
+        .def_static("invariant_mass", &FourMomentum::InvariantMass, arg("a"), arg("b"))
+        .def(self + self)
+        .def(self - self)
+        // The state is the components and the known mass, or None for the mass.
+        // With a known mass the energy is not read back: it is computed again
+        // from the mass and the three-momentum, as FromMass does.
+        .def(pickle(
+            [](FourMomentum const & p) {
+                std::optional<double> mass;
+                if (p.HasKnownMass()) mass = p.Mass();
+                return pybind11::make_tuple(p.Components(), mass);
+            },
+            [](tuple state) {
+                if (state.size() != 2)
+                    throw std::runtime_error("Invalid FourMomentum pickle state");
+                auto p = state[0].cast<std::array<double, 4>>();
+                auto mass = state[1].cast<std::optional<double>>();
+                if (!mass) return FourMomentum::FromComponents(p);
+                return FourMomentum::FromMass(*mass, Vector3D(p[1], p[2], p[3]), std::signbit(p[0]));
+            }));
 
     class_<Matrix3D, std::shared_ptr<Matrix3D>>(m, "Matrix3D")
         .def(init<>())
