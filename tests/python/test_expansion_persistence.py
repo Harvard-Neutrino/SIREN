@@ -15,7 +15,8 @@ def test_none_resets_built_injector_to_primary_only():
     assert all(len(t.tree) == 2 for t in list(inj.generate(on_shortfall="raise")))
     inj.engine.SetStoppingCondition(None)
     assert inj.stopping_condition is None
-    assert all(len(t.tree) == 1 for t in list(inj.generate(on_shortfall="raise")))
+    inj.reset(events=3)
+    assert [len(t.tree) for t in inj.generate(on_shortfall="raise")] == [1, 1, 1]
 
 
 def test_expansion_rules_discard_previous_callback_and_injector_tracks_clear():
@@ -28,7 +29,8 @@ def test_expansion_rules_discard_previous_callback_and_injector_tracks_clear():
     assert all(len(t.tree) == 2 for t in list(inj.generate(on_shortfall="raise")))
     inj.engine.SetSecondaryExpansion(None)
     assert inj.stopping_condition is None
-    assert all(len(t.tree) == 1 for t in list(inj.generate(on_shortfall="raise")))
+    inj.reset(events=3)
+    assert [len(t.tree) for t in inj.generate(on_shortfall="raise")] == [1, 1, 1]
     assert not calls
     assert pickle.loads(pickle.dumps(inj)).stopping_condition is None
 

@@ -41,8 +41,11 @@ def test_selected_external_source_survives_archive_and_pickle(tmp_path):
         weighter = inj.Weighter(restored)
         for event in events:
             assert weighter(event) == pytest.approx(expected, rel=2e-12, abs=0)
+    generator.reset(events=8)
     next_original = list(generator.generate(on_failure="raise"))
+    assert len(next_original) == 8
     for restored in (loaded, copied):
+        restored.reset(events=8)
         next_restored = list(restored.generate(on_failure="raise"))
         assert [list(e.tree[0].record.interaction_vertex) for e in next_restored] == [
             list(e.tree[0].record.interaction_vertex) for e in next_original

@@ -16,6 +16,7 @@ import math
 import pickle
 import warnings
 from numbers import Real
+from types import MappingProxyType
 from typing import Callable, List, Optional
 
 import numpy as np
@@ -262,6 +263,16 @@ class Weighter:
         self.__weighter = None  # the C++ weighter, built at the first use
         self.event_factor = event_factor
 
+    def __setattr__(self, name, value):
+        # A name that the class does not have would be stored and never read.
+        # A subclass may have attributes of its own.
+        if (type(self) is Weighter and not name.startswith("_")
+                and not hasattr(Weighter, name)):
+            raise AttributeError(
+                "Weighter has no attribute {!r}. Its configuration is given to the "
+                "constructor; only event_factor can be set later.".format(name))
+        super().__setattr__(name, value)
+
     @property
     def event_factor(self) -> Optional[Callable[[InteractionTree], float]]:
         """One function or a list of functions that multiply the weight of a tree; ``None`` for none.
@@ -293,8 +304,34 @@ class Weighter:
         return self.__injectors
 
     @property
+    def detector(self):
+        """The detector model of the weight."""
+        return self.__detector_model
+
+    @property
+    def physical_distributions(self):
+        """The distributions of the primary in nature: the flux. A tuple."""
+        return tuple(self.__primary_physical_distributions)
+
+    @property
+    def physical_interactions(self):
+        """The models of nature, as a read-only ``{particle type: models}``.
+
+        It has an entry for each particle type of the injectors, also for the
+        types that were not given to the constructor.
+        """
+        if not _same_models(self.__primary_interactions, self.__secondary_interactions.get(
+                self.__primary_type, self.__primary_interactions)):
+            raise ConfigurationError(
+                "{} has other models as the primary than as a secondary; read "
+                "primary_interactions and secondary_interactions".format(self.__primary_type.name))
+        models = {**self.__secondary_interactions, self.__primary_type: self.__primary_interactions}
+        return MappingProxyType({ptype: tuple(m) for ptype, m in models.items()})
+
+    # The same configuration under the older names, and split by vertex.
+    @property
     def detector_model(self):
-        """The detector model."""
+        """The older name of detector."""
         return self.__detector_model
 
     @property
@@ -309,7 +346,7 @@ class Weighter:
 
     @property
     def primary_physical_distributions(self):
-        """The physical distributions of the primary: the flux."""
+        """The older name of physical_distributions, as a list."""
         return self.__primary_physical_distributions
 
     @property

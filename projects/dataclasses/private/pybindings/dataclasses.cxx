@@ -356,7 +356,7 @@ PYBIND11_MODULE(dataclasses, m) {
         .def_readwrite("tree",&InteractionTree::tree)
         .def_readwrite("header", &InteractionTree::header)
         // True for the tree of a failed attempt. Reading .tree copies the nodes.
-        .def("empty", [](InteractionTree const & t) { return t.tree.empty(); })
+        .def_property_readonly("empty", [](InteractionTree const & t) { return t.tree.empty(); })
         .def("at", &InteractionTree::at, pybind11::arg("node_id"))
         .def("depth", &InteractionTree::depth, pybind11::arg("node_id"))
         .def("add_entry",static_cast<std::shared_ptr<InteractionTreeDatum> (InteractionTree::*)(InteractionTreeDatum&,std::shared_ptr<InteractionTreeDatum>)>(&InteractionTree::add_entry))

@@ -193,6 +193,16 @@ class Injector:
         self.__stopping_revision = None
         self.__injector = None
 
+    def __setattr__(self, name, value):
+        # A name that the class does not have would be stored and never read.
+        # A subclass may have attributes of its own.
+        if (type(self) is Injector and not name.startswith("_")
+                and not hasattr(Injector, name)):
+            raise AttributeError(
+                "Injector has no attribute {!r}. Its configuration is given to the "
+                "constructor; reset() starts a run with a new plan.".format(name))
+        super().__setattr__(name, value)
+
     def _build(self):
         """Check the configuration and construct the C++ injector.
 
@@ -271,6 +281,7 @@ class Injector:
         loop asks for the first event, so ``injector.generate()`` alone does
         nothing. A failed attempt gives no event and is counted in the run.
         After a loop that stopped early, a second call continues the same run.
+        After a complete run it gives no events and a RuntimeWarning.
 
         ``on_failure`` is ``'count'`` (default) or ``'raise'``. With ``'raise'``
         a failed attempt raises GenerationFailure, except a miss of the
@@ -291,6 +302,10 @@ class Injector:
                              .format(on_shortfall))
         if self.__injector is None:
             self._build()
+        if self.__injector.Finished():
+            warnings.warn("the run of this injector is complete, so generate() gives no "
+                          "events; reset(attempts=N) or reset(events=N) starts a new run",
+                          RuntimeWarning, stacklevel=2)
         return self._generate(on_failure, on_shortfall)
 
     def _generate(self, on_failure, on_shortfall):
@@ -303,7 +318,7 @@ class Injector:
         finished_before = engine.Finished()
         while not engine.Finished():
             tree = engine.GenerateEvent()
-            if not tree.empty():
+            if not tree.empty:
                 yield tree
                 continue
             if on_failure == "count":
@@ -526,11 +541,16 @@ class Injector:
         return self.__seed
 
     @property
-    def detector_model(self):
+    def detector(self):
         """The detector model."""
         if self.__injector is not None:
             return self.__injector.GetDetectorModel()
         return self.__detector_model
+
+    @property
+    def detector_model(self):
+        """The older name of detector."""
+        return self.detector
 
     @property
     def stopping_condition(self):
@@ -585,13 +605,6 @@ class Injector:
         warnings.warn("number_of_events is the older name of attempts; read injector.plan",
                       DeprecationWarning, stacklevel=2)
         return self.plan.AttemptLimit()
-
-    @property
-    def attempts(self):
-        """The older name of progress.attempts."""
-        warnings.warn("injector.attempts is the older name of injector.progress.attempts",
-                      DeprecationWarning, stacklevel=2)
-        return self.progress.attempts
 
     @property
     def injected_events(self):

@@ -539,7 +539,9 @@ trees = list(injector.generate())   # all events at once
 
 `generate` is a Python generator. It makes no attempt until a loop asks for
 the first event, so the call `injector.generate()` alone does nothing. If
-your loop stops early, call `generate()` again to continue the same run.
+your loop stops early, call `generate()` again to continue the same run. After
+a complete run, `generate()` gives no events and SIREN warns you. Call
+`reset` to start a new run, as described below.
 
 Two arguments of `generate` control what happens when an attempt fails, and
 when a run ends with too few events. Neither changes a weight.

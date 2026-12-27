@@ -159,7 +159,6 @@ def test_generate_makes_no_attempt_until_a_loop_asks():
     rest = list(inj.generate())
     assert len(rest) == 3
     assert inj.progress.finished
-    assert list(inj.generate()) == []
 
 
 # ------------------------------------------------------------------ #
@@ -685,8 +684,6 @@ def test_the_older_names_work_with_a_warning():
     with pytest.warns(DeprecationWarning, match="number_of_events"):
         inj = build(number_of_events=3)
     list(inj.generate())
-    with pytest.warns(DeprecationWarning, match="progress.attempts"):
-        assert inj.attempts == 3
     with pytest.warns(DeprecationWarning, match="progress.events"):
         assert inj.injected_events == 0
     with pytest.warns(DeprecationWarning, match="number_of_events"):
@@ -749,6 +746,61 @@ def test_a_shortfall_is_reported_once():
     inj = _forced_failure_injector(events=3, max_attempts=10)
     with pytest.warns(siren.errors.InjectionShortfallWarning):
         assert list(inj.generate()) == []
+    # The second call says only that the run is complete.
+    with pytest.warns(RuntimeWarning) as caught:
+        assert list(inj.generate()) == []
+    assert ["complete" in str(w.message) for w in caught] == [True]
+
+
+def test_attributes_have_the_names_of_the_constructor_and_cannot_be_set():
+    flux = distributions.PowerLaw(2, 1.0, 10.0)
+    model = interactions.DummyCrossSection()
+    inj = siren.Injector(
+        detector=siren.load_detector("CCM"), attempts=3, seed=11,
+        primary=siren.Vertex("NuMu", interactions.DummyCrossSection(),
+                             distributions=_distributions(0.0)))
+    weighter = siren.Weighter(inj, physical_distributions=[flux],
+                              physical_interactions={"NuMu": model})
+    assert weighter.detector == inj.detector
+    assert weighter.physical_distributions == (flux,)
+    assert dict(weighter.physical_interactions) == {_NuMu: (model,)}
+    with pytest.raises(TypeError):
+        weighter.physical_interactions[_NuMu] = []
+
+    for owner, names in ((inj, ("detector", "attempts", "events", "primry")),
+                         (weighter, ("detector", "physical_distributions",
+                                     "physical_interactions", "event_factors"))):
+        for name in names:
+            with pytest.raises(AttributeError):
+                setattr(owner, name, None)
+    with pytest.raises(AttributeError):
+        inj.attempts
+
+    class Named(siren.Weighter):
+        pass
+
+    named = Named(inj)
+    named.label = "own attribute of a subclass"
+    with pytest.raises(AttributeError):
+        named.physical_distributions = []
+
+
+def test_generate_after_a_complete_run_warns():
+    inj = siren.Injector(
+        detector=detector.DetectorModel(), attempts=3, seed=11,
+        primary=siren.Vertex("NuMu", interactions.DummyCrossSection(),
+                             distributions=_distributions(0.0)))
     with warnings.catch_warnings():
         warnings.simplefilter("error")
+        list(inj.generate())
+    with pytest.warns(RuntimeWarning, match="the run of this injector is complete"):
         assert list(inj.generate()) == []
+    inj.reset(attempts=2)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        list(inj.generate())
+    assert inj.progress.attempts == 2
+
+
+def test_empty_is_an_attribute_of_a_tree():
+    assert dc.InteractionTree().empty is True

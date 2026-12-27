@@ -55,6 +55,8 @@ points from earlier versions:
   `Injector()` or `Weighter()` and then set attributes such as
   `injector.primary_type`. These attributes can still be read, and they cannot
   be set. Give the values to the constructor.
+- **`injector.attempts` is removed.** Read `injector.progress.attempts` for the
+  attempts made so far, and `injector.plan` for the plan of the run.
 - **Daughters continue only with a stopping condition.**
   `stopping_condition(tree, parent, index)` returns `True` to end a daughter.
   Without one no daughter continues, and SIREN warns that the secondary
