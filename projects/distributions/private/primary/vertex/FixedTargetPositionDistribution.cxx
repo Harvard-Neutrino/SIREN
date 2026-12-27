@@ -192,7 +192,6 @@ std::string FixedTargetPositionDistribution::Name() const {
     return "FixedTargetPositionDistribution";
 }
 
-// The sampled start point becomes the creation point of the primary.
 std::set<DistributionVariable> FixedTargetPositionDistribution::ProvidedVariables() const {
     return {DistributionVariable::InitialPosition, DistributionVariable::InteractionVertex};
 }

@@ -179,7 +179,6 @@ std::string ColumnDepthPositionDistribution::Name() const {
     return "ColumnDepthPositionDistribution";
 }
 
-// The sampled start point becomes the creation point of the primary.
 std::set<DistributionVariable> ColumnDepthPositionDistribution::ProvidedVariables() const {
     return {DistributionVariable::InitialPosition, DistributionVariable::InteractionVertex};
 }

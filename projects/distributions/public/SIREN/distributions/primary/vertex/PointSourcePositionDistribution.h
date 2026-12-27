@@ -44,7 +44,6 @@ public:
     PointSourcePositionDistribution(const PointSourcePositionDistribution &) = default;
     PointSourcePositionDistribution(siren::math::Vector3D origin, double max_distance);
     std::string Name() const override;
-    // A density along the path.
     std::string DensityUnit() const override { return "m^-1"; }
     virtual std::set<DistributionVariable> ProvidedVariables() const override;
     virtual std::set<DistributionVariable> RequiredVariables() const override;

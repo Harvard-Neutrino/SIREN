@@ -83,7 +83,6 @@ std::string SphereVolumePositionDistribution::Name() const {
     return "SphereVolumePositionDistribution";
 }
 
-// The sampled start point becomes the creation point of the primary.
 std::set<DistributionVariable> SphereVolumePositionDistribution::ProvidedVariables() const {
     return {DistributionVariable::InitialPosition, DistributionVariable::InteractionVertex};
 }

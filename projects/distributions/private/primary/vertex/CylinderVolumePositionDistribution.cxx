@@ -68,7 +68,6 @@ std::string CylinderVolumePositionDistribution::Name() const {
     return "CylinderVolumePositionDistribution";
 }
 
-// The sampled start point becomes the creation point of the primary.
 std::set<DistributionVariable> CylinderVolumePositionDistribution::ProvidedVariables() const {
     return {DistributionVariable::InitialPosition, DistributionVariable::InteractionVertex};
 }

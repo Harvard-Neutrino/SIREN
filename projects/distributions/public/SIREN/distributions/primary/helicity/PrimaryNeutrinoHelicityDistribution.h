@@ -35,7 +35,6 @@ public:
     virtual std::set<DistributionVariable> ProvidedVariables() const override;
     virtual std::vector<std::string> DensityVariables() const override;
     std::string Name() const override;
-    // A probability.
     std::string DensityUnit() const override { return "1"; }
     virtual std::shared_ptr<PrimaryInjectionDistribution> clone() const override;
     template<typename Archive>
