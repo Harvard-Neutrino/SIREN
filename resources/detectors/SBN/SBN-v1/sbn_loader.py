@@ -216,7 +216,8 @@ def build_composite(
     Each source dict has keys:
       file     : relative path to GDML file
       volume   : name of the volume to place, by default the world volume
-      air_box  : full widths (x, y, z) in meters of an air box, used instead of file
+      air_box  : full widths (x, y, z) in meters of a box of air, which is
+                 placed instead of a file
       prefix   : name prefix (used for physvol naming only)
       position : (x, y, z) in meters (BNB frame)
       rotation : (rx, ry, rz) GDML Euler angles in radians, or None
