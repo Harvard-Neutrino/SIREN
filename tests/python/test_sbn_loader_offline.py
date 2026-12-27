@@ -10,9 +10,8 @@ import importlib.util
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
 from pathlib import Path
-from threading import Barrier, Event
+from threading import Barrier
 
 import numpy as np
 import pytest
@@ -233,6 +232,9 @@ def offline_sbn_cache(tmp_path):
         tmp_path, "gdml/sbnd_v02_06.gdml",
         _detector_fixture_gdml("sbnd_fixture"))
     _write_fixture_file(
+        tmp_path, "gdml/miniboone_enclosure_v1.gdml",
+        _detector_fixture_gdml("miniboone_fixture"))
+    _write_fixture_file(
         tmp_path, "gdml/nd_hall_with_lar_tms_sand.gdml",
         _detector_fixture_gdml("dune_nd_fixture"))
     # The raw uboonecode download; the loader derives its SIREN copy from it.
@@ -422,12 +424,10 @@ def test_fetch_data_uses_preseeded_gdml_offline(
     sbn_detector_module.fetch_data()
 
 
-@pytest.mark.parametrize("detector_name", ["ICARUS", "MiniBooNE"])
 @pytest.mark.parametrize("lbnf_flags", [(False, True), (False, False), (True, True)],
                          ids=["distinct", "identical-sbn", "identical-lbnf"])
 def test_concurrent_compositions_load_requested_geometry(
-        sbn_detector_module, offline_sbn_cache, monkeypatch,
-        detector_name, lbnf_flags):
+        sbn_detector_module, offline_sbn_cache, monkeypatch, lbnf_flags):
     """Both writes finish before either native reader opens its composition."""
     import siren.download as download
 
@@ -443,36 +443,17 @@ def test_concurrent_compositions_load_requested_geometry(
         return path
 
     monkeypatch.setattr(loader, "build_composite", build_before_read)
-    if detector_name == "MiniBooNE":
-        # Force both callers past the missing-file check on a cold cache.
-        assert not (offline_sbn_cache / "gdml/miniboone_tank.gdml").exists()
-        atomic_output = download.atomic_output_path
-        tank_writers_met = Event()
-        tank_writers = Barrier(2, action=tank_writers_met.set)
-
-        @contextmanager
-        def simultaneous_tank_writes(path):
-            with atomic_output(path) as tmp:
-                if Path(path).name == "miniboone_tank.gdml":
-                    tank_writers.wait(timeout=15)
-                yield tmp
-
-        monkeypatch.setattr(download, "atomic_output_path", simultaneous_tank_writes)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        pending = [pool.submit(sbn_detector_module.load_detector, detector_name,
+        pending = [pool.submit(sbn_detector_module.load_detector, "ICARUS",
                                lbnf=flag) for flag in lbnf_flags]
         models = [future.result(timeout=30) for future in pending]
-
-    if detector_name == "MiniBooNE":
-        assert tank_writers_met.is_set(), "Cold-cache tank writers did not synchronize"
 
     for lbnf, model in zip(lbnf_flags, models):
         assert any("lbnf_fixture_world" in s.name for s in model.Sectors) == lbnf
         assert model.Materials.HasMaterial("LBNFFixtureAir") == lbnf
-        expected_density = 0.845 if detector_name == "MiniBooNE" else LAR_DENSITY
         assert model.GetMassDensity(DetectorPosition(Vector3D(0, 0, 0))) == pytest.approx(
-            expected_density, rel=1e-12, abs=0)
+            LAR_DENSITY, rel=1e-12, abs=0)
         if lbnf:
             origin = sbn_detector_module.geo.transform("LBNF", "BNB").t
             assert "lbnf_fixture_world" in _geo_sector_name(model, *origin)
@@ -557,7 +538,6 @@ def test_unsupported_numi_configuration_has_no_geometry_side_effects(
         sbn_detector_module, monkeypatch, tmp_path, config):
     monkeypatch.setattr(sbn_detector_module, "_ABS_DIR", str(tmp_path))
     monkeypatch.setattr(sbn_detector_module.sbn_loader, "_ensure_gdml_files", _forbid_download)
-    monkeypatch.setattr(sbn_detector_module.sbn_loader, "ensure_miniboone_gdml", _forbid_download)
     with pytest.raises(ValueError, match="Unsupported NuMI configuration.*Supported configurations: ME"):
         sbn_detector_module.load_detector("MiniBooNE", numi_config=config)
     assert list(tmp_path.iterdir()) == []
@@ -633,6 +613,24 @@ def test_detector_center_is_lar(
     model = sbn_detector_module.load_detector(detector_name, earth_model=True)
     rho = model.GetMassDensity(DetectorPosition(Vector3D(0, 0, 0)))
     assert abs(rho - LAR_DENSITY) < 1e-12
+
+
+def test_ground_below_the_site(
+        sbn_detector_module, offline_sbn_cache, monkeypatch):
+    """Beside MiniBooNE, 20 m of till lie below the grade, then dolomite."""
+    import siren.download as download
+    monkeypatch.setattr(download, "download_file", _forbid_download)
+    monkeypatch.setattr(sbn_detector_module, "_ABS_DIR", str(offline_sbn_cache))
+
+    model = sbn_detector_module.load_detector("ICARUS")
+    grade = _bnb_ground_level(sbn_detector_module)
+    for height, density in ((0.1, 0.001225), (-0.1, 2.15), (-19.9, 2.15), (-20.1, 2.6)):
+        assert _geo_density(model, 60.0, grade + height, 541.34) == pytest.approx(density, rel=1e-9)
+
+
+def test_till_mass_fractions_add_up(sbn_detector_module):
+    till, = [m for m in sbn_detector_module.sbn_loader._MATERIALS if m[0] == "env_GlacialTill"]
+    assert sum(till[3].values()) == pytest.approx(1.0, abs=1e-9)
 
 
 @pytest.mark.parametrize("detector_name", ["ICARUS"])

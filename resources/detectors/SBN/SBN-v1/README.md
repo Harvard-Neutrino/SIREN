@@ -37,8 +37,7 @@ complete beamline is overlap-free.
 ## Detectors
 
 `detector` selects `"ICARUS"`, `"SBND"`, `"MicroBooNE"`, `"MiniBooNE"` or
-`"DUNE_ND"`. ICARUS, SBND and DUNE_ND load their GDML exports from SIREN-data;
-MiniBooNE is a placeholder tank generated locally by `sbn_loader`.
+`"DUNE_ND"`. All of them load GDML files from SIREN-data.
 
 MicroBooNE uses the uboonecode production geometry
 `microboonev12_nowires.gdml`: the cryostat, TPC, PMTs, CRT and the LArTF pit,

@@ -354,7 +354,7 @@ def microboone_dir(sbn, tmp_path_factory):
     """Derive the SIREN copy of the production GDML, as load_detector does."""
     tmpdir = str(tmp_path_factory.mktemp("microboone"))
     _, _, det = sbn
-    det._GENERATED_GDML["MicroBooNE"](tmpdir)
+    det.sbn_loader.ensure_microboone_gdml(tmpdir)
     return tmpdir
 
 
@@ -479,6 +479,67 @@ def test_microboone_derives_from_the_pinned_production_asset(sbn,
     derived_total, derived_vacuum = placements(derived)
     assert (raw_total, raw_vacuum) == (3945, 1)
     assert (derived_total, derived_vacuum) == (raw_total - 1, 0)
+
+
+@pytest.fixture(scope="module")
+def miniboone_dir(tmp_path_factory):
+    return str(tmp_path_factory.mktemp("miniboone"))
+
+
+@pytest.fixture(scope="module")
+def miniboone_model(sbn, miniboone_dir):
+    det = sbn[2]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(det, "_ABS_DIR", miniboone_dir)
+        return det.load_detector("MiniBooNE")
+
+
+# Points in meters from the center of the MiniBooNE tank, with the density in g/cm3.
+@pytest.mark.parametrize("point, density", [
+    ((0.0, 1.0, 0.0), 0.845),       # main oil
+    ((0.0, 0.0, 5.9), 0.845),       # veto oil
+    ((-4.9658, -1.1152, -2.6033), 1.15),  # base of phototube 1
+    ((-0.003, -0.041, 0.015), 1.2),  # calibration flask
+    ((0.0, 0.0, 6.1015), 7.85),     # tank wall
+    ((0.0, 0.0, 7.0), 0.001225),    # vault air
+    ((0.0, 0.0, 7.7), 2.4),         # vault wall
+    ((0.0, 0.0, 9.0), 2.15),        # till
+    ((0.0, 11.5, 0.0), 2.15),       # overburden
+])
+def test_miniboone_densities(miniboone_model, point, density):
+    rho = miniboone_model.GetMassDensity(DetectorPosition(Vector3D(*point)))
+    assert rho == pytest.approx(density, rel=1e-6)
+
+
+@pytest.mark.parametrize("grade", [6.2, 6.4733, 8.0])
+def test_miniboone_overburden_meets_the_ground(sbn, miniboone_dir, monkeypatch, grade):
+    """The site soil replaces the ground of the MiniBooNE file at any level."""
+    det = sbn[2]
+    monkeypatch.setattr(det, "_ABS_DIR", miniboone_dir)
+    monkeypatch.setattr(det.sbn_loader, "_FNAL_SITE_GRADE_Y", grade)
+    model = det.load_detector("MiniBooNE")
+
+    def density(y, z):
+        return model.GetMassDensity(DetectorPosition(Vector3D(0.0, y, z)))
+
+    # 13 m from the tank axis, the overburden is 9.43 m above the tank center.
+    for y in np.arange(5.0, 9.4, 0.05):
+        assert density(y, 13.0) == pytest.approx(2.15), f"y = {y}"
+    assert density(9.5, 13.0) < 0.01
+    # 30 m from the axis, outside the overburden.
+    assert density(grade - 0.01, 30.0) == pytest.approx(2.15)
+    assert density(grade + 0.01, 30.0) < 0.01
+
+
+def test_miniboone_overburden_is_the_site_soil(miniboone_model):
+    """The MiniBooNE file and the site model use the same soil composition."""
+    materials = miniboone_model.Materials
+    fractions = []
+    for point in ((0.0, 11.5, 0.0), (0.0, 0.0, 9.0)):
+        sector = miniboone_model.GetContainingSector(DetectorPosition(Vector3D(*point)))
+        fractions.append({target: materials.GetTargetMassFraction(sector.material_id, target)
+                          for target in materials.GetMaterialTargets(sector.material_id)})
+    assert fractions[0] == pytest.approx(fractions[1], rel=1e-6)
 
 
 def test_numi_me_asset_target_placement(sbn, tmp_path):
