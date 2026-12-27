@@ -54,6 +54,11 @@ public:
 
     virtual double FinalStateProbability(dataclasses::InteractionRecord const & record) const override;
     virtual std::vector<std::string> DensityVariables() const override;
+    // FinalStateProbability is per y = 1 - E'/E, uniform in azimuth.
+    dataclasses::PhaseSpaceMeasure MeasureForSignature(
+        dataclasses::InteractionSignature const &) const override {
+        return dataclasses::PhaseSpaceMeasure::FixedMassY();
+    }
     template<typename Archive>
     void save(Archive & archive, std::uint32_t const version) const {
         if(version == 0) {

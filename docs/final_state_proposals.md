@@ -46,7 +46,7 @@ density always comes from the interaction models of the physical process.
 ## Example
 
 The example below draws the photon direction of a heavy neutral lepton decay,
-N → ν γ. Thirty percent of the draws follow the physical angular distribution
+N -> nu gamma. Thirty percent of the draws follow the physical angular distribution
 and seventy percent are isotropic in the rest frame of the parent.
 
 ```python
@@ -78,7 +78,7 @@ the injector and the weighter. Run it with
 |---|---|---|
 | `PhysicalDecayProposal(model, signature)` | from the decay model | the model's own density, in the measure the model declares |
 | `PhysicalCrossSectionProposal(model, signature)` | from the cross-section model | the model's own density, in the measure the model declares |
-| `Isotropic2BodyProposal()` | a two-body decay, uniform in the solid angle of the parent rest frame | 1/(4π) per steradian, measure `SolidAngleRest` |
+| `Isotropic2BodyProposal()` | a two-body decay, uniform in the solid angle of the parent rest frame | 1/(4 pi) per steradian, measure `SolidAngleRest` |
 | `MixtureProposal(proposals, weights)` | from one of several proposals, chosen at random | the weighted sum of their densities |
 
 Any other sampling distribution is a new proposal class, written in C++ as
@@ -99,11 +99,11 @@ Used alone, a physical proposal gives the same events as no proposal. Its use
 is as one component of a mixture. There it guarantees that every physical
 final state can be drawn.
 
-A physical proposal takes its measure from the model. `HNLDipoleDecay`,
-`ElectroweakDecay` and the two-body decays of `HNLDecay` declare
-`CosThetaRest`. All other models declare `Unspecified`. To use one of them in
-a mixture, give the convention of its density when you build the physical
-proposal:
+A physical proposal takes its measure from the model. For the models of SIREN
+that declare a measure, see
+[the measure of an interaction model](phase_space_measures.md#the-measure-of-an-interaction-model).
+All other models declare `Unspecified`. To use one of them in a mixture, give
+the convention of its density when you build the physical proposal:
 
 ```python
 from siren import dataclasses as dc
@@ -119,7 +119,7 @@ Jacobian.
 
 ## Mixtures
 
-A mixture draws from component *i* with probability *w*ᵢ. Its density is the
+A mixture draws from component *i* with probability `w_i`. Its density is the
 weighted sum
 
 ```
@@ -157,7 +157,7 @@ findings:
   the component;
 - another component that is zero at more than half of the drawn points;
 - a drawing component whose density exceeds another's by more than a factor
-  10⁶.
+  10^6.
 
 The last two are prompts to look, not errors. A narrow component is zero at
 most points drawn by a broad one, and that is correct. They indicate a mistake
@@ -165,22 +165,22 @@ when the components should overlap, for example when a measure was declared
 wrongly.
 
 A mixture is itself a proposal, so it can be a component of another mixture.
-`DensityBreakdown(detector_model, record)` returns the terms *w*ᵢ *g*ᵢ(*x*)
+`DensityBreakdown(detector_model, record)` returns the terms `w_i g_i(x)`
 separately. It shows which component dominates at a given final state.
 
 ## Coordinates of a density
 
 A probability density is a probability per unit of some coordinates, and its
 value depends on which coordinates those are. The angular distribution of a
-two-body decay can be written per unit cos θ or per unit solid angle. The two
-numbers differ by a factor 2π.
+two-body decay can be written per unit cos(theta) or per unit solid angle. The
+two numbers differ by a factor 2 pi.
 
 For this reason every proposal and every interaction model declares a
 *measure*, which names the coordinates of its density. Before SIREN adds two
 densities in a mixture, or divides them in the weight, it converts them to one
 measure. The conversion multiplies by the Jacobian between the two sets of
 coordinates at the kinematic point of the event. In the example above, the
-physical density per unit cos θ is divided by 2π to match the isotropic
+physical density per unit cos(theta) is divided by 2 pi to match the isotropic
 density per unit solid angle.
 
 If two densities have no measure in common, SIREN raises a

@@ -302,6 +302,12 @@ public:
     SecondaryParticleRecord & GetSecondaryParticleRecord(size_t index);
     SecondaryParticleRecord const & GetSecondaryParticleRecord(size_t index) const;
 
+    // The four-momentum methods of InteractionRecord. Setting a secondary also
+    // sets its mass, if `momentum` has a known mass and no mass was set.
+    siren::math::FourMomentum PrimaryFourMomentum() const;
+    siren::math::FourMomentum SecondaryFourMomentum(std::size_t index) const;
+    void SetSecondaryFourMomentum(std::size_t index, siren::math::FourMomentum const & momentum);
+
     void Finalize(InteractionRecord & record) const;
 };
 

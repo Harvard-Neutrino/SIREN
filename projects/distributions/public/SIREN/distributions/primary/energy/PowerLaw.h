@@ -40,6 +40,8 @@ public:
     double SampleEnergy(std::shared_ptr<siren::utilities::SIREN_random> rand, std::shared_ptr<siren::detector::DetectorModel const> detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> interactions, siren::dataclasses::PrimaryDistributionRecord & record) const override;
     virtual double GenerationProbability(std::shared_ptr<siren::detector::DetectorModel const> detector_model, std::shared_ptr<siren::interactions::InteractionCollection const> interactions, siren::dataclasses::InteractionRecord const & record) const override;
     std::string Name() const override;
+    // A density in energy; a probability if the range is one energy.
+    std::string DensityUnit() const override { return energyMin == energyMax ? "1" : "GeV^-1"; }
     // Scales the density to `normalization` at `energy`, which may lie outside
     // [energyMin, energyMax]. A single-energy source uses `normalization` as is.
     void SetNormalizationAtEnergy(double normalization, double energy);

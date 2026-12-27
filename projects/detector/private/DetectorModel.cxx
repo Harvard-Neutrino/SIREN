@@ -109,8 +109,12 @@ public:
 };
 }
 
+// Sectors are equal when their shapes and densities are equal, also when
+// they are separate copies, as after a load.
 bool DetectorSector::operator==(DetectorSector const & o) const {
-    return name == o.name and material_id == o.material_id and level == o.level and geo == o.geo and density == o.density;
+    auto same = [](auto const & a, auto const & b) { return a == b or (a and b and *a == *b); };
+    return name == o.name and material_id == o.material_id and level == o.level
+        and same(geo, o.geo) and same(density, o.density);
 }
 
 std::ostream & DetectorSector::Print(std::ostream& oss) const {

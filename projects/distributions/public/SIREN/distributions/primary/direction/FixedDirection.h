@@ -39,6 +39,8 @@ private:
     virtual std::vector<std::string> DensityVariables() const override;
     virtual std::shared_ptr<PrimaryInjectionDistribution> clone() const override;
     std::string Name() const override;
+    // One direction: a probability.
+    std::string DensityUnit() const override { return "1"; }
     template<typename Archive>
     void save(Archive & archive, std::uint32_t const version) const {
         if(version == 0) {

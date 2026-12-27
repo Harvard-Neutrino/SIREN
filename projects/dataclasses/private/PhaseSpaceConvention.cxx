@@ -17,22 +17,23 @@ std::string PhaseSpaceTopologyName(PhaseSpaceTopology topology) {
 
 std::vector<PhaseSpaceMeasureProperties> const & PhaseSpaceMeasureTable() {
     using T = PhaseSpaceMeasure::Type;
-    // type, name, unit, integrates azimuth, azimuth partner, uses factorization
+    // type, name, differential, unit, integrates azimuth, azimuth partner,
+    // uses factorization
     static std::vector<PhaseSpaceMeasureProperties> const table = {
-        {T::SolidAngleRest, "SolidAngleRest", "per dOmega_rest [sr^-1]", false, T::CosThetaRest, false},
-        {T::CosThetaRest, "CosThetaRest", "per dcos(theta_rest) [1]", true, T::SolidAngleRest, false},
-        {T::SolidAngleLab, "SolidAngleLab", "per dOmega_lab [sr^-1]", false, T::SolidAngleLab, false},
-        {T::Recursive2Body, "Recursive2Body", "per ds_pair dOmega_pair dOmega_sub [GeV^-2 sr^-2]", false, T::Recursive2Body, true},
-        {T::DalitzPair, "DalitzPair", "per ds_pair ds_spectator_first dOmega_pair dphi_sub [GeV^-4 sr^-1 rad^-1]", false, T::DalitzPair, true},
-        {T::Q2, "Q2", "per dQ^2 [GeV^-2]", true, T::Q2Phi, false},
-        {T::Q2Phi, "Q2Phi", "per dQ^2 dphi [GeV^-2 rad^-1]", false, T::Q2, false},
-        {T::FixedMassY, "FixedMassY", "per dy [1]", true, T::FixedMassYPhi, false},
-        {T::FixedMassYPhi, "FixedMassYPhi", "per dy dphi [rad^-1]", false, T::FixedMassY, false},
-        {T::BjorkenXY, "BjorkenXY", "per dx dy [1]", true, T::BjorkenXYPhi, false},
-        {T::BjorkenXYPhi, "BjorkenXYPhi", "per dx dy dphi [rad^-1]", false, T::BjorkenXY, false},
-        {T::Q2Y, "Q2Y", "per dQ^2 dy [GeV^-2]", true, T::Q2YPhi, false},
-        {T::Q2YPhi, "Q2YPhi", "per dQ^2 dy dphi [GeV^-2 rad^-1]", false, T::Q2Y, false},
-        {T::Unspecified, "Unspecified", "per the model's own variables [not declared]", false, T::Unspecified, false},
+        {T::SolidAngleRest, "SolidAngleRest", "dOmega_rest", "sr^-1", false, T::CosThetaRest, false},
+        {T::CosThetaRest, "CosThetaRest", "dcos(theta_rest)", "1", true, T::SolidAngleRest, false},
+        {T::SolidAngleLab, "SolidAngleLab", "dOmega_lab", "sr^-1", false, T::SolidAngleLab, false},
+        {T::Recursive2Body, "Recursive2Body", "ds_pair dOmega_pair dOmega_sub", "GeV^-2 sr^-2", false, T::Recursive2Body, true},
+        {T::DalitzPair, "DalitzPair", "ds_pair ds_spectator_first dOmega_pair dphi_sub", "GeV^-4 sr^-1 rad^-1", false, T::DalitzPair, true},
+        {T::Q2, "Q2", "dQ^2", "GeV^-2", true, T::Q2Phi, false},
+        {T::Q2Phi, "Q2Phi", "dQ^2 dphi", "GeV^-2 rad^-1", false, T::Q2, false},
+        {T::FixedMassY, "FixedMassY", "dy", "1", true, T::FixedMassYPhi, false},
+        {T::FixedMassYPhi, "FixedMassYPhi", "dy dphi", "rad^-1", false, T::FixedMassY, false},
+        {T::BjorkenXY, "BjorkenXY", "dx dy", "1", true, T::BjorkenXYPhi, false},
+        {T::BjorkenXYPhi, "BjorkenXYPhi", "dx dy dphi", "rad^-1", false, T::BjorkenXY, false},
+        {T::Q2Y, "Q2Y", "dQ^2 dy", "GeV^-2", true, T::Q2YPhi, false},
+        {T::Q2YPhi, "Q2YPhi", "dQ^2 dy dphi", "GeV^-2 rad^-1", false, T::Q2Y, false},
+        {T::Unspecified, "Unspecified", "the model's own variables", "", false, T::Unspecified, false},
     };
     return table;
 }
@@ -107,7 +108,15 @@ std::string PhaseSpaceMeasureName(PhaseSpaceMeasure const & measure) {
 }
 
 std::string PhaseSpaceDensityUnit(PhaseSpaceMeasure const & measure) {
-    return MeasureProperties(measure.type).unit;
+    PhaseSpaceMeasureProperties const & row = MeasureProperties(measure.type);
+    std::string const unit = row.unit;
+    return std::string("per ") + row.differential + " [" + (unit.empty() ? "not declared" : unit) + "]";
+}
+
+std::string DifferentialUnit(std::string const & total_unit, PhaseSpaceMeasure const & measure) {
+    std::string const unit = MeasureProperties(measure.type).unit;
+    if (unit.empty() || unit == "1") return total_unit;
+    return total_unit + " " + unit;
 }
 
 } // namespace dataclasses

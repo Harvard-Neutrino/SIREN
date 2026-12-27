@@ -52,6 +52,7 @@ package_add_test(UnitTest_Injector ${PROJECT_SOURCE_DIR}/projects/injection/priv
 package_add_test(UnitTest_CharmSerialization ${PROJECT_SOURCE_DIR}/projects/injection/private/test/CharmSerialization_TEST.cxx)
 package_add_test(UnitTest_PhaseSpaceJacobian ${PROJECT_SOURCE_DIR}/projects/injection/private/test/PhaseSpaceJacobian_TEST.cxx)
 package_add_test(UnitTest_PhysicalProposals ${PROJECT_SOURCE_DIR}/projects/injection/private/test/PhysicalProposals_TEST.cxx)
+package_add_test(UnitTest_ModelMeasures ${PROJECT_SOURCE_DIR}/projects/injection/private/test/ModelMeasures_TEST.cxx)
 package_add_test(UnitTest_PhaseSpaceSerialization ${PROJECT_SOURCE_DIR}/projects/injection/private/test/PhaseSpaceSerialization_TEST.cxx)
 package_add_test(UnitTest_VertexWeightingMode ${PROJECT_SOURCE_DIR}/projects/injection/private/test/VertexWeightingMode_TEST.cxx)
 if(NOT CIBUILDWHEEL AND NOT DEFINED SKBUILD)

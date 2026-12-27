@@ -1,99 +1,77 @@
+"""Charged-current deep-inelastic scattering of muon neutrinos in ATLAS.
+
+Neutrinos along +z with the high-energy supernova spectrum (resource "HE_SN"),
+100 GeV to 1 PeV, interact uniformly in the tile calorimeter.
+"""
+
 import os
+
 import siren
-from siren._util import GenerateEvents,SaveEvents
+from siren._util import SaveEvents
 
-seed = 99
+ATTEMPTS = 100_000
+SEED = 99
+ENERGY_RANGE = (100, 1e6)        # GeV
+DIRECTION = (0, 0, 1)            # upward
+FIDUCIAL_SECTOR = "tilecal"      # the tile calorimeter
+OUTPUT = "output/ATLAS"
 
-# Number of events to inject
-events_to_inject = int(1e5)
 
-# Expeirment to run
-experiment = "ATLAS"
+def main():
+    # 1. The detector and the CC cross section on an isoscalar nucleon, from splines.
+    detector = siren.load_detector("ATLAS")
+    processes, _ = siren.load_processes(
+        "CSMSDISSplines",
+        primary_types=["NuMu"],
+        target_types=["Nucleon"],
+        isoscalar=True,
+        process_types=["CC"],
+    )
+    numu = siren.particles.resolve("NuMu")
 
-# Load the detector model
-detector_model = siren.utilities.load_detector(experiment)
+    # 2. The tile calorimeter as a cylinder in detector coordinates.
+    geo = next(s.geo for s in detector.Sectors if s.name == FIDUCIAL_SECTOR)
+    position = detector.GeoPositionToDetPosition(
+        siren.detector.GeometryPosition(geo.placement.Position))
+    placement = siren.geometry.Placement(position.get(), geo.placement.Quaternion)
+    calorimeter = siren.geometry.Cylinder(placement, geo.Radius, geo.InnerRadius, geo.Z)
 
-# Particle to inject
-primary_type = siren.dataclasses.Particle.ParticleType.NuMu
+    # 3. Generation: the flux spectrum, one direction, a point uniform in the volume.
+    direction = siren.math.Vector3D(*DIRECTION)
+    direction.normalize()
+    primary = siren.Vertex(
+        "NuMu",
+        processes[numu],
+        distributions=[
+            siren.distributions.PrimaryMass(0),
+            siren.load_flux("HE_SN", tag="numu", min_energy=ENERGY_RANGE[0],
+                            max_energy=ENERGY_RANGE[1]),
+            siren.distributions.FixedDirection(direction),
+            siren.distributions.CylinderVolumePositionDistribution(calorimeter),
+        ],
+    )
 
-cross_section_model = "CSMSDISSplines"
+    # 4. Generate. A failed attempt gives no event but counts in the weight.
+    injector = siren.Injector(
+        detector=detector, primary=primary, attempts=ATTEMPTS, seed=SEED)
+    trees = list(injector.generate())
+    print("%d events from %d attempts" % (len(trees), ATTEMPTS))
 
-# Cross Section Model
-target_type = siren.dataclasses.Particle.ParticleType.Nucleon
+    # 5. Weight for the same flux. The spectrum is normalized to one, so a
+    #    summed weight is interactions per neutrino, not a number of events.
+    weighter = siren.Weighter(
+        injector,
+        physical_distributions=[
+            siren.load_flux("HE_SN", tag="numu", min_energy=ENERGY_RANGE[0],
+                            max_energy=ENERGY_RANGE[1], physically_normalized=False),
+            siren.distributions.FixedDirection(direction),
+        ],
+    )
 
-primary_processes, secondary_processes = siren.utilities.load_processes(
-    cross_section_model,
-    primary_types = [primary_type],
-    target_types = [target_type],
-    isoscalar = True,
-    process_types = ["CC"],
-)
+    # 6. Write the events and their weights.
+    os.makedirs(os.path.dirname(OUTPUT), exist_ok=True)
+    SaveEvents(trees, weighter, output_filename=OUTPUT)
 
-# Choose the direction we will inject from
-# let's just inject upwards
-injection_dir = siren.math.Vector3D(0, 0, 1)
-injection_dir.normalize()
 
-# Build the position distribution using properties of the geometry
-fiducial_volume_name = "tilecal"
-geo = None
-for sector in detector_model.Sectors:
-    if sector.name == fiducial_volume_name:
-        geo = sector.geo
-        break
-
-det_position = detector_model.GeoPositionToDetPosition(siren.detector.GeometryPosition(geo.placement.Position))
-det_rotation = geo.placement.Quaternion
-det_placement = siren.geometry.Placement(det_position.get(), det_rotation)
-cylinder = siren.geometry.Cylinder(det_placement, geo.Radius, geo.InnerRadius, geo.Z)
-
-position_distribution = siren.distributions.CylinderVolumePositionDistribution(cylinder)
-
-primary_injection_distributions = [
-    siren.distributions.PrimaryMass(0),
-    # energy distribution
-    # HE SN flux from ATLAS paper
-    siren.utilities.load_flux(
-        "HE_SN",
-        tag="numu",
-        min_energy=100,
-        max_energy=1e6,
-        physically_normalized=True),
-    siren.distributions.FixedDirection(injection_dir),
-    position_distribution,
-]
-
-primary_physical_distributions = [
-    # energy distribution
-    # HE SN flux from ATLAS paper
-    siren.utilities.load_flux(
-        "HE_SN",
-        tag="numu",
-        min_energy=100,
-        max_energy=1e6,
-        physically_normalized=False),
-    siren.distributions.FixedDirection(injection_dir),
-]
-
-injector = siren.injection.Injector()
-injector.seed = seed
-injector.number_of_events = events_to_inject
-injector.detector_model = detector_model
-injector.primary_type = primary_type
-injector.primary_interactions = primary_processes[primary_type]
-injector.primary_injection_distributions = primary_injection_distributions
-
-events,gen_times = GenerateEvents(injector)
-
-weighter = siren.injection.Weighter()
-weighter.injectors = [injector]
-weighter.detector_model = detector_model
-weighter.primary_type = primary_type
-weighter.primary_interactions = primary_processes[primary_type]
-weighter.primary_physical_distributions = primary_physical_distributions
-
-# Output events and weights
-os.makedirs("output", exist_ok=True)
-print("Saving events")
-SaveEvents(events,weighter,gen_times,output_filename="output/ATLAS")
-
+if __name__ == "__main__":
+    main()

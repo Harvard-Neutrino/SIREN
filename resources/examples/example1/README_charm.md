@@ -53,16 +53,30 @@ This writes `pythia_charm_sigma.fits` (always) and `pythia_charm_dsdxdy.fits`
 (unless `--no-differential`). The default grid (100 GeV - 1 PeV) covers the
 diffuse analysis band. See `siren.pythia_charm_splines` for the library API.
 
-The slow-rescaling `QuarkDISFromSpline` `dsdxidy_/sigma_nu-N-{cc,nc}-charm-*.fits`
-splines are the analysis's external inputs (Dutta-Kim CT14 tooling). For a
-physically-validated *reference* set from any installed LHAPDF set, build and run
-`generate_charm_slowrescaling_splines.cpp` (LO slow rescaling: PDFs at the parton
-fraction xi, `Q^2 = 2 M E y xi - m_c^2`) then `fit_charm_slowrescaling_splines.py`.
-The integrated charm fraction is ~4% at 100 GeV rising to ~6% at 10 TeV -- the
-literature band, cross-checking the Pythia charm fraction ~6.5%. Point
-`SIREN_CHARM_SPLINE_DIR` at either set to run `DIS_IceCube_charm.py` and
-`test_quarkdis_slow_rescaling.py` (kinematic bounds, sample==density closure, and
-the charm-fraction normalization).
+## The slow-rescaling splines (`QuarkDISFromSpline`)
+
+There are two sets of splines. In both cases, set `SIREN_CHARM_SPLINE_DIR` to the
+folder that contains them.
+
+**The splines of the analysis.** `DIS_IceCube_charm.py` needs these. They are not
+part of SIREN and SIREN cannot generate them. The script reads the files
+`dsdxidy_nu-N-{cc,nc}-charm-<pdf>.fits` and `sigma_nu-N-{cc,nc}-charm-<pdf>.fits`
+for two parton density sets, `EPPS21nlo_CT18Anlo_O16_central` for oxygen and
+`HERAPDF20_NLO_EIG_central` for hydrogen. That makes eight files, with cross
+sections in m^2.
+
+**A reference set for the tests.** `test_quarkdis_slow_rescaling.py` uses this set.
+It tests the kinematic bounds, the agreement between the sampled events and the
+density, and the charm fraction. To make the set from any installed LHAPDF set,
+build and run `generate_charm_slowrescaling_splines.cpp`, then run
+`fit_charm_slowrescaling_splines.py`. The calculation is slow rescaling at leading
+order: the parton densities are taken at the parton fraction xi, with
+`Q^2 = 2 M E y xi - m_c^2`. The charm fraction is about 4% at 100 GeV and about 6%
+at 10 TeV, close to the 6.5% of Pythia.
+
+`DIS_IceCube_charm.py` does not run with the reference set. The reference set has
+only the charged current, its files are named `CT14nlo_central` for every LHAPDF
+set, and its cross sections are in cm^2 per nucleon.
 
 Out-of-range events raise: if a sampled event falls outside the differential
 spline's `(E, x/xi, y)` support, `DifferentialCrossSection` raises (it never
@@ -89,9 +103,9 @@ decay length `beta*gamma*c*tau` **in meters** -- the cascade separation the
 Taupede reconstruction targets.
 
 Every D species a production cross section emits **must** have a registered
-secondary decay process, or the injector silently drops it (see the comment in
-`DIS_IceCube_charm.py`). The fragmentation fractions (`D0:D+/-:Ds = 0.60:0.23:0.15`,
-renormalized /0.98) fold the unmodeled `Lambda_c` into the D mesons.
+secondary decay process, or the injector silently drops it. The fragmentation
+fractions (`D0:D+/-:Ds = 0.60:0.23:0.15`, renormalized /0.98) fold the unmodeled
+`Lambda_c` into the D mesons.
 
 ## Known limitations / deferred work
 

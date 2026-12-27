@@ -43,7 +43,7 @@ or from the shell, without weights (the CLI has no `weighter` option, so the CVs
 python -m siren.hepmc3_convert my_output.siren_events -o my_output.hepmc3
 ```
 
-**3. Factorized analysis.** The `Weighter` exposes the per-vertex probability factors behind the central value — `interaction_probabilities`, `survival_probabilities`, and the finer generation/physical terms on the bound `PrimaryProcessWeighter` / `SecondaryProcessWeighter` — so downstream analyses can recombine the partial factors themselves instead of consuming a single scalar.
+**3. Factorized analysis.** The `Weighter` exposes the per-vertex probability factors behind the central value -- `interaction_probabilities`, `survival_probabilities`, and the finer generation/physical terms on the bound `PrimaryProcessWeighter` / `SecondaryProcessWeighter` -- so downstream analyses can recombine the partial factors themselves instead of consuming a single scalar.
 
 **4. Combining simulation sets.** To pool several independent runs into one correctly-normalized HepMC3 file, use `combine_and_export_hepmc3` on the native `.siren_events` + `.siren_weighter` pairs. Pooling rebuilds one `Weighter` over the union of injectors and recomputes every weight; there is no valid shortcut through per-set stored weights, and combining via HepMC3 round-trips is **not** supported:
 

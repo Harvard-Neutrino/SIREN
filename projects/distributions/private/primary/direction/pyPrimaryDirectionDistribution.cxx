@@ -85,6 +85,14 @@ std::string pyPrimaryDirectionDistribution::Name() const {
     )
 }
 
+std::string pyPrimaryDirectionDistribution::DensityUnit() const {
+    SELF_STATED_UNIT(
+        self,
+        PrimaryDirectionDistribution,
+        "density_unit"
+    )
+}
+
 std::shared_ptr<PrimaryInjectionDistribution> pyPrimaryDirectionDistribution::clone() const {
     SELF_OVERRIDE_CLONE_REQUIRED(
         self,
@@ -123,6 +131,16 @@ bool pyPrimaryDirectionDistribution::less(WeightableDistribution const & distrib
         PrimaryDirectionDistribution,
         WeightableDistribution,
         distribution
+    )
+}
+
+std::set<DistributionVariable> pyPrimaryDirectionDistribution::RequiredVariables() const {
+    SELF_OVERRIDE(
+        self,
+        PrimaryDirectionDistribution,
+        std::set<DistributionVariable>,
+        RequiredVariables,
+        "RequiredVariables"
     )
 }
 

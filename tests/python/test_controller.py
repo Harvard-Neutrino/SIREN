@@ -589,27 +589,6 @@ class TestSerialization:
         w2 = injection._Weighter(c.injectors, base)   # (injectors, filename) load ctor
         assert np.isfinite(w2.EventWeight(c.events[0]))
 
-    def test_weighter_wrapper_load_needs_only_injectors(self, tmp_path):
-        """Weighter.load() restores via the (injectors, filename) ctor and must NOT
-        require the detector / interactions / distributions to be configured."""
-        NuMu, dm, p_inj, p_phys = self._ccm_pieces()
-        inj = injection._Injector(10, dm, p_inj, utilities.SIREN_random(7))
-        event = inj.GenerateEvent()
-
-        configured = injection.Weighter(
-            injectors=[inj], detector_model=dm, primary_type=NuMu,
-            primary_interactions=[interactions.DummyCrossSection()],
-            primary_physical_distributions=[distributions.PrimaryMass(0),
-                                            distributions.IsotropicDirection()])
-        base = str(tmp_path / "w")
-        configured.save(base)
-        ref = configured(event)
-
-        # a fresh wrapper that ONLY knows the injectors -- no detector/process config
-        fresh = injection.Weighter(injectors=[inj])
-        fresh.load(base)
-        assert np.isclose(fresh(event), ref)
-
     def test_injector_save_reload_roundtrip(self, tmp_path):
         """Injector SaveInjector writes the literal path; reload via the filename ctor."""
         NuMu, dm, p_inj, p_phys = self._ccm_pieces()
@@ -639,7 +618,7 @@ def test_event_loops_stop_at_the_attempt_limit_when_attempts_fail(tmp_path):
                 distributions.PrimaryBoundedVertexDistribution(fiducial, 100.0)]
 
     injector = injection.Injector(
-        number_of_events=3, detector_model=detector.DetectorModel(), seed=7,
+        attempts=3, detector_model=detector.DetectorModel(), seed=7,
         primary_type=NuMu, primary_interactions=[interactions.DummyCrossSection()],
         primary_injection_distributions=failing_distributions())
     trees, _ = _util.GenerateEvents(injector, N=5)

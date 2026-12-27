@@ -85,6 +85,14 @@ std::string pyPrimaryAreaDistribution::Name() const {
     )
 }
 
+std::string pyPrimaryAreaDistribution::DensityUnit() const {
+    SELF_STATED_UNIT(
+        self,
+        PrimaryAreaDistribution,
+        "density_unit"
+    )
+}
+
 std::shared_ptr<PrimaryInjectionDistribution> pyPrimaryAreaDistribution::clone() const {
     SELF_OVERRIDE_CLONE_REQUIRED(
         self,
@@ -123,6 +131,16 @@ bool pyPrimaryAreaDistribution::less(WeightableDistribution const & distribution
         PrimaryAreaDistribution,
         WeightableDistribution,
         distribution
+    )
+}
+
+std::set<DistributionVariable> pyPrimaryAreaDistribution::RequiredVariables() const {
+    SELF_OVERRIDE(
+        self,
+        PrimaryAreaDistribution,
+        std::set<DistributionVariable>,
+        RequiredVariables,
+        "RequiredVariables"
     )
 }
 

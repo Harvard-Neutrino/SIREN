@@ -17,6 +17,8 @@ void register_DetectorModel(pybind11::module_ & m) {
         .def(init<>())
         .def(init<std::string const &, std::string const &>())
         .def(init<std::string const &, std::string const &, std::string const &>())
+        // Equal detectors have the same materials, sectors and origin.
+        .def("__eq__", [](DetectorModel const & self, DetectorModel const & other) { return self == other; })
         .def("LoadDetectorModel",&DetectorModel::LoadDetectorModel, arg("detector_model"))
         .def("LoadMaterialModel",&DetectorModel::LoadMaterialModel)
         .def("LoadGDML",&DetectorModel::LoadGDML, arg("filename"), arg("strict") = false)

@@ -83,6 +83,10 @@ std::string SphereVolumePositionDistribution::Name() const {
     return "SphereVolumePositionDistribution";
 }
 
+std::set<DistributionVariable> SphereVolumePositionDistribution::ProvidedVariables() const {
+    return {DistributionVariable::InitialPosition, DistributionVariable::InteractionVertex};
+}
+
 std::shared_ptr<PrimaryInjectionDistribution> SphereVolumePositionDistribution::clone() const {
     return std::shared_ptr<PrimaryInjectionDistribution>(new SphereVolumePositionDistribution(*this));
 }

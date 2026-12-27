@@ -179,6 +179,10 @@ std::string ColumnDepthPositionDistribution::Name() const {
     return "ColumnDepthPositionDistribution";
 }
 
+std::set<DistributionVariable> ColumnDepthPositionDistribution::ProvidedVariables() const {
+    return {DistributionVariable::InitialPosition, DistributionVariable::InteractionVertex};
+}
+
 std::shared_ptr<PrimaryInjectionDistribution> ColumnDepthPositionDistribution::clone() const {
     return std::shared_ptr<PrimaryInjectionDistribution>(new ColumnDepthPositionDistribution(*this));
 }
@@ -229,6 +233,10 @@ bool ColumnDepthPositionDistribution::less(WeightableDistribution const & other)
         std::tie(radius, endcap_length, f)
         <
         std::tie(radius, x->endcap_length, depth_less);
+}
+
+std::set<DistributionVariable> ColumnDepthPositionDistribution::RequiredVariables() const {
+    return {DistributionVariable::PrimaryDirection, DistributionVariable::PrimaryEnergy, DistributionVariable::PrimaryMass};
 }
 
 } // namespace distributions

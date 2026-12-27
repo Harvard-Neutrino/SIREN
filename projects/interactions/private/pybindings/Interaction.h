@@ -15,5 +15,7 @@ void register_Interaction(pybind11::module_ & m) {
     using namespace pybind11;
     using namespace siren::interactions;
 
-    class_<Interaction, std::shared_ptr<Interaction>>(m, "Interaction");
+    class_<Interaction, std::shared_ptr<Interaction>>(m, "Interaction")
+        .def("Name", &Interaction::Name,
+            "The class name of the model, as used in messages.");
 }

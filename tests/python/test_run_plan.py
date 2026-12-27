@@ -192,22 +192,32 @@ def test_a_copy_of_the_python_injector_is_a_new_injector():
 def test_a_plan_of_events_overestimates_the_rate_by_about_one_over_n(tmp_path):
     """A plan of n events stops at the n-th event, so n/N overestimates the
     event probability p per attempt by (1-p)/n to first order; (n-1)/(N-1)
-    has no bias. Half of the attempts fail here.
+    has no bias.
     """
     materials = tmp_path / "materials.dat"
     densities = tmp_path / "densities.dat"
     materials.write_text("NUCLEONS 1\n%d 1\n" % int(P.Nucleon))
-    densities.write_text("object sphere 0 0 0 0 0 0 1 active NUCLEONS constant 1.0\ndetector 0 0 0\n")
+    # The outer sphere of zero density replaces the default universe, whose
+    # vacuum has targets: a ray that misses the inner sphere then fails.
+    densities.write_text(
+        "object sphere 0 0 0 0 0 0 100 empty NUCLEONS constant 0.0\n"
+        "object sphere 0 0 0 0 0 0 1 active NUCLEONS constant 1.0\n"
+        "detector 0 0 0\n"
+    )
     detector = siren.detector.DetectorModel()
     detector.LoadMaterialModel(str(materials))
     detector.LoadDetectorModel(str(densities))
+    # An isotropic source at distance d from a sphere of radius R hits it with
+    # probability p = (1 - sqrt(1 - (R/d)^2)) / 2; here R = 1, d = 1.1, p = 0.292.
+    d = 1.1
+    expected_p = (1 - math.sqrt(1 - 1 / d**2)) / 2
     collection = xs.InteractionCollection(P.NuMu, [xs.DummyCrossSection()])
     process = inj.PrimaryInjectionProcess(P.NuMu, collection)
     process.distributions = [
         dist.PrimaryMass(0.0),
         dist.Monoenergetic(10.0),
         dist.IsotropicDirection(),
-        dist.PointSourcePositionDistribution(Vector3D(0, 0, -1.0), 10.0),
+        dist.PointSourcePositionDistribution(Vector3D(0, 0, -d), 10.0),
     ]
     n, runs = 3, 3000
     injector = inj._Injector(inj.RunPlan.Events(n, 1000), detector, process, utilities.SIREN_random(1))
@@ -224,7 +234,8 @@ def test_a_plan_of_events_overestimates_the_rate_by_about_one_over_n(tmp_path):
             warnings.simplefilter("ignore", RuntimeWarning)
             injector.Reset(inj.RunPlan.Events(n, 1000))
     p = n * runs / attempts
-    assert 0.4 < p < 0.6
+    # The number of attempts for n * runs events is negative binomial.
+    assert abs(p - expected_p) < 4 * p * math.sqrt((1 - p) / (n * runs))
     error = statistics.stdev(unbiased) / math.sqrt(runs)
     assert abs(statistics.mean(unbiased) - p) < 4 * error
     assert statistics.mean(biased) / p - 1 > 0.5 * (1 - p) / n
@@ -259,3 +270,21 @@ def test_workers_are_weighted_by_one_weighter_of_all_their_injectors():
     assert sum(pooled.EventWeight(tree) for tree in trees) == pytest.approx(expected, rel=1e-12)
     one = inj._Weighter([workers[0]], detector, physical)
     assert sum(one.EventWeight(tree) for tree in trees) == pytest.approx(2 * expected, rel=1e-12)
+
+
+def test_copies_and_pickles_keep_the_secondary_expansion():
+    from siren.expand import child, compile_expansion, VertexSpec
+    injector, _ = make_injector(4)
+    rules = compile_expansion([VertexSpec(particle=P.N4, expand=(child("NuLight"),), secondary_signatures=())])
+    injector.SetSecondaryExpansion(rules)
+    wrapper = inj.Injector.__new__(inj.Injector)
+    wrapper.__setstate__((3, None, injector.__getstate__()))
+    copies = [copy.copy(injector), copy.deepcopy(injector),
+              copy.copy(wrapper)._Injector__injector, copy.deepcopy(wrapper)._Injector__injector]
+    for copied in copies:
+        assert copied.GetSecondaryExpansion() is not None
+        assert not copied.HasStoppingCondition()
+        assert copied.RunID() != injector.RunID()
+    restored = pickle.loads(pickle.dumps(wrapper))
+    assert restored._Injector__injector.RunID() == injector.RunID()
+    assert restored._Injector__injector.GetSecondaryExpansion() is not None

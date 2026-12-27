@@ -1,78 +1,68 @@
 """Decay heavy neutral leptons with a biased proposal, weight them, and reload.
 
-The parent decays at a fixed vertex through the dipole coupling, N -> nu gamma.
-The decay angle is drawn from a mixture of the physical density and an
-isotropic density. The weights correct for the difference. The injector and
-the weighter are then saved to archives and read back.
+An N4 of 1 GeV mass and 2 GeV energy decays, N4 -> nu gamma, in a 1 m sphere;
+the photon angle is 30% physical and 70% isotropic, and the weights correct
+for it. The injector and weighter are then saved and read back.
 """
 
 import siren
-from siren import dataclasses as dc, distributions as dist
-from siren import injection as inj, interactions as xs, utilities
+from siren import proposals
 from siren.math import Vector3D
 
 HNL_MASS = 1.0             # GeV
 DIPOLE_COUPLING = 1e-6     # GeV^-1
 HNL_ENERGY = 2.0           # GeV, total energy
 PHYSICAL_FRACTION = 0.3    # share of draws from the physical decay density
-N_EVENTS = 1000
+ATTEMPTS = 1000
 SEED = 19
-INJECTOR_ARCHIVE = "decay.injector"
-WEIGHTER_ARCHIVE = "decay"  # SaveWeighter appends ".siren_weighter"
+ARCHIVE = "decay.siren"
 
-# 1. The decay model. A Dirac parent gives a photon angle that depends on the
-#    parent helicity, so the isotropic part of the proposal is a real bias.
-N4 = dc.Particle.ParticleType.N4
-model = xs.HNLDipoleDecay(
-    HNL_MASS, DIPOLE_COUPLING, xs.HNLDipoleDecay.ChiralNature.Dirac)
-interactions = xs.InteractionCollection(N4, [model])
-detector = siren.detector.DetectorModel()
 
-# 2. Injection: a parent along +z that decays inside a sphere of radius 1 m.
-injection = inj.PrimaryInjectionProcess()
-injection.primary_type = N4
-injection.interactions = interactions
-injection.distributions = [
-    dist.PrimaryMass(HNL_MASS),
-    dist.Monoenergetic(HNL_ENERGY),
-    dist.PrimaryNeutrinoHelicityDistribution(),
-    dist.FixedDirection(Vector3D(0, 0, 1)),
-    dist.SphereVolumePositionDistribution(siren.geometry.Sphere(1.0, 0.0)),
-]
+def main():
+    """Generate, weight, save and load; return trees, weights and loaded objects."""
+    # 1. The decay model. A Dirac N4 gives a photon angle that depends on its
+    #    helicity, so the isotropic part of the proposal is a real bias.
+    decay = siren.interactions.HNLDipoleDecay(
+        HNL_MASS, DIPOLE_COUPLING, siren.interactions.HNLDipoleDecay.ChiralNature.Dirac)
 
-# 3. The proposal for the final state of each decay signature.
-for signature in model.GetPossibleSignaturesFromParent(N4):
-    injection.SetFinalStateProposal(signature, inj.MixtureProposal(
-        [inj.PhysicalDecayProposal(model, signature), inj.Isotropic2BodyProposal()],
-        [PHYSICAL_FRACTION, 1.0 - PHYSICAL_FRACTION]))
+    # 2. The N4. Fixed(): the decay point is given, so the weight has no decay
+    #    probability or position factor; only the final-state density differs.
+    distributions = [
+        siren.distributions.PrimaryMass(HNL_MASS),
+        siren.distributions.Monoenergetic(HNL_ENERGY),
+        siren.distributions.PrimaryNeutrinoHelicityDistribution(),
+        siren.distributions.FixedDirection(Vector3D(0, 0, 1)),
+        siren.distributions.SphereVolumePositionDistribution(siren.geometry.Sphere(1.0, 0.0)),
+    ]
+    heavy = siren.Vertex(
+        "N4",
+        decay,
+        distributions=distributions,
+        final_state=PHYSICAL_FRACTION * proposals.physical()
+        + (1 - PHYSICAL_FRACTION) * proposals.isotropic(),
+        weighting=siren.Fixed(),
+        expand=[],
+    )
 
-# 4. Fixed() means the decay vertex is given, so the weight contains
-#    neither the decay probability nor the position density. The mode is set
-#    on the injection process. The physical process uses the same primary
-#    distributions, so only the final-state density differs between
-#    injection and physics.
-injection.weighting_mode = inj.VertexWeightingMode.Fixed()
-physical = inj.PhysicalProcess()
-physical.primary_type = N4
-physical.interactions = interactions
-physical.distributions = injection.distributions
+    # 3. Generate and weight. The weights sum to 1: every N4 decays at its point.
+    injector = siren.Injector(
+        detector=siren.detector.DetectorModel(), primary=heavy,
+        attempts=ATTEMPTS, seed=SEED)
+    trees = list(injector.generate())
+    weighter = siren.Weighter(injector, physical_distributions=distributions)
+    weights = weighter.weight_all(trees)
+    print("%d events, sum of weights = %.4f" % (len(trees), weights.sum()))
+    print("weights range from %.3e to %.3e" % (weights.min(), weights.max()))
 
-# 5. Generate and weight. The weights sum to 1, the decay probability of a
-#    parent at a fixed vertex, within the statistical spread.
-injector = inj._Injector(N_EVENTS, detector, injection, utilities.SIREN_random(SEED))
-weighter = inj._Weighter([injector], detector, physical)
-events = [injector.GenerateEvent() for _ in range(N_EVENTS)]
-weights = [weighter.EventWeight(event) for event in events]
-print(f"{len(events)} events, sum of weights = {sum(weights):.4f}")
-print(f"weights range from {min(weights):.3e} to {max(weights):.3e}")
+    # 4. Save, load, and weight the first event again. The saved random state
+    #    lets a loaded injector continue where it stopped.
+    siren.save(ARCHIVE, {"injector": injector, "weighter": weighter}, overwrite=True)
+    saved = siren.load(ARCHIVE)
+    print("loaded injector has made %d attempts" % saved["injector"].progress.attempts)
+    print("first event: weight %.6e, from the loaded weighter %.6e"
+          % (weights[0], saved["weighter"](trees[0])))
+    return trees, weights, saved
 
-# 6. Save both objects, read them back, and weight the first event again.
-#    The injector archive stores the state of the random number generator.
-#    The engine passed on loading is used only if an archive has no such state.
-injector.SaveInjector(INJECTOR_ARCHIVE)
-weighter.SaveWeighter(WEIGHTER_ARCHIVE)
-restored_injector = inj._Injector(N_EVENTS, INJECTOR_ARCHIVE, utilities.SIREN_random(0))
-restored_weighter = inj._Weighter([], WEIGHTER_ARCHIVE)
-restored_weight = restored_weighter.EventWeight(events[0])
-print(f"restored injector has made {restored_injector.InjectionAttempts()} attempts")
-print(f"first event: weight {weights[0]:.6e}, from the restored weighter {restored_weight:.6e}")
+
+if __name__ == "__main__":
+    main()

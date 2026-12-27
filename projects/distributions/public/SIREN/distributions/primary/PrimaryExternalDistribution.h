@@ -68,8 +68,11 @@ public:
             std::shared_ptr<siren::detector::DetectorModel const> second_detector_model,
             std::shared_ptr<siren::interactions::InteractionCollection const> second_interactions) const override;
     virtual std::set<DistributionVariable> ProvidedVariables() const override;
+    virtual std::set<DistributionVariable> RequiredVariables() const override;
     virtual std::vector<std::string> DensityVariables() const override;
     virtual std::string Name() const override;
+    // Points from a table: a probability.
+    std::string DensityUnit() const override { return "1"; }
     virtual std::shared_ptr<PrimaryInjectionDistribution> clone() const override;
     template<typename Archive>
     void save(Archive & archive, std::uint32_t const version) const {

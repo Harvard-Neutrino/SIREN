@@ -1075,6 +1075,22 @@ SecondaryParticleRecord const & CrossSectionDistributionRecord::GetSecondaryPart
     return secondary_particles.at(index);
 }
 
+siren::math::FourMomentum CrossSectionDistributionRecord::PrimaryFourMomentum() const {
+    return siren::math::FourMomentum::FromComponents(primary_momentum);
+}
+
+siren::math::FourMomentum CrossSectionDistributionRecord::SecondaryFourMomentum(std::size_t index) const {
+    return siren::math::FourMomentum::FromComponents(secondary_particles.at(index).GetFourMomentum());
+}
+
+void CrossSectionDistributionRecord::SetSecondaryFourMomentum(
+        std::size_t index, siren::math::FourMomentum const & momentum) {
+    SecondaryParticleRecord & secondary = secondary_particles.at(index);
+    secondary.SetFourMomentum(momentum.Components());
+    if (momentum.HasKnownMass() && !secondary.mass_set)
+        secondary.SetMass(momentum.Mass());
+}
+
 void CrossSectionDistributionRecord::Finalize(InteractionRecord & record) const {
     record.target_id = target_id;
     record.target_mass = target_mass;
