@@ -498,8 +498,12 @@ def build_composite(
 ) -> str:
     """Build a stub GDML that references source files via <file> elements.
 
+    The sources are placed in the given order. Where two of them overlap, the
+    later one replaces the earlier one.
+
     Each source dict has keys:
       file     : relative path to GDML file
+      air_box  : in place of file, full widths (x, y, z) in meters of a box of air
       prefix   : name prefix (used for physvol naming only)
       position : (x, y, z) in meters (BNB frame)
       rotation : (rx, ry, rz) GDML Euler angles in radians, or None
@@ -516,8 +520,11 @@ def build_composite(
     _ensure_gdml_files(abs_dir, sources)
 
     physvols = []
+    air_box_solids = []
+    air_box_volumes = []
     for spec in sources:
-        if not spec.get("file"):
+        air_box = spec.get("air_box")
+        if not spec.get("file") and air_box is None:
             continue
         prefix = spec["prefix"]
         pos = spec["position"]
@@ -526,7 +533,17 @@ def build_composite(
 
         pv = []
         pv.append(f'      <physvol name="pv_{prefix}">')
-        pv.append(f'        <file name="{spec["file"]}"{as_asm}/>')
+        if air_box is not None:
+            air_box_solids.append(
+                f'    <box name="sol_{prefix}" lunit="m" x="{air_box[0]}" y="{air_box[1]}" z="{air_box[2]}"/>\n')
+            air_box_volumes.append(
+                f'    <volume name="vol_{prefix}">\n'
+                f'      <materialref ref="env_Air"/>\n'
+                f'      <solidref ref="sol_{prefix}"/>\n'
+                f'    </volume>\n')
+            pv.append(f'        <volumeref ref="vol_{prefix}"/>')
+        else:
+            pv.append(f'        <file name="{spec["file"]}"{as_asm}/>')
         pv.append(f'        <position unit="m" x="{pos[0]:.6f}" y="{pos[1]:.6f}" z="{pos[2]:.6f}"/>')
         if rot is not None:
             pv.append(f'        <rotation unit="rad" x="{rot[0]:.10f}" y="{rot[1]:.10f}" z="{rot[2]:.10f}"/>')
@@ -534,6 +551,8 @@ def build_composite(
         physvols.append("\n".join(pv))
 
     source_physvols = "\n".join(physvols)
+    air_solids_xml = "".join(air_box_solids)
+    air_volumes_xml = "".join(air_box_volumes)
 
     # GDML <box> x/y/z are FULL widths (GDMLSolidParser ParseBox); these are
     # the full site-volume dimensions, and the slab heights below are full
@@ -574,7 +593,7 @@ def build_composite(
     <box name="sol_glacial_till" lunit="m" x="{box_x}" y="{till_height}" z="{box_z}"/>
     <box name="sol_dolomite_bedrock" lunit="m" x="{box_x}" y="{bedrock_height}" z="{box_z}"/>
     <box name="sol_bnb_berm" lunit="m" x="{bnb_berm_width}" y="{bnb_berm_height}" z="{bnb_berm_length}"/>
-  </solids>
+{air_solids_xml}  </solids>
   <structure>
     <volume name="vol_glacial_till">
       <materialref ref="env_GlacialTill"/>
@@ -588,7 +607,7 @@ def build_composite(
         <materialref ref="env_GlacialTill"/>
         <solidref ref="sol_bnb_berm"/>
     </volume>
-    <volume name="vol_atmosphere">
+{air_volumes_xml}    <volume name="vol_atmosphere">
       <materialref ref="env_Air"/>
       <solidref ref="sol_atmosphere"/>
       <physvol name="pv_glacial_till">
