@@ -49,7 +49,7 @@ def test_known_mass_boost_against_decimal(frame_scale, mass, momentum, negative)
     # again from them, so it can differ from the boosted one in the last bits.
     restored = pickle.loads(pickle.dumps(result))
     assert restored.components()[1:] == result.components()[1:]
-    assert restored.energy() == P4.from_mass(mass, result.momentum(), negative).energy()
+    assert restored.energy() == P4.from_mass(mass, result.three_momentum(), negative).energy()
     assert restored.energy() == pytest.approx(result.energy(), rel=4*sys.float_info.epsilon, abs=0)
     assert restored.mass() == mass
     assert restored.has_known_mass()
@@ -96,31 +96,31 @@ def test_record_setters_copy_and_record_pickle_keeps_the_arrays():
     r.primary_mass = 9.
     r.primary_momentum = [1., 2., 3., 4.]
     r.secondary_momenta = [[-2., 0., 0., 0.]]
-    raw = r.get_primary_momentum()
+    raw = r.get_primary_four_momentum()
     assert raw.mass_squared() == -28.
     doubled = raw + raw
     assert r.primary_momentum == [1., 2., 3., 4.]
-    r.set_primary_momentum(doubled)
+    r.set_primary_four_momentum(doubled)
     assert r.primary_momentum == [2., 4., 6., 8.]
     assert r.primary_mass == 9.
-    r.set_secondary_momentum(0, r.get_secondary_momentum(0) + r.get_secondary_momentum(0))
+    r.set_secondary_four_momentum(0, r.get_secondary_four_momentum(0) + r.get_secondary_four_momentum(0))
     assert r.secondary_momenta == [[-4., 0., 0., 0.]]
     for index in (-1, 1, 2**100):
         with pytest.raises(IndexError):
-            r.get_secondary_momentum(index)
+            r.get_secondary_four_momentum(index)
         with pytest.raises(IndexError):
-            r.set_secondary_momentum(index, raw)
+            r.set_secondary_four_momentum(index, raw)
     for index in (0.5, "0"):
         with pytest.raises(TypeError):
-            r.get_secondary_momentum(index)
+            r.get_secondary_four_momentum(index)
         with pytest.raises(TypeError):
-            r.set_secondary_momentum(index, raw)
+            r.set_secondary_four_momentum(index, raw)
     assert r.secondary_momenta == [[-4., 0., 0., 0.]]
     loaded = pickle.loads(pickle.dumps(r))
     assert loaded.primary_momentum == r.primary_momentum
     assert loaded.primary_mass == 9.
-    assert loaded.get_primary_momentum().mass_squared() == -112.
-    assert not loaded.get_primary_momentum().has_known_mass()
+    assert loaded.get_primary_four_momentum().mass_squared() == -112.
+    assert not loaded.get_primary_four_momentum().has_known_mass()
 
 
 @pytest.mark.parametrize('components', [[1., 2., 0., 0.], [math.nan, 0., 0., 0.], [math.inf, 0., 0., 0.]])
@@ -156,7 +156,7 @@ def test_raw_mass_residue_cannot_be_promoted_by_a_boost():
     for operation in (raw.boost_to_lab, raw.boost_to_rest):
         with pytest.raises(ValueError, match="explicitly known"):
             operation(frame)
-    particle = P4.from_mass(0., raw.momentum())
+    particle = P4.from_mass(0., raw.three_momentum())
     with pytest.raises(ValueError, match="explicitly known"):
         particle.boost_to_lab(P4.from_components(frame.components()))
     assert particle.boost_to_lab(frame).mass() == 0.

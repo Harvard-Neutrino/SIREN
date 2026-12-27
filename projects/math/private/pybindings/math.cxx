@@ -55,10 +55,10 @@ PYBIND11_MODULE(math,m) {
     class_<FourMomentum>(m, "FourMomentum")
         .def_static("from_components", &FourMomentum::FromComponents, arg("components"))
         .def_static("from_mass", &FourMomentum::FromMass,
-                    arg("mass"), arg("momentum"), arg("negative_energy") = false)
+                    arg("mass"), arg("three_momentum"), arg("negative_energy") = false)
         .def("components", &FourMomentum::Components)
         .def("energy", &FourMomentum::Energy)
-        .def("momentum", &FourMomentum::Momentum)
+        .def("three_momentum", &FourMomentum::Momentum)
         .def("mass", &FourMomentum::Mass)
         .def("mass_squared", &FourMomentum::MassSquared)
         .def("has_known_mass", &FourMomentum::HasKnownMass)

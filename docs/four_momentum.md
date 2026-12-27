@@ -66,22 +66,27 @@ or if the frame does not have a positive mass and energy.
 ## In Python
 
 The same class is `siren.math.FourMomentum`, with the methods `from_mass`,
-`from_components`, `components`, `energy`, `momentum`, `mass`, `mass_squared`,
-`has_known_mass`, `boost_to_lab`, `boost_to_rest` and `invariant_mass(a, b)`.
-`+` and `-` act on the components.
+`from_components`, `components`, `energy`, `three_momentum`, `mass`,
+`mass_squared`, `has_known_mass`, `boost_to_lab`, `boost_to_rest` and
+`invariant_mass(a, b)`. `three_momentum()` returns (p_x, p_y, p_z) as a
+`siren.math.Vector3D`; in C++ it is `Momentum()`. `+` and `-` act on the
+components.
 
-A record returns and stores four-momenta with `get_primary_momentum()`,
-`set_primary_momentum(p)`, `get_secondary_momentum(i)` and
-`set_secondary_momentum(i, p)`. Storing a momentum does not change the mass
-stored in the record.
+A record returns its four-momenta with `get_primary_four_momentum()` and
+`get_secondary_four_momentum(i)`. It stores them with
+`set_primary_four_momentum(p)` and `set_secondary_four_momentum(i, p)`, which
+do not change the mass stored in the record.
+
+The parent below is built from its mass again, because the record stores only
+the four components and a boost needs a known mass.
 
 ```python
 from siren.math import FourMomentum, Vector3D
 
 parent = FourMomentum.from_mass(record.primary_mass,
-                                record.get_primary_momentum().momentum())
+                                record.get_primary_four_momentum().three_momentum())
 daughter = FourMomentum.from_mass(0.0, Vector3D(0, 0, 0.5))
-record.set_secondary_momentum(0, daughter.boost_to_lab(parent))
+record.set_secondary_four_momentum(0, daughter.boost_to_lab(parent))
 ```
 
 A boost raises `ValueError` if either four-momentum has no known mass. An

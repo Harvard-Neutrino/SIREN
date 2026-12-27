@@ -232,18 +232,18 @@ PYBIND11_MODULE(dataclasses, m) {
         .def_readwrite("primary_initial_position",&InteractionRecord::primary_initial_position)
         .def_readwrite("primary_initial_time",&InteractionRecord::primary_initial_time)
         .def_readwrite("primary_mass",&InteractionRecord::primary_mass)
-        .def("get_primary_momentum", &InteractionRecord::PrimaryFourMomentum)
-        .def("set_primary_momentum",
+        .def("get_primary_four_momentum", &InteractionRecord::PrimaryFourMomentum)
+        .def("set_primary_four_momentum",
             [](InteractionRecord & record, siren::math::FourMomentum const & momentum) {
                 record.primary_momentum = momentum.Components();
-            }, py::arg("momentum"))
-        .def("get_secondary_momentum", [](InteractionRecord const & record, py::handle index) {
+            }, py::arg("four_momentum"))
+        .def("get_secondary_four_momentum", [](InteractionRecord const & record, py::handle index) {
             return record.SecondaryFourMomentum(SecondaryMomentumIndex(index));
         }, py::arg("index"))
-        .def("set_secondary_momentum", [](InteractionRecord & record, py::handle index,
-                                          siren::math::FourMomentum const & momentum) {
+        .def("set_secondary_four_momentum", [](InteractionRecord & record, py::handle index,
+                                               siren::math::FourMomentum const & momentum) {
             record.SetSecondaryFourMomentum(SecondaryMomentumIndex(index), momentum);
-        }, py::arg("index"), py::arg("momentum"))
+        }, py::arg("index"), py::arg("four_momentum"))
         .def_readwrite("primary_momentum",&InteractionRecord::primary_momentum)
         .def_readwrite("primary_helicity",&InteractionRecord::primary_helicity)
         .def_readwrite("target_id",&InteractionRecord::target_id)

@@ -45,9 +45,9 @@ class AsymmetricScattering(siren.CrossSectionModel):
         # centre-of-mass frame.
         center_of_mass = self.center_of_mass(record)
         neutrino = FourMomentum.from_mass(
-            record.secondary_masses[0], record.get_secondary_momentum(0).momentum())
-        axis = center_of_mass.momentum().normalized()
-        direction = neutrino.boost_to_rest(center_of_mass).momentum().normalized()
+            record.secondary_masses[0], record.get_secondary_four_momentum(0).three_momentum())
+        axis = center_of_mass.three_momentum().normalized()
+        direction = neutrino.boost_to_rest(center_of_mass).three_momentum().normalized()
         cos_theta = Vector3D.scalar_product(axis, direction)
         return CROSS_SECTION * (1 + ASYMMETRY * cos_theta) / (4 * math.pi)
 
@@ -61,7 +61,7 @@ class AsymmetricScattering(siren.CrossSectionModel):
         # 2. The direction of the outgoing neutrino in the centre-of-mass
         #    frame, measured from the direction of the incoming neutrino.
         center_of_mass = self.center_of_mass(record)
-        direction = center_of_mass.momentum().normalized()
+        direction = center_of_mass.three_momentum().normalized()
         direction.deflect(cos_theta, phi)
 
         # 3. Elastic scattering keeps the size of the momentum in that frame:

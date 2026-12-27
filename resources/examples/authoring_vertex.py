@@ -42,11 +42,11 @@ class AsymmetricDecay(siren.DecayModel):
     def differential_width(self, record):
         # Width per solid angle of the photon in the rest frame of N4.
         parent = FourMomentum.from_mass(
-            record.primary_mass, record.get_primary_momentum().momentum())
+            record.primary_mass, record.get_primary_four_momentum().three_momentum())
         photon = FourMomentum.from_mass(
-            record.secondary_masses[0], record.get_secondary_momentum(0).momentum())
-        axis = parent.momentum().normalized()
-        direction = photon.boost_to_rest(parent).momentum().normalized()
+            record.secondary_masses[0], record.get_secondary_four_momentum(0).three_momentum())
+        axis = parent.three_momentum().normalized()
+        direction = photon.boost_to_rest(parent).three_momentum().normalized()
         cos_theta = Vector3D.scalar_product(axis, direction)
         return self.partial_width() * (1 + ASYMMETRY * cos_theta) / (4 * math.pi)
 
@@ -60,7 +60,7 @@ class AsymmetricDecay(siren.DecayModel):
         # 2. The photon direction in the rest frame, measured from the flight axis.
         parent = FourMomentum.from_mass(
             record.primary_mass, Vector3D(*record.primary_momentum[1:]))
-        direction = parent.momentum().normalized()
+        direction = parent.three_momentum().normalized()
         direction.deflect(cos_theta, phi)
 
         # 3. Both daughters are massless, so each carries half of the parent mass.
