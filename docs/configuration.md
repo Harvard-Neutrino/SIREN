@@ -17,8 +17,9 @@ pages continue from it:
   [`resources/examples/authoring_cross_section.py`](../resources/examples/authoring_cross_section.py)
   does the same for a cross section model.
 - [errors.md](errors.md) lists the exceptions.
+- [arguments.md](arguments.md) lists every argument by object.
 - [injector_keyword_form.md](injector_keyword_form.md) describes the keywords
-  of scripts written for earlier versions, and lists every argument by object.
+  of scripts written for earlier versions.
 
 ## What a simulation computes
 
@@ -387,15 +388,14 @@ arrive at the detector. The weight needs to know which, because it decides
 whether the survival up to the detector is part of the weight. You state this
 with the `weighting` argument of a Vertex.
 
-| Mode | The flux describes | The weight contains |
-|---|---|---|
-| `siren.PropagatedFromCreation()` | particles at the point where they are created | the survival up to the region where the vertex is generated, and the probability to interact or decay inside it |
-| `siren.Propagated()` | particles that arrive at that region, for example a flux at the detector | the probability to interact or decay inside it |
-| `siren.Fixed()` | the positions themselves, for example decay points read from a table | no position factor |
+- `siren.PropagatedFromCreation()` is the default. The flux describes
+  particles at the point where they are created, so the weight contains the
+  survival up to the generated region.
+- `siren.Propagated()` is for a flux of particles that arrive at that region.
+- `siren.Fixed()` is for positions that are given, for example decay points
+  read from a table. The weight then contains no position factor.
 
-`siren.PropagatedFromCreation()` is the default. The first two modes differ
-only if the creation point lies before the region. For the formulas and the
-restrictions, see
+For the factors of each mode and the restrictions, see
 [the position of a vertex](weighting.md#the-position-of-a-vertex).
 
 In the first example, `ColumnDepth` records the start of the generated path
@@ -511,20 +511,17 @@ Weights always contain a factor of `1 / attempts`.
 
 ### The plan of a run
 
-You choose the size of a run when you create the injector. There are two
-ways:
+You choose the size of a run when you create the injector:
 
-| Plan | The run is complete | The weight divides by | Events can be weighted |
-|---|---|---|---|
-| `attempts=N` | after exactly N attempts | N | at any time |
-| `events=N` | when N events exist, or after `max_attempts` attempts (default 1000 N) | the attempts made | when the run is complete |
+- `attempts=N` makes exactly N attempts. You can weight events while the run
+  is still going.
+- `events=N` makes attempts until N events exist, or until `max_attempts`
+  attempts (default 1000 N). Weight the events after the run is complete. The
+  weighter raises an error before that, because the final number of attempts
+  is not yet known.
 
-Use `attempts=N` if you want to weight events while the run is still going.
-With `events=N`, weight the events after the run is complete. The weighter
-raises an error before that, because the final number of attempts is not yet
-known.
-A plan of events has a small bias when N is small. For its size, see
-[the plan of a run](weighting.md#the-plan-of-a-run).
+For the number that divides the weights, and for the small bias of `events=N`
+when N is small, see [the plan of a run](weighting.md#the-plan-of-a-run).
 
 ### The loop over the events
 

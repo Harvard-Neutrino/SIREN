@@ -185,48 +185,36 @@ report.raise_if_failed()
 
 `record` is an `InteractionRecord` with the signature, the masses and the
 momentum of the primary. For scattering it also holds the mass of the target,
-which is at rest. The function draws final states from the model. It also
-draws final states from a reference sampler, in which the first daughter is
-uniform in solid angle in the rest frame of the parent (decay) or in the
-centre-of-mass frame (scattering). The density of the model is converted to
-that measure. Then the function compares the integral of the density with 1,
-and the direction of the first daughter in the two samples.
+which is at rest. The function draws final states from the model and from a
+reference sampler of known density. It makes two comparisons:
 
-A reference exists for these measures:
+- the integral of the density of the model with 1;
+- the distribution of the final states in the two samples.
+
+The check is made for these measures:
 
 | Process | Measures |
 |---|---|
 | decay into two particles | `SolidAngleRest`, `CosThetaRest`, `SolidAngleLab` |
 | scattering into two particles of fixed mass | `SolidAngleRest`, `Q2`, `Q2Phi`, `FixedMassY`, `FixedMassYPhi` |
-| decay into three particles, scattering into three particles | `Recursive2Body`, `DalitzPair` |
+| decay or scattering into three particles | `Recursive2Body`, `DalitzPair` |
 
-For three particles the reference draws the invariant mass squared of a pair
-uniformly, and the direction of the pair and the direction of one pair member
-in the pair rest frame isotropically. It uses the pair of the model. A density
-in `DalitzPair` is converted to `Recursive2Body` for the comparison, so that
-conversion is tested as well. The shape is compared in three projections of
-the five coordinates: the Dalitz plane, the direction of the pair, and the
-azimuth within the pair. Mixed moments, such as the mean of cos(theta) of the
-pair times the pair mass, test correlations between them.
+`raise_if_failed()` raises a `ClosureError` unless every check passed. The
+result is one of three:
 
-The default is 20000 draws. The shape is compared in bins. A bin is tested
-on its own when it expects at least 5 model draws and holds at least 5
-effective reference draws. The other bins are pooled into one bin, so a
-peaked density is also tested where it is small. A check makes some tens of
-tests: one per bin, one joint test per projection, one per moment, and the
-normalization. Each test uses a threshold that is stricter than `tol_sigma`,
-so that a correct model fails the whole check with a probability of at most
-about 6e-5 at the default `tol_sigma=4`. The report states the number of tests and
-the threshold.
+- **passed.** The sampler and the density agree for the momentum, the model
+  parameters and the bin size that were tested. This does not show that either
+  is the correct physics.
+- **failed.** The report names the check and the region that differs most. A
+  correct model fails with a probability of at most about 6e-5 at the default
+  `tol_sigma=4`.
+- **incomplete.** The check could not be made, and the report gives the
+  reason. The model has no measure from the table, for example, or its density
+  is so peaked that few reference draws carry its weight.
 
-For other models, including models without a measure, the report states that
-the check is incomplete and why, and `raise_if_failed()` raises. So does a
-density so peaked that few reference draws carry its weight. A check that
-passes holds for the momentum, the model parameters and the bin size that
-were tested. It shows that the sampler and the density agree, not that
-either is the correct physics.
+Compute the differential width or cross section from the momenta in the record.
+A model that reads a value stored by its sampler in `interaction_parameters`
+cannot be compared with the reference.
 
-The differential width or cross section must be computed from the momenta in
-the record. One that reads a value stored by the sampler in
-`interaction_parameters` cannot be compared with the reference, and the report
-says so.
+The documentation of the module, `help(siren.closure)`, describes the reference
+sampler and the statistical tests.

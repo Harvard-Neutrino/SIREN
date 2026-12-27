@@ -26,7 +26,7 @@ Densities with different topologies are never combined.
 
 ## Measures
 
-In the table, *s* is an invariant mass squared, Q² is minus the squared
+In the table, *s* is an invariant mass squared, Q^2 is minus the squared
 four-momentum transfer, *x* is the Bjorken variable and *y* is the
 inelasticity. Energies are in GeV. The rest frame is that of the parent for a
 decay, and the centre-of-mass frame for scattering.
@@ -34,18 +34,18 @@ decay, and the centre-of-mass frame for scattering.
 | Measure | Coordinates | Unit of the density | Particles chosen by |
 |---|---|---|---|
 | `SolidAngleRest` | direction of a daughter in the rest frame | `sr^-1` | none |
-| `CosThetaRest` | cos θ of that direction to the polar axis of the model, azimuth omitted | `1` | none |
+| `CosThetaRest` | cos(theta) of that direction to the polar axis of the model, azimuth omitted | `1` | none |
 | `SolidAngleLab` | direction of one daughter in the laboratory frame | `sr^-1` | `daughter` |
 | `Recursive2Body` | *s* of a pair, direction of the pair, direction of one pair member in the pair rest frame | `GeV^-2 sr^-2` | `spectator`, `pair_first`, `pair_second` |
 | `DalitzPair` | *s* of the pair, *s* of the spectator with the first pair member, direction of the pair, azimuth within the pair | `GeV^-4 sr^-1 rad^-1` | `spectator`, `pair_first`, `pair_second` |
-| `Q2` | Q², azimuth omitted | `GeV^-2` | none |
-| `Q2Phi` | Q² and azimuth | `GeV^-2 rad^-1` | none |
+| `Q2` | Q^2, azimuth omitted | `GeV^-2` | none |
+| `Q2Phi` | Q^2 and azimuth | `GeV^-2 rad^-1` | none |
 | `FixedMassY` | *y* for fixed final-state masses, azimuth omitted | `1` | none |
 | `FixedMassYPhi` | *y* for fixed final-state masses, and azimuth | `rad^-1` | none |
 | `BjorkenXY` | *x* and *y*, azimuth omitted | `1` | none |
 | `BjorkenXYPhi` | *x*, *y* and azimuth | `rad^-1` | none |
-| `Q2Y` | Q² and *y*, azimuth omitted | `GeV^-2` | none |
-| `Q2YPhi` | Q², *y* and azimuth | `GeV^-2 rad^-1` | none |
+| `Q2Y` | Q^2 and *y*, azimuth omitted | `GeV^-2` | none |
+| `Q2YPhi` | Q^2, *y* and azimuth | `GeV^-2 rad^-1` | none |
 | `Unspecified` | the model's own variables | not declared | none |
 
 The last column names the arguments that select particles by their position
@@ -63,15 +63,15 @@ the one solution that the record holds. It is not summed over the two.
 
 ## Measures that omit the azimuth
 
-Five measures omit the azimuth φ: `CosThetaRest`, `Q2`, `FixedMassY`,
-`BjorkenXY` and `Q2Y`. A density in one of them assumes that φ is uniform.
-SIREN converts it to the matching measure with φ by
+Five measures omit the azimuth phi: `CosThetaRest`, `Q2`, `FixedMassY`,
+`BjorkenXY` and `Q2Y`. A density in one of them assumes that phi is uniform.
+SIREN converts it to the matching measure with phi by
 
 ```
-p(x, φ) = p(x) / (2π)
+p(x, phi) = p(x) / (2 pi)
 ```
 
-The opposite direction is not allowed. A density that depends on φ would need
+The opposite direction is not allowed. A density that depends on phi would need
 an integral to remove it, and a conversion at one point cannot do that.
 
 Declaring one of the five measures states that the azimuth is uniform. A model
