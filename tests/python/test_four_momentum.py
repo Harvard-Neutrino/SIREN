@@ -8,6 +8,7 @@ import sys
 import pytest
 
 import siren
+from siren import dataclasses as dc
 from siren.math import FourMomentum as P4, Vector3D
 
 
@@ -160,3 +161,60 @@ def test_raw_mass_residue_cannot_be_promoted_by_a_boost():
     with pytest.raises(ValueError, match="explicitly known"):
         particle.boost_to_lab(P4.from_components(frame.components()))
     assert particle.boost_to_lab(frame).mass() == 0.
+
+
+def test_the_sampling_record_has_the_names_of_the_interaction_record():
+    def names(cls):
+        return {name for name in dir(cls) if not name.startswith("_")}
+
+    interaction, sampling = dc.InteractionRecord, dc.CrossSectionDistributionRecord
+    # The primary is read only while a final state is sampled.
+    assert names(interaction) - names(sampling) == {"set_primary_four_momentum"}
+    assert names(sampling) - names(interaction) == {
+        "record", "finalize", "secondary_particle_records",
+        "get_secondary_particle_record", "get_secondary_particle_records"}
+
+
+def test_the_sampling_record_reads_and_writes_like_the_interaction_record():
+    r = dc.InteractionRecord()
+    r.signature.primary_type = dc.ParticleType.N4
+    r.signature.target_type = dc.ParticleType.Decay
+    r.signature.secondary_types = [dc.ParticleType.Gamma, dc.ParticleType.NuLight]
+    r.primary_mass = 1.0
+    r.primary_momentum = [5.0, 0.0, 3.0, 4.0]
+    r.primary_initial_time = 7.0
+    r.interaction_time = 9.0
+    sampling = dc.CrossSectionDistributionRecord(r)
+    for name in ("signature", "primary_type", "target_type", "primary_mass", "primary_momentum",
+                 "primary_initial_time", "interaction_time"):
+        assert getattr(sampling, name) == getattr(r, name)
+    assert (sampling.get_primary_four_momentum().components()
+            == r.get_primary_four_momentum().components())
+    with pytest.raises(AttributeError):
+        sampling.primary_mass = 2.0
+
+    # A known mass is stored with the four-momentum, unless a mass was set before.
+    photon = P4.from_mass(0.0, Vector3D(0.1, 0.2, 0.3))
+    heavy = P4.from_mass(0.5, Vector3D(0.0, 0.0, 1.0))
+    sampling.set_secondary_four_momentum(0, photon)
+    sampling.get_secondary_particle_record(1).mass = 0.25
+    sampling.set_secondary_four_momentum(1, heavy)
+    assert sampling.secondary_masses == [0.0, 0.25]
+    assert sampling.get_secondary_four_momentum(0).components() == photon.components()
+    assert sampling.secondary_times == [9.0, 9.0]
+    for index in (-1, 2):
+        with pytest.raises(IndexError):
+            sampling.get_secondary_four_momentum(index)
+        with pytest.raises(IndexError):
+            sampling.set_secondary_four_momentum(index, photon)
+
+    # The lists are written to the record of the interaction.
+    sampling.secondary_masses = [0.0, 0.5]
+    sampling.secondary_helicities = [1.0, -1.0]
+    with pytest.raises(ValueError, match="each of the 2 secondaries"):
+        sampling.secondary_momenta = [[1.0, 0.0, 0.0, 1.0]]
+    final = dc.InteractionRecord(r)
+    sampling.finalize(final)
+    for name in ("secondary_ids", "secondary_masses", "secondary_momenta",
+                 "secondary_helicities", "secondary_times"):
+        assert getattr(final, name) == getattr(sampling, name)

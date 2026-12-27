@@ -73,19 +73,17 @@ class AsymmetricScattering(siren.CrossSectionModel):
         proton = FourMomentum.from_mass(
             proton_mass, rest_momentum * -1.0).boost_to_lab(center_of_mass)
 
-        # 4. Write the two outgoing particles to the record.
-        for secondary, momentum, mass in zip(
-                record.get_secondary_particle_records(), (neutrino, proton), (0.0, proton_mass)):
-            secondary.four_momentum = momentum.components()
-            secondary.mass = mass
+        # 4. Write the four-momenta and masses of the two outgoing particles.
+        record.set_secondary_four_momentum(0, neutrino)
+        record.set_secondary_four_momentum(1, proton)
 
     @staticmethod
     def center_of_mass(record):
         """The neutrino and the proton at rest together, with mass sqrt(s)."""
-        energy, px, py, pz = record.primary_momentum
+        neutrino = record.get_primary_four_momentum()
         proton_mass = record.target_mass
-        sqrt_s = math.sqrt(proton_mass**2 + 2 * energy * proton_mass)
-        return FourMomentum.from_mass(sqrt_s, Vector3D(px, py, pz))
+        sqrt_s = math.sqrt(proton_mass**2 + 2 * neutrino.energy() * proton_mass)
+        return FourMomentum.from_mass(sqrt_s, neutrino.three_momentum())
 
 
 def hydrogen_detector():

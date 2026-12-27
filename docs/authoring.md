@@ -57,7 +57,9 @@ sampler. The script generates the decays and weights them.
   of the parent and the daughters. Its integral over the measure must equal
   `partial_width()`.
 - `sample(record, random)` receives a `CrossSectionDistributionRecord` and
-  writes the mass and four-momentum of each daughter. The samples must follow
+  writes the mass and four-momentum of each daughter, for example with
+  `record.set_secondary_four_momentum(i, momentum)`. You read the parent with
+  the same names as in `differential_width`. The samples must follow
   `differential_width`. The measure does not sample anything by itself.
 
 A two-body decay that is isotropic in the rest frame can use the built-in

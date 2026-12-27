@@ -27,6 +27,28 @@ std::size_t SecondaryMomentumIndex(pybind11::handle index) {
     if (value < 0) throw pybind11::index_error("Secondary momentum index must be nonnegative");
     return static_cast<std::size_t>(value);
 }
+
+// Returns one value of each secondary, as the lists of InteractionRecord do.
+template<typename Value, typename Getter>
+std::vector<Value> SecondaryValues(
+        siren::dataclasses::CrossSectionDistributionRecord const & record, Getter get) {
+    std::vector<Value> values;
+    for (auto const & secondary : record.GetSecondaryParticleRecords())
+        values.push_back((secondary.*get)());
+    return values;
+}
+
+// Sets one value of each secondary from a list with one entry per secondary.
+template<typename Value, typename Setter>
+void SetSecondaryValues(siren::dataclasses::CrossSectionDistributionRecord & record,
+                        std::vector<Value> const & values, Setter set) {
+    auto & secondaries = record.GetSecondaryParticleRecords();
+    if (values.size() != secondaries.size())
+        throw pybind11::value_error("the list needs one entry for each of the "
+            + std::to_string(secondaries.size()) + " secondaries");
+    for (std::size_t i = 0; i < values.size(); ++i)
+        (secondaries[i].*set)(values[i]);
+}
 }
 
 PYBIND11_MODULE(dataclasses, m) {
@@ -192,6 +214,41 @@ PYBIND11_MODULE(dataclasses, m) {
         .def("get_secondary_particle_records",
                 [](siren::dataclasses::CrossSectionDistributionRecord & cdr) -> std::vector<siren::dataclasses::SecondaryParticleRecord> & {return cdr.GetSecondaryParticleRecords();},
                 py::return_value_policy::reference_internal)
+        // The names of InteractionRecord, so that one function can read both
+        // records. The primary is read only here.
+        .def_property_readonly("primary_initial_time",
+            [](CrossSectionDistributionRecord const & cdr) { return cdr.record.primary_initial_time; })
+        .def("get_primary_four_momentum", &CrossSectionDistributionRecord::PrimaryFourMomentum)
+        .def("get_secondary_four_momentum", [](CrossSectionDistributionRecord const & cdr, py::handle index) {
+            return cdr.SecondaryFourMomentum(SecondaryMomentumIndex(index));
+        }, py::arg("index"))
+        .def("set_secondary_four_momentum", [](CrossSectionDistributionRecord & cdr, py::handle index,
+                                               siren::math::FourMomentum const & momentum) {
+            cdr.SetSecondaryFourMomentum(SecondaryMomentumIndex(index), momentum);
+        }, py::arg("index"), py::arg("four_momentum"))
+        .def_property_readonly("secondary_ids", [](CrossSectionDistributionRecord const & cdr) {
+            return SecondaryValues<ParticleID>(cdr, &SecondaryParticleRecord::GetID);
+        })
+        .def_property("secondary_masses", [](CrossSectionDistributionRecord const & cdr) {
+            return SecondaryValues<double>(cdr, &SecondaryParticleRecord::GetMass);
+        }, [](CrossSectionDistributionRecord & cdr, std::vector<double> const & masses) {
+            SetSecondaryValues(cdr, masses, &SecondaryParticleRecord::SetMass);
+        })
+        .def_property("secondary_momenta", [](CrossSectionDistributionRecord const & cdr) {
+            return SecondaryValues<std::array<double, 4>>(cdr, &SecondaryParticleRecord::GetFourMomentum);
+        }, [](CrossSectionDistributionRecord & cdr, std::vector<std::array<double, 4>> const & momenta) {
+            SetSecondaryValues(cdr, momenta, &SecondaryParticleRecord::SetFourMomentum);
+        })
+        .def_property("secondary_helicities", [](CrossSectionDistributionRecord const & cdr) {
+            return SecondaryValues<double>(cdr, &SecondaryParticleRecord::GetHelicity);
+        }, [](CrossSectionDistributionRecord & cdr, std::vector<double> const & helicities) {
+            SetSecondaryValues(cdr, helicities, &SecondaryParticleRecord::SetHelicity);
+        })
+        .def_property("secondary_times", [](CrossSectionDistributionRecord const & cdr) {
+            return SecondaryValues<double>(cdr, &SecondaryParticleRecord::GetTime);
+        }, [](CrossSectionDistributionRecord & cdr, std::vector<double> const & times) {
+            SetSecondaryValues(cdr, times, &SecondaryParticleRecord::SetTime);
+        })
         .def("finalize", &CrossSectionDistributionRecord::Finalize)
         ;
 
@@ -228,6 +285,10 @@ PYBIND11_MODULE(dataclasses, m) {
         .def("__str__", [](InteractionRecord const & r) { return to_str(r); })
         .def("__repr__", [](InteractionRecord const & r) { return to_repr(r); })
         .def_readwrite("signature",&InteractionRecord::signature)
+        .def_property_readonly("primary_type",
+            [](InteractionRecord const & record) { return record.signature.primary_type; })
+        .def_property_readonly("target_type",
+            [](InteractionRecord const & record) { return record.signature.target_type; })
         .def_readwrite("primary_id",&InteractionRecord::primary_id)
         .def_readwrite("primary_initial_position",&InteractionRecord::primary_initial_position)
         .def_readwrite("primary_initial_time",&InteractionRecord::primary_initial_time)

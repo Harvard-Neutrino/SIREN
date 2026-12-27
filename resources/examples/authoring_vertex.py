@@ -59,7 +59,7 @@ class AsymmetricDecay(siren.DecayModel):
 
         # 2. The photon direction in the rest frame, measured from the flight axis.
         parent = FourMomentum.from_mass(
-            record.primary_mass, Vector3D(*record.primary_momentum[1:]))
+            record.primary_mass, record.get_primary_four_momentum().three_momentum())
         direction = parent.three_momentum().normalized()
         direction.deflect(cos_theta, phi)
 
@@ -68,11 +68,9 @@ class AsymmetricDecay(siren.DecayModel):
         photon = FourMomentum.from_mass(0.0, rest_momentum).boost_to_lab(parent)
         neutrino = FourMomentum.from_mass(0.0, rest_momentum * -1.0).boost_to_lab(parent)
 
-        # 4. Write the two daughters to the record.
-        for secondary, momentum in zip(
-                record.get_secondary_particle_records(), (photon, neutrino)):
-            secondary.four_momentum = momentum.components()
-            secondary.mass = 0.0
+        # 4. Write the four-momenta and masses of the two daughters.
+        record.set_secondary_four_momentum(0, photon)
+        record.set_secondary_four_momentum(1, neutrino)
 
 
 def main(events=EVENTS):

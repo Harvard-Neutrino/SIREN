@@ -75,7 +75,15 @@ components.
 A record returns its four-momenta with `get_primary_four_momentum()` and
 `get_secondary_four_momentum(i)`. It stores them with
 `set_primary_four_momentum(p)` and `set_secondary_four_momentum(i, p)`, which
-do not change the mass stored in the record.
+do not change a mass stored in the record.
+
+The record that a model receives in `sample` has the same methods and the
+same names for its values. Two points differ:
+
+- The primary can only be read.
+- The secondaries have no mass yet. `set_secondary_four_momentum(i, p)`
+  therefore also stores the mass of `p`, if it is known and you have not
+  stored a mass before.
 
 The parent below is built from its mass again, because the record stores only
 the four components and a boost needs a known mass.
