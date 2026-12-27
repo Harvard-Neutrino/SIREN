@@ -248,24 +248,24 @@ def _build_miniboone_gdml():
 
     def polycone(name, planes):
         """Solid of revolution about z from (z, inner radius, outer radius)."""
-        zplanes = "\n".join(f'      <zplane z="{z:.4f}" rmin="{rmin:.4f}" rmax="{rmax:.4f}"/>'
+        zplanes = "\n".join(f'      <zplane z="{z:.9f}" rmin="{rmin:.9f}" rmax="{rmax:.9f}"/>'
                             for z, rmin, rmax in planes)
         return (f'    <polycone name="{name}" lunit="m" aunit="deg" startphi="0" deltaphi="360">\n'
                 f'{zplanes}\n    </polycone>')
 
     def tube(name, rmin, rmax, length):
-        return (f'    <tube name="{name}" lunit="m" aunit="deg" rmin="{rmin:.4f}" rmax="{rmax:.4f}" '
-                f'z="{length:.4f}" startphi="0" deltaphi="360"/>')
+        return (f'    <tube name="{name}" lunit="m" aunit="deg" rmin="{rmin:.9f}" rmax="{rmax:.9f}" '
+                f'z="{length:.9f}" startphi="0" deltaphi="360"/>')
 
     def sphere_with_portal(name, sphere_r, portal_r, portal_top):
         """A ball joined to an upright cylinder from inside the ball up to portal_top."""
         centre = 0.5 * (portal_top + _MB_PORTAL_BOTTOM_Y)
         return "\n".join([
-            f'    <orb name="{name}_sphere" lunit="m" r="{sphere_r:.4f}"/>',
+            f'    <orb name="{name}_sphere" lunit="m" r="{sphere_r:.9f}"/>',
             tube(f"{name}_portal", 0.0, portal_r, portal_top - _MB_PORTAL_BOTTOM_Y),
             f'    <union name="{name}">',
             f'      <first ref="{name}_sphere"/><second ref="{name}_portal"/>',
-            f'      <position unit="m" x="0" y="{centre:.4f}" z="0"/>{upright}',
+            f'      <position unit="m" x="0" y="{centre:.9f}" z="0"/>{upright}',
             '    </union>'])
 
     # Levels of the building.
@@ -292,14 +292,14 @@ def _build_miniboone_gdml():
         leg_solids.append(
             f'    <subtraction name="mb_leg_{k + 1}">\n'
             f'      <first ref="mb_leg_pipe"/><second ref="mb_leg_cut"/>\n'
-            f'      <position unit="m" x="{-x:.4f}" y="{-y:.4f}" z="{-z:.4f}"/>\n'
+            f'      <position unit="m" x="{-x:.9f}" y="{-y:.9f}" z="{-z:.9f}"/>\n'
             f'    </subtraction>')
         leg_volumes.append(
             f'    <volume name="vol_mb_leg_{k + 1}"><materialref ref="MB_CARBON_STEEL"/>'
             f'<solidref ref="mb_leg_{k + 1}"/></volume>')
         leg_placements.append(
             f'      <physvol name="pv_mb_leg_{k + 1}"><volumeref ref="vol_mb_leg_{k + 1}"/>'
-            f'<position unit="m" x="{x:.4f}" y="{y:.4f}" z="{z:.4f}"/></physvol>')
+            f'<position unit="m" x="{x:.9f}" y="{y:.9f}" z="{z:.9f}"/></physvol>')
 
     # Entrance frame: x along the corridor away from the tank, y to the right
     # in the plan, z up, origin at the tank centre. A turn about the vertical
@@ -318,8 +318,8 @@ def _build_miniboone_gdml():
 
     def entrance_box(name, x, y, z):
         """Add a box between the given limits in the entrance frame; return its centre."""
-        entrance_solids.append(f'    <box name="{name}" lunit="m" x="{x[1] - x[0]:.4f}" y="{y[1] - y[0]:.4f}" '
-                               f'z="{z[1] - z[0]:.4f}"/>')
+        entrance_solids.append(f'    <box name="{name}" lunit="m" x="{x[1] - x[0]:.9f}" y="{y[1] - y[0]:.9f}" '
+                               f'z="{z[1] - z[0]:.9f}"/>')
         return np.array([0.5 * (x[0] + x[1]), 0.5 * (y[0] + y[1]), 0.5 * (z[0] + z[1])])
 
     def boolean(tag, name, first, second, position, turn=False):
@@ -328,7 +328,7 @@ def _build_miniboone_gdml():
         In a boolean solid the angle is the rotation of the second solid
         itself; for a placed volume GDML takes the inverse.
         """
-        rotation = f'<rotation unit="deg" x="0" y="0" z="{turn_deg:.4f}"/>' if turn else ""
+        rotation = f'<rotation unit="deg" x="0" y="0" z="{turn_deg:.9f}"/>' if turn else ""
         entrance_solids.append(f'    <{tag} name="{name}"><first ref="{first}"/><second ref="{second}"/>'
                                f'<position unit="m" {xyz(position)}/>{rotation}</{tag}>')
 
@@ -378,10 +378,10 @@ def _build_miniboone_gdml():
                            _MB_PORTAL_INNER_R + _MB_PORTAL_WALL, _MB_PORTAL_TOP_Y),
         sphere_with_portal("mb_veto_oil", _MB_TANK_INNER_R, _MB_PORTAL_INNER_R, _MB_OIL_LEVEL_Y),
         tube("mb_portal_gas", 0.0, _MB_PORTAL_INNER_R, gas_top - _MB_OIL_LEVEL_Y),
-        f'    <orb name="mb_barrier" lunit="m" r="{_MB_BARRIER_OUTER_R:.4f}"/>',
-        f'    <orb name="mb_main_oil" lunit="m" r="{_MB_BARRIER_INNER_R:.4f}"/>',
+        f'    <orb name="mb_barrier" lunit="m" r="{_MB_BARRIER_OUTER_R:.9f}"/>',
+        f'    <orb name="mb_main_oil" lunit="m" r="{_MB_BARRIER_INNER_R:.9f}"/>',
         tube("mb_leg_pipe", _MB_LEG_R - _MB_LEG_WALL, _MB_LEG_R, -_MB_FLOOR_TOP_Y),
-        f'    <orb name="mb_leg_cut" lunit="m" r="{_MB_TANK_INNER_R + _MB_TANK_WALL + 0.0001:.4f}"/>',
+        f'    <orb name="mb_leg_cut" lunit="m" r="{_MB_TANK_INNER_R + _MB_TANK_WALL + 0.0001:.9f}"/>',
         *leg_solids,
         # Concrete of floor, walls, ceiling and roof as one cylinder; the air
         # of vault, portal opening and room is the volume placed inside it.
@@ -392,8 +392,8 @@ def _build_miniboone_gdml():
             (ceiling, 0.0, _MB_CEILING_HOLE_R), (room_floor, 0.0, _MB_CEILING_HOLE_R),
             (room_floor, 0.0, outer_r - _MB_ROOM_WALL), (room_ceiling, 0.0, outer_r - _MB_ROOM_WALL)]),
         *entrance_solids,
-        f'    <box name="mb_world" lunit="m" x="{2.0 * foot + 2.0:.4f}" '
-        f'y="{2.0 * _MB_BERM_TOP_Y + 2.0:.4f}" z="{2.0 * foot + 2.0:.4f}"/>',
+        f'    <box name="mb_world" lunit="m" x="{2.0 * foot + 2.0:.9f}" '
+        f'y="{2.0 * _MB_BERM_TOP_Y + 2.0:.9f}" z="{2.0 * foot + 2.0:.9f}"/>',
     ])
 
     # Corridor and pit are placed in the world, whose frame has y up: a point
@@ -404,7 +404,7 @@ def _build_miniboone_gdml():
     entrance_placements = "\n".join(
         f'      <physvol name="pv_{name}"><volumeref ref="vol_{name}"/>'
         f'<position unit="m" {xyz(in_world(turned(centre)))}/>'
-        f'<rotation unit="deg" x="90" y="0" z="{-turn_deg:.4f}"/></physvol>'
+        f'<rotation unit="deg" x="90" y="0" z="{-turn_deg:.9f}"/></physvol>'
         for name, centre in (("mb_corridor", corridor_centre), ("mb_utility_pit", pit_centre)))
 
     gas_centre = 0.5 * (gas_top + _MB_OIL_LEVEL_Y)
@@ -420,7 +420,7 @@ def _build_miniboone_gdml():
         '    <volume name="vol_mb_tank"><materialref ref="MB_CARBON_STEEL"/><solidref ref="mb_tank"/>',
         '      <physvol name="pv_mb_veto_oil"><volumeref ref="vol_mb_veto_oil"/></physvol>',
         '      <physvol name="pv_mb_portal_gas"><volumeref ref="vol_mb_portal_gas"/>',
-        f'        <position unit="m" x="0" y="{gas_centre:.4f}" z="0"/>{upright}',
+        f'        <position unit="m" x="0" y="{gas_centre:.9f}" z="0"/>{upright}',
         '      </physvol>',
         '    </volume>',
         *leg_volumes,
