@@ -143,7 +143,7 @@ _DETECTOR_SPECS = {
         "prefix": "miniboone",
         "unwrap": True,
         "url": f"{_DATA_BASE}/MiniBooNE/miniboone_enclosure_v1.gdml",
-        "sha256": "a0e8e114bcfe61a622da5b1eb6fe5eff43e8c02762285831c5018565869d6665",
+        "sha256": "aa6b20df3934a5db8e2782e91452e2c77eda6c161e7149e95bf9e7d94a0dbb6f",
     },
     # MicroBooNE: the uboonecode production geometry without wires, derived by
     # sbn_loader.ensure_microboone_gdml, which drops the LArSoft vacuum box;

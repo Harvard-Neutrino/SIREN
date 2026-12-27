@@ -496,8 +496,10 @@ def miniboone_model(sbn, miniboone_dir):
 
 # Points in meters from the center of the MiniBooNE tank, with the density in g/cm3.
 @pytest.mark.parametrize("point, density", [
-    ((0.0, 0.0, 0.0), 0.845),       # main oil
+    ((0.0, 1.0, 0.0), 0.845),       # main oil
     ((0.0, 0.0, 5.9), 0.845),       # veto oil
+    ((-4.9658, -1.1152, -2.6033), 1.15),  # base of phototube 1
+    ((-0.003, -0.041, 0.015), 1.2),  # calibration flask
     ((0.0, 0.0, 6.1015), 7.85),     # tank wall
     ((0.0, 0.0, 7.0), 0.001225),    # vault air
     ((0.0, 0.0, 7.7), 2.4),         # vault wall
