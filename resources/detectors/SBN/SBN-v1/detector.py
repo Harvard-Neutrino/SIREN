@@ -104,7 +104,7 @@ def _beamline_sources(lbnf=False, numi_config="ME"):
         # DUNE LBNF beamline (g4lbnf export, OptEngDesignJul2020). Placed via
         # the LBNF->BNB edge in sbn_geometry (MI-10/MI-60 FSCS survey bridged
         # through NuMI; horizontal ~10-15 m; vertical y_up=8.369 m, MCZero at
-        # site grade = MiniBooNE room floor). Provenance: the LBNF/ README in
+        # site grade). Provenance: the LBNF/ README in
         # SIREN-data.
         T_lbnf = geo.transform("LBNF", "BNB")
         lbnf_origin_bnb = T_lbnf.apply([0.0, 0.0, 0.0])
@@ -135,19 +135,15 @@ _DETECTOR_SPECS = {
         "url": f"{_DATA_BASE}/SBND/sbnd_v02_06.gdml",
         "sha256": "224a0efa55e66b1fb3b527937e4a899854c2bbab367db3659e55466c4e7f013a",
     },
-    # MiniBooNE: spherical mineral-oil tank (inner oil + veto shell + steel
-    # shell, in an air vault), generated locally by
-    # sbn_loader.ensure_miniboone_gdml (no remote URL). Placed at the G4BNB
-    # bsim::Location (0, 1.896, 541.34) m via the MiniBooNE_local frame.
-    # unwrap=True: the MB_AIR bounding world box is dropped (as_assembly) so
-    # the enclosure volumes sit directly in the site geology; keeping it as a
-    # real sector would carve an air box out of the surrounding glacial till.
+    # The file also has a ground of its own. Only the building is loaded, and the
+    # site geology supplies the ground.
     "MiniBooNE": {
-        "file": "gdml/miniboone_tank.gdml",
+        "file": "gdml/miniboone_enclosure_v1.gdml",
+        "volume": "mb_building",
         "prefix": "miniboone",
         "unwrap": True,
-        "url": None,
-        "sha256": "",
+        "url": f"{_DATA_BASE}/MiniBooNE/miniboone_enclosure_v1.gdml",
+        "sha256": "aa6b20df3934a5db8e2782e91452e2c77eda6c161e7149e95bf9e7d94a0dbb6f",
     },
     # MicroBooNE: the uboonecode production geometry without wires, derived by
     # sbn_loader.ensure_microboone_gdml, which drops the LArSoft vacuum box;
@@ -179,22 +175,9 @@ _DETECTOR_SPECS = {
 }
 
 
-# Detectors whose GDML is produced locally by sbn_loader (generated for
-# MiniBooNE, derived from the pinned uboonecode download for MicroBooNE)
-# rather than downloaded through the spec entry.
-_GENERATED_GDML = {
-    "MiniBooNE": sbn_loader.ensure_miniboone_gdml,
-    "MicroBooNE": sbn_loader.ensure_microboone_gdml,
-}
-
-
 def fetch_data():
     """Download GDML files for all detectors (called by siren-download --fetch)."""
-    # The MiniBooNE and MicroBooNE spec entries carry no URL; produce their
-    # files first so _ensure_gdml_files finds them present rather than
-    # failing to download.
-    for ensure_gdml in _GENERATED_GDML.values():
-        ensure_gdml(_ABS_DIR)
+    sbn_loader.ensure_microboone_gdml(_ABS_DIR)  # its spec entry has no URL
     all_sources = list(_beamline_sources(lbnf=True))
     for spec in _DETECTOR_SPECS.values():
         if spec.get("file"):
@@ -254,10 +237,8 @@ def load_detector(detector=None, earth_model=False, lbnf=False, numi_config="ME"
     # Reject unsupported configurations before generating files or downloading.
     sources = list(_beamline_sources(lbnf=lbnf, numi_config=numi_config))
 
-    # The MiniBooNE tank is generated and the MicroBooNE geometry is derived
-    # from its pinned download before the composite is built.
-    if detector in _GENERATED_GDML:
-        _GENERATED_GDML[detector](_ABS_DIR)
+    if detector == "MicroBooNE":
+        sbn_loader.ensure_microboone_gdml(_ABS_DIR)
 
     from siren.detector import DetectorModel, GeometryPosition
     from siren.math import Vector3D, Quaternion, Matrix3D
@@ -287,6 +268,7 @@ def load_detector(detector=None, earth_model=False, lbnf=False, numi_config="ME"
     if spec["file"] is not None:
         sources.append({
             "file": spec["file"],
+            "volume": spec.get("volume"),
             "prefix": spec["prefix"],
             "position": tuple(origin_bnb),
             "rotation": det_rotation,
