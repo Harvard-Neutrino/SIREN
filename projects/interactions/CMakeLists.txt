@@ -68,6 +68,9 @@ if(TARGET PYTHIA8)
     target_link_libraries(SIREN_interactions PUBLIC PYTHIA8)
     target_compile_definitions(SIREN_interactions PUBLIC SIREN_HAS_PYTHIA8)
 endif()
+if(TARGET MARLEY)
+    target_compile_definitions(SIREN_interactions PUBLIC SIREN_HAS_MARLEY)
+endif()
 
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/projects/interactions/public/"
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}

@@ -18,6 +18,9 @@
 #include "SIREN/distributions/primary/energy/Monoenergetic.h"
 #include "SIREN/distributions/primary/energy/PowerLaw.h"
 #include "SIREN/distributions/primary/energy/TabulatedFluxDistribution.h"
+#include "SIREN/distributions/primary/energy/PiDARNuEDistribution.h"
+
+#include "SIREN/distributions/primary/energy_direction/Tabulated2DFluxDistribution.h"
 
 #include "SIREN/distributions/primary/helicity/PrimaryNeutrinoHelicityDistribution.h"
 

@@ -38,6 +38,43 @@ def test_round_trip_keeps_the_weights(tmp_path, run):
     assert sorted(os.listdir(tmp_path)) == ["run.siren"]
 
 
+P = siren.particles
+
+
+@pytest.mark.parametrize("particle, model, flux", [
+    ("D0", lambda: siren.interactions.DMesonELoss(), None),
+    ("D0", lambda: siren.interactions.CharmMesonDecay(primary_type=P.D0), None),
+    ("D0", lambda: siren.interactions.CharmMesonDecay3Body(P.D0), None),
+    ("NuE", lambda: siren.interactions.TrivialCrossSection(1e-38, [P.NuE], [P.HNucleus]), None),
+    ("NuE", lambda: siren.interactions.DummyCrossSection(),
+     lambda: [siren.distributions.PiDARNuEDistribution(), siren.distributions.IsotropicDirection()]),
+    ("NuE", lambda: siren.interactions.DummyCrossSection(),
+     lambda: [siren.distributions.Tabulated2DFluxDistribution(
+         [1.0, 1.0, 2.0, 2.0], [-1.0, 1.0, -1.0, 1.0], [1.0, 1.0, 1.0, 1.0])]),
+], ids=["energy loss", "D decay", "three-body D decay", "trivial", "pion decay flux", "flux table"])
+def test_an_injector_with_this_model_gives_the_same_events_after_a_load(
+        tmp_path, particle, model, flux):
+    d = siren.distributions
+    # The energy and the direction.
+    beam = flux() if flux else [d.PowerLaw(1, 10.0, 100.0), d.IsotropicDirection()]
+    injector = siren.Injector(
+        attempts=20, seed=3, detector=siren.load_detector("CCM"),
+        primary=siren.Vertex(particle, model(), distributions=[
+            d.PrimaryMass(siren.particles.mass(particle)), *beam,
+            d.PointSourcePositionDistribution(siren.math.Vector3D(0, 0, 0), 25.0)]))
+    injector.engine
+    siren.save(tmp_path / "injector", injector)
+    loaded = siren.load(tmp_path / "injector")
+
+    def events(run):
+        return [(list(tree.tree[0].record.primary_momentum),
+                 list(tree.tree[0].record.interaction_vertex)) for tree in run.generate()]
+
+    expected = events(injector)
+    assert len(expected) > 0
+    assert events(loaded) == expected
+
+
 def test_header_records_the_class_and_the_versions(tmp_path, run):
     _, weighter, _ = run
     path = tmp_path / "run.siren"

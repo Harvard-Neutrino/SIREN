@@ -16,6 +16,16 @@
 #include "SIREN/interactions/ElectroweakDecay.h"
 #include "SIREN/interactions/HNLDecay.h"
 #include "SIREN/interactions/HNLDipoleDecay.h"
-
+#include "SIREN/interactions/TrivialCrossSection.h"
+#include "SIREN/interactions/QuarkDISFromSpline.h"
+#include "SIREN/interactions/DMesonELoss.h"
+#include "SIREN/interactions/CharmMesonDecay.h"
+#include "SIREN/interactions/CharmMesonDecay3Body.h"
+#ifdef SIREN_HAS_PYTHIA8
+#include "SIREN/interactions/PythiaDISCrossSection.h"
+#endif
+#ifdef SIREN_HAS_MARLEY
+#include "SIREN/interactions/MarleyCrossSection.h"
+#endif
 
 #endif // SIREN_serializable_H
