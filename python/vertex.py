@@ -191,7 +191,8 @@ class Vertex:
                         daughters.append(daughter)
             expand = tuple(_expand.child(daughter) for daughter in daughters)
         return _expand.VertexSpec(
-            particle=self._resolved_particle, expand=expand, secondary_signatures=signatures)
+            particle=self._resolved_particle, expand=expand, secondary_signatures=signatures,
+            expand_given=self.expand is not None)
 
     def compile(self, *, is_primary, detector=None):
         """Build the C++ injection process of this Vertex.

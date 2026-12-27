@@ -477,12 +477,25 @@ the `expand` rules: an injector does not accept both.
 SIREN raises a `ConfigurationError` in two cases:
 
 - A secondary Vertex can never be reached from the primary.
-- Secondary Vertices would follow each other without end, for example a
-  particle type whose decay produces the same particle type again. Stop such
-  a chain on one of its Vertices, with `expand=[]` or with
-  `expand=[siren.expand.depth_below(3)]`. If the physics ends the chain, as for
-  a D meson that loses energy until it decays, give the injector a
-  `stopping_condition` that returns `False`.
+- A secondary Vertex without `expand` leads to its own particle type again. An
+  example is a D meson that loses energy: the result is again a D meson. Such a
+  chain may never end, so SIREN asks you to set `expand` on that Vertex.
+
+If the physics ends the chain, name the daughter. This Vertex follows a D0
+through every energy loss until it decays:
+
+```python
+siren.Vertex(
+    "D0",
+    [siren.interactions.DMesonELoss(),
+     siren.interactions.CharmMesonDecay(primary_type=siren.particles.resolve("D0"))],
+    distributions=[siren.distributions.SecondaryPhysicalVertex()],
+    expand=[siren.expand.child("D0")],
+)
+```
+
+SIREN does not check that a chain you name comes to an end. To stop it at a
+fixed depth, use `expand=[siren.expand.depth_below(3)]`.
 
 If the primary and a secondary Vertex have the same particle type, each keeps
 its own rules.

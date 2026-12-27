@@ -72,21 +72,21 @@ def main():
             siren.distributions.CylinderVolumePositionDistribution(volume),
         ],
     )
+    # A D meson can lose energy several times before it decays.
     mesons = [
         siren.Vertex(
             meson,
             [siren.interactions.DMesonELoss(),
              siren.interactions.CharmMesonDecay(primary_type=siren.particles.resolve(meson))],
             distributions=[siren.distributions.SecondaryPhysicalVertex()],
+            expand=[siren.expand.child(meson)],   # again after each energy loss
         )
         for meson in D_MESONS
     ]
 
-    # 4. Generate. Every D meson is followed: it loses energy until it decays.
-    #    A failed attempt gives no event but counts in the weight.
+    # 4. Generate. A failed attempt gives no event but counts in the weight.
     injector = siren.Injector(
         detector=detector, primary=primary, secondaries=mesons,
-        stopping_condition=lambda tree, parent, index: False,
         attempts=ATTEMPTS, seed=SEED)
     trees = list(injector.generate())
     print("%d events from %d attempts" % (len(trees), ATTEMPTS))

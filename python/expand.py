@@ -37,7 +37,10 @@ __all__ = [
 #   expand: its rules, made by child() and depth_below().
 #   secondary_signatures: the daughter types of each signature that the Vertex
 #       generates, in the order of the signature.
-VertexSpec = namedtuple("VertexSpec", ["particle", "expand", "secondary_signatures"])
+#   expand_given: False if the user gave no `expand` and the rules are the default.
+VertexSpec = namedtuple(
+    "VertexSpec", ["particle", "expand", "secondary_signatures", "expand_given"],
+    defaults=[True])
 
 
 class _ChildRule:
@@ -154,23 +157,28 @@ def check_expansion(vertices):
             raise ConfigurationError(
                 "Vertex {!r} is unreachable from the primary expand rules".format(vertex.particle))
 
-    # 3. No chain of child() rules returns to the secondary Vertex it started
-    # from. A depth_below() rule ends by itself.
+    # 3. No chain of child() rules returns to a secondary Vertex without
+    # `expand`. If every Vertex of the chain names its daughter, the user has
+    # chosen the chain, as for a D meson that loses energy until it decays.
     children = {
         vertex.particle: continued(
             vertex, 0, [rule for rule in vertex.expand if isinstance(rule, _ChildRule)])
         for vertex in vertices[1:]}
-    for start in children:
+    for vertex in vertices[1:]:
+        if vertex.expand_given:
+            continue
+        start = vertex.particle
         pending = list(children[start])
         seen = set()
         while pending:
             ptype = pending.pop()
             if ptype == start:
                 raise ConfigurationError(
-                    "The secondary Vertex for {!r} would continue its own daughters "
-                    "without end, through child() rules or Vertices without expand. "
-                    "End the chain with expand=[] or expand=[siren.expand.depth_below(n)] "
-                    "on one of its Vertices.".format(str(start)))
+                    "The secondary Vertex for {0!r} has no expand, and its daughters lead "
+                    "to {0!r} again, possibly without end. Set expand on this Vertex: "
+                    "[siren.expand.child(name)] to follow the daughter `name` each time, "
+                    "[siren.expand.depth_below(n)] to stop at a depth, or [] to stop "
+                    "here.".format(str(start)))
             if ptype not in seen:
                 seen.add(ptype)
                 pending.extend(children.get(ptype, ()))

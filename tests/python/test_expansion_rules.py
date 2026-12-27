@@ -77,24 +77,48 @@ def test_default_expansion_that_never_ends_is_rejected():
         injector.engine
 
 
-def test_explicit_expansion_that_never_ends_is_rejected():
-    # The secondary NuMu names its own daughter type.
-    injector = _declared_chain(terminal_rules=(child("NuMu"),))
-    with pytest.raises(siren.errors.ConfigurationError, match="without end"):
-        injector.engine
+def test_named_d_meson_is_followed_through_energy_losses_to_its_decay():
+    # The energy loss of a D0 gives a D0 again; only the decay ends the chain.
+    d0 = siren.particles.D0
+
+    def vertex(distributions):
+        return siren.Vertex(
+            "D0",
+            [siren.interactions.DMesonELoss(),
+             siren.interactions.CharmMesonDecay(primary_type=d0)],
+            distributions=distributions, expand=[child("D0")])
+
+    injector = siren.Injector(
+        attempts=200, seed=5, detector=siren.load_detector("IceCube"),
+        primary=vertex([
+            siren.distributions.PrimaryMass(1.86484),
+            siren.distributions.Monoenergetic(1e6),
+            siren.distributions.IsotropicDirection(),
+            siren.distributions.PointSourcePositionDistribution(
+                siren.math.Vector3D(0, 0, 0), 1000.0)]),
+        secondaries=[vertex([siren.distributions.SecondaryPhysicalVertex()])])
+    lengths = []
+    for tree in injector.generate():
+        ends = [d0 not in node.record.signature.secondary_types for node in tree.tree]
+        assert ends == [False] * (len(ends) - 1) + [True]
+        lengths.append(len(ends))
+    assert len(lengths) > 100
+    assert max(lengths) > 2
 
 
-def test_cycle_of_two_secondary_vertices_is_rejected():
+def test_cycle_of_two_secondary_vertices_must_be_named_on_both():
     # The secondary NuE continues NuMu and the secondary NuMu continues NuE.
-    # A Vertex without expand gets child() rules, so this covers mixed cycles.
     numu, nue = siren.particles.NuMu, siren.particles.NuE
-    specs = [VertexSpec(numu, (child("NuE"),), ((nue,),)),
-             VertexSpec(nue, (child("NuMu"),), ((numu,),)),
-             VertexSpec(numu, (child("NuE"),), ((nue,),))]
+
+    def specs(numu_rules, **numu_options):
+        return [VertexSpec(numu, (child("NuE"),), ((nue,),)),
+                VertexSpec(nue, (child("NuMu"),), ((numu,),)),
+                VertexSpec(numu, numu_rules, ((nue,),), **numu_options)]
+
     with pytest.raises(siren.errors.ConfigurationError, match="without end"):
-        check_expansion(specs)
-    specs[2] = VertexSpec(numu, (depth_below(4),), ((nue,),))
-    check_expansion(specs)
+        check_expansion(specs((child("NuE"),), expand_given=False))
+    check_expansion(specs((child("NuE"),)))
+    check_expansion(specs((depth_below(4),)))
 
 
 def test_empty_expansion_on_the_primary_leaves_the_secondary_unreachable():
