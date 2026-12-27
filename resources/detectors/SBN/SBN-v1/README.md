@@ -39,11 +39,6 @@ complete beamline is overlap-free.
 `detector` selects `"ICARUS"`, `"SBND"`, `"MicroBooNE"`, `"MiniBooNE"` or
 `"DUNE_ND"`. All of them load GDML files from SIREN-data.
 
-The MiniBooNE file describes the steel tank, the concrete vault, the room above
-it, the entrance corridor and the earth overburden, without phototubes. The
-[MiniBooNE README](https://github.com/SIREN-Generator/SIREN-data/blob/2f3e027da1f2f217e53989a2fac12deab81c318b/detectors/SBN/v1/MiniBooNE/README.md)
-gives the sources of the dimensions.
-
 MicroBooNE uses the uboonecode production geometry
 `microboonev12_nowires.gdml`: the cryostat, TPC, PMTs, CRT and the LArTF pit,
 hall and local ground. The loader downloads it from a
