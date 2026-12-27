@@ -120,19 +120,15 @@ def _beamline_sources(lbnf=False, numi_config="ME"):
         })
     return sources
 
-# The ICARUS and SBND files describe part of the air in their buildings only by
-# their world box. unwrap=True drops that box, and the glacial till of the site
-# would fill these rooms. "indoor_air" gives a box of air, with its center and
-# full widths in meters in the frame of the detector file. It is placed after
-# the till and before the detector, so walls, floors and the detector replace
-# it wherever they are.
+# "indoor_air" is a box of air (center and full widths in meters, frame of the
+# detector file) placed between the glacial till and the detector. It replaces
+# the air of the world box, which unwrap=True drops.
 _DETECTOR_SPECS = {
     "ICARUS": {
         "file": "gdml/icarus_refactored_nounderscore_20230918_nowires.gdml",
         "prefix": "icarus",
         "unwrap": True,
-        # Inside of the building walls (AirBuilding_int), from the top of the
-        # hall floor at y = -3.5528 m to the roof at y = 18.0200 m.
+        # Footprint of AirBuilding_int, from the hall floor to the roof.
         "indoor_air": {
             "center": (0.0, 7.2336, 4.281),
             "size": (18.7476, 21.5728, 38.5476),
@@ -144,8 +140,8 @@ _DETECTOR_SPECS = {
         "file": "gdml/sbnd_v02_06.gdml",
         "prefix": "sbnd",
         "unwrap": True,
-        # Inside of the building walls (boxBuldingInner), from the building
-        # base to the ceiling. The detector pit below is complete in the file.
+        # boxBuldingInner, from the building base to the ceiling. The file
+        # describes the air of the detector pit below.
         "indoor_air": {
             "center": (0.0, 11.2735, 2.2),
             "size": (12.8016, 9.906, 27.6352),

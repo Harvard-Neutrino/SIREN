@@ -40,11 +40,10 @@ complete beamline is overlap-free.
 `"DUNE_ND"`. ICARUS, SBND and DUNE_ND load their GDML exports from SIREN-data;
 MiniBooNE is a placeholder tank generated locally by `sbn_loader`.
 
-The ICARUS and SBND files describe part of the air in their buildings only by
-their world box, which the loader leaves out. The entry `indoor_air` in
-`detector.py` therefore places a box of air in each building, after the glacial
-till and before the detector. Without it, soil would fill the ICARUS hall
-around the detector and the ground floor of the SBND building.
+The loader drops the world box of the ICARUS and SBND files, and with it part
+of the air in the buildings. The entry `indoor_air` in `detector.py` puts this
+air back. Without it, soil would fill the ICARUS hall around the detector and
+the ground floor of the SBND building.
 
 MicroBooNE uses the uboonecode production geometry
 `microboonev12_nowires.gdml`: the cryostat, TPC, PMTs, CRT and the LArTF pit,

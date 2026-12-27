@@ -794,13 +794,7 @@ def test_load_without_earth_model(
     assert "local_thick_crust" not in sector_names
 
 
-# ---------------------------------------------------------------------------
-# Air inside the ICARUS and SBND buildings
-# ---------------------------------------------------------------------------
-
-# Points in meters in the frame of the detector file, below the site grade:
-# in a room that the file describes only by its world box, and in the soil
-# outside of the building.
+# Points below the site grade, in meters in the frame of the detector file.
 @pytest.mark.parametrize("detector_name, room, soil", [
     ("ICARUS", (8.0, 0.0, 0.0), (12.0, 0.0, 0.0)),
     ("SBND", (0.0, 7.0, 10.0), (12.0, 7.0, 10.0)),

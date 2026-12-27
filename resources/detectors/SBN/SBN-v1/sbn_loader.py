@@ -498,12 +498,11 @@ def build_composite(
 ) -> str:
     """Build a stub GDML that references source files via <file> elements.
 
-    The sources are placed in the given order. Where two of them overlap, the
-    later one replaces the earlier one.
+    Where two sources overlap, the later one replaces the earlier one.
 
     Each source dict has keys:
       file     : relative path to GDML file
-      air_box  : in place of file, full widths (x, y, z) in meters of a box of air
+      air_box  : full widths (x, y, z) in meters of an air box, used instead of file
       prefix   : name prefix (used for physvol naming only)
       position : (x, y, z) in meters (BNB frame)
       rotation : (rx, ry, rz) GDML Euler angles in radians, or None

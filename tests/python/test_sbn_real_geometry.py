@@ -518,8 +518,7 @@ def test_numi_me_asset_target_placement(sbn, tmp_path):
 
 @pytest.mark.parametrize("detector_name", ["ICARUS", "SBND"])
 def test_building_matches_the_detector_file(sbn, tmp_path, monkeypatch, detector_name):
-    """Inside the building, the site model has the densities of the detector
-    file read alone, where the world box supplies the missing air."""
+    """The site model and the detector file alone agree inside the building."""
     geo, _, det = sbn
     monkeypatch.setattr(det, "_ABS_DIR", str(tmp_path))
     site = det.load_detector(detector_name)
