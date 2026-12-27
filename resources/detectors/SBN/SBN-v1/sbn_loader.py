@@ -468,6 +468,10 @@ def _build_miniboone_gdml():
     <element name="mb_K"><fraction n="1.0" ref="mb_K39"/></element>
     <isotope N="40" Z="20" name="mb_Ca40"><atom unit="g/mole" value="40.08"/></isotope>
     <element name="mb_Ca"><fraction n="1.0" ref="mb_Ca40"/></element>
+    <isotope N="52" Z="24" name="mb_Cr52"><atom unit="g/mole" value="51.996"/></isotope>
+    <element name="mb_Cr"><fraction n="1.0" ref="mb_Cr52"/></element>
+    <isotope N="55" Z="25" name="mb_Mn55"><atom unit="g/mole" value="54.938"/></isotope>
+    <element name="mb_Mn"><fraction n="1.0" ref="mb_Mn55"/></element>
     <isotope N="56" Z="26" name="mb_Fe56"><atom unit="g/mole" value="55.845"/></isotope>
     <element name="mb_Fe"><fraction n="1.0" ref="mb_Fe56"/></element>
     <material name="MINERAL_OIL" state="liquid">
@@ -476,13 +480,16 @@ def _build_miniboone_gdml():
       <fraction n="0.8563" ref="mb_C"/>
     </material>
     <material name="MB_CARBON_STEEL" state="solid">
-      <D unit="g/cm3" value="7.86"/>
-      <fraction n="0.99" ref="mb_Fe"/>
-      <fraction n="0.01" ref="mb_C"/>
+      <D unit="g/cm3" value="7.85"/>
+      <fraction n="0.9874" ref="mb_Fe"/>
+      <fraction n="0.0100" ref="mb_Mn"/>
+      <fraction n="0.0026" ref="mb_C"/>
     </material>
     <material name="MB_ALUMINIUM" state="solid">
       <D unit="g/cm3" value="2.68"/>
-      <fraction n="1.0" ref="mb_Al"/>
+      <fraction n="0.9725" ref="mb_Al"/>
+      <fraction n="0.0250" ref="mb_Mg"/>
+      <fraction n="0.0025" ref="mb_Cr"/>
     </material>
     <material name="MB_AIR" state="gas">
       <D unit="g/cm3" value="0.001225"/>
