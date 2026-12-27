@@ -13,8 +13,6 @@ import os
 import re
 from typing import Any
 
-import numpy as np
-
 
 def _ensure_gdml_files(abs_dir: str, sources: list[dict[str, Any]]) -> None:
     """Download missing GDML files using siren.download."""
@@ -51,21 +49,15 @@ _ISOTOPES = [
 # element_key is (Z, A) referencing an entry in _ISOTOPES.
 _MATERIALS = [
     # -- Site geology (used by GDML volumes) --
-    # Glacial till: mean density of four soil samples from the Fermilab site
-    # and measured mass fractions (FERMILAB-TM-2083, Tables 1 and 2, from
-    # Borak et al., Health Phys. 23 (1972) 679). Hydrogen is that of the mean
-    # moisture, 13.15% by weight. The oxygen of Table 2 (64%) is more than
-    # minerals and water can bind. Assumed: the 13.4% of the weight that this
-    # leaves unexplained is quartz (Table 2 has 14.5% silicon). Other
-    # Fermilab values of the density: 2.25 (same report) and 2.29 (overburden
-    # of the MINOS near detector, arXiv:1012.3391).
+    # Glacial till at Fermilab (FERMILAB-TM-2083, Tables 1 and 2), with the
+    # mean moisture of 13.15%. The measured oxygen exceeds what minerals and
+    # water can bind; the unexplained 13.4% of the mass is assumed to be quartz.
     ("env_GlacialTill", "solid", 2.15, {
         (8, 16): 0.5717, (14, 28): 0.2075, (20, 40): 0.0700, (6, 12): 0.0512,
         (12, 24): 0.0379, (13, 27): 0.0244, (1, 1): 0.0147, (26, 56): 0.0111,
         (19, 39): 0.0081, (11, 23): 0.0034,
     }),
-    # Silurian dolomite, CaMg(CO3)2. Fermilab documents give densities from
-    # 2.41 (72 m of dolomite and shale, arXiv:1012.3391) to 2.8 (TM-2083).
+    # Silurian dolomite, CaMg(CO3)2.
     ("env_Dolomite", "solid", 2.6, {
         (20, 40): 0.2171, (12, 24): 0.1318,
         (6, 12): 0.1304, (8, 16): 0.5207,
@@ -113,455 +105,10 @@ _BNB_BERM_Y = 7.62
 _TILL_THICKNESS = 20.0
 
 
-# ----------------------------------------------------------------------
-# MiniBooNE detector and enclosure
-#
-# A spherical steel tank of mineral oil stands on six legs in a cylindrical
-# concrete vault. An aluminium optical barrier divides the oil into the main
-# region and the veto region. The access portal on top of the tank reaches
-# through the vault ceiling into the room above. An entrance corridor leaves
-# the room, with a utility pit under its floor. Earth covers the building.
-#
-# Sources of the numbers:
-#   TDR      MiniBooNE Technical Design Report, FERMILAB-TM-2207 (2001)
-#   DP       detector paper, NIM A 599 (2009) 28 [arXiv:0806.4201]
-#   drawing  read from the scaled section of the enclosure, TDR Fig. 3.3;
-#            the scale is fixed by the 43 ft vault height, and the 40 ft
-#            tank then measures 40.0 ft; good to about 5 cm. The corridor
-#            is also read from the plan TDR Fig. 3.7.
-#   assumed  no source gives the number
-#
-# Vault diameter: the TDR text and DP Sec. 1.4 give 45 ft (inner). The two
-# scaled drawings of the TDR (Fig. 3.3 and 3.7) give 49 ft, and FermiNews of
-# 10 November 2000 gives 50 ft. The drawings are used.
-#
-# Not described: the phototubes and their support structure, the opening
-# between room and corridor, the door, the shielding blocks and the equipment
-# in room, corridor and pit.
-#
-# All lengths in metres. Heights (_Y) are relative to the tank centre.
-# ----------------------------------------------------------------------
-_MB_INCH = 0.0254
-_MB_FOOT = 0.3048
-
-# Tank and access portal (TDR Fig. 3.4 and 3.6).
-_MB_TANK_INNER_R = 240.0 * _MB_INCH       # 6.096 m
-# Steel wall: average thickness of 0.447 inch. The shell then weighs 41.7 t at
-# the density used here. DP quotes "approximately 37" t, which would be 1.0 cm.
-_MB_TANK_WALL = 0.447 * _MB_INCH
-_MB_PORTAL_INNER_R = 4.0 * _MB_FOOT       # "8 feet in diameter"
-# The portal stands 39.25 inches high on the sphere (TDR Fig. 4.8), so its
-# top is 274.4 inches above the tank centre. TDR Fig. 3.4 labels the top with
-# 277 inches but draws it at about 273.
-_MB_PORTAL_TOP_Y = np.sqrt(_MB_TANK_INNER_R**2 - _MB_PORTAL_INNER_R**2) + 39.25 * _MB_INCH
-_MB_PORTAL_WALL = 0.010                   # assumed
-# Oil level. The lower edge of the overflow slot in the drawing TDR Fig. 3.6
-# is 5 cm higher, at 6.61 m. Nitrogen fills the portal above the oil.
-_MB_OIL_LEVEL_Y = 6.56
-_MB_PORTAL_BOTTOM_Y = 5.90                # the portal solids start here, inside the sphere
-_MB_OIL_DENSITY = 0.845                   # Marcol 7, DP Table 1
-
-# Optical barrier (TDR Sec. 4.2 and Table 4.3). The hoops that carry it are
-# 2 inch tubes on a sphere of 5.771 m radius; their inner edge is the
-# published barrier radius of 5.746 m. The aluminium panels are 1/16 inch
-# thick and sit behind a 1/16 inch strip on the inner side of the hoops.
-_MB_BARRIER_OUTER_R = 5.771 - 1.0 * _MB_INCH - _MB_INCH / 16.0
-_MB_BARRIER_INNER_R = _MB_BARRIER_OUTER_R - _MB_INCH / 16.0
-
-# Six steel legs from the floor to the equator (TDR Fig. 3.1, 3.3, 4.4).
-# In TDR Fig. 3.3 three legs stand at -3.83, +2.02 and +5.85 m from the tank
-# axis and are 0.73 m wide. Legs 60 degrees apart on a circle of 5.94 m
-# radius, seen 10 degrees from one leg, give these positions.
-_MB_LEG_AXIS_R = 5.94
-_MB_LEG_R = 0.365
-_MB_LEG_WALL = 0.008                      # the six legs then weigh 5.0 t
-_MB_LEG_FIRST_AZIMUTH_DEG = 20.0          # TDR Fig. 4.4; counted from +z towards +x (assumed)
-
-# Vault and room.
-_MB_VAULT_INNER_R = 24.5 * _MB_FOOT       # drawing; see the note on the diameter above
-_MB_VAULT_WALL = 1.5 * _MB_FOOT           # TDR Sec. 3.2.1
-_MB_VAULT_HEIGHT = 43.0 * _MB_FOOT        # TDR Sec. 3.2.1
-_MB_FLOOR_TOP_Y = -7.07                   # drawing
-_MB_FLOOR_SLAB = 0.99                     # drawing
-_MB_CEILING_SLAB = 0.31                   # drawing; its top is the floor of the room
-_MB_CEILING_HOLE_R = 1.50                 # opening for the portal, assumed
-_MB_ROOM_HEIGHT = 3.66                    # drawing
-_MB_ROOM_WALL = 0.30                      # drawing
-_MB_ROOF_SLAB = 0.79                      # drawing
-_MB_ROOF_R = 8.25                         # drawing; the roof slab reaches beyond the room wall
-
-# Earth overburden (TDR Fig. 3.3): a truncated cone centred on the tank.
-_MB_BERM_TOP_Y = 12.08                    # drawing: 19.6 ft above the grade (TDR text: 24 ft)
-_MB_BERM_TOP_R = 7.70                     # drawing, on the side away from the entrance
-_MB_BERM_SLOPE = 2.0                      # horizontal over vertical, drawing
-# On the entrance side the flat top reaches 10.67 m from the tank axis and
-# falls with the same slope onto the corridor roof. A second cone, moved
-# towards the entrance, describes this.
-_MB_BERM_ENTRANCE_SHIFT = 2.97
-
-# Entrance side, from the section TDR Fig. 3.3 and the plan TDR Fig. 3.7. A
-# corridor leaves the room at its floor level and ends in a wall with the
-# door. Lengths along the corridor are distances from the tank axis; "right"
-# is the right side of the plan, which is taken to be a view from above.
-_MB_ENTRANCE_AZIMUTH_DEG = 230.7          # site plan TDR Fig. 3.2; from +z towards +x: upstream, beam right
-_MB_CORRIDOR_HALF_WIDTH = 2.06            # inside
-_MB_CORRIDOR_WALL = 0.37                  # the plan has a second line 0.29 m further out
-_MB_CORRIDOR_END = 15.00                  # outer face of the end wall
-_MB_CORRIDOR_END_WALL = 0.32
-_MB_CORRIDOR_ROOF_SLAB = 0.35
-_MB_CORRIDOR_FLOOR_BOTTOM_Y = 20.0 * _MB_FOOT   # the floor slab is taken to reach down to the grade of TDR Sec. 3.2
-# Utility pit under the corridor floor: inside 4.56 m long and 2.00 m wide,
-# its centre 0.71 m right of the corridor axis, on a wider footing.
-_MB_PIT_NEAR, _MB_PIT_FAR = 9.71, 14.27
-_MB_PIT_LEFT, _MB_PIT_RIGHT = -0.29, 1.71
-_MB_PIT_WALL = 0.25
-_MB_PIT_FLOOR_Y = 3.92
-_MB_FOOTING_NEAR, _MB_FOOTING_FAR = 8.82, 16.08
-_MB_FOOTING_SIDE = 0.63                   # beyond the pit walls on both sides, assumed
-_MB_FOOTING_THICKNESS = 0.54
-
-# Common grade of the SBN site model: the top of the glacial till for all
-# detectors, in the frame of the MiniBooNE tank centre. It was introduced as
-# the level of the MiniBooNE room floor in an earlier description of the
-# enclosure, and is kept because the LBNF frame is tied to it. In TDR
-# Fig. 3.3 the room floor is at 6.35 m; the TDR text puts the grade 20 ft
-# (6.10 m) above the tank centre.
+# Top of the glacial till for all detectors, in meters above the center of the
+# MiniBooNE tank. The LBNF origin in sbn_geometry.py must be at the same level.
 _FNAL_SITE_GRADE_Y = 6.4733
-_MB_Y_BNB = 1.89614
-
-
-def _build_miniboone_gdml():
-    """GDML text of the MiniBooNE tank, enclosure and overburden.
-
-    The frame is MiniBooNE_local: origin at the tank centre, y up, z along
-    the beam. Each volume is placed inside the volume that contains it:
-    enclosure > hall air > tank > veto oil > optical barrier > main oil.
-    The corridor and the utility pit stand beside the enclosure, each with
-    its air inside.
-
-    GDML cylinders and polycones lie along their local z. The building is
-    therefore written in a frame with z up and placed with a rotation of
-    +90 deg about x. The tank is placed in the hall with -90 deg about x,
-    which brings its own frame back to MiniBooNE_local.
-    """
-    upright = '<rotation unit="deg" x="90" y="0" z="0"/>'
-
-    def polycone(name, planes):
-        """Solid of revolution about z from (z, inner radius, outer radius)."""
-        zplanes = "\n".join(f'      <zplane z="{z:.9f}" rmin="{rmin:.9f}" rmax="{rmax:.9f}"/>'
-                            for z, rmin, rmax in planes)
-        return (f'    <polycone name="{name}" lunit="m" aunit="deg" startphi="0" deltaphi="360">\n'
-                f'{zplanes}\n    </polycone>')
-
-    def tube(name, rmin, rmax, length):
-        return (f'    <tube name="{name}" lunit="m" aunit="deg" rmin="{rmin:.9f}" rmax="{rmax:.9f}" '
-                f'z="{length:.9f}" startphi="0" deltaphi="360"/>')
-
-    def sphere_with_portal(name, sphere_r, portal_r, portal_top):
-        """A ball joined to an upright cylinder from inside the ball up to portal_top."""
-        centre = 0.5 * (portal_top + _MB_PORTAL_BOTTOM_Y)
-        return "\n".join([
-            f'    <orb name="{name}_sphere" lunit="m" r="{sphere_r:.9f}"/>',
-            tube(f"{name}_portal", 0.0, portal_r, portal_top - _MB_PORTAL_BOTTOM_Y),
-            f'    <union name="{name}">',
-            f'      <first ref="{name}_sphere"/><second ref="{name}_portal"/>',
-            f'      <position unit="m" x="0" y="{centre:.9f}" z="0"/>{upright}',
-            '    </union>'])
-
-    # Levels of the building.
-    floor_bottom = _MB_FLOOR_TOP_Y - _MB_FLOOR_SLAB
-    ceiling = _MB_FLOOR_TOP_Y + _MB_VAULT_HEIGHT
-    room_floor = ceiling + _MB_CEILING_SLAB
-    room_ceiling = room_floor + _MB_ROOM_HEIGHT
-    roof_top = room_ceiling + _MB_ROOF_SLAB
-    outer_r = _MB_VAULT_INNER_R + _MB_VAULT_WALL
-    gas_top = _MB_PORTAL_TOP_Y - _MB_PORTAL_WALL   # the lid is steel of the wall thickness
-
-    def berm_r(y):
-        return _MB_BERM_TOP_R + _MB_BERM_SLOPE * (_MB_BERM_TOP_Y - y)
-
-    # One leg: an upright pipe from the floor to the equator, with the part
-    # that would be inside the tank removed. Written in the frame with z up,
-    # where a point (x, y, z) of MiniBooNE_local is (x, -z, y).
-    leg_solids, leg_volumes, leg_placements = [], [], []
-    for k in range(6):
-        azimuth = np.radians(_MB_LEG_FIRST_AZIMUTH_DEG + 60.0 * k)
-        x = _MB_LEG_AXIS_R * np.sin(azimuth)
-        y = -_MB_LEG_AXIS_R * np.cos(azimuth)
-        z = 0.5 * _MB_FLOOR_TOP_Y
-        leg_solids.append(
-            f'    <subtraction name="mb_leg_{k + 1}">\n'
-            f'      <first ref="mb_leg_pipe"/><second ref="mb_leg_cut"/>\n'
-            f'      <position unit="m" x="{-x:.9f}" y="{-y:.9f}" z="{-z:.9f}"/>\n'
-            f'    </subtraction>')
-        leg_volumes.append(
-            f'    <volume name="vol_mb_leg_{k + 1}"><materialref ref="MB_CARBON_STEEL"/>'
-            f'<solidref ref="mb_leg_{k + 1}"/></volume>')
-        leg_placements.append(
-            f'      <physvol name="pv_mb_leg_{k + 1}"><volumeref ref="vol_mb_leg_{k + 1}"/>'
-            f'<position unit="m" x="{x:.9f}" y="{y:.9f}" z="{z:.9f}"/></physvol>')
-
-    # Entrance frame: x along the corridor away from the tank, y to the right
-    # in the plan, z up, origin at the tank centre. A turn about the vertical
-    # takes it to the frame with z up of the building.
-    turn_deg = _MB_ENTRANCE_AZIMUTH_DEG - 90.0
-    cos_turn, sin_turn = np.cos(np.radians(turn_deg)), np.sin(np.radians(turn_deg))
-
-    def turned(v):
-        """A point of the entrance frame in the frame with z up of the building."""
-        return np.array([cos_turn * v[0] - sin_turn * v[1], sin_turn * v[0] + cos_turn * v[1], v[2]])
-
-    def xyz(v):
-        return f'x="{v[0]:.9f}" y="{v[1]:.9f}" z="{v[2]:.9f}"'
-
-    entrance_solids = []
-
-    def entrance_box(name, x, y, z):
-        """Add a box between the given limits in the entrance frame; return its centre."""
-        entrance_solids.append(f'    <box name="{name}" lunit="m" x="{x[1] - x[0]:.9f}" y="{y[1] - y[0]:.9f}" '
-                               f'z="{z[1] - z[0]:.9f}"/>')
-        return np.array([0.5 * (x[0] + x[1]), 0.5 * (y[0] + y[1]), 0.5 * (z[0] + z[1])])
-
-    def boolean(tag, name, first, second, position, turn=False):
-        """Add a union or subtraction; position and turn move the second solid.
-
-        In a boolean solid the angle is the rotation of the second solid
-        itself; for a placed volume GDML takes the inverse.
-        """
-        rotation = f'<rotation unit="deg" x="0" y="0" z="{turn_deg:.9f}"/>' if turn else ""
-        entrance_solids.append(f'    <{tag} name="{name}"><first ref="{first}"/><second ref="{second}"/>'
-                               f'<position unit="m" {xyz(position)}/>{rotation}</{tag}>')
-
-    # Corridor: a concrete box with air inside, both cut where the round
-    # enclosure stands (which needs no rotation, being round).
-    corridor_side = _MB_CORRIDOR_HALF_WIDTH + _MB_CORRIDOR_WALL
-    corridor_roof = room_ceiling + _MB_CORRIDOR_ROOF_SLAB
-    inside_room = 7.0                  # the boxes start here, inside the round room
-    corridor_centre = entrance_box("mb_corridor_box", (inside_room, _MB_CORRIDOR_END),
-                                   (-corridor_side, corridor_side), (_MB_CORRIDOR_FLOOR_BOTTOM_Y, corridor_roof))
-    corridor_air_centre = entrance_box("mb_corridor_air_box", (inside_room, _MB_CORRIDOR_END - _MB_CORRIDOR_END_WALL),
-                                       (-_MB_CORRIDOR_HALF_WIDTH, _MB_CORRIDOR_HALF_WIDTH), (room_floor, room_ceiling))
-    boolean("subtraction", "mb_corridor", "mb_corridor_box", "mb_enclosure", -corridor_centre)
-    boolean("subtraction", "mb_corridor_air", "mb_corridor_air_box", "mb_enclosure", -corridor_air_centre)
-    # Utility pit: concrete walls on a footing, air inside, up to the corridor floor slab.
-    pit_centre = entrance_box("mb_pit_walls", (_MB_PIT_NEAR - _MB_PIT_WALL, _MB_PIT_FAR + _MB_PIT_WALL),
-                              (_MB_PIT_LEFT - _MB_PIT_WALL, _MB_PIT_RIGHT + _MB_PIT_WALL),
-                              (_MB_PIT_FLOOR_Y, _MB_CORRIDOR_FLOOR_BOTTOM_Y))
-    footing_centre = entrance_box("mb_pit_footing", (_MB_FOOTING_NEAR, _MB_FOOTING_FAR),
-                                  (_MB_PIT_LEFT - _MB_PIT_WALL - _MB_FOOTING_SIDE,
-                                   _MB_PIT_RIGHT + _MB_PIT_WALL + _MB_FOOTING_SIDE),
-                                  (_MB_PIT_FLOOR_Y - _MB_FOOTING_THICKNESS, _MB_PIT_FLOOR_Y))
-    pit_air_centre = entrance_box("mb_pit_air", (_MB_PIT_NEAR, _MB_PIT_FAR), (_MB_PIT_LEFT, _MB_PIT_RIGHT),
-                                  (_MB_PIT_FLOOR_Y, _MB_CORRIDOR_FLOOR_BOTTOM_Y))
-    boolean("union", "mb_utility_pit", "mb_pit_walls", "mb_pit_footing", footing_centre - pit_centre)
-    # Overburden from the site grade: two truncated cones. Removed from them:
-    # the enclosure, the corridor and the open cut in front of the door, which
-    # is taken to be as wide as the corridor. The two boxes that are removed
-    # start below the grade so that no faces coincide.
-    foot = _MB_BERM_ENTRANCE_SHIFT + berm_r(_FNAL_SITE_GRADE_Y)
-    entrance_solids.append(polycone("mb_berm_cone", [(_FNAL_SITE_GRADE_Y, 0.0, berm_r(_FNAL_SITE_GRADE_Y)),
-                                                     (_MB_BERM_TOP_Y, 0.0, _MB_BERM_TOP_R)]))
-    corridor_cut_centre = entrance_box("mb_corridor_cut", (inside_room, _MB_CORRIDOR_END),
-                                       (-corridor_side, corridor_side), (_FNAL_SITE_GRADE_Y - 0.1, corridor_roof))
-    entrance_cut_centre = entrance_box("mb_entrance_cut", (_MB_CORRIDOR_END, foot + 0.1),
-                                       (-corridor_side, corridor_side),
-                                       (_FNAL_SITE_GRADE_Y - 0.1, _MB_BERM_TOP_Y + 0.1))
-    boolean("union", "mb_berm", "mb_berm_cone", "mb_berm_cone", turned((_MB_BERM_ENTRANCE_SHIFT, 0.0, 0.0)))
-    boolean("subtraction", "mb_berm_around_enclosure", "mb_berm", "mb_enclosure", np.zeros(3))
-    boolean("subtraction", "mb_berm_around_corridor", "mb_berm_around_enclosure", "mb_corridor_cut",
-            turned(corridor_cut_centre), turn=True)
-    boolean("subtraction", "mb_overburden", "mb_berm_around_corridor", "mb_entrance_cut",
-            turned(entrance_cut_centre), turn=True)
-
-    solids = "\n".join([
-        sphere_with_portal("mb_tank", _MB_TANK_INNER_R + _MB_TANK_WALL,
-                           _MB_PORTAL_INNER_R + _MB_PORTAL_WALL, _MB_PORTAL_TOP_Y),
-        sphere_with_portal("mb_veto_oil", _MB_TANK_INNER_R, _MB_PORTAL_INNER_R, _MB_OIL_LEVEL_Y),
-        tube("mb_portal_gas", 0.0, _MB_PORTAL_INNER_R, gas_top - _MB_OIL_LEVEL_Y),
-        f'    <orb name="mb_barrier" lunit="m" r="{_MB_BARRIER_OUTER_R:.9f}"/>',
-        f'    <orb name="mb_main_oil" lunit="m" r="{_MB_BARRIER_INNER_R:.9f}"/>',
-        tube("mb_leg_pipe", _MB_LEG_R - _MB_LEG_WALL, _MB_LEG_R, -_MB_FLOOR_TOP_Y),
-        f'    <orb name="mb_leg_cut" lunit="m" r="{_MB_TANK_INNER_R + _MB_TANK_WALL + 0.0001:.9f}"/>',
-        *leg_solids,
-        # Concrete of floor, walls, ceiling and roof as one cylinder; the air
-        # of vault, portal opening and room is the volume placed inside it.
-        polycone("mb_enclosure", [(floor_bottom, 0.0, outer_r), (room_ceiling, 0.0, outer_r),
-                                  (room_ceiling, 0.0, _MB_ROOF_R), (roof_top, 0.0, _MB_ROOF_R)]),
-        polycone("mb_hall_air", [
-            (_MB_FLOOR_TOP_Y, 0.0, _MB_VAULT_INNER_R), (ceiling, 0.0, _MB_VAULT_INNER_R),
-            (ceiling, 0.0, _MB_CEILING_HOLE_R), (room_floor, 0.0, _MB_CEILING_HOLE_R),
-            (room_floor, 0.0, outer_r - _MB_ROOM_WALL), (room_ceiling, 0.0, outer_r - _MB_ROOM_WALL)]),
-        *entrance_solids,
-        f'    <box name="mb_world" lunit="m" x="{2.0 * foot + 2.0:.9f}" '
-        f'y="{2.0 * _MB_BERM_TOP_Y + 2.0:.9f}" z="{2.0 * foot + 2.0:.9f}"/>',
-    ])
-
-    # Corridor and pit are placed in the world, whose frame has y up: a point
-    # (x, y, z) of the frame with z up is (x, z, -y) there.
-    def in_world(v):
-        return np.array([v[0], v[2], -v[1]])
-
-    entrance_placements = "\n".join(
-        f'      <physvol name="pv_{name}"><volumeref ref="vol_{name}"/>'
-        f'<position unit="m" {xyz(in_world(turned(centre)))}/>'
-        f'<rotation unit="deg" x="90" y="0" z="{-turn_deg:.9f}"/></physvol>'
-        for name, centre in (("mb_corridor", corridor_centre), ("mb_utility_pit", pit_centre)))
-
-    gas_centre = 0.5 * (gas_top + _MB_OIL_LEVEL_Y)
-    volumes = "\n".join([
-        '    <volume name="vol_mb_main_oil"><materialref ref="MINERAL_OIL"/><solidref ref="mb_main_oil"/></volume>',
-        '    <volume name="vol_mb_barrier"><materialref ref="MB_ALUMINIUM"/><solidref ref="mb_barrier"/>',
-        '      <physvol name="pv_mb_main_oil"><volumeref ref="vol_mb_main_oil"/></physvol>',
-        '    </volume>',
-        '    <volume name="vol_mb_veto_oil"><materialref ref="MINERAL_OIL"/><solidref ref="mb_veto_oil"/>',
-        '      <physvol name="pv_mb_barrier"><volumeref ref="vol_mb_barrier"/></physvol>',
-        '    </volume>',
-        '    <volume name="vol_mb_portal_gas"><materialref ref="MB_NITROGEN"/><solidref ref="mb_portal_gas"/></volume>',
-        '    <volume name="vol_mb_tank"><materialref ref="MB_CARBON_STEEL"/><solidref ref="mb_tank"/>',
-        '      <physvol name="pv_mb_veto_oil"><volumeref ref="vol_mb_veto_oil"/></physvol>',
-        '      <physvol name="pv_mb_portal_gas"><volumeref ref="vol_mb_portal_gas"/>',
-        f'        <position unit="m" x="0" y="{gas_centre:.9f}" z="0"/>{upright}',
-        '      </physvol>',
-        '    </volume>',
-        *leg_volumes,
-        '    <volume name="vol_mb_hall_air"><materialref ref="MB_AIR"/><solidref ref="mb_hall_air"/>',
-        *leg_placements,
-        '      <physvol name="pv_mb_tank"><volumeref ref="vol_mb_tank"/><rotation unit="deg" x="-90" y="0" z="0"/></physvol>',
-        '    </volume>',
-        '    <volume name="vol_mb_enclosure"><materialref ref="MB_CONCRETE"/><solidref ref="mb_enclosure"/>',
-        '      <physvol name="pv_mb_hall_air"><volumeref ref="vol_mb_hall_air"/></physvol>',
-        '    </volume>',
-        '    <volume name="vol_mb_overburden"><materialref ref="MB_DIRT"/><solidref ref="mb_overburden"/></volume>',
-        '    <volume name="vol_mb_corridor_air"><materialref ref="MB_AIR"/><solidref ref="mb_corridor_air"/></volume>',
-        '    <volume name="vol_mb_corridor"><materialref ref="MB_CONCRETE"/><solidref ref="mb_corridor"/>',
-        f'      <physvol name="pv_mb_corridor_air"><volumeref ref="vol_mb_corridor_air"/>'
-        f'<position unit="m" {xyz(corridor_air_centre - corridor_centre)}/></physvol>',
-        '    </volume>',
-        '    <volume name="vol_mb_pit_air"><materialref ref="MB_AIR"/><solidref ref="mb_pit_air"/></volume>',
-        '    <volume name="vol_mb_utility_pit"><materialref ref="MB_CONCRETE"/><solidref ref="mb_utility_pit"/>',
-        f'      <physvol name="pv_mb_pit_air"><volumeref ref="vol_mb_pit_air"/>'
-        f'<position unit="m" {xyz(pit_air_centre - pit_centre)}/></physvol>',
-        '    </volume>',
-    ])
-
-    return f"""<?xml version="1.0" encoding="UTF-8"?>
-<gdml>
-  <define/>
-  <materials>
-    <isotope N="1" Z="1" name="mb_H1"><atom unit="g/mole" value="1.008"/></isotope>
-    <element name="mb_H"><fraction n="1.0" ref="mb_H1"/></element>
-    <isotope N="12" Z="6" name="mb_C12"><atom unit="g/mole" value="12.0"/></isotope>
-    <element name="mb_C"><fraction n="1.0" ref="mb_C12"/></element>
-    <isotope N="14" Z="7" name="mb_N14"><atom unit="g/mole" value="14.0"/></isotope>
-    <element name="mb_N"><fraction n="1.0" ref="mb_N14"/></element>
-    <isotope N="16" Z="8" name="mb_O16"><atom unit="g/mole" value="16.0"/></isotope>
-    <element name="mb_O"><fraction n="1.0" ref="mb_O16"/></element>
-    <isotope N="23" Z="11" name="mb_Na23"><atom unit="g/mole" value="22.99"/></isotope>
-    <element name="mb_Na"><fraction n="1.0" ref="mb_Na23"/></element>
-    <isotope N="24" Z="12" name="mb_Mg24"><atom unit="g/mole" value="24.0"/></isotope>
-    <element name="mb_Mg"><fraction n="1.0" ref="mb_Mg24"/></element>
-    <isotope N="27" Z="13" name="mb_Al27"><atom unit="g/mole" value="26.98"/></isotope>
-    <element name="mb_Al"><fraction n="1.0" ref="mb_Al27"/></element>
-    <isotope N="28" Z="14" name="mb_Si28"><atom unit="g/mole" value="28.09"/></isotope>
-    <element name="mb_Si"><fraction n="1.0" ref="mb_Si28"/></element>
-    <isotope N="39" Z="19" name="mb_K39"><atom unit="g/mole" value="39.098"/></isotope>
-    <element name="mb_K"><fraction n="1.0" ref="mb_K39"/></element>
-    <isotope N="40" Z="20" name="mb_Ca40"><atom unit="g/mole" value="40.08"/></isotope>
-    <element name="mb_Ca"><fraction n="1.0" ref="mb_Ca40"/></element>
-    <isotope N="52" Z="24" name="mb_Cr52"><atom unit="g/mole" value="51.996"/></isotope>
-    <element name="mb_Cr"><fraction n="1.0" ref="mb_Cr52"/></element>
-    <isotope N="55" Z="25" name="mb_Mn55"><atom unit="g/mole" value="54.938"/></isotope>
-    <element name="mb_Mn"><fraction n="1.0" ref="mb_Mn55"/></element>
-    <isotope N="56" Z="26" name="mb_Fe56"><atom unit="g/mole" value="55.845"/></isotope>
-    <element name="mb_Fe"><fraction n="1.0" ref="mb_Fe56"/></element>
-    <material name="MINERAL_OIL" state="liquid">
-      <D unit="g/cm3" value="{_MB_OIL_DENSITY}"/>
-      <fraction n="0.1437" ref="mb_H"/>
-      <fraction n="0.8563" ref="mb_C"/>
-    </material>
-    <material name="MB_CARBON_STEEL" state="solid">
-      <D unit="g/cm3" value="7.85"/>
-      <fraction n="0.9874" ref="mb_Fe"/>
-      <fraction n="0.0100" ref="mb_Mn"/>
-      <fraction n="0.0026" ref="mb_C"/>
-    </material>
-    <material name="MB_ALUMINIUM" state="solid">
-      <D unit="g/cm3" value="2.68"/>
-      <fraction n="0.9725" ref="mb_Al"/>
-      <fraction n="0.0250" ref="mb_Mg"/>
-      <fraction n="0.0025" ref="mb_Cr"/>
-    </material>
-    <material name="MB_AIR" state="gas">
-      <D unit="g/cm3" value="0.001225"/>
-      <fraction n="0.7562" ref="mb_N"/>
-      <fraction n="0.2438" ref="mb_O"/>
-    </material>
-    <material name="MB_NITROGEN" state="gas">
-      <D unit="g/cm3" value="0.001165"/>
-      <fraction n="1.0" ref="mb_N"/>
-    </material>
-    <material name="MB_CONCRETE" state="solid">
-      <D unit="g/cm3" value="2.40"/>
-      <fraction n="0.52" ref="mb_O"/>
-      <fraction n="0.325" ref="mb_Si"/>
-      <fraction n="0.06" ref="mb_Ca"/>
-      <fraction n="0.015" ref="mb_Na"/>
-      <fraction n="0.04" ref="mb_Fe"/>
-      <fraction n="0.04" ref="mb_Al"/>
-    </material>
-    <material name="MB_DIRT" state="solid">
-      <D unit="g/cm3" value="2.15"/>
-      <fraction n="0.5717" ref="mb_O"/>
-      <fraction n="0.2075" ref="mb_Si"/>
-      <fraction n="0.0700" ref="mb_Ca"/>
-      <fraction n="0.0512" ref="mb_C"/>
-      <fraction n="0.0379" ref="mb_Mg"/>
-      <fraction n="0.0244" ref="mb_Al"/>
-      <fraction n="0.0147" ref="mb_H"/>
-      <fraction n="0.0111" ref="mb_Fe"/>
-      <fraction n="0.0081" ref="mb_K"/>
-      <fraction n="0.0034" ref="mb_Na"/>
-    </material>
-  </materials>
-  <solids>
-{solids}
-  </solids>
-  <structure>
-{volumes}
-    <volume name="vol_mb_world">
-      <materialref ref="MB_AIR"/>
-      <solidref ref="mb_world"/>
-      <physvol name="pv_mb_overburden"><volumeref ref="vol_mb_overburden"/>{upright}</physvol>
-      <physvol name="pv_mb_enclosure"><volumeref ref="vol_mb_enclosure"/>{upright}</physvol>
-{entrance_placements}
-    </volume>
-  </structure>
-  <setup name="Default" version="1.0">
-    <world ref="vol_mb_world"/>
-  </setup>
-</gdml>
-"""
-
-
-_MINIBOONE_GDML = _build_miniboone_gdml()
-
-
-def ensure_miniboone_gdml(abs_dir: str,
-                          filename: str = "gdml/miniboone_enclosure.gdml") -> str:
-    """Write the MiniBooNE detector and enclosure GDML if not already present.
-
-    The file is generated locally (there is no remote URL), so this must
-    run before ``_ensure_gdml_files`` sees the MiniBooNE source spec.
-    Returns the relative *filename* (matching the _DETECTOR_SPECS entry).
-    """
-    from siren.download import atomic_output_path
-
-    path = os.path.join(abs_dir, filename)
-    if not os.path.isfile(path):
-        with atomic_output_path(path) as tmp:
-            with open(tmp, "w", encoding="utf-8") as f:
-                f.write(_MINIBOONE_GDML)
-    return filename
+_MB_Y_BNB = 1.89614  # m, tank center above the BNB beam axis
 
 
 # MicroBooNE detector and LArTF building, from the uboonecode microboonev12
@@ -666,6 +213,7 @@ def build_composite(
 
     Each source dict has keys:
       file     : relative path to GDML file
+      volume   : name of the volume to place, by default the world volume
       prefix   : name prefix (used for physvol naming only)
       position : (x, y, z) in meters (BNB frame)
       rotation : (rx, ry, rz) GDML Euler angles in radians, or None
@@ -688,11 +236,12 @@ def build_composite(
         prefix = spec["prefix"]
         pos = spec["position"]
         rot = spec.get("rotation")
+        volname = f' volname="{spec["volume"]}"' if spec.get("volume") else ""
         as_asm = ' as_assembly="true"' if spec.get("unwrap", False) else ""
 
         pv = []
         pv.append(f'      <physvol name="pv_{prefix}">')
-        pv.append(f'        <file name="{spec["file"]}"{as_asm}/>')
+        pv.append(f'        <file name="{spec["file"]}"{volname}{as_asm}/>')
         pv.append(f'        <position unit="m" x="{pos[0]:.6f}" y="{pos[1]:.6f}" z="{pos[2]:.6f}"/>')
         if rot is not None:
             pv.append(f'        <rotation unit="rad" x="{rot[0]:.10f}" y="{rot[1]:.10f}" z="{rot[2]:.10f}"/>')

@@ -37,15 +37,12 @@ complete beamline is overlap-free.
 ## Detectors
 
 `detector` selects `"ICARUS"`, `"SBND"`, `"MicroBooNE"`, `"MiniBooNE"` or
-`"DUNE_ND"`. ICARUS, SBND and DUNE_ND load their GDML exports from SIREN-data;
-`sbn_loader` generates the MiniBooNE geometry locally.
+`"DUNE_ND"`. All of them load GDML files from SIREN-data.
 
-MiniBooNE is the steel tank with its optical barrier, access portal and legs,
-the concrete vault, the room above it, the entrance corridor and the earth
-overburden. The dimensions follow the MiniBooNE Technical Design Report
-(FERMILAB-TM-2207) and its scaled drawings, and the detector paper
-(arXiv:0806.4201). The comments in `sbn_loader.py` name the figures used and
-the values that are assumed. The phototubes are not described.
+The MiniBooNE file describes the steel tank, the concrete vault, the room above
+it, the entrance corridor and the earth overburden, without phototubes. The
+[MiniBooNE README](https://github.com/SIREN-Generator/SIREN-data/blob/1b50d1e1c567c8b9ed5330084261518b6909c828/detectors/SBN/v1/MiniBooNE/README.md)
+gives the sources of the dimensions.
 
 MicroBooNE uses the uboonecode production geometry
 `microboonev12_nowires.gdml`: the cryostat, TPC, PMTs, CRT and the LArTF pit,

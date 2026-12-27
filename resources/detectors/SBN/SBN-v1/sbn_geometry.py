@@ -300,7 +300,7 @@ def _build_graph() -> FrameGraph:
     # deg extraction = 288.1 deg ~ 287.79; the survey->BNB chain reproduces the
     # NuMI matrix to ~1 deg. Horizontal good to ~10-15 m. VERTICAL: the LBNF
     # MCZero is at grade. The SBN model takes the Fermilab site grade (minus
-    # berm/overburden) to be the MiniBooNE computer-room floor, already encoded
+    # berm/overburden) to be near the MiniBooNE computer-room floor, as encoded
     # in sbn_loader: _FNAL_SITE_GRADE_Y (6.4733 m, tank-center frame) + the
     # tank-center->BNB shift _MB_Y_BNB (1.89614 m) = 8.369 m in the BNB frame
     # (so the BNB beam axis is ~8.4 m below grade). Hence y_up = 8.369 m.
@@ -319,7 +319,7 @@ def _build_graph() -> FrameGraph:
         np.array([261.5, 8.369, 35.8]),                 # (x_west, y_up=site grade, z_north) m
         "LBNF beam (az 287.79 deg, 101 mrad down) placed in BNB via the Fermilab "
         "MI-10/MI-60 FSCS survey centers bridged through NuMI; horizontal ~10-15 m, "
-        "y_up=8.369 m: LBNF MCZero at site grade (MiniBooNE room floor; "
+        "y_up=8.369 m: LBNF MCZero at site grade (near MiniBooNE room floor; "
         "sbn_loader _FNAL_SITE_GRADE_Y + _MB_Y_BNB)"))
 
     return g
