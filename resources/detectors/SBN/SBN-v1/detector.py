@@ -142,9 +142,7 @@ _DETECTOR_SPECS = {
         "volume": "mb_building",
         "prefix": "miniboone",
         "unwrap": True,
-        "url": ("https://raw.githubusercontent.com/SIREN-Generator/SIREN-data/"
-                "2f3e027da1f2f217e53989a2fac12deab81c318b/"
-                "detectors/SBN/v1/MiniBooNE/miniboone_enclosure_v1.gdml"),
+        "url": f"{_DATA_BASE}/MiniBooNE/miniboone_enclosure_v1.gdml",
         "sha256": "a0e8e114bcfe61a622da5b1eb6fe5eff43e8c02762285831c5018565869d6665",
     },
     # MicroBooNE: the uboonecode production geometry without wires, derived by
