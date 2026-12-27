@@ -266,9 +266,7 @@ class SceneRenderer:
             return True
         layer, volume = self.actor_layer.get(actor), self.actor_volume.get(actor)
         gas = self.registry.materialDict[material].density <= _LOW_DENSITY
-        return bool((layer is None or self.display.shown("layer", layer)) and
-                    (volume is None or self.display.shown("volume", volume)) and
-                    self.display.shown("material", self.label(material)) and
+        return bool(self.display.all_shown(self.label(material), layer, volume) and
                     (not gas or self.display.gas_visible))
 
     def refresh(self):

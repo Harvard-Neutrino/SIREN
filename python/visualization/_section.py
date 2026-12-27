@@ -97,6 +97,68 @@ def sides(quads):
     return np.concatenate((quads[:, (0, 3)], quads[:, (1, 2)]))
 
 
+def boundary(quads):
+    """The closed outline of fill()'s trapezoids, as (N, 2, 2) segments.
+
+    These are the slanted sides and the parts of the tops and bottoms that no
+    trapezoid above or below shares. fill() gives the same trapezoids back,
+    because it does not use horizontal segments.
+    """
+    if not len(quads):
+        return np.empty((0, 2, 2))
+    # Tops and bottoms by height: (y, x of the left end, x of the right end).
+    bottoms = np.column_stack((quads[:, 0, 1], quads[:, 0, 0], quads[:, 1, 0]))
+    tops = np.column_stack((quads[:, 2, 1], quads[:, 3, 0], quads[:, 2, 0]))
+    flat = []
+    for y in np.unique(np.concatenate((bottoms[:, 0], tops[:, 0]))):
+        below, above = tops[tops[:, 0] == y, 1:], bottoms[bottoms[:, 0] == y, 1:]
+        # Walking along x, the outline runs where exactly one of the two sides is filled.
+        x = np.concatenate((below.ravel(), above.ravel()))
+        step = np.concatenate((np.tile((1, -1), len(below)), np.tile((2, -2), len(above))))
+        order = np.argsort(x, kind="stable")
+        x, filled = x[order], np.cumsum(step[order])
+        one_side = (filled[:-1] == 1) | (filled[:-1] == 2)
+        long_enough = x[1:] - x[:-1] > _GRID_MM
+        for x0, x1 in zip(x[:-1][one_side & long_enough], x[1:][one_side & long_enough]):
+            flat.append(((x0, y), (x1, y)))
+    return np.concatenate((sides(quads), np.array(flat, dtype=float).reshape(-1, 2, 2)))
+
+
+def uncovered(segments, shapes):
+    """The parts of (N, 2, 2) *segments* that lie outside all *shapes*.
+
+    Each shape is a closed outline, also as (M, 2, 2) segments. A segment is
+    split where it crosses an outline, and each part is kept if its middle is
+    outside every shape by the even-odd rule.
+    """
+    low, high = segments.min(axis=(0, 1)), segments.max(axis=(0, 1))
+    shapes = [s for s in shapes if (s.min(axis=(0, 1)) < high).all() and (s.max(axis=(0, 1)) > low).all()]
+    if not shapes:
+        return segments
+    edges = np.concatenate(shapes)
+    shape_of_edge = np.repeat(np.arange(len(shapes)), [len(s) for s in shapes])
+    edge_start, edge_step = edges[:, 0], edges[:, 1] - edges[:, 0]
+    kept = []
+    for start, end in segments:
+        step = end - start
+        to_edge = edge_start - start
+        # start + t * step == edge_start + s * edge_step where the segment meets an edge.
+        cross = step[0] * edge_step[:, 1] - step[1] * edge_step[:, 0]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            t = (to_edge[:, 0] * edge_step[:, 1] - to_edge[:, 1] * edge_step[:, 0]) / cross
+            s = (to_edge[:, 0] * step[1] - to_edge[:, 1] * step[0]) / cross
+        breaks = np.unique(np.r_[0., t[(t > 0) & (t < 1) & (s >= 0) & (s <= 1)], 1.])
+        for t0, t1 in zip(breaks[:-1], breaks[1:]):
+            x, y = start + .5 * (t0 + t1) * step
+            # Even-odd rule: count each shape's edges crossed on the way to the right.
+            level = (edges[:, 0, 1] > y) != (edges[:, 1, 1] > y)
+            x_on_edge = edge_start[level, 0] + (y - edge_start[level, 1]) / edge_step[level, 1] * edge_step[level, 0]
+            crossings = np.bincount(shape_of_edge[level][x_on_edge > x], minlength=1)
+            if not (crossings % 2).any():
+                kept.append((start + t0 * step, start + t1 * step))
+    return np.array(kept).reshape(-1, 2, 2)
+
+
 def _sweep(volumes, rule):
     """Cover the part of the plane where rule(who, cover) holds.
 
@@ -172,6 +234,40 @@ def area(quads):
     return float((.5 * width * (quads[:, 2, 1] - quads[:, 1, 1])).sum())
 
 
+def area_inside(quads, window, strips=32):
+    """Area of fill()'s trapezoids within (left, right, bottom, top), summed over thin strips."""
+    left, right, bottom, top = window
+    y0, y1 = quads[:, 0, 1], quads[:, 2, 1]
+    low, high = np.maximum(y0, bottom), np.minimum(y1, top)
+    keep = high > low
+    quads, y0, y1, low, high = quads[keep], y0[keep], y1[keep], low[keep], high[keep]
+    total = 0.
+    for k in range(strips):
+        t = (low + (k + .5) / strips * (high - low) - y0) / (y1 - y0)
+        x0 = quads[:, 0, 0] + t * (quads[:, 3, 0] - quads[:, 0, 0])
+        x1 = quads[:, 1, 0] + t * (quads[:, 2, 0] - quads[:, 1, 0])
+        width = np.minimum(x1, right) - np.maximum(x0, left)
+        total += (np.maximum(width, 0.) * (high - low)).sum() / strips
+    return float(total)
+
+
+def framing(pieces, center=None, width=None, height=None, margin=1.1):
+    """(center, width, height) of a view of a section, in its plane.
+
+    What is not given follows the extent of *pieces*, the trapezoids to show,
+    widened by *margin*. Width and height stay None where there is nothing to
+    measure them from.
+    """
+    pieces = [quads.reshape(-1, 2) for quads in pieces if len(quads)]
+    if pieces and any(value is None for value in (center, width, height)):
+        points = np.concatenate(pieces)
+        low, high = points.min(axis=0), points.max(axis=0)
+        if center is None:
+            center = (low + high) / 2
+        width, height = width or margin * (high[0] - low[0]), height or margin * (high[1] - low[1])
+    return center, width, height
+
+
 class Section:
     """One plane cut through a scene, as 2D pieces in the (u, w) plane axes."""
 
@@ -180,7 +276,7 @@ class Section:
         self.origin = np.asarray(origin, dtype=float)
         self.offset = float(self.origin @ self.normal)
         self.pieces = {}    # instance index -> (K, 4, 2) trapezoids
-        self.outlines = {}  # instance index -> (N, 2, 2) segments
+        self.outlines = {}  # instance index -> (N, 2, 2) segments of its closed outline
 
     def to_plane(self, points):
         d = np.asarray(points) - self.origin
@@ -246,7 +342,7 @@ class SceneSections:
             if index in self.exact:
                 shape = self.exact[index]()
                 if shape is not None:
-                    cut = sides(combine(self._cut_shape(shape, section)))
+                    cut = boundary(combine(self._cut_shape(shape, section)))
                     if len(cut):
                         segments[index] = cut
                 continue

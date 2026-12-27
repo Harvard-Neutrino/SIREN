@@ -30,6 +30,15 @@ class ModelSectors:
         self.sectors = _sectors(model)
         self._shapes = {}
 
+    @classmethod
+    def export(cls, model, path):
+        """Write *model* as GDML at *path*: (the link to its sectors, to_gdml's counts).
+
+        TriangularMesh sectors are left out of the file; ``n_mesh`` counts them.
+        """
+        stats = to_gdml(model, path, skip_geo_types=("TriangularMesh",))
+        return cls(model, stats["bbox_sectors"]), stats
+
     @staticmethod
     def index(row):
         """Index of the sector behind an instance, or None."""
@@ -199,8 +208,7 @@ class ViewSession:
                     with tempfile.NamedTemporaryFile(suffix=".gdml", delete=False) as out:
                         gdml_path = out.name
                 self.path = str(Path(gdml_path).resolve())
-                stats = to_gdml(model, self.path, skip_geo_types=("TriangularMesh",))
-                self.sectors = ModelSectors(model, stats["bbox_sectors"])
+                self.sectors, _ = ModelSectors.export(model, self.path)
         except BaseException:
             # run() never starts, so its window teardown must happen here.
             self.closed = True
@@ -288,20 +296,19 @@ class ViewSession:
         self._after_cut()
 
     def _aim_section(self, row, origin):
-        import numpy as np
+        from ._section import framing
         section = self.renderer.section
+        if section is None:
+            return
         center = [c * _GDML_MM_PER_M for c in row["center"]] if row["center"] is not None else None
         width, height = ((row[k] * _GDML_MM_PER_M if row[k] is not None else None)
                          for k in ("width", "height"))
-        pieces = list(section.pieces.values()) if section is not None else []
-        if pieces and None in (center, width, height):
-            points = np.concatenate([q.reshape(-1, 2) for q in pieces])
-            low, high = points.min(axis=0), points.max(axis=0)
-            if center is None:
-                center = section.to_world((low + high) / 2).tolist()
-            width, height = width or 1.1 * (high[0] - low[0]), height or 1.1 * (high[1] - low[1])
-        if section is None or None in (width, height):
+        in_plane, width, height = framing(section.pieces.values(),
+                                          None if center is None else section.to_plane(center), width, height)
+        if None in (width, height):
             return
+        if center is None and in_plane is not None:
+            center = section.to_world(in_plane).tolist()
         self._aim(center or origin, section.normal.tolist(), section.w.tolist(), width, height, 9.)
 
     def _after_cut(self):

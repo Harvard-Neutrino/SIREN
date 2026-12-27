@@ -477,3 +477,61 @@ def test_native_panel_clicks_cut_hide_and_restore(tmp_path):
         assert panel.find('button', 'Show everything hidden') is None
     finally:
         session.viewer.renWin.Finalize()
+
+
+def test_boundary_closes_the_outline_of_trapezoids():
+    """An L of 3 x 1 and 1 x 2: fill() cuts it into trapezoids, boundary() gives its outline back."""
+    def square(x0, y0, x1, y1):
+        c = np.array([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], dtype=float)
+        return np.stack((c, np.roll(c, -1, axis=0)), axis=1)
+    quads = section.combine(("union", square(0, 0, 3, 1), square(0, 1, 1, 3)))
+    outline = section.boundary(quads)
+    assert np.linalg.norm(outline[:, 1] - outline[:, 0], axis=1).sum() == pytest.approx(12)
+    _, counts = np.unique(np.round(outline.reshape(-1, 2), 6), axis=0, return_counts=True)
+    assert (counts % 2 == 0).all()
+    assert section.area(section.fill(outline)) == pytest.approx(5)
+    assert len(section.boundary(np.empty((0, 4, 2)))) == 0
+
+
+def test_framing_follows_the_pieces_where_nothing_is_given():
+    pieces = [np.array([[(0., 0.), (4., 0.), (4., 2.), (0., 2.)]])]
+    center, width, height = section.framing(pieces)
+    assert center == pytest.approx((2, 1)) and (width, height) == pytest.approx((4.4, 2.2))
+    center, width, height = section.framing(pieces, center=(9., 9.), width=1.)
+    assert center == (9., 9.) and (width, height) == pytest.approx((1., 2.2))
+    assert section.framing([]) == (None, None, None)
+    assert section.framing([], width=2., height=3.) == (None, 2., 3.)
+
+
+def test_display_names_the_choice_that_gives_a_color():
+    from siren.visualization._display import Display
+    from siren.visualization._presets import load_presets
+    display = Display(load_presets(dict(
+        materials=[dict(label="Steel", match=["Fe"], color="#112233")],
+        layers=[dict(label="Hall", match=["Hall*"], color="#445566"), dict(label="Plain", match=["P*"], shown=False)],
+        volumes=[dict(label="Target", match=["T*"], color="#ff0000")])))
+    assert display.color_source("Steel", "Hall", "Target") == ("volume", "Target")
+    assert display.color_source("Steel", "Hall") == ("layer", "Hall")
+    assert display.color_source("Steel", "Plain") == ("material", "Steel")
+    assert display.color_source("Water", "Plain") is None
+    assert display.all_shown("Steel", "Hall", "Target") and not display.all_shown("Steel", "Plain")
+
+
+def test_viewer_aims_at_a_section_by_its_pieces():
+    """The camera of a preset section: its own center and size, else those of the cut (lengths in mm)."""
+    from siren.visualization._view import ViewSession
+    cut = section.Section((0., 0., 0.), (0., 0., 1.), (0., 1., 0.))
+    cut.pieces[0] = np.array([[(0., 0.), (4000., 0.), (4000., 2000.), (0., 2000.)]])
+    aimed = []
+    viewer = SimpleNamespace(renderer=SimpleNamespace(section=cut), _aim=lambda *a: aimed.append(a))
+    row = dict(center=None, width=None, height=None)
+    ViewSession._aim_section(viewer, row, [0., 0., 0.])
+    ViewSession._aim_section(viewer, dict(row, center=[9., 9., 1.], width=1.), [0., 0., 0.])
+    cut.pieces.clear()
+    ViewSession._aim_section(viewer, row, [0., 0., 0.])                          # nothing to frame
+    ViewSession._aim_section(viewer, dict(row, width=1., height=2.), [5., 6., 7.])
+    assert [(a[0], a[3], a[4]) for a in aimed] == [
+        (pytest.approx([2000., 1000., 0.]), pytest.approx(4400.), pytest.approx(2200.)),
+        ([9000., 9000., 1000.], 1000., pytest.approx(2200.)),
+        ([5., 6., 7.], 1000., 2000.)]
+    assert aimed[0][1:3] == ([0., 0., 1.], [0., 1., 0.])
