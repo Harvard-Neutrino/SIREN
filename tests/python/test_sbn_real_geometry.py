@@ -575,3 +575,25 @@ def test_numi_me_asset_target_placement(sbn, tmp_path):
     model.LoadGDML(str(path), True)
     for point in positions:
         assert model.GetMassDensity(DetectorPosition(Vector3D(*point))) == pytest.approx(1.78)
+
+
+@pytest.mark.parametrize("detector_name", ["ICARUS", "SBND"])
+def test_building_matches_the_detector_file(sbn, tmp_path, monkeypatch, detector_name):
+    """The site model and the detector file alone agree inside the building."""
+    geo, _, det = sbn
+    monkeypatch.setattr(det, "_ABS_DIR", str(tmp_path))
+    site = det.load_detector(detector_name)
+    spec = det._DETECTOR_SPECS[detector_name]
+    alone = DetectorModel()
+    alone.LoadGDML(str(tmp_path / spec["file"]))
+    to_bnb = geo.detector_transform(detector_name, "BNB")
+
+    center = np.array(spec["indoor_air"]["center"])
+    size = np.array(spec["indoor_air"]["size"])
+    points = center + size * np.random.default_rng(1).uniform(-0.5, 0.5, (20000, 3))
+    for point in points:
+        in_site = site.GetMassDensity(site.GeoPositionToDetPosition(
+            GeometryPosition(Vector3D(*to_bnb.apply(point)))))
+        in_file = alone.GetMassDensity(DetectorPosition(Vector3D(*point)))
+        # The two descriptions of air differ by 2e-5 g/cm3.
+        assert in_site == pytest.approx(in_file, abs=1e-4), f"at {point}"

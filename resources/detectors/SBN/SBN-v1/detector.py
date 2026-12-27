@@ -120,11 +120,20 @@ def _beamline_sources(lbnf=False, numi_config="ME"):
         })
     return sources
 
+
+# "indoor_air" is a box of air that replaces the air of the world box, which
+# unwrap=True drops. Its center and full widths are in meters, in the frame of
+# the detector file. The detector is placed after it and has priority.
 _DETECTOR_SPECS = {
     "ICARUS": {
         "file": "gdml/icarus_refactored_nounderscore_20230918_nowires.gdml",
         "prefix": "icarus",
         "unwrap": True,
+        # Covers AirBuilding_int from the hall floor to the roof.
+        "indoor_air": {
+            "center": (0.0, 7.2336, 4.281),
+            "size": (18.7476, 21.5728, 38.5476),
+        },
         "url": f"{_DATA_BASE}/ICARUS/icarus_refactored_nounderscore_20230918_nowires.gdml",
         "sha256": "3f68961a21fa037d3278c3235e48920cfc85a306adc5437f296dd7c09f095cd1",
     },
@@ -132,6 +141,12 @@ _DETECTOR_SPECS = {
         "file": "gdml/sbnd_v02_06.gdml",
         "prefix": "sbnd",
         "unwrap": True,
+        # Covers boxBuldingInner from the building base to the ceiling. The
+        # detector pit below has its own air in the file.
+        "indoor_air": {
+            "center": (0.0, 11.2735, 2.2),
+            "size": (12.8016, 9.906, 27.6352),
+        },
         "url": f"{_DATA_BASE}/SBND/sbnd_v02_06.gdml",
         "sha256": "224a0efa55e66b1fb3b527937e4a899854c2bbab367db3659e55466c4e7f013a",
     },
@@ -264,6 +279,15 @@ def load_detector(detector=None, earth_model=False, lbnf=False, numi_config="ME"
     if is_rotated:
         rx, ry, rz = geo.gdml_rotation_angles(T_det_to_bnb.R.T)
         det_rotation = (rx, ry, rz)
+
+    indoor_air = spec.get("indoor_air")
+    if indoor_air is not None:
+        sources.append({
+            "air_box": indoor_air["size"],
+            "prefix": f"{spec['prefix']}_indoor_air",
+            "position": tuple(T_det_to_bnb.apply(indoor_air["center"])),
+            "rotation": det_rotation,
+        })
 
     if spec["file"] is not None:
         sources.append({

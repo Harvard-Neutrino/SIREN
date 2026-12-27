@@ -790,3 +790,24 @@ def test_load_without_earth_model(
         assert layer_name not in sector_names, \
             f"earth_model=False should not have sector {layer_name}"
     assert "local_thick_crust" not in sector_names
+
+
+# Points below the site grade, in meters in the frame of the detector file.
+@pytest.mark.parametrize("detector_name, room, soil", [
+    ("ICARUS", (8.0, 0.0, 0.0), (12.0, 0.0, 0.0)),
+    ("SBND", (0.0, 7.0, 10.0), (12.0, 7.0, 10.0)),
+])
+def test_rooms_below_grade_hold_air(
+        sbn_detector_module, offline_sbn_cache, monkeypatch,
+        detector_name, room, soil):
+    import siren.download as download
+    monkeypatch.setattr(download, "download_file", _forbid_download)
+    monkeypatch.setattr(sbn_detector_module, "_ABS_DIR", str(offline_sbn_cache))
+
+    model = sbn_detector_module.load_detector(detector_name)
+    to_bnb = sbn_detector_module.geo.detector_transform(detector_name, "BNB")
+
+    assert _geo_density(model, *to_bnb.apply(room)) < 0.01
+    assert _geo_density(model, *to_bnb.apply(soil)) > 1.5
+    # The detector is placed after the air and replaces it.
+    assert _geo_density(model, *to_bnb.apply((0.0, 0.0, 0.0))) == pytest.approx(LAR_DENSITY)
