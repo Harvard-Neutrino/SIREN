@@ -327,7 +327,7 @@ This page uses the short names. `VertexPositionDistribution` has only its
 long name, because `Vertex` already means `siren.Vertex`.
 
 If you misspell an argument of `siren.Vertex`, it raises a `TypeError` that
-suggests the correct name.
+names the argument.
 
 ## Generating with another density than the flux
 

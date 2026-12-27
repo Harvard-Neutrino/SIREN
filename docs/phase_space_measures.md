@@ -131,8 +131,9 @@ If no declared measure can serve, SIREN raises a `MeasureCompatibilityError`.
 
 A model declares the convention of its density separately for each signature,
 through `TopologyForSignature(signature)` and `MeasureForSignature(signature)`.
-A model that defines neither declares `Unspecified`. A model written in Python
-defines the same two methods.
+A model that defines neither declares `Unspecified`. For a `siren.DecayModel` or
+a `siren.CrossSectionModel`, you state the class attribute `measure`, and SIREN
+derives both methods from it and from the number of secondaries.
 
 These models of SIREN declare a measure:
 

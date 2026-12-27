@@ -229,12 +229,12 @@ on their own side, even if they are equal.
 
 ## Inspecting a weight
 
-`EventWeightWithBreakdown(event)` returns the weight together with the factors
-of every vertex. Printing the result gives a table of those factors with their
-units and measures:
+`EventWeightWithBreakdown(event)` of the C++ weighter, `weighter.engine`,
+returns the weight together with the factors of every vertex. Printing the
+result gives a table of those factors with their units and measures:
 
 ```python
-print(weighter.EventWeightWithBreakdown(event))
+print(weighter.engine.EventWeightWithBreakdown(event))
 ```
 
 Where `EventWeight` would raise an error, the breakdown reports a total of

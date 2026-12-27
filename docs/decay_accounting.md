@@ -154,8 +154,8 @@ contains this factor for the path before the injection bounds. See
 [The position of a vertex](weighting.md#the-position-of-a-vertex).
 
 If this survival, or the weight that contains it, is below the smallest
-double-precision number, the weight of the event is zero. Each weighter warns
-once when this happens.
+double-precision number, the weight of the event is zero.
+`EventWeightWithBreakdown` marks such an event in the `flags` of the vertex.
 
 ## Saving and loading
 
