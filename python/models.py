@@ -42,7 +42,7 @@ def _resolve_type(name_or_type):
 
 
 def _declared(value):
-    """The value of an item that is a plain attribute or a method without arguments."""
+    """Return the value of a plain attribute or of a method without arguments."""
     return value() if callable(value) else value
 
 
@@ -107,7 +107,7 @@ class DecayModel(_interactions.Decay):
         return type(self) is type(other) and vars(self) == vars(other)
 
     def SecondaryMasses(self, secondary_types):
-        """Registered or built-in daughter masses; override for model parameters."""
+        """Return the daughter masses [GeV] from siren.particles; override for model parameters."""
         return [_particles.mass(ptype) for ptype in secondary_types]
 
     # ---- declared metadata -> signature methods ----
@@ -215,11 +215,13 @@ class DecayModel(_interactions.Decay):
     # ---- physics hooks (subclass supplies these) ----
 
     def partial_width(self):
+        """Return the width of this final state [GeV]; an attribute or a method."""
         raise NotImplementedError(
             "%s must give partial_width, as an attribute or a method"
             % type(self).__name__)
 
     def differential_width(self, record):
+        """Return the width per unit of the measure at the kinematics of the record."""
         raise NotImplementedError(
             "%s must implement differential_width(record)"
             % type(self).__name__)
@@ -270,7 +272,7 @@ class CrossSectionModel(_interactions.CrossSection):
         return type(self) is type(other) and vars(self) == vars(other)
 
     def SecondaryMasses(self, secondary_types):
-        """Registered or built-in daughter masses; override for model parameters."""
+        """Return the daughter masses [GeV] from siren.particles; override for model parameters."""
         return [_particles.mass(ptype) for ptype in secondary_types]
 
     # ---- declared metadata -> target/signature methods ----
@@ -349,10 +351,12 @@ class CrossSectionModel(_interactions.CrossSection):
     # ---- physics hooks ----
 
     def total_cross_section(self, record):
+        """Return the cross section [cm^2] for the initial state of the record."""
         raise NotImplementedError(
             "%s must implement total_cross_section(record)" % type(self).__name__)
 
     def differential_cross_section(self, record):
+        """Return the cross section per unit of the measure at the kinematics of the record."""
         raise NotImplementedError(
             "%s must implement differential_cross_section(record)" % type(self).__name__)
 

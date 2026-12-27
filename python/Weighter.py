@@ -61,29 +61,23 @@ _models = _Injector_module._models
 
 
 def _same_models(first, second):
-    """True if two lists hold equal interaction models, in any order."""
+    """Return True if two lists hold equal interaction models, in any order."""
     return len(first) == len(second) and all(
         any(model == other for other in second) for model in first)
 
 
 class Weighter:
-    """
-    The weight of an event: the physical probability of the event divided by
-    the generation density of the injectors, summed over their attempts.
+    """Calculates the weight of an event.
 
-    The injectors state the generation side. The physical side, which is the
-    flux and the interaction models of nature, is stated at this object.
+    The weight is the physical probability density of the event, divided by the
+    generation density of the injectors summed over their attempts. The
+    injectors state the generation side. The physical side, which is the flux
+    and the interaction models of nature, is stated at this object.
 
-    The pooled weight (``__call__`` / ``event_weight``) includes the optional
-    ``event_factor``. The per-vertex ``interaction_probabilities`` and
-    ``survival_probabilities`` give the C++ values for one chosen injector
-    without this factor. Still finer per-vertex factors -- the individual generation
-    and physical probability terms -- are reachable through the bound
-    ``siren.injection.PrimaryProcessWeighter`` /
-    ``siren.injection.SecondaryProcessWeighter`` classes, which expose
-    ``InteractionProbability``, ``NormalizedPositionProbability``,
-    ``PhysicalProbability``, ``GenerationProbability`` and ``EventWeight`` per
-    interaction datum.
+    ``weighter(tree)`` includes the optional ``event_factor``.
+    ``interaction_probabilities`` and ``survival_probabilities`` give single
+    factors for one injector, without it. All factors of one weight are in
+    ``engine.EventWeightWithBreakdown(tree)``.
     """
 
     # Defaults for a pickle that has no event_factor.
@@ -275,12 +269,11 @@ class Weighter:
 
     @property
     def event_factor(self) -> Optional[Callable[[InteractionTree], float]]:
-        """One function or a list of functions that multiply the weight of a tree; ``None`` for none.
+        """One function or a list of functions that multiply the weight of a tree, or None.
 
         siren.save and pickle keep a function or a callable object of an
-        importable module; a lambda function cannot be kept. Shallow copies
-        retain the callback; deep copies copy it with the remaining state,
-        subject to the contained objects' copy support.
+        importable module; a lambda function cannot be kept. A shallow copy shares
+        the functions, and a deep copy copies them.
         """
         return self.__event_factor
 
@@ -360,14 +353,13 @@ class Weighter:
         return self.__secondary_physical_distributions
 
     def __call__(self, interaction_tree: InteractionTree) -> float:
-        """
-        Calculate the event weight, including ``event_factor`` when configured.
+        """Calculate the weight of an event, including ``event_factor`` if there is one.
 
         Args:
-            interaction_tree: The interaction tree to weight.
+            interaction_tree: The InteractionTree to weight.
 
         Returns:
-            float: The calculated event weight.
+            The weight, as a float.
         """
 
         weight = _checked_weight(self.engine.EventWeight(interaction_tree),
@@ -380,70 +372,45 @@ class Weighter:
         return weight
 
     def event_weight(self, interaction_tree: InteractionTree) -> float:
-        """Alias for ``__call__``."""
+        """Calculate the weight of an event; the same as ``weighter(tree)``."""
         return self(interaction_tree)
 
     def interaction_probabilities(self, interaction_tree: InteractionTree, i_inj: int = 0) -> List[float]:
-        """
-        Per-vertex physical interaction probability for one chosen injector.
+        """Return the probability to interact in the injection region, for each vertex.
 
-        Returns one value per interaction datum in ``interaction_tree`` (in tree
-        order): the probability that the primary interacts within injector
-        ``i_inj``'s injection bounds -- i.e. over the segment spanning that
-        injector's PrimaryInjectionBounds (or SecondaryInjectionBounds for
-        non-root vertices). This is the interaction-region segment only.
-
-        It is DISJOINT from ``survival_probabilities`` (below): survival covers
-        the pre-injection segment leading up to the injection region, while this
-        covers the injection region itself. The two are NOT complementary
-        probabilities of one another (they integrate the column density over
-        different, non-overlapping segments), so do not expect them to sum to 1.
+        This is the probability that the particle interacts or decays between the
+        injection bounds of one injector. It does not contain the survival from the
+        creation point to the first bound, which ``survival_probabilities`` gives.
 
         Args:
-            interaction_tree: The interaction tree to evaluate.
-            i_inj: Index into this weighter's injector list (default 0).
+            interaction_tree: The InteractionTree to evaluate.
+            i_inj: The index of the injector in ``injectors``.
 
         Returns:
-            List[float]: One interaction probability per interaction datum.
+            A list with one probability per vertex, in the order of the tree.
         """
         if self.__weighter is None:
             self.__initialize_weighter()
         return list(self.__weighter.GetInteractionProbabilities(interaction_tree, i_inj))
 
     def survival_probabilities(self, interaction_tree: InteractionTree, i_inj: int = 0) -> List[float]:
-        """
-        Per-vertex survival probability over the pre-injection segment.
+        """Return the probability to reach the injection region, for each vertex.
 
-        Returns one value per interaction datum in ``interaction_tree`` (in tree
-        order): the probability that the primary survives (does not interact)
-        over the pre-injection segment, from ``primary_initial_position`` up to
-        the near edge of injector ``i_inj``'s injection region (the first element
-        of its PrimaryInjectionBounds / SecondaryInjectionBounds).
-
-        The value is exp(-depth) for the interaction depth over that segment, so
-        it is as accurate as the depth itself down to about 1e-308 instead of
-        being rounded to zero. A negative or NaN depth, which comes from a
-        negative or NaN decay width or cross section, raises ``RuntimeError``.
-
-        A vertex weighted with ``PropagatedFromCreation()`` already carries this
-        factor in its event weight; multiplying it in again would count the
-        survival twice.
-
-        This segment is DISJOINT from the one measured by
-        ``interaction_probabilities``: survival covers everything before the
-        injection region, the interaction probability covers the injection region
-        itself. They are therefore not complementary probabilities and need not
-        sum to 1.
-
-        With the default mode, ``VertexWeightingMode.PropagatedFromCreation()``,
-        the event weight already contains this factor.
+        This is the probability exp(-depth) that the particle neither interacts nor
+        decays between its creation point and the first injection bound of one
+        injector. The default weighting mode, ``PropagatedFromCreation()``, already
+        includes this factor in the event weight. Do not multiply by it again.
 
         Args:
-            interaction_tree: The interaction tree to evaluate.
-            i_inj: Index into this weighter's injector list (default 0).
+            interaction_tree: The InteractionTree to evaluate.
+            i_inj: The index of the injector in ``injectors``.
 
         Returns:
-            List[float]: One survival probability per interaction datum.
+            A list with one probability per vertex, in the order of the tree.
+
+        Raises:
+            RuntimeError: The depth is negative or NaN, which comes from a negative or
+                NaN cross section or decay width.
         """
         if self.__weighter is None:
             self.__initialize_weighter()
@@ -526,17 +493,17 @@ class Weighter:
                 secondary_process.distributions)
 
     def weight_all(self, events) -> "np.ndarray":
-        """
-        Calculate weights by calling ``self(event)`` for each event.
+        """Calculate the weight of each event with ``self(event)``.
 
         Args:
             events: A list of InteractionTree objects.
 
         Returns:
-            numpy.ndarray: The calculated event weights.
+            A numpy.ndarray with one weight per event.
 
-        Invalid results, including subclass corrections, raise
-        WeightCalculationError with the event and its zero-based event_index.
+        Raises:
+            WeightCalculationError: A weight is not usable. The error holds the event
+                and its index, ``event_index``, which starts at zero.
         """
         weights = []
         for index, event in enumerate(events):

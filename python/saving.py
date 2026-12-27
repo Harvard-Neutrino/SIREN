@@ -43,16 +43,18 @@ _FIRST_LINE = b"SIREN-SAVE %d\n" % _FORMAT_VERSION
 def save(path, obj, *, overwrite=False):
     """Write `obj` to the file `path`.
 
-    obj: one object, or a list, tuple or dictionary of them, for example an
-        Injector and a Weighter.
-    overwrite: replace an existing file. Without it, an existing file raises
-        FileExistsError.
+    The file is written to a temporary name and then renamed, so a failed save
+    leaves no partial file. A lambda as event_factor is refused, because a pickle
+    cannot store it. An event_factor defined in the run script itself gives a
+    warning: the file can then be read only by a script that defines the same
+    name.
 
-    The file is written to a temporary name and then renamed, so a failed
-    save leaves no partial file. A lambda as event_factor is refused, because
-    a pickle cannot store it. An event_factor defined in the run script
-    itself gives a warning: the file can then be read only by a script that
-    defines the same name.
+    Args:
+        path: The name of the file.
+        obj: One object, or a list, tuple or dictionary of them, for example an
+            Injector and a Weighter.
+        overwrite: Whether to replace an existing file. Without it, an existing
+            file raises FileExistsError.
     """
     path = os.fspath(path)
     if os.path.exists(path) and not overwrite:
@@ -133,14 +135,20 @@ def save(path, obj, *, overwrite=False):
 
 
 def load(path, *, header_only=False):
-    """Read an object written by siren.save. Returns the object, or with
-    header_only=True the header as a dictionary, without reading the object.
+    """Read an object written by siren.save.
 
-    A file that does not start with the line "SIREN-SAVE 1", or whose object
-    does not match the length and SHA-256 in the header, is refused before
-    anything is unpickled. Warns if the file was written by another version
-    of SIREN. Read only files from a trusted source: loading the object
-    unpickles it, which can run code.
+    A file that does not start with the line "SIREN-SAVE 1", or whose object does
+    not match the length and SHA-256 in the header, is refused before anything is
+    unpickled. A file written by another version of SIREN gives a warning. Read
+    only files from a trusted source: loading the object unpickles it, which can
+    run code.
+
+    Args:
+        path: The name of the file.
+        header_only: Whether to read only the header.
+
+    Returns:
+        The object, or the header as a dictionary if `header_only` is true.
     """
     with open(os.fspath(path), "rb") as stream:
         first = stream.readline(64)
@@ -167,8 +175,11 @@ def load(path, *, header_only=False):
 
 
 def _run_record(where, engine):
-    """The run of one C++ injector. The 64-bit run_id is a hexadecimal string,
-    because JSON readers keep only 53 bits of an integer exactly."""
+    """Return the run of one C++ injector as a dictionary for the header.
+
+    The 64-bit run_id is a hexadecimal string, because JSON readers keep only 53
+    bits of an integer exactly.
+    """
     plan, progress = engine.Plan(), engine.Progress()
     try:
         total = engine.TotalAttempts()

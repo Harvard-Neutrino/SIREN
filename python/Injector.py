@@ -36,7 +36,7 @@ InteractionTreeDatum = _dataclasses.InteractionTreeDatum
 
 
 def _positive_integer(value, name):
-    """value as an int: TypeError if not an integer, ValueError if not positive."""
+    """Return value as an int; raise TypeError if no integer, ValueError if not positive."""
     try:
         value = operator.index(value)
     except TypeError as error:
@@ -48,7 +48,7 @@ def _positive_integer(value, name):
 
 
 def _run_plan(attempts, events, max_attempts):
-    """The C++ plan of a run from the keywords; raises TypeError or ValueError."""
+    """Return the C++ plan of a run from the keywords; raise TypeError or ValueError."""
     if attempts is not None and events is not None:
         raise TypeError("give attempts=N or events=N, not both")
     if attempts is None and events is None:
@@ -70,7 +70,7 @@ def _vertices_from_older_keywords(primary_type, primary_interactions,
                                   primary_injection_distributions,
                                   secondary_interactions,
                                   secondary_injection_distributions):
-    """The primary Vertex and the secondary Vertices that the older keywords state."""
+    """Return the primary Vertex and the secondary Vertices of the older keywords."""
     if primary_type is None:
         raise TypeError("primary_type must be provided")
     if not primary_interactions:
@@ -93,7 +93,7 @@ def _vertices_from_older_keywords(primary_type, primary_interactions,
 
 
 def _models(process):
-    """The interaction models of a C++ process: cross sections, then decays."""
+    """Return the interaction models of a C++ process: cross sections, then decays."""
     return (list(process.interactions.GetCrossSections())
             + list(process.interactions.GetDecays()))
 
@@ -309,7 +309,7 @@ class Injector:
         return self._generate(on_failure, on_shortfall)
 
     def _generate(self, on_failure, on_shortfall):
-        """The loop of generate(), after its arguments are checked."""
+        """Run the loop of generate(), after its arguments are checked."""
         engine = self.__injector
         # The failure record counts each failed attempt by cause. A failed
         # attempt that adds no geometry miss had another cause.
@@ -346,7 +346,7 @@ class Injector:
                           stacklevel=2)
 
     def _geometry_misses(self):
-        """The failed attempts of the present run that missed the geometry."""
+        """Return how many failed attempts of the present run missed the geometry."""
         # Entries map (depth, parent or primary PDG, reason) to (count, exemplar).
         return sum(count for (_, _, reason), (count, _)
                    in self.__injector.GetFailureLedger().entries().items()
@@ -375,7 +375,7 @@ class Injector:
             self.__seed = seed
 
     def report(self):
-        """The failures of the present run by cause, as an InjectionReport."""
+        """Return the failures of the present run by cause, as an InjectionReport."""
         if self.__injector is None:
             return InjectionReport(0, 0, [], None)
         progress = self.__injector.Progress()
@@ -614,7 +614,7 @@ class Injector:
         return self.progress.events
 
     def reset_injected_events(self):
-        """The older form of reset: a new run with the same plan."""
+        """Start a new run with the same plan: the older form of reset."""
         warnings.warn("reset_injected_events() is the older form of "
                       "reset(attempts=N) or reset(events=N)", DeprecationWarning, stacklevel=2)
         if self.__injector is not None:
@@ -634,6 +634,7 @@ class Injector:
 
     @property
     def density_variables(self):
+        """The density variables of the primary process; None before the build."""
         if self.__injector is not None:
             return self.__injector.DensityVariables()
         return None

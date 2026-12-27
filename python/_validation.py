@@ -33,19 +33,14 @@ _PRIMARY_LONGITUDINAL_DENSITY = "PrimaryPositionLongitudinal"
 
 
 def validate_ordering(distributions):
-    """Check that each distribution's RequiredVariables are satisfied
-    by the ProvidedVariables of preceding distributions.
+    """Check that earlier distributions set what each distribution requires.
 
-    Parameters
-    ----------
-    distributions : list
-        Ordered list of PrimaryInjectionDistribution objects.
+    Args:
+        distributions: The PrimaryInjectionDistribution objects, in order.
 
-    Raises
-    ------
-    ConfigurationError
-        If a distribution requires a variable that no earlier distribution
-        sets, or sets a variable that an earlier distribution has set.
+    Raises:
+        ConfigurationError: A distribution requires a variable that no earlier
+            distribution sets, or sets a variable that an earlier one has set.
     """
     available = set()
     for i, dist in enumerate(distributions):
@@ -75,21 +70,16 @@ def validate_ordering(distributions):
 
 
 def validate_injection_distributions(distributions):
-    """Check that injection distributions are complete and correctly ordered.
+    """Check that the injection distributions are complete and correctly ordered.
 
-    Validates:
-    1. All required variable roles are covered (energy, direction, vertex).
-    2. Ordering constraints are satisfied (RequiredVariables).
+    The energy, the direction and the vertex must each be set, and each
+    distribution must come after those that set the variables it requires.
 
-    Parameters
-    ----------
-    distributions : list
-        Ordered list of PrimaryInjectionDistribution objects.
+    Args:
+        distributions: The PrimaryInjectionDistribution objects, in order.
 
-    Raises
-    ------
-    ConfigurationError
-        If required distributions are missing or ordering is wrong.
+    Raises:
+        ConfigurationError: A distribution is missing or the order is wrong.
     """
     covered = set()
     for distribution in distributions:
@@ -159,11 +149,11 @@ def validate_creation_position(process, *, is_primary):
 
 
 def _effective_density_variables(distributions):
-    """The variables in which the product of the densities is differential.
+    """Return the variables in which the product of the densities is differential.
 
-    Returns a Counter, so that a variable named by two distributions counts
-    twice. A vertex position counts as two transverse coordinates and one
-    longitudinal coordinate; a point of closest approach as the two
+    The result is a Counter, so that a variable named by two distributions
+    counts twice. A vertex position counts as two transverse coordinates and
+    one longitudinal coordinate; a point of closest approach as the two
     transverse coordinates.
     """
     result = Counter()
@@ -194,41 +184,24 @@ def validate_reweighting_compatibility(
     compute_interaction_probability=True,
     compute_position_probability=True,
 ):
-    """Check that physical distributions can reweight injection distributions.
+    """Check that the physical densities are covered by the injection densities.
 
-    Effective physical density variables must be a subset of the injection
-    density variables.  Variables that are delta functions in both injection
-    and physical are OK.
+    Each variable in which the physical side is differential must also be a
+    variable of the injection side. A vertex position counts as two transverse
+    coordinates and one longitudinal coordinate. The injection side may keep the
+    two transverse coordinates, which a flux per area then removes.
 
-    Primary position measures are compared in transverse/longitudinal
-    coordinates.  A ``VertexPositionDistribution`` supplies all three.  A
-    ``PrimaryAreaDistribution`` supplies the two transverse coordinates, and
-    the downstream normalized-position factor supplies the longitudinal
-    coordinate when ``compute_position_probability`` is true.  Consequently,
-    ordinary propagated weighting may leave two injection coordinates for an
-    external flux-per-area factor, while a fixed-target area distribution plus
-    normalized position density fully matches a fixed-target vertex
-    distribution.  The interaction-probability factor is dimensionless, so
-    ``compute_interaction_probability`` does not add a density variable.
+    Args:
+        injection_distributions: The injection distributions.
+        physical_distributions: The physical distributions.
+        compute_interaction_probability: Whether the weight contains the
+            interaction probability. It has no unit, so it changes nothing here.
+        compute_position_probability: Whether the weight contains the density of
+            the position along the path, which is one longitudinal coordinate.
 
-    Parameters
-    ----------
-    injection_distributions : list
-        Injection distributions.
-    physical_distributions : list
-        Physical distributions.
-    compute_interaction_probability : bool, optional
-        Whether downstream weighting includes the dimensionless interaction
-        probability.  Accepted as part of the complete weighting-mode context;
-        it does not change differential-variable compatibility.
-    compute_position_probability : bool, optional
-        Whether downstream weighting includes normalized position density.
-
-    Raises
-    ------
-    ConfigurationError
-        If physical distributions are differential in variables that the
-        injection distributions don't cover.
+    Raises:
+        ConfigurationError: The physical side is differential in a variable that
+            the injection distributions do not cover.
     """
     inj_density = _effective_density_variables(injection_distributions)
     phys_density = _effective_density_variables(physical_distributions)
@@ -250,7 +223,7 @@ def validate_reweighting_compatibility(
 
 
 def model_secondary_masses(model, secondary_types):
-    """The daughter masses from model.SecondaryMasses, one float per type."""
+    """Return the daughter masses from model.SecondaryMasses, one float per type."""
     types = list(secondary_types)
     label = type(model).__name__ + '.SecondaryMasses'
     try:
@@ -267,7 +240,7 @@ def model_secondary_masses(model, secondary_types):
 
 
 def build_template_record(signature, *, primary_mass=0.02, energy=0.05):
-    """An InteractionRecord of this signature for checks that need some kinematics.
+    """Return an InteractionRecord of this signature for checks that need kinematics.
 
     The primary moves along z. Each daughter has a mass of 1 MeV and no
     momentum yet. The numbers are arbitrary; no event is generated from them.
@@ -311,8 +284,10 @@ _REQUIRED_CROSS_SECTION_METHODS = (
 
 def python_subclass_offenders(primary_interactions, primary_distributions,
                                secondary_interactions, secondary_distributions):
-    """One line for each interaction or distribution whose class is written
-    in Python. The secondary arguments are dictionaries by particle type."""
+    """Return one line for each interaction or distribution written in Python.
+
+    The secondary arguments are dictionaries by particle type.
+    """
     offenders = []
     for kind, objects in (("primary interaction", primary_interactions),
                           ("primary distribution", primary_distributions)):
@@ -329,7 +304,7 @@ def python_subclass_offenders(primary_interactions, primary_distributions,
 
 
 def is_python_subclass(obj):
-    """Whether the class of an interaction or distribution is defined in Python.
+    """Return whether the class of an interaction or distribution is defined in Python.
 
     The classes of the C++ library are the ones that the compiled modules
     export. Every other class is a Python subclass, also one that defines no
@@ -344,16 +319,20 @@ def is_python_subclass(obj):
 
 
 def audit_overrides(interactions):
-    """Raise ConfigurationError for a Python model that lacks a required method
-    or leaves primary, secondaries or target empty.
+    """Check that a Python model has all required methods and names its particles.
 
-    `interactions` is a list of models or an InteractionCollection. Calling a
-    method that the C++ base class only declares ends the program inside C++
-    without a message, so the check is made before the injector is built.
+    Calling a method that the C++ base class only declares ends the program
+    inside C++ without a message, so the check is made before the injector is
+    built. A subclass of siren.DecayModel or siren.CrossSectionModel must also
+    supply its sampler and its total and differential cross section or width:
+    the versions of the base class only raise.
 
-    A subclass of siren.DecayModel or siren.CrossSectionModel must also supply
-    its sampler and its total and differential cross section or width: the
-    versions of the base class only raise.
+    Args:
+        interactions: A list of models or an InteractionCollection.
+
+    Raises:
+        ConfigurationError: A model lacks a required method, or leaves primary,
+            secondaries or target empty.
     """
     from . import interactions as _interactions
     from . import models as _models

@@ -55,18 +55,17 @@ _REFERENCE_DENSITY = 1.0 / (4.0 * math.pi)
 class ClosureReport:
     """The result of check_closure, for the kinematics and sample size tested.
 
-    checks: the name of each check with "passed", "failed" or "incomplete".
-    ok: True if every check passed.
-    complete: True if every check was made.
-    status: "failed" if a check failed, else "passed" or "incomplete".
-    normalization: the integral of the density and its standard error;
-        1 is expected. (nan, nan) if not measured.
-    moment_z: for each measured coordinate, the deviation of its mean in
-        standard errors.
-    joint_shape: chi-square, degrees of freedom and p-value of the joint
-        histogram test; for three bodies, of the projection with the smallest
-        p-value. None if not tested.
-    worst_region, notes: text for the printed report.
+    Attributes:
+        checks: The name of each check with "passed", "failed" or "incomplete".
+        normalization: The integral of the density and its standard error; 1 is
+            expected. (nan, nan) if not measured.
+        moment_z: For each measured coordinate, the deviation of its mean in
+            standard errors.
+        joint_shape: Chi-square, degrees of freedom and p-value of the joint
+            histogram test; for three bodies, of the projection with the smallest
+            p-value. None if not tested.
+        worst_region: Text for the printed report.
+        notes: A list of texts for the printed report.
     """
 
     def __init__(self, *, checks, normalization=(float('nan'), float('nan')),
@@ -81,14 +80,17 @@ class ClosureReport:
 
     @property
     def complete(self):
+        """True if every check was made."""
         return bool(self.checks) and 'incomplete' not in self.checks.values()
 
     @property
     def ok(self):
+        """True if every check passed."""
         return bool(self.checks) and all(v == 'passed' for v in self.checks.values())
 
     @property
     def status(self):
+        """The overall result: "failed" if any check failed, else "passed" or "incomplete"."""
         if 'failed' in self.checks.values():
             return 'failed'
         return 'passed' if self.ok else 'incomplete'
@@ -120,19 +122,23 @@ class ClosureReport:
 def check_closure(model, record, *, samples=20000, seed=0, tol_sigma=4.0):
     """Compare the sampler of a model with its differential cross section or width.
 
-    model: a Decay or a CrossSection, for example a siren.DecayModel.
-    record: an InteractionRecord with the signature, the masses and the
-        momentum of the primary, and for scattering the mass of the target
-        (at rest). It is not changed.
-    samples: the number of final states drawn from the model, and again from
-        the reference sampler.
-    seed: seed of the random numbers.
-    tol_sigma: a correct model fails with at most the two-sided Gaussian
-        tail beyond tol_sigma (6e-5 at 4); each of the m tests uses that tail
-        over m. The errors include those of the reference sample.
+    The test resolves the angular distribution at the bin size it reports, not
+    finer structure.
 
-    Returns a ClosureReport. The test resolves the angular distribution at the
-    bin size it reports, not finer structure.
+    Args:
+        model: A Decay or a CrossSection, for example a siren.DecayModel.
+        record: An InteractionRecord with the signature, the masses and the
+            momentum of the primary, and for scattering the mass of the target
+            (at rest). It is not changed.
+        samples: The number of final states drawn from the model, and again from
+            the reference sampler.
+        seed: The seed of the random numbers.
+        tol_sigma: A correct model fails with at most the two-sided Gaussian tail
+            beyond tol_sigma (6e-5 at 4); each of the m tests uses that tail over
+            m. The errors include those of the reference sample.
+
+    Returns:
+        A ClosureReport.
     """
     if not isinstance(model, (_interactions.Decay, _interactions.CrossSection)):
         raise TypeError('check_closure tests a Decay or a CrossSection, got %s'
@@ -286,7 +292,7 @@ def check_closure(model, record, *, samples=20000, seed=0, tol_sigma=4.0):
             % (effective, n))
         return report
     normalization_z = (mean - 1.0) / stderr if stderr > 0 else (0.0 if mean == 1.0 else math.inf)
-    # Provisional, for the early returns; step 6 gives the final verdict.
+    # Provisional, for the early returns; step 6 gives the final result.
     report.checks['normalization'] = (
         'passed' if abs(mean - 1.0) <= max(tol_sigma * stderr, 1e-9) else 'failed')
 
@@ -335,7 +341,7 @@ def check_closure(model, record, *, samples=20000, seed=0, tol_sigma=4.0):
         report.moment_z[name] = _moment_z(actual[:, i] * actual[:, j],
                                           expected[:, i] * expected[:, j], weights)
 
-    # 6. The verdicts. Each of the m tests uses the tail of tol_sigma over m.
+    # 6. The result of each check. Each of the m tests uses the tail of tol_sigma over m.
     tests = (1 + sum(len(result['z']) for result in results)
              + sum(result['joint'] is not None for result in results) + len(report.moment_z))
     tail = float(erfc(tol_sigma / math.sqrt(2))) / tests
@@ -367,7 +373,7 @@ def check_closure(model, record, *, samples=20000, seed=0, tol_sigma=4.0):
 
 
 def _density(model, record, label, index=None):
-    """The physical density of the model at the record."""
+    """Return the physical density of the model at the record."""
     value = float(model.FinalStateProbability(record))
     if not math.isfinite(value) or value < 0:
         where = label if index is None else '%s %d' % (label, index)
@@ -381,13 +387,12 @@ Axis = namedtuple('Axis', 'name label low high periodic')
 
 
 def _reference_context_issue(model, template, drawn, densities):
-    """Do sampler-written parameters change the density at fixed kinematics?
+    """Return why the model cannot be compared with the reference, or None.
 
-    The reference sampler writes only momenta. Compare the density on each
-    sampled point with the same point carrying only the parameters of the
-    given record. Unused sampler bookkeeping is harmless; required cached
-    values make this reference incomplete, even if the density supplies a
-    plausible fallback.
+    The reference sampler writes only momenta. The density on each sampled
+    point is compared with the density on the same point with only the
+    interaction parameters of the given record. A model that reads a value
+    stored by its sampler cannot be compared with the reference.
     """
     parameters = template.interaction_parameters
     for i, (record, density) in enumerate(zip(drawn, densities)):
@@ -409,8 +414,11 @@ def _reference_context_issue(model, template, drawn, densities):
 
 
 def _isotropic_two_body(total, masses, random):
-    """Two daughters, the first uniform in solid angle in the rest frame of
-    the four-momentum `total`. Returns their laboratory four-momenta."""
+    """Return the laboratory four-momenta of an isotropic two-body final state.
+
+    The first daughter is uniform in solid angle in the rest frame of the
+    four-momentum `total`.
+    """
     m_total_squared = total[0]**2 - sum(p * p for p in total[1:])
     m1, m2 = masses
     if not (m_total_squared > 0 and math.sqrt(m_total_squared) > m1 + m2):
@@ -432,8 +440,11 @@ def _isotropic_two_body(total, masses, random):
 
 
 def _boost_to_rest(total):
-    """The Lorentz boost into the rest frame of the four-momentum `total`
-    (E, px, py, pz), as a function of a four-momentum."""
+    """Return the Lorentz boost into the rest frame of `total`.
+
+    `total` is the four-momentum (E, px, py, pz). The boost is a function of a
+    four-momentum.
+    """
     e, px, py, pz = total
     mass_squared = e * e - px * px - py * py - pz * pz
     if not (mass_squared > 0 and math.isfinite(mass_squared)):
@@ -457,7 +468,7 @@ def _boost_to_rest(total):
 
 
 def _angles(record, boost):
-    """(cos(theta), phi) of the first daughter after the boost; None at rest."""
+    """Return (cos(theta), phi) of the first daughter after the boost; None at rest."""
     momentum = list(record.secondary_momenta[0])
     if not all(math.isfinite(x) for x in momentum):
         raise ClosureError('Sampled momentum is not finite')
@@ -471,12 +482,14 @@ def _angles(record, boost):
 
 
 def _three_body_coordinates(record, boost, measure, s_low, s_high):
-    """The coordinates of a three-body final state in the factorization of
-    `measure`: u = (s_pair - s_low) / (s_high - s_low), cos(theta_sub),
-    cos(theta) and phi of the pair direction in the rest frame, and phi_sub,
-    the azimuth of pair_first about the pair direction, measured from the
-    plane of the pair direction and the z axis. None if a direction is
-    undefined."""
+    """Return the coordinates of a three-body final state.
+
+    They follow the factorization of `measure`: u = (s_pair - s_low) /
+    (s_high - s_low), cos(theta_sub), cos(theta) and phi of the pair direction
+    in the rest frame, and phi_sub. phi_sub is the azimuth of pair_first about
+    the pair direction, measured from the plane of the pair direction and the z
+    axis. The result is None if a direction is undefined.
+    """
     momenta = [list(record.secondary_momenta[i])
                for i in (measure.spectator, measure.pair_first, measure.pair_second)]
     if not all(math.isfinite(x) for p4 in momenta for x in p4):
@@ -511,8 +524,11 @@ def _three_body_coordinates(record, boost, measure, s_low, s_high):
 
 
 def _moment_z(observed, reference, weights):
-    """Deviation in standard errors of the mean of a coordinate in the model
-    sample from its weighted mean in the reference sample."""
+    """Return the deviation of a sample mean from the reference, in standard errors.
+
+    The mean of a coordinate in the model sample is compared with its weighted
+    mean in the reference sample.
+    """
     n = len(observed)
     ref_mean = float(np.average(reference, weights=weights))
     ref_variance = float(np.sum((weights * (reference - ref_mean))**2)
@@ -525,16 +541,19 @@ def _moment_z(observed, reference, weights):
 
 
 def _compare_shape(actual, reference, weights, axes, label):
-    """Compare the model sample with the weighted reference sample in joint
-    bins of two coordinates, and in their means.
+    """Compare the model sample with the weighted reference sample.
 
-    axes: the two Axis of the coordinates.
+    The samples are compared in joint bins of two coordinates and in their
+    means. A bin is resolved with at least 5 expected model draws and 5
+    effective reference draws, (sum w)^2 / sum w^2. The other bins are pooled
+    into one.
 
-    A bin is resolved with at least 5 expected model draws and 5 effective
-    reference draws, (sum w)^2 / sum w^2; the other bins are pooled into one.
+    Args:
+        axes: The two Axis of the coordinates.
 
-    Returns a dict: z of each tested bin, joint Wald test (chi2, df, p) or
-    None, unresolved, worst (|z|, text), moments (z of each mean), notes.
+    Returns:
+        A dictionary: z of each tested bin, the joint Wald test (chi2, df, p) or
+        None, unresolved, worst (|z|, text), moments (z of each mean), and notes.
     """
     n = len(actual)
     side = max(2, min(8, int(math.sqrt(n / 20))))

@@ -93,7 +93,7 @@ class Mixture:
         self._scale = total
 
     def _scaled_entries(self):
-        """The entries with their coefficients as written: (scale * weight, proposal)."""
+        """Return the entries with their coefficients as written: (scale * weight, proposal)."""
         return [(self._scale * weight, proposal) for weight, proposal in self._entries]
 
     def __add__(self, other):
@@ -135,7 +135,7 @@ class Mixture:
 
 
 def isotropic():
-    """A two-body final state, uniform in solid angle in the rest frame."""
+    """Propose a two-body final state, uniform in solid angle in the rest frame."""
     def build(signature, *, detector=None, models=None):
         return _injection.Isotropic2BodyProposal()
 
@@ -143,7 +143,7 @@ def isotropic():
 
 
 def physical():
-    """The sampler of the interaction model itself.
+    """Propose the final state with the sampler of the interaction model itself.
 
     This is what a Vertex without `final_state` uses. Name it to give the
     model a share in a mixture.

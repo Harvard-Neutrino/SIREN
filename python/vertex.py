@@ -31,7 +31,7 @@ __all__ = ["Vertex"]
 
 
 def _as_list(value):
-    """A single object, a list or a tuple, as a list. None gives an empty list."""
+    """Return a single object, a list or a tuple as a list; None gives an empty list."""
     if value is None:
         return []
     if isinstance(value, (list, tuple)):
@@ -40,7 +40,7 @@ def _as_list(value):
 
 
 def _decay_signatures(particle, models):
-    """The decay signatures of `particle` in `models`, each once."""
+    """Return the decay signatures of `particle` in `models`, each once."""
     signatures = []
     for model in models:
         if isinstance(model, _interactions.Decay):
@@ -53,43 +53,36 @@ def _decay_signatures(particle, models):
 class Vertex:
     """One particle type: its interactions and how they are generated.
 
-    Parameters
-    ----------
-    particle : str or ParticleType
-        The particle type. It is the primary of the primary Vertex, or the
-        daughter type that a secondary Vertex continues.
-    interactions : Decay, CrossSection, or a list of them
-        The models used to generate the interaction. The Weighter uses the
-        same models for the weight unless it is given others.
-    distributions : list, optional
-        The injection distributions, in the order they are sampled. For the
-        primary of a particle with a known mass, PrimaryMass is added at the
-        start if no distribution gives the mass.
-    final_state : proposal, mixture, or dict, optional
-        How the final state is sampled. A proposals.Proposal or
-        proposals.Mixture applies to every generated signature of
-        `interactions`. A dictionary {model or signature: proposal} applies
-        to the channels it names; a model stands for all its signatures. A
-        channel that is not named, and every channel for None, uses the
-        sampler of its model.
-    generated_decays : Decay, InteractionSignature, or a list of them, optional
-        Generate only these decays. Keep all decay models of the particle in
-        `interactions`: the lifetime and the weight use all of them. None
-        generates every decay.
-    weighting : VertexWeightingMode, optional
-        siren.PropagatedFromCreation() (the default), siren.Propagated() or
-        siren.Fixed(). It states how the source of the particles relates to
-        the generated region, and so which position factors the weight
-        contains. The default also includes the survival from the creation
-        point to the entry of the injection bounds (see
-        docs/decay_accounting.md).
-    expand : list, optional
-        Which daughters continue to a Vertex of their own: rules from
-        expand.child() and expand.depth_below(). None means every daughter
-        that has a secondary Vertex. An empty list means none.
-
     All arguments after `interactions` are given by keyword. A Vertex accepts
     no other attributes, so a misspelled field name raises AttributeError.
+
+    Args:
+        particle: The particle type, as a name, a ParticleType or a PDG code. It
+            is the primary of the primary Vertex, or the daughter type that a
+            secondary Vertex continues.
+        interactions: A Decay, a CrossSection, or a list of them. These models
+            generate the interaction. The Weighter uses the same models for the
+            weight unless it is given others.
+        distributions: The injection distributions, in the order they are
+            sampled. For the primary of a particle with a known mass, PrimaryMass
+            is added at the start if no distribution gives the mass.
+        final_state: How the final state is sampled. A proposals.Proposal or
+            proposals.Mixture applies to every generated signature of
+            `interactions`. A dictionary {model or signature: proposal} applies
+            to the channels it names; a model stands for all its signatures. A
+            channel that is not named, and every channel for None, uses the
+            sampler of its model.
+        generated_decays: A Decay, an InteractionSignature, or a list of them:
+            generate only these decays. Keep all decay models of the particle in
+            `interactions`, because the lifetime and the weight use all of them.
+            None generates every decay.
+        weighting: siren.PropagatedFromCreation() (the default),
+            siren.Propagated() or siren.Fixed(). It states how the source of the
+            particles relates to the generated region, and so which position
+            factors the weight contains (see docs/weighting.md).
+        expand: Which daughters continue to a Vertex of their own: a list of
+            rules from expand.child() and expand.depth_below(). None means every
+            daughter that has a secondary Vertex. An empty list means none.
     """
 
     __slots__ = (
@@ -157,7 +150,7 @@ class Vertex:
         self._generated_decays = selected
 
     def _generated_signatures(self):
-        """(model, signature) for each signature of this particle that is generated.
+        """Return (model, signature) for each signature of this particle that is generated.
 
         A scattering signature is always generated. A decay signature is
         generated unless `generated_decays` leaves it out.
@@ -175,7 +168,7 @@ class Vertex:
         return pairs
 
     def as_vertex_spec(self, secondary_particles=()):
-        """The expand.VertexSpec of this Vertex, for expand.compile_expansion.
+        """Return the expand.VertexSpec of this Vertex, for expand.compile_expansion.
 
         `secondary_particles` are the particle types that have a secondary
         Vertex. Without `expand`, each daughter type among them continues.
@@ -197,9 +190,14 @@ class Vertex:
     def compile(self, *, is_primary, detector=None):
         """Build the C++ injection process of this Vertex.
 
-        Returns a siren.injection.PrimaryInjectionProcess if `is_primary`,
-        else a SecondaryInjectionProcess. `detector` is passed on to the
-        final-state proposals.
+        Args:
+            detector: The detector model, which is passed on to the final-state
+                proposals.
+            is_primary: Whether this is the primary Vertex.
+
+        Returns:
+            A siren.injection.PrimaryInjectionProcess if `is_primary`, else a
+            SecondaryInjectionProcess.
         """
         particle = self._resolved_particle
         Process = (_injection.PrimaryInjectionProcess if is_primary

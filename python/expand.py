@@ -57,7 +57,7 @@ class _ChildRule:
         self.index = index
 
     def matches(self, ptype, i, depth):
-        """True if this rule continues daughter `i` of type `ptype`."""
+        """Return True if this rule continues daughter `i` of type `ptype`."""
         return (self.index is None or i == self.index) and ptype == _particles.resolve(self.name)
 
     def __repr__(self):
@@ -78,7 +78,7 @@ class _DepthBelowRule:
         self.n = n
 
     def matches(self, ptype, i, depth):
-        """True if the parent, at `depth`, is above the limit of this rule."""
+        """Return True if the parent, at `depth`, is above the limit of this rule."""
         return depth < self.n
 
     def __repr__(self):
@@ -137,7 +137,7 @@ def check_expansion(vertices):
                 raise TypeError("expand entries must be child() or depth_below() rules")
 
     def continued(vertex, depth, rules):
-        """The daughter types of `vertex` that one of `rules` continues at `depth`."""
+        """Return the daughter types of `vertex` that one of `rules` continues at `depth`."""
         return {ptype for signature in vertex.secondary_signatures
                 for i, ptype in enumerate(signature)
                 if any(rule.matches(ptype, i, depth) for rule in rules)}
@@ -185,7 +185,7 @@ def check_expansion(vertices):
 
 
 def compile_expansion(vertices):
-    """The stopping condition of the injector for the rules of `vertices`.
+    """Return the stopping condition of the injector for the rules of `vertices`.
 
     `vertices` are VertexSpec records, the primary first, which
     check_expansion has accepted. The result is called as (tree, parent, i)

@@ -18,7 +18,7 @@ def _reason_name(reason) -> str:
 
 
 def _pdg_name(pdg: int) -> str:
-    """Human name for a PDG code, falling back to the integer."""
+    """Return the name of a PDG code, or the number if it has no name."""
     try:
         return _dataclasses.ParticleType(int(pdg)).name
     except (ValueError, TypeError):
@@ -62,16 +62,19 @@ class FailureCount:
 
     @property
     def reason_name(self) -> str:
+        """The name of the FailureReason."""
         return _reason_name(self.reason)
 
     @property
     def particle(self) -> str:
+        """The particle as text; at depth 1 and deeper, "daughter of" the parent."""
         if self.depth == 0:
             return _pdg_name(self.pdg)
         return "daughter of " + _pdg_name(self.pdg)
 
     @property
     def hint(self) -> str:
+        """One line on what to change for this cause."""
         return _REASON_HINTS.get(self.reason_name, "inspect the exemplar message")
 
     def __repr__(self):
@@ -80,12 +83,14 @@ class FailureCount:
 
 
 class InjectionReport:
-    """Readable view of an injection run's outcome.
+    """The attempts of a run and its failures by cause.
 
-    attempts/successes are the realized counts; by_vertex is the attrition
-    breakdown; last_failed_tree is the partial tree of the most recent failed
-    attempt (may be empty). dominant() names the reason that lost the most
-    attempts.
+    Attributes:
+        attempts: The number of attempts made.
+        successes: The number of attempts that gave an event.
+        by_vertex: A list of FailureCount, the largest count first.
+        last_failed_tree: The tree of the most recent failed attempt, as far as
+            it got. It can be empty.
     """
 
     __slots__ = ("attempts", "successes", "by_vertex", "last_failed_tree")
@@ -101,7 +106,7 @@ class InjectionReport:
     @classmethod
     def from_ledger(cls, ledger, *, attempts: int, successes: int,
                     last_failed_tree=None) -> "InjectionReport":
-        """Build a report from an engine FailureLedger.
+        """Build a report from a C++ FailureLedger.
 
         ledger.entries() maps (depth, parent_or_primary_pdg, FailureReason) to
         (count, exemplar).
@@ -114,16 +119,18 @@ class InjectionReport:
 
     @property
     def failures(self) -> int:
+        """The number of failed attempts."""
         return sum(b.count for b in self.by_vertex)
 
     @property
     def efficiency(self) -> float:
+        """The fraction of attempts that gave an event; NaN without attempts."""
         if self.attempts <= 0:
             return float("nan")
         return self.successes / self.attempts
 
     def dominant(self) -> Optional[FailureCount]:
-        """The attrition bucket that lost the most attempts, or None."""
+        """Return the FailureCount with the most failed attempts, or None."""
         if not self.by_vertex:
             return None
         return max(self.by_vertex, key=lambda b: b.count)

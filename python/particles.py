@@ -60,17 +60,13 @@ del _name, _val, _alias, _canonical, _sentinel
 def resolve(name_or_type):
     """Resolve a particle name, a ParticleType or a PDG code to a ParticleType.
 
-    Parameters
-    ----------
-    name_or_type : str, ParticleType or int
-        A name such as ``"NuMu"``, a ``ParticleType``, or a PDG code such as 14.
+    Args:
+        name_or_type: A name such as ``"NuMu"``, a ``ParticleType``, or a PDG code
+            such as 14.
 
-    Raises
-    ------
-    ValueError
-        If the name or the PDG code is not a known particle.
-    TypeError
-        If the argument is none of these types.
+    Raises:
+        ValueError: The name or the PDG code is not a known particle.
+        TypeError: The argument is none of these types.
     """
     if isinstance(name_or_type, type(_PT.NuMu)):
         return name_or_type
@@ -100,7 +96,7 @@ _defined_mass = {}
 
 
 def mass(name_or_type):
-    """Mass in GeV: the one given to ``define()``, else the one built into SIREN."""
+    """Return the mass in GeV: the one given to ``define()``, else the one built into SIREN."""
     ptype = resolve(name_or_type)
     if ptype in _defined_mass:
         return _defined_mass[ptype]
@@ -115,18 +111,22 @@ def mass(name_or_type):
 def define(name, pdg, mass):
     """Add a particle, or change the mass of one added before.
 
-    name: becomes ``siren.particles.<name>`` and a name that ``resolve`` accepts.
-    pdg: the PDG code. The particle is ``ParticleType(pdg)``.
-    mass: the mass [GeV] that the Python models and Vertex use for it.
+    Repeating a definition changes nothing. A new mass for a particle that was
+    defined before replaces the old one and gives a UserWarning.
 
-    Repeating a definition changes nothing. A new mass for a particle that
-    was defined before replaces the old one and gives a UserWarning.
+    Args:
+        name: Becomes ``siren.particles.<name>`` and a name that ``resolve``
+            accepts.
+        pdg: The PDG code. The particle is ``ParticleType(pdg)``.
+        mass: The mass [GeV] that the Python models and Vertex use for it.
 
-    Raises ConfigurationError for a name that belongs to another code, for a
-    code that has another name, and for a new mass of a particle whose mass
-    is built into SIREN, because the C++ models keep the built-in one.
+    Returns:
+        The ParticleType.
 
-    Returns the ParticleType.
+    Raises:
+        ConfigurationError: The name belongs to another code, the code has another
+            name, or the mass of the particle is built into SIREN. The C++ models
+            keep the built-in mass.
     """
     if not isinstance(name, str):
         raise TypeError("particle name must be a string, got {}".format(type(name).__name__))
