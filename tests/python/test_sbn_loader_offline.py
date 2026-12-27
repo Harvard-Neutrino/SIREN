@@ -232,7 +232,7 @@ def offline_sbn_cache(tmp_path):
         tmp_path, "gdml/sbnd_v02_06.gdml",
         _detector_fixture_gdml("sbnd_fixture"))
     _write_fixture_file(
-        tmp_path, "gdml/miniboone_enclosure_2026-12-27.gdml",
+        tmp_path, "gdml/miniboone_enclosure_v1.gdml",
         _detector_fixture_gdml("miniboone_fixture"))
     _write_fixture_file(
         tmp_path, "gdml/nd_hall_with_lar_tms_sand.gdml",

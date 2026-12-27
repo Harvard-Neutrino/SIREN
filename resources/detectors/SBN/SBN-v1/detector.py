@@ -138,13 +138,13 @@ _DETECTOR_SPECS = {
     # The file also has a ground of its own. Only the building is loaded, and the
     # site geology supplies the ground.
     "MiniBooNE": {
-        "file": "gdml/miniboone_enclosure_2026-12-27.gdml",
+        "file": "gdml/miniboone_enclosure_v1.gdml",
         "volume": "mb_building",
         "prefix": "miniboone",
         "unwrap": True,
         "url": ("https://raw.githubusercontent.com/SIREN-Generator/SIREN-data/"
-                "1b50d1e1c567c8b9ed5330084261518b6909c828/"
-                "detectors/SBN/v1/MiniBooNE/miniboone_enclosure_2026-12-27.gdml"),
+                "2f3e027da1f2f217e53989a2fac12deab81c318b/"
+                "detectors/SBN/v1/MiniBooNE/miniboone_enclosure_v1.gdml"),
         "sha256": "a0e8e114bcfe61a622da5b1eb6fe5eff43e8c02762285831c5018565869d6665",
     },
     # MicroBooNE: the uboonecode production geometry without wires, derived by

@@ -41,7 +41,7 @@ complete beamline is overlap-free.
 
 The MiniBooNE file describes the steel tank, the concrete vault, the room above
 it, the entrance corridor and the earth overburden, without phototubes. The
-[MiniBooNE README](https://github.com/SIREN-Generator/SIREN-data/blob/1b50d1e1c567c8b9ed5330084261518b6909c828/detectors/SBN/v1/MiniBooNE/README.md)
+[MiniBooNE README](https://github.com/SIREN-Generator/SIREN-data/blob/2f3e027da1f2f217e53989a2fac12deab81c318b/detectors/SBN/v1/MiniBooNE/README.md)
 gives the sources of the dimensions.
 
 MicroBooNE uses the uboonecode production geometry
