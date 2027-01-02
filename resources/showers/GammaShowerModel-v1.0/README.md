@@ -137,7 +137,29 @@ incoming ν + target nucleon.
 **Event kinematics:** `energy` (E_ν), `bjorken_x`, `bjorken_y`, `target_pdg` (the nucleon
 Pythia used), `had_count` (number of `hadron<j>` entries).
 
+## Usage
+
+```python
+import siren
+nue = siren.dataclasses.Particle.ParticleType.NuE
+procs, _ = siren.utilities.load_processes("CSMSDISSplines", primary_types=[nue],
+                                          process_types=["CC"], gamma_showers=True)
+```
+
+`gamma_showers=True` uses `GammaDISFromSpline` instead of `DISFromSpline`. The shower
+model is downloaded into this directory the first time it is needed (or into
+`~/.siren/resources/showers/GammaShowerModel-v1.0/` if this directory is not writable).
+`shower_model_path=...` uses another model file instead. SIREN must be built with
+Pythia 8 (≥ 8.318) and, for the default PDF set, LHAPDF with `LHAPDF_DATA_PATH` set.
+
 ## File
 
+The model is stored on Zenodo: https://doi.org/10.5281/zenodo.25897500 (record 25897500).
+
+| file | SHA-256 |
+|---|---|
+| `shower_model.json` | `5b1ab6a94ddec43de8ce36623a0cf7a73fd9b698c28413aa9e3ef8f07688d063` |
+
 `shower_model.json` contains `Kmax`, `species` (the arrays above, flattened row-major)
-and a `metadata` block with the simulation and fit settings.
+and a `metadata` block with the simulation and fit settings. The record also contains
+`shower_model.npz`, the same model in the format of the Python sampler.
