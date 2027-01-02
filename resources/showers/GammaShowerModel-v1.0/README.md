@@ -22,16 +22,19 @@ histogram of depth along the primary direction (600 bins of 5 cm)
 **Particle types.** Each type has its own entry in the model, fitted to showers of that
 type only:
 
-| PDG | particle | energy range (GeV) |
-|---|---|---|
-| 11 | e⁻ | 10 – 10⁴ |
-| 22 | γ | 10 – 10⁴ |
-| 111 | π⁰ | 10 – 3·10⁴ |
-| ±211 | π± | 10 – 3·10⁴ |
-| ±321 | K± | 10 – 3·10⁴ |
-| 130, 310 | K⁰_L, K⁰_S | 10 – 10⁵ |
-| 2212, 2112 | p, n | 10 – 10⁵ |
-| −2212, −2112 | p̄, n̄ | 10 – 10⁴ |
+| PDG | particle |
+|---|---|
+| 11 | e⁻ (also used for e⁺) |
+| 22 | γ |
+| 111 | π⁰ |
+| ±211 | π± |
+| ±321 | K± |
+| 130, 310 | K⁰_L, K⁰_S |
+| 2212, 2112 | p, n |
+| −2212, −2112 | p̄, n̄ |
+
+All particle types were simulated at 10, 30, 100, 300, 1000, 3000, 10⁴, 3·10⁴ and
+10⁵ GeV, so the model covers 10 GeV – 100 TeV for each of them.
 
 [Note: Electrons and photons are therefore sampled from electromagnetic showers, not from
 hadronic ones. Only the functional form is shared between particle types.]
